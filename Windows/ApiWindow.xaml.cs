@@ -1,0 +1,163 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Win32;
+using MaestriniDev.Models;
+using MaestriniDev.Services;
+namespace MaestriniDev.Windows;
+public partial class ApiWindow : Window
+{
+ private readonly NativeApiService _http = new();
+ private CancellationTokenSource? _cancellation;
+ private bool _closed;
+ private bool _sync;
+ private bool _storeAvailable = true;
+ private Guid? _selectedId;
+ private string _rawResponse = "";
+ private List<ApiRequest> _saved = [];
+ private static ApiRequest? _sessionAuth;
+ public ApiWindow()
+ {
+  InitializeComponent();
+  Apply(new ApiRequest());
+  try { _saved = NativeRequestStore.Load(); RefreshSaved(); }
+  catch (Exception error) { _storeAvailable = false; StatusText.Text = "Não foi possível ler as chamadas. O arquivo existente será preservado: " + error.Message; }
+  Closed += (_, _) => { _closed = true; _cancellation?.Cancel(); _http.Dispose(); };
+ }
+ private static string Selected(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
+ private static void Select(ComboBox box, string value)
+ {
+  box.SelectedIndex = 0;
+  foreach (ComboBoxItem item in box.Items) if (item.Content?.ToString() == value) { box.SelectedItem = item; return; }
+ }
+ private ApiRequest Capture()
+ {
+  if (!int.TryParse(TimeoutBox.Text, out var timeout) || timeout < 0) throw new ArgumentException("Timeout deve ser um inteiro não negativo.");
+  if (!int.TryParse(LatencyBox.Text, out var latency) || latency < 0) throw new ArgumentException("Latência deve ser um inteiro não negativo.");
+  return new ApiRequest {
+   Id = _selectedId ?? Guid.NewGuid(), Name = NameBox.Text.Trim(), Description = DescriptionBox.Text,
+   Method = Selected(MethodBox), Url = UrlBox.Text.Trim(), Headers = HeadersBox.Text,
+   Auth = Selected(AuthBox), Token = TokenBox.Password, Username = UsernameBox.Text, Password = PasswordInput.Password,
+   ApiKeyName = KeyNameBox.Text, ApiKey = KeyValueBox.Password, Payload = Selected(PayloadBox), Body = BodyBox.Text,
+   FilePath = FileBox.Text, FileField = FileFieldBox.Text, TimeoutMs = timeout, LatencyMs = latency, FollowRedirects = RedirectBox.IsChecked == true
+  };
+ }
+ private void Apply(ApiRequest request)
+ {
+  Select(MethodBox, request.Method); UrlBox.Text = request.Url; HeadersBox.Text = request.Headers;
+  Select(AuthBox, request.Auth); TokenBox.Password = request.Token; UsernameBox.Text = request.Username;
+  PasswordInput.Password = request.Password; KeyNameBox.Text = request.ApiKeyName; KeyValueBox.Password = request.ApiKey;
+  Select(PayloadBox, request.Payload); BodyBox.Text = request.Body; FileBox.Text = request.FilePath; FileFieldBox.Text = request.FileField;
+  TimeoutBox.Text = request.TimeoutMs.ToString(); LatencyBox.Text = request.LatencyMs.ToString(); RedirectBox.IsChecked = request.FollowRedirects;
+  NameBox.Text = request.Name; DescriptionBox.Text = request.Description;
+ }
+ private async void Send_Click(object sender, RoutedEventArgs e)
+ {
+  if (_cancellation != null) return;
+  ApiRequest input;
+  try { input = Capture(); } catch (Exception error) { StatusText.Text = error.Message; return; }
+  using var pending = new CancellationTokenSource(); _cancellation = pending;
+  SendButton.IsEnabled = false; CancelButton.IsEnabled = true; StatusText.Foreground = Brushes.LightSkyBlue;
+  StatusText.Text = "Enviando requisição..."; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; _rawResponse = "";
+  try
+  {
+   var response = await _http.SendAsync(input, pending.Token);
+   if (_closed) return;
+   _rawResponse = response.Body; ResponseBox.Text = Pretty(response.Body); ResponseHeadersBox.Text = response.Headers;
+   StatusText.Text = $"{response.Status} {response.StatusText} · {response.DurationMs:N0} ms";
+   StatusText.Foreground = response.Status is >= 200 and < 300 ? Brushes.LightGreen : Brushes.Orange;
+   FooterText.Text = $"{response.Bytes:N0} bytes · {input.Method} · Transporte .NET";
+   PopulateTree(response.Body);
+  }
+  catch (OperationCanceledException) { if (!_closed) StatusText.Text = pending.IsCancellationRequested ? "Cancelado pelo usuário." : "Tempo limite excedido."; }
+  catch (Exception error) { if (!_closed) { StatusText.Text = "Não foi possível concluir a chamada: " + error.Message; StatusText.Foreground = Brushes.Salmon; } }
+  finally { _cancellation = null; if (!_closed) { SendButton.IsEnabled = true; CancelButton.IsEnabled = false; } }
+ }
+ private void Cancel_Click(object sender, RoutedEventArgs e) => _cancellation?.Cancel();
+ private void Close_Click(object sender, RoutedEventArgs e) => Close();
+ private void Url_Changed(object sender, TextChangedEventArgs e)
+ {
+  if (_sync || QueryBox == null) return;
+  if (!Uri.TryCreate(UrlBox.Text, UriKind.Absolute, out var uri)) return;
+  try {
+   _sync = true;
+   QueryBox.Text = string.Join("\n", uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(part => {
+    var pair = part.Split('=', 2);
+    return Uri.UnescapeDataString(pair[0].Replace('+', ' ')) + "=" + (pair.Length > 1 ? Uri.UnescapeDataString(pair[1].Replace('+', ' ')) : "");
+   }));
+  } finally { _sync = false; }
+ }
+ private void Query_Changed(object sender, TextChangedEventArgs e)
+ {
+  if (_sync || UrlBox == null || !Uri.TryCreate(UrlBox.Text, UriKind.Absolute, out var uri)) return;
+  try {
+   _sync = true; var builder = new UriBuilder(uri);
+   builder.Query = string.Join("&", NativeApiService.Pairs(QueryBox.Text, '=').Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
+   UrlBox.Text = builder.Uri.AbsoluteUri;
+  } finally { _sync = false; }
+ }
+ private void File_Click(object sender, RoutedEventArgs e) { var dialog = new OpenFileDialog(); if (dialog.ShowDialog(this) == true) FileBox.Text = dialog.FileName; }
+ private void RemoveFile_Click(object sender, RoutedEventArgs e) => FileBox.Clear();
+ private void FormatBody_Click(object sender, RoutedEventArgs e) { try { using var doc = JsonDocument.Parse(BodyBox.Text); BodyBox.Text = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { StatusText.Text = "O body não é JSON válido."; } }
+ private static string Pretty(string text) { try { using var doc = JsonDocument.Parse(text); return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { return text; } }
+ private void Raw_Click(object sender, RoutedEventArgs e) => ResponseBox.Text = _rawResponse;
+ private void FormatResponse_Click(object sender, RoutedEventArgs e) => ResponseBox.Text = Pretty(_rawResponse);
+ private void Clear_Click(object sender, RoutedEventArgs e) { _rawResponse = ""; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; StatusText.Text = "Pronto"; }
+ private void Copy_Click(object sender, RoutedEventArgs e) { try { if (ResponseBox.Text.Length > 0) Clipboard.SetText(ResponseBox.Text); } catch (Exception error) { StatusText.Text = "Falha ao copiar: " + error.Message; } }
+ private void PasteCurl_Click(object sender, RoutedEventArgs e) { try { CurlBox.Text = Clipboard.GetText(); } catch (Exception error) { StatusText.Text = "Falha ao colar: " + error.Message; } }
+ private void ImportCurl_Click(object sender, RoutedEventArgs e)
+ {
+  try { var request = CurlImporter.Parse(CurlBox.Text); if (!MethodBox.Items.Cast<ComboBoxItem>().Any(item => item.Content.ToString() == request.Method)) throw new ArgumentException("Método HTTP não suportado pela interface."); Apply(request); _selectedId = null; StatusText.Text = "cURL importado. Revise os campos antes de enviar."; }
+  catch (Exception error) { StatusText.Text = error.Message; }
+ }
+ private void SaveAuth_Click(object sender, RoutedEventArgs e) { _sessionAuth = new ApiRequest { Auth = Selected(AuthBox), Token = TokenBox.Password, Username = UsernameBox.Text, Password = PasswordInput.Password, ApiKeyName = KeyNameBox.Text, ApiKey = KeyValueBox.Password }; StatusText.Text = "Auth guardada apenas na memória desta sessão."; }
+ private void ApplyAuth_Click(object sender, RoutedEventArgs e)
+ {
+  if (_sessionAuth is not ApiRequest auth) { StatusText.Text = "Nenhuma autenticação global nesta sessão."; return; }
+  Select(AuthBox, auth.Auth); TokenBox.Password = auth.Token; UsernameBox.Text = auth.Username; PasswordInput.Password = auth.Password; KeyNameBox.Text = auth.ApiKeyName; KeyValueBox.Password = auth.ApiKey;
+ }
+ private void ClearAuth_Click(object sender, RoutedEventArgs e) { _sessionAuth = null; StatusText.Text = "Autenticação global removida da sessão."; }
+ private void RefreshSaved() { SavedList.ItemsSource = null; SavedList.ItemsSource = _saved; }
+ private void Save(bool update)
+ {
+  try {
+   if (!_storeAvailable) throw new InvalidOperationException("Armazenamento indisponível; corrija o arquivo antes de salvar.");
+   if (update && !_selectedId.HasValue) throw new ArgumentException("Abra uma chamada salva antes de atualizar.");
+   var request = Capture(); if (string.IsNullOrWhiteSpace(request.Name)) throw new ArgumentException("Informe o nome da chamada.");
+   if (!update) request.Id = Guid.NewGuid();
+   var next = _saved.Where(item => item.Id != request.Id).Append(request).ToList();
+   NativeRequestStore.Save(next); _saved = next; _selectedId = request.Id; RefreshSaved();
+   StatusText.Text = "Chamada salva. Tokens, senha e valor da API Key dos campos de auth não são gravados no arquivo.";
+  } catch (Exception error) { StatusText.Text = "Falha ao salvar: " + error.Message; }
+ }
+ private void SaveNew_Click(object sender, RoutedEventArgs e) => Save(false);
+ private void Update_Click(object sender, RoutedEventArgs e) => Save(true);
+ private void Load_Click(object sender, RoutedEventArgs e) { if (SavedList.SelectedItem is ApiRequest request) { Apply(request); _selectedId = request.Id; StatusText.Text = "Chamada carregada: " + request.Name; } }
+ private void Delete_Click(object sender, RoutedEventArgs e)
+ {
+  if (SavedList.SelectedItem is not ApiRequest request) return;
+  try { var next = _saved.Where(item => item.Id != request.Id).ToList(); NativeRequestStore.Save(next); _saved = next; if (_selectedId == request.Id) _selectedId = null; RefreshSaved(); StatusText.Text = "Chamada excluída."; }
+  catch (Exception error) { StatusText.Text = "Falha ao excluir: " + error.Message; }
+ }
+ private void PopulateTree(string body)
+ {
+  try { using var doc = JsonDocument.Parse(body); JsonTree.Items.Add(Node("Resposta", doc.RootElement.Clone())); }
+  catch (JsonException) { JsonTree.Items.Add(new TreeViewItem { Header = "A resposta não é JSON." }); }
+ }
+ private static TreeViewItem Node(string label, JsonElement value)
+ {
+  var container = value.ValueKind is JsonValueKind.Array or JsonValueKind.Object;
+  var node = new TreeViewItem { Header = container ? $"{label} {(value.ValueKind == JsonValueKind.Array ? "[]" : "{}")}" : $"{label}: {value.GetRawText()}" };
+  if (!container) return node;
+  node.Items.Add(new TreeViewItem { Header = "..." });
+  bool loaded = false;
+  node.Expanded += (_, e) => {
+   if (loaded || e.OriginalSource != node) return; loaded = true; node.Items.Clear();
+   if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject()) node.Items.Add(Node(property.Name, property.Value));
+   else { int index = 0; foreach (var item in value.EnumerateArray()) node.Items.Add(Node((index++).ToString(), item)); }
+  };
+  return node;
+ }
+}

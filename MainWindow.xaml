@@ -1,12 +1,12 @@
 ﻿<Window
-    x:Class="Painel3DDesktop.MainWindow"
+    x:Class="Maestrini_Dev.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Title="Maestrini Dev — Painel de Módulos"
-    Width="1280"
-    Height="900"
+    Width="2200"
+    Height="1366"
     MinWidth="960"
     MinHeight="720"
     WindowStyle="None"
@@ -109,7 +109,7 @@
 
         <Viewport3D
         x:Name="Viewport"
-        Margin="-87,58,135,58"
+        Margin="-274,0,322,116"
         ClipToBounds="False">
 
             <Viewport3D.Camera>
