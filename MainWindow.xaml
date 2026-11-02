@@ -4,11 +4,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Title="Maestrini Dev — Painel de Módulos"
-    Width="2200"
-    Height="1366"
-    MinWidth="960"
-    MinHeight="720"
+    Title="Maestrini Dev"
+    Width="520"
+    Height="490"
+    MinWidth="440"
+    MinHeight="410"
     WindowStyle="None"
     AllowsTransparency="True"
     Background="Transparent"
@@ -21,41 +21,38 @@
     mc:Ignorable="d">
 
     <Window.Resources>
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F9FF" />
-        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9EB5D0" />
         <SolidColorBrush x:Key="CyanBrush" Color="#51D8FF" />
         <SolidColorBrush x:Key="PurpleBrush" Color="#B071FF" />
 
         <Style x:Key="ToolbarButtonStyle" TargetType="Button">
-            <Setter Property="MinWidth" Value="42" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="Foreground" Value="#DCEEFF" />
-            <Setter Property="Background" Value="#5A111B30" />
-            <Setter Property="BorderBrush" Value="#4A51D8FF" />
+            <Setter Property="Background" Value="#C0112036" />
+            <Setter Property="BorderBrush" Value="#6551D8FF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontFamily" Value="Consolas" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Arrow" />
+            <Setter Property="FontFamily" Value="Segoe UI Symbol" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border
                             x:Name="ButtonBorder"
-                            Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="9">
+                            CornerRadius="7">
                             <ContentPresenter
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#85182742" />
-                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#B051D8FF" />
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#E0223652" />
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#BB51D8FF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.72" />
@@ -70,27 +67,27 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Foreground" Value="#F1F8FF" />
-            <Setter Property="Background" Value="#D20A1426" />
-            <Setter Property="BorderBrush" Value="#4351D8FF" />
+            <Setter Property="Background" Value="#E0101E33" />
+            <Setter Property="BorderBrush" Value="#7051D8FF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border
                             x:Name="ModuleBorder"
-                            Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="18">
-                            <ContentPresenter />
+                            CornerRadius="14">
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ModuleBorder" Property="Background" Value="#F0122138" />
-                                <Setter TargetName="ModuleBorder" Property="BorderBrush" Value="#A851D8FF" />
+                                <Setter TargetName="ModuleBorder" Property="Background" Value="#F0213550" />
+                                <Setter TargetName="ModuleBorder" Property="BorderBrush" Value="#B851D8FF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ModuleBorder" Property="Opacity" Value="0.76" />
@@ -102,33 +99,85 @@
         </Style>
     </Window.Resources>
 
-    <Grid
-    x:Name="Root"
-    Background="{x:Null}"
-    ClipToBounds="False">
+    <Grid x:Name="Root" ClipToBounds="False" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="22" />
+        </Grid.RowDefinitions>
+
+        <Border
+            Grid.Row="0"
+            Margin="8,5,8,0"
+            CornerRadius="12"
+            BorderThickness="1"
+            BorderBrush="#7051D8FF"
+            Background="#F0091528">
+            <Grid x:Name="DragBar"
+                  Background="Transparent"
+                  PreviewMouseLeftButtonDown="DragBar_PreviewMouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0"
+                            Margin="10,0,4,0"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                    <Ellipse Width="9" Height="9" Fill="{StaticResource CyanBrush}" VerticalAlignment="Center" />
+                    <TextBlock Margin="7,0,0,0"
+                               Text="MD"
+                               FontFamily="Consolas"
+                               FontWeight="Bold"
+                               FontSize="12"
+                               Foreground="#E5F6FF"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <Button x:Name="ModeMoveButton" Style="{StaticResource ToolbarButtonStyle}" Content="✥" ToolTip="Mover" Click="ModeMove_Click" />
+                    <Button x:Name="ModeRotateButton" Style="{StaticResource ToolbarButtonStyle}" Content="⟳" ToolTip="Girar 3D" Click="ModeRotate_Click" />
+                    <Button x:Name="ModeZButton" Style="{StaticResource ToolbarButtonStyle}" Content="↻" ToolTip="Volante Z" Click="ModeZ_Click" />
+                    <Button x:Name="ModeDepthButton" Style="{StaticResource ToolbarButtonStyle}" Content="↕" ToolTip="Profundidade" Click="ModeDepth_Click" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="↺" ToolTip="Resetar" Click="Reset_Click" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2"
+                            Margin="4,0,6,0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Button x:Name="PinButton" Style="{StaticResource ToolbarButtonStyle}" Content="●" ToolTip="Fixar / desafixar" Click="ToggleTopmost_Click" />
+                    <Button x:Name="BorderButton" Style="{StaticResource ToolbarButtonStyle}" Content="▣" ToolTip="Mostrar / ocultar borda" Click="ToggleBorder_Click" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="−" ToolTip="Minimizar" Click="Minimize_Click" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="×" ToolTip="Fechar" Foreground="#FF7979" Click="Close_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <Viewport3D
-        x:Name="Viewport"
-        Margin="-274,0,322,116"
-        ClipToBounds="False">
-
+            x:Name="Viewport"
+            Grid.Row="1"
+            Margin="6,0,6,0"
+            ClipToBounds="False">
             <Viewport3D.Camera>
                 <PerspectiveCamera
-                x:Name="Camera"
-                Position="0,0,5"
-                LookDirection="0,0,-5"
-                UpDirection="0,1,0"
-                FieldOfView="45" />
+                    x:Name="Camera"
+                    Position="0,0,3.6"
+                    LookDirection="0,0,-3.6"
+                    UpDirection="0,1,0"
+                    FieldOfView="45" />
             </Viewport3D.Camera>
 
             <ModelVisual3D>
                 <ModelVisual3D.Content>
                     <Model3DGroup>
                         <AmbientLight Color="#FFFFFF" />
-
-                        <DirectionalLight
-                        Color="#FFFFFF"
-                        Direction="-0.4,-0.6,-1" />
+                        <DirectionalLight Color="#FFFFFF" Direction="-0.4,-0.6,-1" />
                     </Model3DGroup>
                 </ModelVisual3D.Content>
             </ModelVisual3D>
@@ -136,502 +185,142 @@
             <Viewport2DVisual3D x:Name="PanelVisual3D">
                 <Viewport2DVisual3D.Geometry>
                     <MeshGeometry3D
-                    Positions="-1.7,-1.25,0 1.7,-1.25,0 1.7,1.25,0 -1.7,1.25,0"
-                    TextureCoordinates="0,1 1,1 1,0 0,0"
-                    TriangleIndices="0,1,2 0,2,3" />
+                        Positions="-1.55,-1.12,0 1.55,-1.12,0 1.55,1.12,0 -1.55,1.12,0"
+                        TextureCoordinates="0,1 1,1 1,0 0,0"
+                        TriangleIndices="0,1,2 0,2,3" />
                 </Viewport2DVisual3D.Geometry>
-
                 <Viewport2DVisual3D.Material>
-                    <DiffuseMaterial
-                    Brush="White"
-                    Viewport2DVisual3D.IsVisualHostMaterial="True" />
+                    <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True" />
                 </Viewport2DVisual3D.Material>
-
                 <Viewport2DVisual3D.Transform>
                     <Transform3DGroup>
                         <ScaleTransform3D x:Name="PanelScale3D" />
-
                         <RotateTransform3D>
                             <RotateTransform3D.Rotation>
-                                <AxisAngleRotation3D
-                                x:Name="RotationX3D"
-                                Axis="1,0,0"
-                                Angle="7" />
+                                <AxisAngleRotation3D x:Name="RotationX3D" Axis="1,0,0" Angle="7" />
                             </RotateTransform3D.Rotation>
                         </RotateTransform3D>
-
                         <RotateTransform3D>
                             <RotateTransform3D.Rotation>
-                                <AxisAngleRotation3D
-                                x:Name="RotationY3D"
-                                Axis="0,1,0"
-                                Angle="-8" />
+                                <AxisAngleRotation3D x:Name="RotationY3D" Axis="0,1,0" Angle="-8" />
                             </RotateTransform3D.Rotation>
                         </RotateTransform3D>
-
                         <RotateTransform3D>
                             <RotateTransform3D.Rotation>
-                                <AxisAngleRotation3D
-                                x:Name="RotationZ3D"
-                                Axis="0,0,1"
-                                Angle="0" />
+                                <AxisAngleRotation3D x:Name="RotationZ3D" Axis="0,0,1" Angle="0" />
                             </RotateTransform3D.Rotation>
                         </RotateTransform3D>
-
                         <TranslateTransform3D x:Name="PanelTranslate3D" />
                     </Transform3DGroup>
                 </Viewport2DVisual3D.Transform>
 
                 <Viewport2DVisual3D.Visual>
                     <Border
-                    x:Name="PanelHost"
-                    Width="760"
-                    Height="560"
-                    CornerRadius="40"
-                    BorderThickness="1"
-                    BorderBrush="#B851D8FF"
-                    Background="Transparent"
-                    PreviewMouseLeftButtonDown="PanelHost_PreviewMouseLeftButtonDown"
-                    MouseMove="PanelHost_MouseMove"
-                    PreviewMouseLeftButtonUp="PanelHost_PreviewMouseLeftButtonUp"
-                    LostMouseCapture="PanelHost_LostMouseCapture"
-                    MouseWheel="PanelHost_MouseWheel">
-
+                        x:Name="PanelHost"
+                        Width="420"
+                        Height="304"
+                        CornerRadius="24"
+                        BorderThickness="1"
+                        BorderBrush="#B851D8FF"
+                        Background="Transparent"
+                        PreviewMouseLeftButtonDown="PanelHost_PreviewMouseLeftButtonDown"
+                        MouseMove="PanelHost_MouseMove"
+                        PreviewMouseLeftButtonUp="PanelHost_PreviewMouseLeftButtonUp"
+                        LostMouseCapture="PanelHost_LostMouseCapture"
+                        MouseWheel="PanelHost_MouseWheel">
                         <Border.Effect>
                             <DropShadowEffect
-                            x:Name="PanelShadow"
-                            BlurRadius="34"
-                            ShadowDepth="0"
-                            Opacity="0.68"
-                            Color="#21004A" />
+                                x:Name="PanelShadow"
+                                BlurRadius="16"
+                                ShadowDepth="0"
+                                Opacity="0.45"
+                                Color="#21004A" />
                         </Border.Effect>
-
-                        <Border
-                        CornerRadius="39"
-                        SnapsToDevicePixels="True">
-
+                        <Border CornerRadius="23" Padding="17">
                             <Border.Background>
-                                <RadialGradientBrush
-                                Center="0.17,0.06"
-                                GradientOrigin="0.17,0.06"
-                                RadiusX="0.9"
-                                RadiusY="0.9">
-
-                                    <GradientStop
-                                    Color="#3D51D8FF"
-                                    Offset="0" />
-
-                                    <GradientStop
-                                    Color="#16163A6B"
-                                    Offset="0.48" />
-
-                                    <GradientStop
-                                    Color="#FC071020"
-                                    Offset="1" />
+                                <RadialGradientBrush Center="0.17,0.06" GradientOrigin="0.17,0.06" RadiusX="0.9" RadiusY="0.9">
+                                    <GradientStop Color="#3851D8FF" Offset="0" />
+                                    <GradientStop Color="#17163A6B" Offset="0.48" />
+                                    <GradientStop Color="#FC071020" Offset="1" />
                                 </RadialGradientBrush>
                             </Border.Background>
 
                             <Grid>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="54" />
-                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="10" />
+                                    <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
 
-                                <Border
-                                Grid.Row="0"
-                                CornerRadius="39,39,0,0"
-                                Background="#70050D1C">
-
-                                    <Grid
-                                    x:Name="DragBar"
-                                    Background="Transparent"
-                                    PreviewMouseLeftButtonDown="DragBar_PreviewMouseLeftButtonDown">
-
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel
-                                        Grid.Column="0"
-                                        Margin="18,0,0,0"
-                                        VerticalAlignment="Center"
-                                        Orientation="Horizontal">
-
-                                            <Ellipse
-                                            Width="12"
-                                            Height="12"
-                                            Fill="{StaticResource CyanBrush}" />
-
-                                            <TextBlock
-                                            Margin="11,0,0,0"
-                                            VerticalAlignment="Center"
-                                            FontFamily="Consolas"
-                                            FontSize="16"
-                                            FontWeight="SemiBold"
-                                            Foreground="#DCEEFF"
-                                            Text="Maestrini Dev" />
-                                        </StackPanel>
-
-                                        <StackPanel
-                                        Grid.Column="1"
-                                        Margin="20,0,20,0"
-                                        VerticalAlignment="Center"
-                                        Orientation="Horizontal">
-
-                                            <Button
-                                            x:Name="ModeMoveButton"
-                                            Margin="0,0,10,0"
-                                            Click="ModeMove_Click"
-                                            Content="Mover" />
-
-                                            <Button
-                                            x:Name="ModeRotateButton"
-                                            Margin="0,0,10,0"
-                                            Click="ModeRotate_Click"
-                                            Content="Girar 3D" />
-
-                                            <Button
-                                            x:Name="ModeZButton"
-                                            Margin="0,0,10,0"
-                                            Click="ModeZ_Click"
-                                            Content="Volante Z" />
-
-                                            <Button
-                                            x:Name="ModeDepthButton"
-                                            Margin="0,0,10,0"
-                                            Click="ModeDepth_Click"
-                                            Content="Profundidade" />
-
-                                            <Button
-                                            Background="DimGray"
-                                            Click="Reset_Click"
-                                            Content="Resetar" />
-                                        </StackPanel>
-
-                                        <StackPanel
-                                        Grid.Column="2"
-                                        Margin="0,0,18,0"
-                                        VerticalAlignment="Center"
-                                        Orientation="Horizontal">
-
-                                            <Button
-                                            x:Name="PinButton"
-                                            Margin="0,0,5,0"
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            Click="ToggleTopmost_Click"
-                                            Content="FIXADO" />
-
-                                            <Button
-                                            x:Name="BorderButton"
-                                            Margin="0,0,5,0"
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            Click="ToggleBorder_Click"
-                                            Content="SEM BORDA" />
-
-                                            <Button
-                                            Margin="0,0,5,0"
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            Click="Minimize_Click"
-                                            Content="_" />
-
-                                            <Button
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            Click="Close_Click"
-                                            Foreground="#FF6B6B"
-                                            Content="X" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <Grid
-                                Grid.Row="1"
-                                Margin="28,24,28,0">
-
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel>
-                                        <TextBlock
-                                        FontFamily="Consolas"
-                                        FontSize="12"
-                                        FontWeight="SemiBold"
-                                        Foreground="{StaticResource CyanBrush}"
-                                        Text="Painel" />
-
-                                        <TextBlock
-                                        Margin="0,7,0,0"
-                                        FontSize="32"
-                                        FontWeight="SemiBold"
-                                        Foreground="{StaticResource TextPrimaryBrush}"
-                                        Text="Ferramentas" />
-
-                                        <TextBlock
-                                        Margin="0,8,0,0"
-                                        MaxWidth="500"
-                                        FontSize="14"
-                                        Foreground="{StaticResource TextSecondaryBrush}"
-                                        TextWrapping="Wrap"
-                                        Text="Abra módulos em janelas flutuantes independentes." />
+                                <Button Grid.Row="0" Grid.Column="0"
+                                        Style="{StaticResource ModuleButtonStyle}"
+                                        Tag="http-client" ToolTip="Requisições HTTP"
+                                        Click="Module_Click">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="⌁" Foreground="{StaticResource CyanBrush}" FontSize="27" HorizontalAlignment="Center" />
+                                        <TextBlock Text="HTTP Client" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,5,0,0" />
                                     </StackPanel>
+                                </Button>
 
-                                    <Border
-                                    Grid.Column="1"
-                                    Padding="14,9"
-                                    VerticalAlignment="Top"
-                                    CornerRadius="20"
-                                    BorderThickness="1"
-                                    BorderBrush="#5051D8FF"
-                                    Background="#A0040B17">
-
-                                        <StackPanel Orientation="Horizontal">
-                                            <Ellipse
-                                            Width="9"
-                                            Height="9"
-                                            VerticalAlignment="Center"
-                                            Fill="{StaticResource CyanBrush}" />
-
-                                            <TextBlock
-                                            Margin="9,0,0,0"
-                                            VerticalAlignment="Center"
-                                            FontSize="12"
-                                            Foreground="#D6EAFF"
-                                            Text="Sistema ativo" />
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-
-                                <Grid
-                                Grid.Row="2"
-                                Margin="28,24,28,22">
-
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="*" />
-                                        <RowDefinition Height="14" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="14" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Button
-                                    Grid.Row="0"
-                                    Grid.Column="0"
-                                    Style="{StaticResource ModuleButtonStyle}"
-                                    Tag="http-client"
-                                    Click="Module_Click">
-
-                                        <StackPanel
-                                        Margin="18"
-                                        HorizontalAlignment="Left"
-                                        VerticalAlignment="Center">
-
-                                            <TextBlock
-                                            FontSize="25"
-                                            Foreground="{StaticResource CyanBrush}"
-                                            Text="⌁" />
-
-                                            <TextBlock
-                                            Margin="0,10,0,0"
-                                            FontSize="17"
-                                            FontWeight="SemiBold"
-                                            Text="HTTP Client" />
-
-                                            <TextBlock
-                                            Margin="0,8,0,0"
-                                            FontSize="12"
-                                            Foreground="#8FA8C4"
-                                            TextWrapping="Wrap"
-                                            Text="Requisições, autenticação e respostas" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button
-                                    Grid.Row="0"
-                                    Grid.Column="2"
-                                    Style="{StaticResource ModuleButtonStyle}"
-                                    Tag="workflows"
-                                    Click="Module_Click">
-
-                                        <StackPanel
-                                        Margin="18"
-                                        HorizontalAlignment="Left"
-                                        VerticalAlignment="Center">
-
-                                            <TextBlock
-                                            FontSize="25"
-                                            Foreground="{StaticResource PurpleBrush}"
-                                            Text="▷" />
-
-                                            <TextBlock
-                                            Margin="0,10,0,0"
-                                            FontSize="17"
-                                            FontWeight="SemiBold"
-                                            Text="Workflows" />
-
-                                            <TextBlock
-                                            Margin="0,8,0,0"
-                                            FontSize="12"
-                                            Foreground="#8FA8C4"
-                                            TextWrapping="Wrap"
-                                            Text="Execute sequências de requisições" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button
-                                    Grid.Row="2"
-                                    Grid.Column="0"
-                                    Style="{StaticResource ModuleButtonStyle}"
-                                    Tag="collections"
-                                    Click="Module_Click">
-
-                                        <StackPanel
-                                        Margin="18"
-                                        HorizontalAlignment="Left"
-                                        VerticalAlignment="Center">
-
-                                            <TextBlock
-                                            FontSize="25"
-                                            Foreground="{StaticResource CyanBrush}"
-                                            Text="≡" />
-
-                                            <TextBlock
-                                            Margin="0,10,0,0"
-                                            FontSize="17"
-                                            FontWeight="SemiBold"
-                                            Text="Coleções" />
-
-                                            <TextBlock
-                                            Margin="0,8,0,0"
-                                            FontSize="12"
-                                            Foreground="#8FA8C4"
-                                            TextWrapping="Wrap"
-                                            Text="Organize suas chamadas de API" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button
-                                    Grid.Row="2"
-                                    Grid.Column="2"
-                                    Style="{StaticResource ModuleButtonStyle}"
-                                    Tag="console"
-                                    Click="Module_Click">
-
-                                        <StackPanel
-                                        Margin="18"
-                                        HorizontalAlignment="Left"
-                                        VerticalAlignment="Center">
-
-                                            <TextBlock
-                                            FontSize="25"
-                                            Foreground="{StaticResource PurpleBrush}"
-                                            Text="◫" />
-
-                                            <TextBlock
-                                            Margin="0,10,0,0"
-                                            FontSize="17"
-                                            FontWeight="SemiBold"
-                                            Text="Console" />
-
-                                            <TextBlock
-                                            Margin="0,8,0,0"
-                                            FontSize="12"
-                                            Foreground="#8FA8C4"
-                                            TextWrapping="Wrap"
-                                            Text="Acompanhe execuções e registros" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-
-                                <Grid
-                                Grid.Row="3"
-                                Margin="28,0,28,22">
-
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel>
-                                        <TextBlock
-                                        FontFamily="Consolas"
-                                        FontSize="10"
-                                        Foreground="#67829F"
-                                        Text="POSIÇÃO DO PAINEL 3D" />
-
-                                        <TextBlock
-                                        x:Name="TransformText"
-                                        Margin="0,4,0,0"
-                                        FontFamily="Consolas"
-                                        FontSize="11"
-                                        Foreground="#BED7F0"
-                                        Text="X 0° · Y 0° · Z 0° · PROF 0" />
-
-                                        <TextBlock
-                                        x:Name="StatusText"
-                                        Margin="0,5,0,0"
-                                        FontSize="11"
-                                        Foreground="#718DAA"
-                                        Text="Pronto" />
+                                <Button Grid.Row="0" Grid.Column="2"
+                                        Style="{StaticResource ModuleButtonStyle}"
+                                        Tag="workflows" ToolTip="Fluxos de trabalho"
+                                        Click="Module_Click">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="▷" Foreground="{StaticResource PurpleBrush}" FontSize="27" HorizontalAlignment="Center" />
+                                        <TextBlock Text="Workflows" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,5,0,0" />
                                     </StackPanel>
+                                </Button>
 
-                                    <Border
-                                    x:Name="ResizeGrip"
-                                    Grid.Column="1"
-                                    Width="34"
-                                    Height="34"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Bottom"
-                                    Background="Transparent"
-                                    PreviewMouseLeftButtonDown="ResizeGrip_PreviewMouseLeftButtonDown"
-                                    MouseMove="ResizeGrip_MouseMove"
-                                    PreviewMouseLeftButtonUp="ResizeGrip_PreviewMouseLeftButtonUp"
-                                    LostMouseCapture="ResizeGrip_LostMouseCapture">
+                                <Button Grid.Row="2" Grid.Column="0"
+                                        Style="{StaticResource ModuleButtonStyle}"
+                                        Tag="collections" ToolTip="Coleções"
+                                        Click="Module_Click">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="≡" Foreground="{StaticResource CyanBrush}" FontSize="27" HorizontalAlignment="Center" />
+                                        <TextBlock Text="Coleções" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </Button>
 
-                                        <Grid>
-                                            <Rectangle
-                                            Width="17"
-                                            Height="2"
-                                            Margin="0,0,1,5"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Bottom"
-                                            Fill="#C051D8FF"
-                                            RenderTransformOrigin="0.5,0.5">
-
-                                                <Rectangle.RenderTransform>
-                                                    <RotateTransform Angle="-90" />
-                                                </Rectangle.RenderTransform>
-                                            </Rectangle>
-
-                                            <Rectangle
-                                            Width="11"
-                                            Height="2"
-                                            Margin="0,0,1,10"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Bottom"
-                                            Fill="#8051D8FF"
-                                            RenderTransformOrigin="0.5,0.5">
-
-                                                <Rectangle.RenderTransform>
-                                                    <RotateTransform Angle="45" />
-                                                </Rectangle.RenderTransform>
-                                            </Rectangle>
-                                        </Grid>
-                                    </Border>
-                                </Grid>
+                                <Button Grid.Row="2" Grid.Column="2"
+                                        Style="{StaticResource ModuleButtonStyle}"
+                                        Tag="console" ToolTip="Console"
+                                        Click="Module_Click">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="◫" Foreground="{StaticResource PurpleBrush}" FontSize="27" HorizontalAlignment="Center" />
+                                        <TextBlock Text="Console" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </Button>
                             </Grid>
                         </Border>
                     </Border>
                 </Viewport2DVisual3D.Visual>
             </Viewport2DVisual3D>
         </Viewport3D>
+
+        <Grid Grid.Row="2" Margin="12,0,12,0" Background="Transparent">
+            <TextBlock x:Name="TransformText" Text="X 0° · Y 0° · Z 0° · PROF 0" Visibility="Collapsed" />
+            <TextBlock x:Name="StatusText" Text="Pronto" Visibility="Collapsed" />
+            <Border x:Name="ResizeGrip"
+                    Width="24" Height="22"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Background="Transparent"
+                    PreviewMouseLeftButtonDown="ResizeGrip_PreviewMouseLeftButtonDown"
+                    MouseMove="ResizeGrip_MouseMove"
+                    PreviewMouseLeftButtonUp="ResizeGrip_PreviewMouseLeftButtonUp"
+                    LostMouseCapture="ResizeGrip_LostMouseCapture">
+                <Path Data="M 6,17 L 17,6 M 11,18 L 18,11"
+                      Stroke="#8051D8FF"
+                      StrokeThickness="2"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+            </Border>
+        </Grid>
     </Grid>
 </Window>
