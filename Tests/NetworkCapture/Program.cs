@@ -1,0 +1,143 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Security.Cryptography.X509Certificates;
+using MaestriniDev.Services;
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+    Console.WriteLine("PASS: " + message);
+}
+static int FreePort()
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    return ((IPEndPoint)listener.LocalEndpoint).Port;
+}
+
+using var origin = new TcpListener(IPAddress.Loopback, 0);
+origin.Start();
+var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+var udpPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+using var tcp6 = new TcpListener(IPAddress.IPv6Loopback, 0);
+tcp6.Start();
+using var udp6 = new UdpClient(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+var network = new SystemNetworkMonitor();
+var connections = network.Refresh();
+Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "TCPv4" && x.Local.EndsWith(":" + originPort)), "TCP IPv4 endpoint and PID");
+Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort)), "UDP IPv4 endpoint and PID");
+Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "TCPv6" && x.Local == tcp6.LocalEndpoint.ToString()), "TCP IPv6 endpoint and PID");
+Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "UDPv6" && x.Local == udp6.Client.LocalEndPoint!.ToString()), "UDP IPv6 endpoint and PID");
+udp.Dispose();
+Check(network.Refresh().Any(x => x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort) && !x.Active), "Closed endpoint retained as unobserved");
+network.Clear();
+Check(!network.Refresh().Any(x => x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort)), "History clear removes closed endpoint");
+
+using var capture = new HttpCaptureService();
+var proxyPort = FreePort();
+capture.Start(proxyPort, decryptHttps: false, systemProxy: false);
+using var handler = new HttpClientHandler { Proxy = new WebProxy("127.0.0.1", proxyPort), UseProxy = true };
+using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+
+async Task<string> RoundTrip(string responseBody, bool chunked = false)
+{
+    var serve = Task.Run(async () =>
+    {
+        using var connection = await origin.AcceptTcpClientAsync();
+        using var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, Encoding.ASCII, false, leaveOpen: true);
+        string? line;
+        while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync())) { }
+        var payload = chunked ? $"{Encoding.UTF8.GetByteCount(responseBody):X}\r\n{responseBody}\r\n0\r\n\r\n" : responseBody;
+        var framing = chunked ? "Transfer-Encoding: chunked" : $"Content-Length: {Encoding.UTF8.GetByteCount(responseBody)}";
+        await stream.WriteAsync(Encoding.UTF8.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: secret=value\r\n{framing}\r\nConnection: close\r\n\r\n{payload}"));
+    });
+    using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{originPort}/test?token=private&visible=yes");
+    request.Headers.Add("Authorization", "Bearer private");
+    var response = await client.SendAsync(request);
+    var body = await response.Content.ReadAsStringAsync();
+    await serve;
+    await Task.Delay(100);
+    return body;
+}
+Check(await RoundTrip("{\"ok\":true}") == "{\"ok\":true}", "HTTP response forwarded intact");
+var entry = ApiTrafficMonitor.Snapshot().Entries.First(x => x.Method == "GET");
+Check(entry.Status == 200 && entry.State == "Concluída" && entry.ResponseBody == "{\"ok\":true}", "HTTP status and body recorded");
+Check(!entry.RequestHeaders.Contains("private") && !entry.Url.Contains("private") && !entry.ResponseHeaders.Contains("secret=value"), "Authorization, URL token and cookie masked");
+var large = new string('a', 100_000);
+Check(await RoundTrip(large) == large, "Large body forwarded without truncation");
+Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Contains("não armazenado"), "Large preview bounded");
+Check(await RoundTrip("{\"stream\":true}", chunked: true) == "{\"stream\":true}", "Chunked response forwarded intact");
+
+// A real TLS handshake through CONNECT must remain end-to-end when inspection is off.
+using var originKey = System.Security.Cryptography.RSA.Create(2048);
+var certificateRequest = new CertificateRequest("CN=localhost", originKey, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+using var generatedOriginCertificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+using var originCertificate = X509CertificateLoader.LoadPkcs12(generatedOriginCertificate.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.DefaultKeySet);
+var tunnelOrigin = Task.Run(async () =>
+{
+    using var socket = await origin.AcceptTcpClientAsync();
+    using var ssl = new System.Net.Security.SslStream(socket.GetStream());
+    try { await ssl.AuthenticateAsServerAsync(originCertificate); } catch (Exception ex) { Console.WriteLine("ORIGIN TLS: " + ex); throw; }
+    using var reader = new StreamReader(ssl, Encoding.ASCII, false, leaveOpen: true);
+    while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
+    await ssl.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npong"));
+});
+using (var tunnelHandler = new HttpClientHandler { Proxy = new WebProxy("127.0.0.1", proxyPort), UseProxy = true })
+{
+    tunnelHandler.ServerCertificateCustomValidationCallback = (_, certificate, _, _) => certificate?.Thumbprint == originCertificate.Thumbprint;
+    using var tunnelClient = new HttpClient(tunnelHandler) { Timeout = TimeSpan.FromSeconds(15) };
+    try { Check(await tunnelClient.GetStringAsync($"https://127.0.0.1:{originPort}/") == "pong", "TLS CONNECT forwarded intact with original server certificate"); } catch { foreach(var row in ApiTrafficMonitor.Snapshot().Entries) Console.WriteLine($"{row.Method} {row.State} {row.Error}"); throw; }
+}
+await tunnelOrigin;
+Check(ApiTrafficMonitor.Snapshot().Entries.Any(x => x.Method == "CONNECT" && x.State == "Túnel solicitado"), "CONNECT metadata recorded");
+try { await client.GetAsync($"http://127.0.0.1:{FreePort()}/unavailable"); } catch (HttpRequestException) { }
+await Task.Delay(100);
+Check(ApiTrafficMonitor.Snapshot().Entries.First(x => x.Url.Contains("unavailable")).State != "Pendente", "Origin failure does not remain pending");
+
+using (var conflicting = new HttpCaptureService())
+{
+    bool failed = false;
+    try { conflicting.Start(proxyPort, false, false); } catch { failed = true; }
+    Check(failed && capture.Running, "Port conflict leaves original capture running");
+}
+capture.Dispose();
+Check(!capture.Running, "Proxy stopped");
+using var reuse = new TcpListener(IPAddress.Loopback, proxyPort);
+reuse.Start();
+Check(true, "Proxy port released after stop");
+if (args.Contains("--https"))
+{
+    X509Certificate2? root = null;
+    using var tlsCapture = new HttpCaptureService(certificate =>
+    {
+        root = X509CertificateLoader.LoadCertificate(certificate.Export(X509ContentType.Cert));
+        return new NoopDisposable(); // Trust is local to this test client, never to Windows.
+    });
+    var tlsPort = FreePort();
+    tlsCapture.Start(tlsPort, true, false);
+    using var tlsHandler = new HttpClientHandler { Proxy = new WebProxy("127.0.0.1", tlsPort), UseProxy = true };
+    tlsHandler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
+    {
+        if ((errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) != 0 || certificate == null) return false;
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(root!);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        return chain.Build(certificate);
+    };
+    using var tlsClient = new HttpClient(tlsHandler) { Timeout = TimeSpan.FromSeconds(30) };
+    var tlsResponse = await tlsClient.GetAsync("https://example.com/");
+    Check(tlsResponse.IsSuccessStatusCode, "HTTPS decrypted using test-client-only CA trust");
+    await Task.Delay(100);
+    Check(ApiTrafficMonitor.Snapshot().Entries.Any(x => x.Method == "GET" && x.Url == "https://example.com/" && x.Status == 200), "HTTPS request recorded separately from CONNECT");
+    tlsCapture.Dispose();
+    root?.Dispose();
+}
+Console.WriteLine("Network capture smoke tests passed. No system proxy or trusted certificates changed.");
+
+sealed class NoopDisposable : IDisposable { public void Dispose() { } }
+
+

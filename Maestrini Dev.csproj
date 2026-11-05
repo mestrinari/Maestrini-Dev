@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -6,9 +6,34 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+	  <ApplicationIcon>assets\maestrini.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Legacy integration retained as source only for the experimental branch. -->
   <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
     <Compile Remove="ReactWindow.cs;NativeHttpBridge.cs;Contracts\DesktopContracts.cs" />
+    <!-- Preserve the alternate cube prototype without generating a second MainWindow. -->
+    <Page Remove="Windows\MainWindow.Cubo3D.xaml" />
+    <Compile Remove="Windows\MainWindow.Cubo3D.xaml.cs" />
+    <None Include="Windows\MainWindow.Cubo3D.xaml;Windows\MainWindow.Cubo3D.xaml.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Windows\MainWindow.Cubo3D.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Tools\Formatter\format.mjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RestoreNoteFormatter" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and !Exists('Tools\Formatter\node_modules\prettier\index.mjs')">
+    <Exec WorkingDirectory="Tools\Formatter" Command="npm ci --ignore-scripts" />
+  </Target>
+  <Target Name="IncludeNoteFormatter" BeforeTargets="AssignTargetPaths" DependsOnTargets="RestoreNoteFormatter">
+    <ItemGroup><Content Include="Tools\Formatter\node_modules\prettier\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
 </Project>

@@ -9,6 +9,14 @@ namespace Maestrini_Dev
     /// </summary>
     public partial class App : Application
     {
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            try { MaestriniDev.Services.SystemProxyLease.RecoverOrphaned(); }
+            catch (Exception ex) { MessageBox.Show("Não foi possível recuperar o proxy da sessão anterior: " + ex.Message, "Maestrini Dev — Rede"); }
+            try { MaestriniDev.Services.TemporaryRootTrust.RecoverOrphaned(); }
+            catch (Exception ex) { MessageBox.Show("Não foi possível remover o certificado temporário da sessão anterior: " + ex.Message, "Maestrini Dev — Rede"); }
+            base.OnStartup(e);
+        }
     }
 
 }
