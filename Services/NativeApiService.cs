@@ -8,6 +8,7 @@ using MaestriniDev.Models;
 namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
+ private readonly string _source = "API " + Guid.NewGuid().ToString("N")[..8];
  private readonly HttpClient _follow = Create(true);
  private readonly HttpClient _manual = Create(false);
  private static HttpClient Create(bool follow) => new(new HttpClientHandler { AllowAutoRedirect = follow, UseCookies = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -21,6 +22,28 @@ public sealed class NativeApiService : IDisposable
   }
  }
  public async Task<ApiResponse> SendAsync(ApiRequest input, CancellationToken token)
+ {
+  var trace = ApiTrafficMonitor.Begin(input, _source);
+  var elapsed = Stopwatch.StartNew();
+  try
+  {
+   var response = await ExecuteAsync(input, token, trace);
+   ApiTrafficMonitor.Complete(trace, response, elapsed.ElapsedMilliseconds);
+   return response;
+  }
+  catch (OperationCanceledException)
+  {
+   var state = token.IsCancellationRequested ? "Cancelada" : "Timeout";
+   ApiTrafficMonitor.Fail(trace, state, elapsed.ElapsedMilliseconds, state == "Timeout" ? "Tempo limite excedido." : "Cancelada pelo usuário ou fechamento da janela.");
+   throw;
+  }
+  catch (Exception error)
+  {
+   ApiTrafficMonitor.Fail(trace, "Falha", elapsed.ElapsedMilliseconds, error is ArgumentException or System.Text.Json.JsonException ? "Requisição inválida. Confira URL, headers e payload." : "Falha de transporte ou leitura: " + error.GetType().Name);
+   throw;
+  }
+ }
+ private async Task<ApiResponse> ExecuteAsync(ApiRequest input, CancellationToken token, Guid trace)
  {
   if (!Uri.TryCreate(input.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new ArgumentException("Informe uma URL absoluta HTTP ou HTTPS.");
   using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -72,6 +95,7 @@ public sealed class NativeApiService : IDisposable
    request.Headers.Remove(input.ApiKeyName);
    request.Headers.Add(input.ApiKeyName, input.ApiKey);
   }
+  ApiTrafficMonitor.Prepared(trace, request, input.ApiKeyName);
   if (input.LatencyMs > 0) await Task.Delay(input.LatencyMs, cancellation);
   using var response = await (input.FollowRedirects ? _follow : _manual).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
   var bytes = await response.Content.ReadAsByteArrayAsync(cancellation);
