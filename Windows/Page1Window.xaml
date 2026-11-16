@@ -1,7 +1,7 @@
 <Window x:Class="MaestriniDev.Windows.Page1Window"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:pip="clr-namespace:MaestriniDev.Services" pip:WindowPip.Enabled="True"
- Title="Editor de imagem — Maestrini Dev" Width="1400" Height="900" MinWidth="800" MinHeight="560"
+ Title="Editor de imagem — Maestrini Dev" Width="3400" Height="2400" MinWidth="2800" MinHeight="1560"
  Background="#0B1220" Foreground="#E8F0FA" PreviewKeyDown="Window_KeyDown" Closing="Window_Closing">
  <Window.Resources><ResourceDictionary>
   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/Resources/NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
@@ -18,7 +18,7 @@
     <Button Content="Novo" Tag="new" Click="Action_Click"/><Button Content="Abrir projeto" Tag="open" Click="Action_Click"/>
     <Button Content="Adicionar imagem" Tag="import" Click="Action_Click"/><Button Content="Colar" Tag="paste" Click="Action_Click" ToolTip="Ctrl+V"/>
     <Button Content="Capturar tela / região" Tag="capture" Click="Action_Click"/><Button Content="Salvar projeto" Tag="save" Click="Action_Click"/>
-    <Button Content="Salvar como…" Tag="saveAs" Click="Action_Click"/><Button Content="Exportar PNG" Tag="export" Click="Action_Click"/><Button Content="Recuperar rascunho" Tag="recover" Click="Action_Click"/>
+    <Button Content="Salvar como…" Tag="saveAs" Click="Action_Click"/><Button Content="Exportar PNG" Tag="export" Click="Action_Click"/><Button Content="Recuperar rascunho" Tag="recover" Click="Action_Click"/><Button Content="Confirmar" Tag="confirm" Click="Action_Click"/>
    </WrapPanel>
   </StackPanel></Border>
   <TextBlock x:Name="ErrorText" Grid.Row="1" Visibility="Collapsed" Foreground="#FCA5A5" Background="#451A25" Padding="14,8" TextWrapping="Wrap"/>
@@ -59,7 +59,7 @@
      <TextBlock Text="Espessura (1–20 px)"/><Slider x:Name="StrokeSlider" Minimum="1" Maximum="20" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
      <TextBlock Text="Preenchimento (#RRGGBB ou transparent)"/><TextBox x:Name="FillInput" Text="transparent"/>
      <TextBlock Text="Opacidade do preenchimento"/><Slider x:Name="OpacitySlider" Minimum="0" Maximum="1" Value="0.15"/>
-     <TextBlock Text="Texto"/><TextBox x:Name="TextInput" Text="Altere o texto aqui" AcceptsReturn="True" TextWrapping="Wrap" Height="75"/>
+     <TextBlock Text="Texto"/><TextBox x:Name="TextEditorInput" Text="Altere o texto aqui" AcceptsReturn="True" TextWrapping="Wrap" Height="75"/>
      <TextBlock Text="Tamanho do texto (10–200 px)"/><Slider x:Name="FontSlider" Minimum="10" Maximum="200" Value="36"/><CheckBox x:Name="BoldInput" Content="Negrito" IsChecked="True"/>
      <TextBlock Text="Rotação (graus)"/><TextBox x:Name="RotationInput" Text="0"/>
      <WrapPanel><Button Content="0°" Tag="rotate:0" Click="Action_Click"/><Button Content="45°" Tag="rotate:45" Click="Action_Click"/><Button Content="90°" Tag="rotate:90" Click="Action_Click"/><Button Content="180°" Tag="rotate:180" Click="Action_Click"/><Button Content="270°" Tag="rotate:270" Click="Action_Click"/><Button Content="315°" Tag="rotate:315" Click="Action_Click"/></WrapPanel>
