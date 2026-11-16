@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-	  <ApplicationIcon>assets\maestrini.ico</ApplicationIcon>
+    <ApplicationIcon>assets\icon2.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Legacy integration retained as source only for the experimental branch. -->
   <ItemGroup>
