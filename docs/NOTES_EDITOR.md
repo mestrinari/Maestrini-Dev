@@ -10,6 +10,16 @@ Interface WPF com AvalonEdit. Escolha TXT, JSON, TSX, CSS ou CS e a indentação
 - Arquivos abertos selecionam a linguagem pela extensão. Novos arquivos usam a extensão do tipo escolhido.
 - Uma falha de sintaxe preserva o texto. Alterações durante a formatação impedem que um resultado antigo substitua o documento atual.
 
-Build desta entrega: bin/NotesPreview, pois o executável principal estava aberto. Nenhum teste funcional ou automatizado foi executado.
+## Rascunhos locais
+
+- **Salvar rascunho local** ou **Ctrl+Shift+S** salva a nota na lista lateral. Salvar novamente atualiza o rascunho ativo; **Nova** inicia outra nota.
+- A primeira linha não vazia fornece o título. A nota preserva texto, linguagem e indentação.
+- Clique em uma nota para reabrir. Alterações pendentes passam pela confirmação de salvamento antes da troca.
+- **Ctrl+S** atualiza o rascunho local quando um está aberto. **Arquivo → Salvar como arquivo…** permite exportar para um arquivo normal.
+- **Excluir** remove somente o rascunho selecionado, após confirmação, mantendo o texto aberto no editor.
+- Salvamento manual em `%LOCALAPPDATA%\MaestriniDev\note-drafts`, com um JSON por nota e substituição por arquivo temporário. Os rascunhos sobrevivem ao fechamento do aplicativo e ficam disponíveis até serem excluídos; não há expiração automática nem sincronização.
+- Arquivos ilegíveis são preservados, e a lateral informa a quantidade que não pôde carregar.
+
+Validação desta alteração: compilação sem avisos/erros; verificação funcional em diretório temporário de criação, atualização sem duplicação, reabertura com linguagem/indentação, persistência, isolamento de JSON inválido e exclusão individual. Layout renderizado para conferência visual.
 
 Referências: https://prettier.io/docs/api e https://avalonedit.net/documentation/html/440df648-413e-4f42-a28b-6b2b0e9b1084.htm

@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     private bool _dragging;
     private bool _pressStartedOnButton;
     private bool _borderVisible = true;
+    private static readonly (double X, double Y)[] Faces =
+        [(0, 0), (0, 90), (0, 180), (0, 270), (90, 0), (-90, 0)];
 
     public MainWindow()
     {
@@ -37,6 +39,8 @@ public partial class MainWindow : Window
             "workflows" => "WorkflowsWindow",
             "collections" => "ConsoleWindow",
             "console" => "ConsoleWindow",
+            "page-1" => "Page1Window",
+            "page-2" => "Page2Window",
             _ => null
         };
 
@@ -99,7 +103,7 @@ public partial class MainWindow : Window
 
     private void Reset_Click(object sender, RoutedEventArgs e)
     {
-        RotationY3D.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, null);
+        StopRotationAnimation();
         RotationX3D.Angle = 0;
         RotationY3D.Angle = 0;
         RotationZ3D.Angle = 0;
@@ -205,7 +209,7 @@ public partial class MainWindow : Window
         if (_mode == "rotate")
         {
             RotationY3D.Angle += delta.X * 0.75;
-            RotationX3D.Angle = Math.Clamp(RotationX3D.Angle - delta.Y * 0.25, -25, 25);
+            RotationX3D.Angle = Math.Clamp(RotationX3D.Angle - delta.Y * 0.75, -90, 90);
         }
         else if (_mode == "z")
         {
@@ -261,30 +265,49 @@ public partial class MainWindow : Window
 
     private void StopRotationAnimation()
     {
-        var angle = RotationY3D.Angle;
-        RotationY3D.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, null);
-        RotationY3D.Angle = angle;
+        foreach (var rotation in new[] { RotationX3D, RotationY3D })
+        {
+            var angle = rotation.Angle;
+            rotation.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, null);
+            rotation.Angle = angle;
+        }
     }
 
     private void AdvanceFace(int direction)
     {
         StopRotationAnimation();
-        var current = Math.Round(RotationY3D.Angle / 90.0, MidpointRounding.AwayFromZero);
-        AnimateToFace((current + direction) * 90.0);
+        var current = NearestFace();
+        AnimateToFace(Faces[(current + direction + Faces.Length) % Faces.Length]);
     }
 
     private void SnapToNearestFace()
     {
-        var angle = Math.Round(RotationY3D.Angle / 90.0) * 90.0;
-        AnimateToFace(angle);
+        AnimateToFace(Faces[NearestFace()]);
     }
 
-    private void AnimateToFace(double target)
+    private int NearestFace()
+    {
+        // Compare the transformed face normals to the camera, including the two caps.
+        var x = RotationX3D.Angle * Math.PI / 180;
+        var y = RotationY3D.Angle * Math.PI / 180;
+        double[] facing = [Math.Cos(x) * Math.Cos(y), Math.Sin(y),
+            -Math.Cos(x) * Math.Cos(y), -Math.Sin(y), Math.Sin(x) * Math.Cos(y), -Math.Sin(x) * Math.Cos(y)];
+        return Array.IndexOf(facing, facing.Max());
+    }
+
+    private void AnimateToFace((double X, double Y) target)
     {
         StopRotationAnimation();
+        AnimateRotation(RotationX3D, target.X);
+        var shortestY = RotationY3D.Angle + ((target.Y - RotationY3D.Angle + 540) % 360 + 360) % 360 - 180;
+        AnimateRotation(RotationY3D, shortestY);
+    }
+
+    private void AnimateRotation(System.Windows.Media.Media3D.AxisAngleRotation3D rotation, double target)
+    {
         var animation = new DoubleAnimation
         {
-            From = RotationY3D.Angle,
+            From = rotation.Angle,
             To = target,
             Duration = TimeSpan.FromMilliseconds(220),
             AccelerationRatio = 0.15,
@@ -292,14 +315,9 @@ public partial class MainWindow : Window
             FillBehavior = FillBehavior.Stop
         };
 
-        animation.Completed += (_, _) =>
-        {
-            RotationY3D.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, null);
-            RotationY3D.Angle = target;
-            UpdateStatus();
-        };
-
-        RotationY3D.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, animation);
+        animation.Completed += (_, _) => UpdateStatus();
+        rotation.Angle = target;
+        rotation.BeginAnimation(System.Windows.Media.Media3D.AxisAngleRotation3D.AngleProperty, animation);
     }
 
     private void UpdateStatus()

@@ -25,6 +25,9 @@ public partial class ConsoleWindow : Window
     private bool _modified;
     private bool _loading;
     private Encoding _encoding = new UTF8Encoding(false);
+    private readonly NoteDraftStore _draftStore = new();
+    private Guid? _draftId;
+    private bool _selectingDraft;
 
     public ConsoleWindow()
     {
@@ -40,19 +43,90 @@ public partial class ConsoleWindow : Window
         Closed += (_, _) => { _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenDocument()));
-        CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveDocument()));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveCurrentDocument()));
         InputBindings.Add(new KeyBinding(ApplicationCommands.New, Key.N, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Open, Key.O, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Save, Key.S, ModifierKeys.Control));
+        var draftCommand = new RoutedCommand();
+        CommandBindings.Add(new CommandBinding(draftCommand, (_, _) => SaveDraft()));
+        InputBindings.Add(new KeyBinding(draftCommand, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
         Closing += OnClosing;
         Loaded += (_, _) => EditorTextBox.Focus();
         UpdateStatus();
+        RefreshDrafts();
     }
 
     private void New_Click(object sender, RoutedEventArgs e) => NewDocument();
     private void Open_Click(object sender, RoutedEventArgs e) => OpenDocument();
-    private void Save_Click(object sender, RoutedEventArgs e) => SaveDocument();
+    private void Save_Click(object sender, RoutedEventArgs e) => SaveCurrentDocument();
+    private void SaveAs_Click(object sender, RoutedEventArgs e) => SaveDocument(saveAs: true);
+    private bool SaveCurrentDocument() => _draftId != null ? SaveDraft() : SaveDocument();
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void SaveDraft_Click(object sender, RoutedEventArgs e) => SaveDraft();
+
+    private bool SaveDraft()
+    {
+        try
+        {
+            var draft = _draftStore.Save(_draftId, EditorTextBox.Text, SelectedLanguage, IndentSize);
+            _draftId = draft.Id;
+            _filePath = null;
+            _modified = false;
+            RefreshDrafts();
+            UpdateStatus();
+            return true;
+        }
+        catch (Exception error) { ShowError("salvar o rascunho local", error); return false; }
+    }
+
+    private void RefreshDrafts()
+    {
+        _selectingDraft = true;
+        try
+        {
+            var (drafts, unreadable) = _draftStore.Load();
+            DraftsList.ItemsSource = drafts;
+            DraftsList.SelectedItem = drafts.FirstOrDefault(x => x.Id == _draftId);
+            DeleteDraftButton.IsEnabled = DraftsList.SelectedItem != null;
+            DraftStatus.Text = unreadable > 0 ? $"{drafts.Length} notas · {unreadable} arquivos não puderam ser lidos (preservados)."
+                : drafts.Length == 0 ? "Nenhum rascunho. Use Salvar rascunho local." : $"{drafts.Length} rascunho(s) · salvamento manual";
+            DraftStatus.ToolTip = _draftStore.DirectoryPath;
+        }
+        catch (Exception error) { DraftStatus.Text = "Não foi possível carregar os rascunhos: " + error.Message; }
+        finally { _selectingDraft = false; }
+    }
+
+    private void Draft_Selected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_selectingDraft || DraftsList.SelectedItem is not NoteDraft draft || draft.Id == _draftId) return;
+        if (!ConfirmDiscard()) { RefreshDrafts(); return; }
+        SetDocument(draft.Text, null, new UTF8Encoding(false));
+        _loading = true;
+        try
+        {
+            _draftId = draft.Id;
+            LanguageBox.SelectedIndex = draft.Language switch { "JSON" => 1, "TSX" => 2, "CSS" => 3, "CS" => 4, _ => 0 };
+            IndentBox.SelectedIndex = draft.IndentSize == 4 ? 1 : 0;
+        }
+        finally { _loading = false; }
+        RefreshDrafts();
+        UpdateStatus();
+    }
+
+    private void DeleteDraft_Click(object sender, RoutedEventArgs e)
+    {
+        if (DraftsList.SelectedItem is not NoteDraft draft) return;
+        if (MessageBox.Show(this, $"Excluir o rascunho local “{draft.Title}”? O texto aberto continuará no editor.",
+            "Rascunhos locais", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            _draftStore.Delete(draft.Id);
+            if (_draftId == draft.Id) { _draftId = null; _modified = true; }
+            RefreshDrafts();
+            UpdateStatus();
+        }
+        catch (Exception error) { ShowError("excluir o rascunho", error); }
+    }
 
     private void NewDocument()
     {
@@ -74,9 +148,9 @@ public partial class ConsoleWindow : Window
         catch (Exception error) { ShowError("abrir", error); }
     }
 
-    private bool SaveDocument()
+    private bool SaveDocument(bool saveAs = false)
     {
-        var path = _filePath;
+        var path = saveAs ? null : _filePath;
         if (path == null)
         {
             var dialog = new SaveFileDialog { Filter = $"Arquivo {SelectedLanguage}|*.{SelectedLanguage.ToLowerInvariant()}|Todos os arquivos (*.*)|*.*", DefaultExt = "." + SelectedLanguage.ToLowerInvariant(), AddExtension = true, FileName = "Anotações." + SelectedLanguage.ToLowerInvariant() };
@@ -91,7 +165,9 @@ public partial class ConsoleWindow : Window
             File.WriteAllText(temporary, EditorTextBox.Text, _encoding);
             File.Move(temporary, path, overwrite: true);
             _filePath = path;
+            _draftId = null;
             _modified = false;
+            RefreshDrafts();
             UpdateStatus();
             return true;
         }
@@ -116,6 +192,7 @@ public partial class ConsoleWindow : Window
             EditorTextBox.Document.UndoStack.ClearAll();
             EditorTextBox.CaretOffset = 0;
             _filePath = path;
+            _draftId = null;
             var extension = Path.GetExtension(path ?? "").TrimStart('.').ToUpperInvariant();
             LanguageBox.SelectedIndex = extension switch { "JSON" => 1, "TSX" or "TS" => 2, "CSS" => 3, "CS" => 4, _ => 0 };
             _encoding = encoding;
@@ -123,6 +200,7 @@ public partial class ConsoleWindow : Window
         }
         finally { _loading = false; }
         UpdateStatus();
+        RefreshDrafts();
         EditorTextBox.Focus();
     }
 
@@ -130,7 +208,7 @@ public partial class ConsoleWindow : Window
     {
         if (!_modified) return true;
         var choice = MessageBox.Show(this, "Deseja salvar as alterações antes de continuar?", "Bloco de Notas", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        return choice == MessageBoxResult.No || (choice == MessageBoxResult.Yes && SaveDocument());
+        return choice == MessageBoxResult.No || (choice == MessageBoxResult.Yes && SaveCurrentDocument());
     }
 
     private void OnClosing(object? sender, CancelEventArgs e) => e.Cancel = !ConfirmDiscard();
@@ -165,18 +243,20 @@ public partial class ConsoleWindow : Window
         }
         StatusPositionText.Text = $"Ln {line}, Col {caret - start + 1}";
         StatusLengthText.Text = $"{text.Length:N0} caracteres";
-        Title = $"{(_modified ? "* " : "")}{(_filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Bloco de Notas";
+        Title = $"{(_modified ? "* " : "")}{(_draftId != null ? "Rascunho local" : _filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Bloco de Notas";
     }
 
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (EditorTextBox == null) return;
+        if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
         EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" => "C#", "TSX" => "JavaScript", "JSON" => "JavaScript", "CSS" => "CSS", _ => "" });
         UpdateFoldings();
     }
     private void Indent_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (EditorTextBox != null) EditorTextBox.Options.IndentationSize = IndentSize;
+        if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
     }
     private async void Format_Click(object sender, RoutedEventArgs e) => await FormatDocumentAsync();
     private async Task FormatDocumentAsync()
