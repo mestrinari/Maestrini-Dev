@@ -1,0 +1,13 @@
+<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
+  x:Class="MaestriniDev.Windows.Editor.Components.EditorTransform"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+<Border Style="{StaticResource EditorInnerCardStyle}"><StackPanel>
+<TextBlock Text="↻  Transformação" Style="{StaticResource EditorHeadingStyle}"/>
+<TextBlock Text="Rotação (graus)" Style="{StaticResource EditorLabelStyle}"/>
+<TextBox x:Name="RotationInput" Text="0" Style="{StaticResource EditorTextBoxStyle}"/>
+<WrapPanel><Button Content="0°" Tag="rotate:0" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="45°" Tag="rotate:45" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="90°" Tag="rotate:90" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="180°" Tag="rotate:180" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="270°" Tag="rotate:270" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="315°" Tag="rotate:315" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/></WrapPanel>
+</StackPanel></Border>
+</components:EditorControl>

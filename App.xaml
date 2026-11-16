@@ -4,6 +4,11 @@
              xmlns:local="clr-namespace:Maestrini_Dev"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-         
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="/Resources/ImageEditorTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

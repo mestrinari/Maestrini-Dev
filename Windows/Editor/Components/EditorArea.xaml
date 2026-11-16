@@ -1,0 +1,13 @@
+<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
+  x:Class="MaestriniDev.Windows.Editor.Components.EditorArea"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+<Border Style="{StaticResource EditorCardStyle}" Margin="0" Padding="10"><StackPanel>
+<TextBlock Text="Largura × altura (px)" Style="{StaticResource EditorLabelStyle}"/>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<TextBox x:Name="CanvasW" Grid.Column="0" Text="1200" Style="{StaticResource EditorTextBoxStyle}"/>
+<TextBox x:Name="CanvasH" Grid.Column="2" Text="800" Style="{StaticResource EditorTextBoxStyle}"/>
+</Grid><Button Content="Aplicar tamanho" Tag="resizeCanvas" Click="Action_Click" Style="{StaticResource EditorPrimaryButtonStyle}"/></StackPanel></Border>
+</components:EditorControl>

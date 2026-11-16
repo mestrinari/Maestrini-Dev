@@ -1,0 +1,18 @@
+<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
+  x:Class="MaestriniDev.Windows.Editor.Components.EditorFooter"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+<Border Background="#211E35" Padding="14,8" BorderBrush="#4C4563" BorderThickness="0,1,0,0"><DockPanel LastChildFill="True">
+<WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+<Button x:Name="UndoButton" Content="↶  Desfazer" Tag="undo" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+<Button x:Name="RedoButton" Content="↷  Refazer" Tag="redo" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+<Button Content="−" Tag="zoomOut" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+<TextBlock x:Name="ZoomText" Text="50%" Margin="12,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+<Button Content="+" Tag="zoomIn" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+<Button Content="Ajustar" Tag="fit" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+</WrapPanel>
+<StackPanel><TextBlock x:Name="StatusText" Text="Documento local" FontWeight="SemiBold"/><TextBlock Text="Ctrl+Z desfaz · R gira · Delete remove · Ctrl+S salva" FontSize="10" Foreground="#B8AEC9"/></StackPanel>
+</DockPanel></Border>
+</components:EditorControl>
