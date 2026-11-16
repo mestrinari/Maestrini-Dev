@@ -1,0 +1,140 @@
+using MaestriniDev.Windows;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+internal static class Program
+{
+    private static int _checks;
+    private static readonly string Output = Path.Combine(AppContext.BaseDirectory, "artifacts");
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Contains("--interactive")) { new Application().Run(new Page1Window()); return 0; }
+        try
+        {
+            Directory.CreateDirectory(Output);
+            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestWindow();
+            Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+    private static void Check(bool condition, string name)
+    { if (!condition) throw new Exception("FAIL: " + name); _checks++; Console.WriteLine("PASS: " + name); }
+    private static byte[] Pixel(BitmapSource bitmap, int x, int y)
+    { var pixel = new byte[4]; bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0); return pixel; }
+    private static ImageItem Rect(double x, double y, double w, double h, string color) => new() { Kind = "Rectangle", X = x, Y = y, Width = w, Height = h, Color = color, Fill = color, Opacity = 1 };
+    private static void TestAlphaOrder()
+    {
+        var document = new ImageDocument { Width = 100, Height = 80 };
+        var red = ImageRenderer.Raster(100, 80, dc => dc.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 100, 80)));
+        document.BaseAsset = "base";
+        document.Items.Add(new ImageItem { Kind = "Eraser", StrokeWidth = 20, Points = [new(10, 40), new(90, 40)] });
+        document.Items.Add(Rect(40, 30, 20, 20, "#0000FF"));
+        var rendered = ImageRenderer.Render(document, _ => red, false);
+        Check(Pixel(rendered, 20, 40)[3] == 0, "eraser clears base alpha");
+        Check(Pixel(rendered, 50, 40)[0] == 255 && Pixel(rendered, 50, 40)[3] == 255, "later layer survives eraser");
+        Check(Pixel(rendered, 10, 10)[2] == 255, "base outside eraser preserved");
+        document.Items.Reverse();
+        rendered = ImageRenderer.Render(document, _ => red, false);
+        Check(Pixel(rendered, 50, 40)[3] == 0, "reordering changes eraser scope");
+        File.WriteAllBytes(Path.Combine(Output, "eraser.png"), ImageFiles.Png(rendered));
+    }
+    private static void TestGeometry()
+    {
+        foreach (double angle in new[] { 0d, 45, 90, 180, 270 })
+        {
+            var original = Rect(50, 70, 120, 80, "#123456"); original.Rotation = angle;
+            Check(ImageGeometry.Hit(original, ImageGeometry.Center(original), 0), $"hit rotated center {angle}");
+            for (int handle = 0; handle < 8; handle++)
+            {
+                var changed = original.Clone(); int opposite = (handle + 4) % 8;
+                var fixedPoint = ImageGeometry.Handles(original, 28)[opposite];
+                ImageGeometry.Resize(changed, original, handle, new Vector(14, 9));
+                var after = ImageGeometry.Handles(changed, 28)[opposite];
+                Check((fixedPoint - after).Length < .00001, $"opposite handle fixed: {angle}/{handle}");
+            }
+        }
+        var text = new ImageItem { Kind = "Text", Text = "Linha 1\nLinha 2", FontSize = 36, Rotation = 45 };
+        var copy = text.Clone();
+        ImageGeometry.Resize(copy, text, 4, new Vector(30, 20)); var firstSize = copy.FontSize;
+        ImageGeometry.Resize(copy, text, 4, new Vector(30, 20));
+        Check(copy.FontSize == firstSize, "text resizing does not accumulate scale");
+        Check(ImageGeometry.Bounds(text).Height > 50, "multiline text measured");
+    }
+    private static void TestHistory()
+    {
+        var doc = new ImageDocument(); var history = new ImageHistory(); history.Reset(doc);
+        doc.Steps.Add(new ImageStep { Code = "P1", Name = "Original" }); history.Push(doc);
+        doc.Steps[0].Name = "Changed"; doc.Width = 500; history.Push(doc);
+        var previous = history.Undo()!;
+        Check(previous.Steps[0].Name == "Original" && previous.Width == 1200, "undo restores steps and dimensions");
+        previous.Steps[0].Name = "Branch"; history.Push(previous);
+        Check(!history.CanRedo, "new operation discards redo");
+        history.Reset(doc);
+        for (int n = 0; n < 70; n++) { doc.Width = 100 + n; history.Push(doc); }
+        int count = 0; while (history.CanUndo) { history.Undo(); count++; }
+        Check(count == 49, "history bounded to 50 snapshots");
+    }
+    private static void TestPersistence()
+    {
+        var doc = new ImageDocument { Width = 600, Height = 400 };
+        var image = ImageRenderer.Raster(20, 20, dc => dc.DrawRectangle(Brushes.Lime, null, new Rect(0, 0, 20, 20)));
+        var bytes = ImageFiles.Png(image); var key = Convert.ToHexString(SHA256.HashData(bytes)); doc.Assets[key] = bytes;
+        var step = new ImageStep { Code = "P1", Name = "Teste", Description = "Descrição local" }; doc.Steps.Add(step);
+        doc.Items.Add(new ImageItem { Kind = "Image", Asset = key, Width = 20, Height = 20, Rotation = 45, StepId = step.Id });
+        doc.Items.Add(new ImageItem { Kind = "Text", Text = "Olá\nMundo", X = 60, Y = 60 });
+        var path = Path.Combine(Output, "roundtrip.maimage"); ImageFiles.Save(path, doc); var loaded = ImageFiles.Load(path);
+        Check(loaded.Items.Count == 2 && loaded.Items[0].Rotation == 45 && loaded.Items[0].StepId == step.Id, "roundtrip preserves objects and links");
+        Check(loaded.Assets[key].SequenceEqual(bytes) && loaded.Items[1].Text == "Olá\nMundo", "roundtrip preserves image bytes and text");
+        var before = ImageFiles.Png(ImageRenderer.Render(doc, _ => image, true));
+        var after = ImageFiles.Png(ImageRenderer.Render(loaded, asset => ImageFiles.Decode(loaded.Assets[asset]), true));
+        Check(before.SequenceEqual(after), "roundtrip rendered pixels identical");
+        try { ImageFiles.AtomicWrite(path, stream => throw new IOException("simulated")); } catch (IOException) { }
+        Check(ImageFiles.Load(path).Items.Count == 2, "failed save preserves existing project");
+        loaded.Items[0].X = double.NaN; bool rejected = false;
+        try { ImageFiles.Validate(loaded); } catch (InvalidDataException) { rejected = true; }
+        Check(rejected, "invalid geometry rejected");
+        var tiny = new ImageDocument { Width = 1, Height = 1, Steps = [step], Items = [Rect(0, 0, 1, 1, "Red")] }; tiny.Items[0].StepId = step.Id;
+        Check(ImageRenderer.Render(tiny, _ => image, true).PixelWidth == 1, "overlay handles one pixel document");
+    }
+    private static void TestWindow()
+    {
+        var app = new Application(); var window = new Page1Window();
+        var document = new ImageDocument { Width = 900, Height = 600 };
+        document.Steps.Add(new ImageStep { Code = "PASSO-01", Name = "Validar o formulário", Description = "Confira os campos destacados antes de continuar.", Color = "#0EA5E9" });
+        document.Items.Add(Rect(80, 80, 500, 300, "#0EA5E9")); document.Items[0].Opacity = .12; document.Items[0].StepId = document.Steps[0].Id;
+        document.Items.Add(new ImageItem { Kind = "Text", X = 100, Y = 130, Text = "Editor local\nCamadas editáveis", FontSize = 32, Color = "#14243B" });
+        typeof(Page1Window).GetField("_document", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, document);
+        typeof(Page1Window).GetMethod("ResetSession", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+        var root = (FrameworkElement)window.Content;
+        window.Content = null;
+        root.Resources.MergedDictionaries.Add(window.Resources);
+        root.SetValue(TextElement.ForegroundProperty, Brushes.White);
+        root.Measure(new Size(1400, 900)); root.Arrange(new Rect(0, 0, 1400, 900)); root.UpdateLayout();
+        var image = ImageRenderer.Raster(1400, 900, dc => { dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(11, 18, 32)), null, new Rect(0, 0, 1400, 900)); dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, 1400, 900)); });
+        File.WriteAllBytes(Path.Combine(Output, "editor-layout.png"), ImageFiles.Png(image));
+        Check(window.FindName("Surface") is Grid && window.FindName("ItemsList") is ListBox { Items.Count: 2 }, "window loads XAML and populated state");
+        var fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        void Invoke(string method, params object[] values) => typeof(Page1Window).GetMethod(method, fields)!.Invoke(window, values);
+        ImageDocument Current() => (ImageDocument)typeof(Page1Window).GetField("_document", fields)!.GetValue(window)!;
+        typeof(Page1Window).GetField("_crop", fields)!.SetValue(window, new Rect(40, 50, 50, 50));
+        Invoke("ApplyCrop");
+        Check(Current().Width == 50 && Current().Height == 50 && Current().Items[0].X == 40 && Current().Items[0].Y == 30, "50 pixel crop translates editable objects");
+        Check(Current().Items[0].StepId == document.Steps[0].Id, "crop preserves tracking linkage");
+        var history = (ImageHistory)typeof(Page1Window).GetField("_history", fields)!.GetValue(window)!;
+        Invoke("Restore", history.Undo()!);
+        Check(Current().Width == 900 && Current().Items[0].X == 80, "undo crop restores document");
+        ((TextBox)window.FindName("CanvasW")).Text = "1000";
+        ((TextBox)window.FindName("CanvasH")).Text = "700";
+        Invoke("ResizeCanvas");
+        Check(Current().Width == 1000 && Current().Items[0].Width == 500 && Current().Items[0].X == 80, "canvas enlargement does not scale layers");
+        typeof(Page1Window).GetField("_savedRevision", fields)!.SetValue(window, Current().Revision);
+        window.Close(); app.Shutdown();
+    }
+}
