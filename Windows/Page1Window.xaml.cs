@@ -22,6 +22,43 @@ namespace MaestriniDev.Windows;
 
 public partial class Page1Window : Window
 {
+    private TextBox StepCode => StepsSection.StepCodeControl;
+    private TextBox StepName => StepsSection.StepNameControl;
+    private TextBox StepColor => StepsSection.StepColorControl;
+    private TextBox StepDescription => StepsSection.StepDescriptionControl;
+    private CheckBox IncludeOverlay => StepsSection.IncludeOverlayControl;
+    private ListBox StepsList => StepsSection.StepsListControl;
+    private StackPanel ToolsPanel => ToolsSection.ToolsPanelControl;
+    private ScrollViewer Viewport => CanvasSection.ViewportControl;
+    private Grid Surface => CanvasSection.SurfaceControl;
+    private ScaleTransform ZoomTransform => CanvasSection.ZoomTransformControl;
+    private Image PreviewImage => CanvasSection.PreviewImageControl;
+    private Canvas Adorners => CanvasSection.AdornersControl;
+    private Border EmptyHint => CanvasSection.EmptyHintControl;
+    private StackPanel CropActions => CanvasSection.CropActionsControl;
+    private StackPanel PropertiesPanels => SidebarSection.PropertiesPanelsControl;
+    private TextBox CanvasW => SidebarSection.AreaControl.CanvasWControl;
+    private TextBox CanvasH => SidebarSection.AreaControl.CanvasHControl;
+    private ListBox ItemsList => SidebarSection.LayersControl.ItemsListControl;
+    private ComboBox ItemStep => SidebarSection.LayersControl.ItemStepControl;
+    private TextBlock PropertyTarget => SidebarSection.AppearanceControl.PropertyTargetControl;
+    private WrapPanel Palette => SidebarSection.AppearanceControl.PaletteControl;
+    private Slider ObjectOpacitySlider => SidebarSection.AppearanceControl.ObjectOpacitySliderControl;
+    private TextBox ColorInput => SidebarSection.BorderControl.ColorInputControl;
+    private Slider StrokeSlider => SidebarSection.BorderControl.StrokeSliderControl;
+    private Slider BorderOpacitySlider => SidebarSection.BorderControl.BorderOpacitySliderControl;
+    private TextBox FillInput => SidebarSection.FillControl.FillInputControl;
+    private Slider OpacitySlider => SidebarSection.FillControl.OpacitySliderControl;
+    private TextBox TextEditorInput => SidebarSection.TextControl.TextEditorInputControl;
+    private TextBox TextColorInput => SidebarSection.TextControl.TextColorInputControl;
+    private Slider FontSlider => SidebarSection.TextControl.FontSliderControl;
+    private CheckBox BoldInput => SidebarSection.TextControl.BoldInputControl;
+    private TextBox RotationInput => SidebarSection.TransformControl.RotationInputControl;
+    private CheckBox PreviewOverlay => SidebarSection.TrackingControl.PreviewOverlayControl;
+    private Button UndoButton => FooterSection.UndoButtonControl;
+    private Button RedoButton => FooterSection.RedoButtonControl;
+    private TextBlock ZoomText => FooterSection.ZoomTextControl;
+    private TextBlock StatusText => FooterSection.StatusTextControl;
     private ImageDocument _document = new();
     private readonly ImageHistory _history = new();
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
@@ -77,7 +114,7 @@ public partial class Page1Window : Window
     private void Error(Exception error) { ErrorText.Text = error.Message; ErrorText.Visibility = Visibility.Visible; }
     private void ClearError() => ErrorText.Visibility = Visibility.Collapsed;
     private void Guard(Action action) { try { ClearError(); action(); } catch (Exception e) { Error(e); } }
-    private async void Action_Click(object sender, RoutedEventArgs e)
+    internal async void Action_Click(object sender, RoutedEventArgs e)
     {
         if (!_ready || _capturing) return;
         var action = (sender as FrameworkElement)?.Tag?.ToString() ?? "";
@@ -201,9 +238,9 @@ public partial class Page1Window : Window
         if (Clipboard.ContainsFileDropList()) { foreach (string path in Clipboard.GetFileDropList().Cast<string>()) ImportFile(path); return; }
         throw new InvalidOperationException("Não há imagem na área de transferência. Use Win+Shift+S ou adicione um arquivo.");
     }
-    private void Surface_DragOver(object sender, DragEventArgs e) { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }
-    private void Surface_Drop(object sender, DragEventArgs e) { Guard(() => { if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) foreach (var path in paths) ImportFile(path); }); e.Handled = true; }
-    private void Tool_Click(object sender, RoutedEventArgs e) => SetTool(((FrameworkElement)sender).Tag.ToString()!);
+    internal void Surface_DragOver(object sender, DragEventArgs e) { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }
+    internal void Surface_Drop(object sender, DragEventArgs e) { Guard(() => { if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) foreach (var path in paths) ImportFile(path); }); e.Handled = true; }
+    internal void Tool_Click(object sender, RoutedEventArgs e) => SetTool(((FrameworkElement)sender).Tag.ToString()!);
     private void SetTool(string tool)
     {
         if (_beforeGesture != null) CancelGesture(); _tool = tool; _crop = null;
@@ -219,9 +256,9 @@ public partial class Page1Window : Window
     private ImageItem NewItem(string kind, Point p)
     {
         _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text);
-        return new ImageItem { Kind = kind, X = p.X, Y = p.Y, Color = ActiveStep?.Color ?? ColorInput.Text, Fill = FillInput.Text, Opacity = OpacitySlider.Value, StrokeWidth = StrokeSlider.Value, FontSize = FontSlider.Value, Bold = BoldInput.IsChecked == true, Text = TextEditorInput.Text, StepId = _activeStep };
+        return new ImageItem { Kind = kind, X = p.X, Y = p.Y, Color = ActiveStep?.Color ?? ColorInput.Text, Fill = FillInput.Text, Opacity = OpacitySlider.Value, ObjectOpacity = ObjectOpacitySlider.Value, BorderOpacity = BorderOpacitySlider.Value, TextColor = TextColorInput.Text, StrokeWidth = StrokeSlider.Value, FontSize = FontSlider.Value, Bold = BoldInput.IsChecked == true, Text = TextEditorInput.Text, StepId = _activeStep };
     }
-    private void Surface_Down(object sender, MouseButtonEventArgs e)
+    internal void Surface_Down(object sender, MouseButtonEventArgs e)
     {
         if (_capturing) return;
         Guard(() =>
@@ -244,7 +281,7 @@ public partial class Page1Window : Window
             Refresh(); e.Handled = true;
         });
     }
-    private void Surface_Move(object sender, MouseEventArgs e)
+    internal void Surface_Move(object sender, MouseEventArgs e)
     {
         if (_beforeGesture == null || _gesture.Length == 0)
         {
@@ -278,7 +315,7 @@ public partial class Page1Window : Window
             Refresh(false);
         });
     }
-    private void Surface_Up(object sender, MouseButtonEventArgs e)
+    internal void Surface_Up(object sender, MouseButtonEventArgs e)
     {
         if (_beforeGesture == null) return;
         Guard(() =>
@@ -291,7 +328,7 @@ public partial class Page1Window : Window
         });
     }
     private void CancelGesture() { if (_beforeGesture != null) _document = _beforeGesture; _beforeGesture = null; _gesture = ""; _crop = null; Surface.ReleaseMouseCapture(); Refresh(); }
-    private void Surface_LostCapture(object sender, MouseEventArgs e) { if (_beforeGesture != null) CancelGesture(); }
+    internal void Surface_LostCapture(object sender, MouseEventArgs e) { if (_beforeGesture != null) CancelGesture(); }
     private int HitHandle(ImageItem item, Point p) { var handles = ImageGeometry.Handles(item, 28 / _zoom); for (int n = 8; n >= 0; n--) if ((handles[n] - p).Length <= 10 / _zoom) return n; return -1; }
     private void DrawAdorners()
     {
@@ -314,19 +351,19 @@ public partial class Page1Window : Window
         var outline = new Rectangle { Width = Math.Max(1, rect.Width), Height = Math.Max(1, rect.Height), Stroke = ImageRenderer.Brush(color), StrokeThickness = 1.5 / _zoom, StrokeDashArray = [4, 3], RenderTransform = new RotateTransform(rotation, rect.Width / 2, rect.Height / 2) };
         Canvas.SetLeft(outline, rect.X); Canvas.SetTop(outline, rect.Y); Adorners.Children.Add(outline);
     }
-    private void Items_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (_sync || !_ready) return; _selected = (ItemsList.SelectedItem as ImageItem)?.Id; SetTool("Select"); LoadProperties(); Refresh(false); }
+    internal void Items_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (_sync || !_ready) return; _selected = (ItemsList.SelectedItem as ImageItem)?.Id; SetTool("Select"); LoadProperties(); Refresh(false); }
     private void LoadProperties()
     {
         if (Selected is not { } item) return;
-        ColorInput.Text = item.Color; FillInput.Text = item.Fill; StrokeSlider.Value = item.StrokeWidth; OpacitySlider.Value = item.Opacity;
+        ColorInput.Text = item.Color; FillInput.Text = item.Fill; StrokeSlider.Value = item.StrokeWidth; OpacitySlider.Value = item.Opacity; ObjectOpacitySlider.Value = item.ObjectOpacity; BorderOpacitySlider.Value = item.BorderOpacity; TextColorInput.Text = item.TextColor ?? item.Color;
         TextEditorInput.Text = item.Text; FontSlider.Value = item.FontSize; BoldInput.IsChecked = item.Bold; RotationInput.Text = item.Rotation.ToString("0.##", CultureInfo.InvariantCulture);
     }
     private void ApplyProperties()
     {
-        _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text);
+        _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text); _ = ImageRenderer.Brush(TextColorInput.Text);
         if (Selected is not { } item) { StatusText.Text = "Propriedades prontas para o próximo objeto."; return; }
         if (!double.TryParse(RotationInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation) || !double.IsFinite(rotation)) throw new InvalidOperationException("Informe uma rotação válida.");
-        item.Color = ColorInput.Text; item.Fill = FillInput.Text; item.Opacity = OpacitySlider.Value; item.StrokeWidth = StrokeSlider.Value; item.Text = TextEditorInput.Text; item.FontSize = FontSlider.Value; item.Bold = BoldInput.IsChecked == true;
+        item.Color = ColorInput.Text; item.Fill = FillInput.Text; item.Opacity = OpacitySlider.Value; item.ObjectOpacity = ObjectOpacitySlider.Value; item.BorderOpacity = BorderOpacitySlider.Value; item.TextColor = TextColorInput.Text; item.StrokeWidth = StrokeSlider.Value; item.Text = TextEditorInput.Text; item.FontSize = FontSlider.Value; item.Bold = BoldInput.IsChecked == true;
         if (item.Kind is "Text" or "Rectangle" or "Image") item.Rotation = (rotation % 360 + 360) % 360;
         Commit();
     }
@@ -359,25 +396,25 @@ public partial class Page1Window : Window
         foreach (var item in _document.Items.Where(i => i.StepId == step.Id)) Recolor(item, color);
         _activeStep = step.Id; ColorInput.Text = color; Commit();
     }
-    private static void Recolor(ImageItem item, string color) { if (item.Kind is "Eraser" or "Image") return; item.Color = color; if (!item.Fill.Equals("transparent", StringComparison.OrdinalIgnoreCase)) item.Fill = color; }
-    private void Steps_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private static void Recolor(ImageItem item, string color) { if (item.Kind is "Eraser" or "Image") return; item.Color = color; if (item.Kind == "Text") item.TextColor = color; if (!item.Fill.Equals("transparent", StringComparison.OrdinalIgnoreCase)) item.Fill = color; }
+    internal void Steps_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_sync || !_ready) return; _activeStep = (StepsList.SelectedItem as Choice)?.Id;
         if (ActiveStep is { } step) { StepCode.Text = step.Code; StepName.Text = step.Name; StepDescription.Text = step.Description; StepColor.Text = step.Color; ColorInput.Text = step.Color; }
         Refresh(false);
     }
-    private void ItemStep_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    internal void ItemStep_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_sync || !_ready || Selected == null) return;
         Selected.StepId = string.IsNullOrEmpty(ItemStep.SelectedValue as string) ? null : ItemStep.SelectedValue as string;
         var step = _document.Steps.FirstOrDefault(s => s.Id == Selected.StepId); if (step != null) Recolor(Selected, step.Color);
         Commit(); LoadProperties();
     }
-    private void Overlay_Click(object sender, RoutedEventArgs e) { if (_sync || !_ready) return; _document.IncludeOverlay = IncludeOverlay.IsChecked == true; Commit(); }
-    private void PreviewOverlay_Click(object sender, RoutedEventArgs e) { if (_ready) Guard(() => Refresh(false)); }
+    internal void Overlay_Click(object sender, RoutedEventArgs e) { if (_sync || !_ready) return; _document.IncludeOverlay = IncludeOverlay.IsChecked == true; Commit(); }
+    internal void PreviewOverlay_Click(object sender, RoutedEventArgs e) { if (_ready) Guard(() => Refresh(false)); }
     private void SetZoom(double zoom) { _zoom = Math.Clamp(zoom, .1, 3); ZoomTransform.ScaleX = ZoomTransform.ScaleY = _zoom; ZoomText.Text = $"{_zoom:P0}"; DrawAdorners(); }
     private void Fit() { if (Viewport.ActualWidth > 40 && Viewport.ActualHeight > 40) SetZoom(Math.Min(1, Math.Min((Viewport.ActualWidth - 40) / _document.Width, (Viewport.ActualHeight - 40) / _document.Height))); }
-    private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e) { if (_ready && IsLoaded) DrawAdorners(); }
+    internal void Viewport_SizeChanged(object sender, SizeChangedEventArgs e) { if (_ready && IsLoaded) DrawAdorners(); }
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (!_ready || _capturing) return;
@@ -389,15 +426,15 @@ public partial class Page1Window : Window
         else if (e.Key == Key.R && Selected != null) { Guard(() => Rotate(Selected.Rotation + 15)); e.Handled = true; }
         if (action != null) { Action_Click(new Button { Tag = action }, new RoutedEventArgs()); e.Handled = true; }
     }
-    private void Panel_Down(object sender, MouseButtonEventArgs e)
+    internal void Panel_Down(object sender, MouseButtonEventArgs e)
     {
         _dragPanel = null;
         if (sender is not Expander panel || e.OriginalSource is not DependencyObject source) return;
         for (var current = source; current != null && current != panel; current = current is Visual ? VisualTreeHelper.GetParent(current) : LogicalTreeHelper.GetParent(current))
             if (current is ToggleButton { Name: "HeaderSite" }) { _dragPanel = panel; _panelStart = e.GetPosition(this); break; }
     }
-    private void Panel_Move(object sender, MouseEventArgs e) { if (_dragPanel != sender || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - _panelStart).Length < 8) return; var panel = _dragPanel; _dragPanel = null; DragDrop.DoDragDrop(panel!, new DataObject("EditorPanel", panel), DragDropEffects.Move); }
-    private void Panel_Drop(object sender, DragEventArgs e) { if (e.Data.GetData("EditorPanel") is not Expander from || sender is not Expander to || from == to) return; int index = PropertiesPanels.Children.IndexOf(to); PropertiesPanels.Children.Remove(from); PropertiesPanels.Children.Insert(index, from); e.Handled = true; }
+    internal void Panel_Move(object sender, MouseEventArgs e) { if (_dragPanel != sender || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - _panelStart).Length < 8) return; var panel = _dragPanel; _dragPanel = null; DragDrop.DoDragDrop(panel!, new DataObject("EditorPanel", panel), DragDropEffects.Move); }
+    internal void Panel_Drop(object sender, DragEventArgs e) { if (e.Data.GetData("EditorPanel") is not Expander from || sender is not Expander to || from == to) return; int index = PropertiesPanels.Children.IndexOf(to); PropertiesPanels.Children.Remove(from); PropertiesPanels.Children.Insert(index, from); e.Handled = true; }
     private bool CanReplace()
     {
         if (!Dirty) return true;
@@ -486,6 +523,9 @@ internal sealed class ImageItem
     public string Color { get; set; } = "#0EA5E9";
     public string Fill { get; set; } = "transparent";
     public double Opacity { get; set; } = .15;
+    public double ObjectOpacity { get; set; } = 1;
+    public double BorderOpacity { get; set; } = 1;
+    public string? TextColor { get; set; }
     public double StrokeWidth { get; set; } = 3;
     public double FontSize { get; set; } = 36;
     public bool Bold { get; set; } = true;
@@ -497,7 +537,7 @@ internal sealed class ImageItem
 internal readonly record struct ImagePoint(double X, double Y);
 internal static class ImageGeometry
 {
-    public static FormattedText Text(ImageItem item) => new(item.Text.Length == 0 ? " " : item.Text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, item.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), item.FontSize, ImageRenderer.Brush(item.Color), 1);
+    public static FormattedText Text(ImageItem item) => new(item.Text.Length == 0 ? " " : item.Text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, item.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), item.FontSize, ImageRenderer.Brush(item.TextColor ?? item.Color), 1);
     public static Rect Bounds(ImageItem item)
     {
         if (item.Kind == "Text") { var text = Text(item); return new Rect(item.X, item.Y, Math.Max(1, text.WidthIncludingTrailingWhitespace), Math.Max(1, text.Height)); }
@@ -590,12 +630,13 @@ internal static class ImageRenderer
     }
     private static void DrawItem(DrawingContext dc, ImageItem item, Func<string, BitmapSource> bitmap)
     {
-        if (item.Kind == "Pen") { DrawStroke(dc, item, Brush(item.Color)); return; }
+        dc.PushOpacity(item.ObjectOpacity);
+        if (item.Kind == "Pen") { DrawStroke(dc, item, Brush(item.Color)); dc.Pop(); return; }
         var center = ImageGeometry.Center(item); dc.PushTransform(new RotateTransform(item.Rotation, center.X, center.Y));
         if (item.Kind == "Image" && item.Asset != null) dc.DrawImage(bitmap(item.Asset), new Rect(item.X, item.Y, item.Width, item.Height));
         else if (item.Kind == "Text") dc.DrawText(ImageGeometry.Text(item), new Point(item.X, item.Y));
-        else if (item.Kind == "Rectangle") { var r = new Rect(item.X, item.Y, item.Width, item.Height); dc.PushOpacity(item.Opacity); dc.DrawRectangle(Brush(item.Fill), null, r); dc.Pop(); dc.DrawRectangle(null, new Pen(Brush(item.Color), item.StrokeWidth), r); }
-        dc.Pop();
+        else if (item.Kind == "Rectangle") { var r = new Rect(item.X, item.Y, item.Width, item.Height); dc.PushOpacity(item.Opacity); dc.DrawRectangle(Brush(item.Fill), null, r); dc.Pop(); dc.PushOpacity(item.BorderOpacity); dc.DrawRectangle(null, new Pen(Brush(item.Color), item.StrokeWidth), r); dc.Pop(); }
+        dc.Pop(); dc.Pop();
     }
     private static FormattedText Label(string text, double size, Brush brush, bool bold = false) => new(text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);
     private static void DrawTracking(DrawingContext dc, ImageDocument document)
@@ -694,13 +735,13 @@ internal static class ImageFiles
         foreach (var item in document.Items)
         {
             if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("Pen" or "Eraser" or "Rectangle" or "Text" or "Image") || item.Points == null || item.Text == null || item.Text.Length > 100000) throw new InvalidDataException("Objeto inválido.");
-            double[] numbers = [item.X, item.Y, item.Width, item.Height, item.Rotation, item.StrokeWidth, item.FontSize, item.Opacity];
-            if (numbers.Any(v => !double.IsFinite(v) || Math.Abs(v) > 1000000) || item.Width < 0 || item.Height < 0 || item.StrokeWidth < 1 || item.StrokeWidth > 20 || item.FontSize < 10 || item.FontSize > 200 || item.Opacity < 0 || item.Opacity > 1) throw new InvalidDataException("Geometria inválida.");
+            double[] numbers = [item.X, item.Y, item.Width, item.Height, item.Rotation, item.StrokeWidth, item.FontSize, item.Opacity, item.ObjectOpacity, item.BorderOpacity];
+            if (numbers.Any(v => !double.IsFinite(v) || Math.Abs(v) > 1000000) || item.Width < 0 || item.Height < 0 || item.StrokeWidth < 1 || item.StrokeWidth > 20 || item.FontSize < 10 || item.FontSize > 200 || item.Opacity < 0 || item.Opacity > 1 || item.ObjectOpacity < 0 || item.ObjectOpacity > 1 || item.BorderOpacity < 0 || item.BorderOpacity > 1) throw new InvalidDataException("Geometria inválida.");
             points += item.Points.Count;
             if (points > 1000000 || item.Points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 1000000 || Math.Abs(p.Y) > 1000000)) throw new InvalidDataException("Traço inválido ou muito grande.");
             if (item.StepId != null && !document.Steps.Any(s => s.Id == item.StepId)) throw new InvalidDataException("Vínculo de passo inválido.");
             if (item.Kind == "Image" && item.Asset == null) throw new InvalidDataException("Camada sem imagem.");
-            _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill);
+            _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill); if (item.TextColor != null) _ = ImageRenderer.Brush(item.TextColor);
         }
         foreach (var asset in ReferencedAssets(document)) if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
         if (ReferencedAssets(document).Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");

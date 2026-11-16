@@ -1,0 +1,22 @@
+<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
+  x:Class="MaestriniDev.Windows.Editor.Components.EditorSteps"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+<Border Style="{StaticResource EditorCardStyle}" Padding="14"><StackPanel>
+<TextBlock Text="◈   Passos e tarefas por cor" Style="{StaticResource EditorHeadingStyle}"/>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+<StackPanel Grid.Column="0">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<StackPanel Grid.Column="0" Margin="0,0,8,0"><TextBlock Text="Código do passo" Style="{StaticResource EditorLabelStyle}"/><TextBox x:Name="StepCode" Text="PASSO-01" MaxLength="32" ToolTip="Código único" Style="{StaticResource EditorTextBoxStyle}"/></StackPanel>
+<StackPanel Grid.Column="1" Margin="0,0,8,0"><TextBlock Text="Nome da tarefa" Style="{StaticResource EditorLabelStyle}"/><TextBox x:Name="StepName" MaxLength="80" Style="{StaticResource EditorTextBoxStyle}"/></StackPanel>
+<StackPanel Grid.Column="2" Margin="0,0,8,0"><TextBlock Text="Cor do passo" Style="{StaticResource EditorLabelStyle}"/><TextBox x:Name="StepColor" Text="#0EA5E9" Style="{StaticResource EditorTextBoxStyle}"/></StackPanel>
+<Button Grid.Column="3" VerticalAlignment="Bottom" Style="{StaticResource EditorPrimaryButtonStyle}" Content="Criar passo" Tag="stepAdd" Click="Action_Click"/>
+</Grid>
+<TextBlock Text="Descrição do passo" Style="{StaticResource EditorLabelStyle}"/><TextBox x:Name="StepDescription" Height="72" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="240" Style="{StaticResource EditorTextBoxStyle}"/>
+<WrapPanel><Button Content="Atualizar ativo" Tag="stepUpdate" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><Button Content="Edição livre" Tag="stepOff" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/><CheckBox x:Name="IncludeOverlay" Content="Legenda no PNG" IsChecked="True" Click="Overlay_Click" Style="{StaticResource EditorCheckBoxStyle}"/></WrapPanel>
+</StackPanel>
+<StackPanel Grid.Column="2"><TextBlock Text="Lista de passos" Style="{StaticResource EditorLabelStyle}"/><ListBox x:Name="StepsList" Height="145" SelectionChanged="Steps_SelectionChanged" DisplayMemberPath="Label" Style="{StaticResource EditorListStyle}"/></StackPanel>
+</Grid></StackPanel></Border>
+</components:EditorControl>

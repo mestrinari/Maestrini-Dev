@@ -1,0 +1,19 @@
+<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
+  x:Class="MaestriniDev.Windows.Editor.Components.EditorCanvas"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+<Border Background="#0B0A13" CornerRadius="14" BorderBrush="#3D3950" BorderThickness="1" Padding="4"><Grid AllowDrop="True" DragOver="Surface_DragOver" Drop="Surface_Drop">
+<ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="16" SizeChanged="Viewport_SizeChanged">
+<Grid x:Name="Surface" Width="1200" Height="800" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{StaticResource Checker}" MouseLeftButtonDown="Surface_Down" MouseMove="Surface_Move" MouseLeftButtonUp="Surface_Up" LostMouseCapture="Surface_LostCapture">
+<Grid.LayoutTransform><ScaleTransform x:Name="ZoomTransform" ScaleX="0.5" ScaleY="0.5"/></Grid.LayoutTransform>
+<Image x:Name="PreviewImage" Stretch="Fill" IsHitTestVisible="False"/>
+<Canvas x:Name="Adorners" IsHitTestVisible="False" ClipToBounds="False"/>
+</Grid></ScrollViewer>
+<Border x:Name="EmptyHint" Background="#E8201C32" BorderBrush="#5B5473" BorderThickness="1" CornerRadius="16" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+<StackPanel><TextBlock Text="▧" FontSize="36" Foreground="#C59AFF" HorizontalAlignment="Center"/><TextBlock Text="Seu espaço de edição" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,10,0,6"/><TextBlock Text="Cole, adicione ou arraste uma imagem.&#10;Você também pode desenhar nesta área vazia." TextWrapping="Wrap" TextAlignment="Center" Foreground="#E4E1ED"/></StackPanel>
+</Border>
+<StackPanel x:Name="CropActions" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12"><Button Content="Aplicar recorte" Tag="crop" Click="Action_Click" Style="{StaticResource EditorPrimaryButtonStyle}"/><Button Content="Cancelar" Tag="cancel" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/></StackPanel>
+</Grid></Border>
+</components:EditorControl>
