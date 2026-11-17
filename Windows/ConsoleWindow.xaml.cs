@@ -28,6 +28,7 @@ public partial class ConsoleWindow : Window
     private readonly NoteDraftStore _draftStore = new();
     private Guid? _draftId;
     private bool _selectingDraft;
+    private EditorCubeWindow? _editorCube;
 
     public ConsoleWindow()
     {
@@ -40,7 +41,7 @@ public partial class ConsoleWindow : Window
         var formatCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(formatCommand, async (_, _) => await FormatDocumentAsync()));
         InputBindings.Add(new KeyBinding(formatCommand, Key.F, ModifierKeys.Control | ModifierKeys.Shift));
-        Closed += (_, _) => { _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); };
+        Closed += (_, _) => { _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); if (_editorCube is { IsLoaded: true }) _editorCube.Close(); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveCurrentDocument()));
@@ -51,7 +52,7 @@ public partial class ConsoleWindow : Window
         CommandBindings.Add(new CommandBinding(draftCommand, (_, _) => SaveDraft()));
         InputBindings.Add(new KeyBinding(draftCommand, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
         Closing += OnClosing;
-        Loaded += (_, _) => EditorTextBox.Focus();
+        Loaded += (_, _) => { BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
         UpdateStatus();
         RefreshDrafts();
     }
@@ -105,7 +106,7 @@ public partial class ConsoleWindow : Window
         try
         {
             _draftId = draft.Id;
-            LanguageBox.SelectedIndex = draft.Language switch { "JSON" => 1, "TSX" => 2, "CSS" => 3, "CS" => 4, _ => 0 };
+            LanguageBox.SelectedIndex = draft.Language switch { "JSON" => 1, "TSX" => 2, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MARKDOWN" => 5, "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
             IndentBox.SelectedIndex = draft.IndentSize == 4 ? 1 : 0;
         }
         finally { _loading = false; }
@@ -137,7 +138,7 @@ public partial class ConsoleWindow : Window
     private void OpenDocument()
     {
         if (!ConfirmDiscard()) return;
-        var dialog = new OpenFileDialog { Filter = "Arquivos de texto (*.txt)|*.txt|Todos os arquivos (*.*)|*.*" };
+        var dialog = new OpenFileDialog { Filter = "Arquivos de código e texto|*.txt;*.md;*.cs;*.js;*.jsx;*.json;*.tsx;*.css|Todos os arquivos (*.*)|*.*" };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -153,7 +154,7 @@ public partial class ConsoleWindow : Window
         var path = saveAs ? null : _filePath;
         if (path == null)
         {
-            var dialog = new SaveFileDialog { Filter = $"Arquivo {SelectedLanguage}|*.{SelectedLanguage.ToLowerInvariant()}|Todos os arquivos (*.*)|*.*", DefaultExt = "." + SelectedLanguage.ToLowerInvariant(), AddExtension = true, FileName = "Anotações." + SelectedLanguage.ToLowerInvariant() };
+            var dialog = new SaveFileDialog { Filter = $"Arquivo {SelectedLanguage}|*.{ExtensionForLanguage(SelectedLanguage)}|Todos os arquivos (*.*)|*.*", DefaultExt = "." + ExtensionForLanguage(SelectedLanguage), AddExtension = true, FileName = "Anotações." + ExtensionForLanguage(SelectedLanguage) };
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
@@ -194,7 +195,7 @@ public partial class ConsoleWindow : Window
             _filePath = path;
             _draftId = null;
             var extension = Path.GetExtension(path ?? "").TrimStart('.').ToUpperInvariant();
-            LanguageBox.SelectedIndex = extension switch { "JSON" => 1, "TSX" or "TS" => 2, "CSS" => 3, "CS" => 4, _ => 0 };
+            LanguageBox.SelectedIndex = extension switch { "JSON" => 1, "TSX" or "TS" => 2, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MARKDOWN" => 5, "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
             _encoding = encoding;
             _modified = false;
         }
@@ -243,14 +244,15 @@ public partial class ConsoleWindow : Window
         }
         StatusPositionText.Text = $"Ln {line}, Col {caret - start + 1}";
         StatusLengthText.Text = $"{text.Length:N0} caracteres";
-        Title = $"{(_modified ? "* " : "")}{(_draftId != null ? "Rascunho local" : _filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Bloco de Notas";
+        Title = $"{(_modified ? "* " : "")}{(_draftId != null ? "Rascunho local" : _filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Editor";
+        if (CompactTitle != null) CompactTitle.Text = $"{(_modified ? "● " : "")}{(_filePath == null ? "Editor de texto" : Path.GetFileName(_filePath))} · {SelectedLanguage} · clique direito para opções";
     }
 
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (EditorTextBox == null) return;
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
-        EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" => "C#", "TSX" => "JavaScript", "JSON" => "JavaScript", "CSS" => "CSS", _ => "" });
+        EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" or "C#" or ".cs" => "C#", "TSX" or "JS" or "JSX" or "JSON" => "JavaScript", "CSS" => "CSS", "Markdown" or ".md" => "MarkDown", _ => "" });
         UpdateFoldings();
     }
     private void Indent_Changed(object sender, SelectionChangedEventArgs e)
@@ -268,7 +270,7 @@ public partial class ConsoleWindow : Window
         var version = EditorTextBox.Document.Version;
         try
         {
-            var formatted = await NoteFormatter.FormatAsync(original, language, IndentSize, _lifetime.Token);
+            var formatted = await NoteFormatter.FormatAsync(original, NormalizeFormatterLanguage(language), IndentSize, _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
             if (version != EditorTextBox.Document.Version || language != SelectedLanguage) { MessageBox.Show(this, "O texto ou tipo mudou durante a formatação. Formate novamente."); return; }
             var caret = EditorTextBox.CaretOffset;
