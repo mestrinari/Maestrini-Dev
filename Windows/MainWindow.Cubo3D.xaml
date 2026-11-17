@@ -60,7 +60,7 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid x:Name="Root" Background="Transparent">
+    <Grid x:Name="Root" Background="Transparent" PreviewMouseRightButtonDown="Root_PreviewMouseRightButtonDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="48"/>
             <RowDefinition Height="*"/>

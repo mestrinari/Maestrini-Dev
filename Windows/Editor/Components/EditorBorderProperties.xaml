@@ -1,16 +1,26 @@
-<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
-  x:Class="MaestriniDev.Windows.Editor.Components.EditorBorderProperties"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+<local:EditorControl x:Class="MaestriniDev.Windows.Editor.Components.EditorBorderProperties" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
  Background="Transparent" Foreground="#F7F4FF">
-<Border Style="{StaticResource EditorInnerCardStyle}"><StackPanel>
-<TextBlock Text="▣  Borda" Style="{StaticResource EditorHeadingStyle}"/>
-<TextBlock Text="Cor da borda (#RRGGBB)" Style="{StaticResource EditorLabelStyle}"/>
-<TextBox x:Name="ColorInput" Text="#0EA5E9" Style="{StaticResource EditorTextBoxStyle}"/>
-<TextBlock Text="Espessura (1–20 px)" Style="{StaticResource EditorLabelStyle}"/>
-<Slider x:Name="StrokeSlider" Minimum="1" Maximum="20" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
-<TextBlock Text="Opacidade da borda" Style="{StaticResource EditorLabelStyle}" Margin="0,9,0,5"/>
-<Slider x:Name="BorderOpacitySlider" Minimum="0" Maximum="1" Value="1" ToolTip="0% a 100%"/>
-</StackPanel></Border>
-</components:EditorControl>
+    <Border Style="{StaticResource EditorInnerCardStyle}">
+        <StackPanel>
+            <TextBlock Text="⬚  Borda (Cor, Espessura e Opacidade)" Style="{StaticResource EditorHeadingStyle}"/>
+            <TextBlock Text="Cor da borda" Style="{StaticResource EditorLabelStyle}"/>
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="#EF4444" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#F5A2B0" BorderThickness="1"/>
+                <TextBox x:Name="ColorInput" Grid.Column="1" Text="#22C55E" Style="{StaticResource EditorTextBoxStyle}"/>
+            </Grid>
+            <TextBlock Text="Espessura (1–20 px)" Style="{StaticResource EditorLabelStyle}"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+                <Slider x:Name="StrokeSlider" Grid.Column="0" Minimum="1" Maximum="20" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="2 px" HorizontalAlignment="Center"/></Border>
+            </Grid>
+            <TextBlock Text="Opacidade da borda" Style="{StaticResource EditorLabelStyle}"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+                <Slider x:Name="BorderOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="1" ToolTip="0% a 100%"/>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="100%" HorizontalAlignment="Center"/></Border>
+            </Grid>
+        </StackPanel>
+    </Border>
+</local:EditorControl>

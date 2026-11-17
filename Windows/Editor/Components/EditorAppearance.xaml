@@ -1,14 +1,17 @@
-<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
-  x:Class="MaestriniDev.Windows.Editor.Components.EditorAppearance"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+<local:EditorControl x:Class="MaestriniDev.Windows.Editor.Components.EditorAppearance" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
  Background="Transparent" Foreground="#F7F4FF">
-<Border Style="{StaticResource EditorInnerCardStyle}"><StackPanel>
-<TextBlock Text="◉  Aparência (objeto)" Style="{StaticResource EditorHeadingStyle}"/>
-<TextBlock x:Name="PropertyTarget" Text="Próximo objeto" Foreground="#DCC7FF" Margin="0,0,0,8" TextWrapping="Wrap"/>
-<WrapPanel x:Name="Palette" Margin="0,0,0,10"/>
-<TextBlock Text="Opacidade do objeto" Style="{StaticResource EditorLabelStyle}"/>
-<Slider x:Name="ObjectOpacitySlider" Minimum="0" Maximum="1" Value="1" TickFrequency="0.01" ToolTip="0% a 100%"/>
-</StackPanel></Border>
-</components:EditorControl>
+    <Border Style="{StaticResource EditorInnerCardStyle}">
+        <StackPanel>
+            <TextBlock Text="◔  Aparência (Objeto)" Style="{StaticResource EditorHeadingStyle}"/>
+            <TextBlock x:Name="PropertyTarget" Text="Próximo objeto" Foreground="{StaticResource EditorTextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+            <TextBlock Text="Próximo objeto" Style="{StaticResource EditorLabelStyle}"/>
+            <WrapPanel x:Name="Palette" Margin="0,0,0,12"/>
+            <TextBlock Text="Opacidade do objeto" Style="{StaticResource EditorLabelStyle}"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+                <Slider x:Name="ObjectOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="1" TickFrequency="0.01" ToolTip="0% a 100%"/>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="100%" HorizontalAlignment="Center"/></Border>
+            </Grid>
+        </StackPanel>
+    </Border>
+</local:EditorControl>
