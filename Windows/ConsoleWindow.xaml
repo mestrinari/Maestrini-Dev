@@ -9,7 +9,7 @@
     <Window.Resources>
         <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
     </Window.Resources>
-    <Border x:Name="EditorSurfaceBorder" Background="#080D1820" BorderBrush="#6476A3CC" BorderThickness="1" CornerRadius="5">
+    <Border x:Name="EditorSurfaceBorder" Background="#80123729" BorderBrush="#6476A3CC" BorderThickness="1" CornerRadius="5">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="24"/>
