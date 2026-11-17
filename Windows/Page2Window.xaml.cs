@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,57 +8,32 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
+using MaestriniDev.Services;
 
 namespace MaestriniDev.Windows;
 
-public partial class Page2Window : Window
+public partial class Page2Window : Window, ICubeHost
 {
-    private Point? _lastPoint;
-    private bool _dragging;
+    private readonly CubeController _cubeController;
     private string _currentTool = "Select";
-    private static readonly (double X, double Y)[] Faces =
-        [(0, 0), (0, 90), (0, 180), (0, -90), (-90, 0), (90, 0)];
+
+    public Window Window => this;
+    public FrameworkElement InteractionSurface => CubeInteractionSurface;
+    Viewport3D ICubeHost.Viewport => Viewport;
+    ModelVisual3D ICubeHost.CubeRoot => CubeRoot;
+    AxisAngleRotation3D ICubeHost.RotationX3D => RotationX3D;
+    AxisAngleRotation3D ICubeHost.RotationY3D => RotationY3D;
+    AxisAngleRotation3D ICubeHost.RotationZ3D => RotationZ3D;
+    ScaleTransform3D ICubeHost.PanelScale3D => PanelScale3D;
+    TranslateTransform3D ICubeHost.PanelTranslate3D => PanelTranslate3D;
+    TextBlock? ICubeHost.StatusText => StatusText;
+    TextBlock? ICubeHost.TransformText => TransformText;
 
     public Page2Window()
     {
         InitializeComponent();
-        UpdateStatus();
+        _cubeController = new CubeController(this, initialMode: "rotate");
     }
-
-    private void DragBar_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (IsButton(e.OriginalSource as DependencyObject))
-            return;
-
-        DragMove();
-        e.Handled = true;
-    }
-
-    private static bool IsButton(DependencyObject? source)
-    {
-        while (source is not null)
-        {
-            if (source is ButtonBase)
-                return true;
-
-            source = source switch
-            {
-                Visual visual => VisualTreeHelper.GetParent(visual),
-                Visual3D visual3D => VisualTreeHelper.GetParent(visual3D),
-                _ => null
-            };
-        }
-        return false;
-    }
-
-    private void ToggleTopmost_Click(object sender, RoutedEventArgs e)
-    {
-        Topmost = !Topmost;
-        PinButton.Content = Topmost ? "●" : "○";
-    }
-
-    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private static IEnumerable<IImageEditorHost> GetActiveEditorHosts()
     {
@@ -382,152 +358,5 @@ public partial class Page2Window : Window
             host.ToggleBold();
         }
         StatusText.Text = "Negrito alternado";
-    }
-
-    private void ResetCube_Click(object sender, RoutedEventArgs e)
-    {
-        StopRotationAnimation();
-        RotationX3D.Angle = 0;
-        RotationY3D.Angle = 0;
-        RotationZ3D.Angle = 0;
-        UpdateStatus();
-    }
-
-    private void Viewport_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _lastPoint = e.GetPosition(Viewport);
-        _dragging = false;
-    }
-
-    private void Viewport_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_lastPoint is not Point last || e.LeftButton != MouseButtonState.Pressed)
-            return;
-
-        var current = e.GetPosition(Viewport);
-        var delta = current - last;
-
-        if (!_dragging)
-        {
-            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
-                return;
-
-            StopRotationAnimation();
-            _dragging = true;
-            Mouse.Capture(Viewport, CaptureMode.Element);
-            e.Handled = true;
-            return;
-        }
-
-        _lastPoint = current;
-        RotationY3D.Angle += delta.X * 0.75;
-        RotationX3D.Angle = Math.Clamp(RotationX3D.Angle - delta.Y * 0.75, -90, 90);
-
-        UpdateStatus();
-        e.Handled = true;
-    }
-
-    private void Viewport_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        var wasDragging = _dragging;
-        StopDrag();
-
-        if (wasDragging)
-        {
-            SnapToNearestFace();
-            e.Handled = true;
-        }
-    }
-
-    private void Viewport_LostMouseCapture(object sender, MouseEventArgs e)
-    {
-        if (!_dragging)
-            return;
-
-        StopDrag();
-        SnapToNearestFace();
-    }
-
-    private void StopDrag()
-    {
-        _dragging = false;
-        _lastPoint = null;
-
-        if (Mouse.Captured == Viewport)
-            Mouse.Capture(null);
-    }
-
-    private void Viewport_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        AdvanceFace(e.Delta > 0 ? -1 : 1);
-        e.Handled = true;
-    }
-
-    private void StopRotationAnimation()
-    {
-        foreach (var rotation in new[] { RotationX3D, RotationY3D })
-        {
-            var angle = rotation.Angle;
-            rotation.BeginAnimation(AxisAngleRotation3D.AngleProperty, null);
-            rotation.Angle = angle;
-        }
-    }
-
-    private void AdvanceFace(int direction)
-    {
-        StopRotationAnimation();
-        var current = NearestFace();
-        AnimateToFace(Faces[(current + direction + Faces.Length) % Faces.Length]);
-    }
-
-    private void SnapToNearestFace()
-    {
-        AnimateToFace(Faces[NearestFace()]);
-    }
-
-    private int NearestFace()
-    {
-        var x = RotationX3D.Angle * Math.PI / 180;
-        var y = RotationY3D.Angle * Math.PI / 180;
-        double[] facing = [
-            Math.Cos(x) * Math.Cos(y),
-            Math.Sin(y),
-            -Math.Cos(x) * Math.Cos(y),
-            -Math.Sin(y),
-            Math.Sin(x) * Math.Cos(y),
-            -Math.Sin(x) * Math.Cos(y)
-        ];
-        return Array.IndexOf(facing, facing.Max());
-    }
-
-    private void AnimateToFace((double X, double Y) target)
-    {
-        StopRotationAnimation();
-        AnimateRotation(RotationX3D, target.X);
-        var shortestY = RotationY3D.Angle + ((target.Y - RotationY3D.Angle + 540) % 360 + 360) % 360 - 180;
-        AnimateRotation(RotationY3D, shortestY);
-    }
-
-    private void AnimateRotation(AxisAngleRotation3D rotation, double target)
-    {
-        var animation = new DoubleAnimation
-        {
-            From = rotation.Angle,
-            To = target,
-            Duration = TimeSpan.FromMilliseconds(220),
-            AccelerationRatio = 0.15,
-            DecelerationRatio = 0.75,
-            FillBehavior = FillBehavior.Stop
-        };
-
-        animation.Completed += (_, _) => UpdateStatus();
-        rotation.Angle = target;
-        rotation.BeginAnimation(AxisAngleRotation3D.AngleProperty, animation);
-    }
-
-    private void UpdateStatus()
-    {
-        TransformText.Text = $"X {RotationX3D.Angle:F0}° · Y {RotationY3D.Angle:F0}°";
     }
 }

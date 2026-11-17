@@ -4,8 +4,8 @@
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Maestrini Dev — Cubo de Ferramentas"
-        Width="380" Height="400" MinWidth="280" MinHeight="280"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Width="400" Height="400" MinWidth="400" MinHeight="400"
+        WindowStyle="None" AllowsTransparency="True" Background="#E0F2FF"
         ResizeMode="CanResize" ShowInTaskbar="True" Topmost="True"
         WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True" UseLayoutRounding="True">
     <Window.Resources>
@@ -15,7 +15,7 @@
                 <ResourceDictionary Source="/Resources/ImageEditorTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
-            <sys:Double x:Key="HeaderButtonSize">23</sys:Double>
+            <sys:Double x:Key="HeaderButtonSize">16</sys:Double>
 
             <Style x:Key="MiniButton" TargetType="Button">
                 <Setter Property="Width" Value="{StaticResource HeaderButtonSize}"/>
@@ -38,7 +38,7 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="B" Property="Background" Value="#274B6B"/>
+                                    <Setter TargetName="B" Property="Background" Value="DarkGreen"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -48,8 +48,8 @@
 
             <!-- Painel de cada face do cubo com proporções harmoniosas -->
             <Style x:Key="FacePanelBorder" TargetType="Border">
-                <Setter Property="Width" Value="250"/>
-                <Setter Property="Height" Value="250"/>
+                <Setter Property="Width" Value="400"/>
+                <Setter Property="Height" Value="400"/>
                 <Setter Property="Background" Value="#12172C"/>
                 <Setter Property="BorderBrush" Value="{StaticResource EditorAccent}"/>
                 <Setter Property="BorderThickness" Value="1.5"/>
@@ -147,42 +147,21 @@
 
     <Grid x:Name="Root" Background="Transparent">
         <Grid.RowDefinitions>
-            <RowDefinition Height="42"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="20"/>
         </Grid.RowDefinitions>
 
-        <!-- Barra de arraste e controles do cabeçalho -->
-        <Border Grid.Row="0" Margin="8,4,8,0" CornerRadius="10" Background="#EF0B1829"
-                BorderBrush="#5275A0" BorderThickness="1">
-            <Grid x:Name="DragBar" PreviewMouseLeftButtonDown="DragBar_PreviewMouseLeftButtonDown" Background="Transparent">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                    <TextBlock Text="🛠" FontSize="11" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="Ferramentas" FontSize="11" FontWeight="Bold" Foreground="#69CDF5" VerticalAlignment="Center"/>
-                </StackPanel>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
-                    <Button Style="{StaticResource MiniButton}" Content="↺" ToolTip="Resetar rotação" Click="ResetCube_Click"/>
-                    <Button x:Name="PinButton" Style="{StaticResource MiniButton}" Content="●" ToolTip="Fixar janela" Click="ToggleTopmost_Click"/>
-                    <Button Style="{StaticResource MiniButton}" Content="−" ToolTip="Minimizar" Click="Minimize_Click"/>
-                    <Button Style="{StaticResource MiniButton}" Content="×" Foreground="#FF7777" ToolTip="Fechar" Click="Close_Click"/>
-                </StackPanel>
-            </Grid>
-        </Border>
-
         <!-- Viewport 3D do Cubo (Fundo 100% transparente) -->
-        <Grid x:Name="CubeInteractionSurface" Grid.Row="1" Background="Transparent"
-              PreviewMouseLeftButtonDown="Viewport_PreviewMouseLeftButtonDown"
-              PreviewMouseMove="Viewport_PreviewMouseMove"
-              PreviewMouseLeftButtonUp="Viewport_PreviewMouseLeftButtonUp"
-              LostMouseCapture="Viewport_LostMouseCapture"
-              PreviewMouseWheel="Viewport_PreviewMouseWheel">
-            <Viewport3D x:Name="Viewport" Margin="12,6,12,6" ClipToBounds="False">
+        <Grid x:Name="CubeInteractionSurface" Grid.Row="0" Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="44*"/>
+                <ColumnDefinition Width="51*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="137*"/>
+                <RowDefinition Height="243*"/>
+            </Grid.RowDefinitions>
+            <Viewport3D x:Name="Viewport" Margin="28,54,28,54" ClipToBounds="False" Grid.RowSpan="2" Grid.ColumnSpan="2">
                 <Viewport3D.Camera>
                     <PerspectiveCamera x:Name="Camera" Position="0,0,4.6" LookDirection="0,0,-4.6"
                                        UpDirection="0,1,0" FieldOfView="30"/>
@@ -245,7 +224,7 @@
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="✎  Lápis &amp; Traço" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,6" TextAlignment="Center"/>
                                         <ToggleButton Content="✎  Selecionar Lápis" Tag="Pen" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
-                                        
+
                                         <!-- Espessura manual em px -->
                                         <TextBlock Text="Espessura manual (px):" Style="{StaticResource EditorLabelStyle}" Margin="0,4,0,2"/>
                                         <Grid Margin="0,0,0,4">
@@ -529,7 +508,7 @@
         </Grid>
 
         <!-- Rodapé transparente com status -->
-        <Grid Grid.Row="2" Margin="10,0,10,2">
+        <Grid Grid.Row="1" Margin="10,0,10,2">
             <TextBlock x:Name="StatusText" Text="⌖ Selecionar" Foreground="#9AB3C9"
                        HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="10"/>
             <TextBlock x:Name="TransformText" Text="X 0° · Y 0°" Foreground="#9AB3C9"
