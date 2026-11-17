@@ -20,7 +20,7 @@ using Path = System.IO.Path;
 
 namespace MaestriniDev.Windows;
 
-public partial class Page1Window : Window
+public partial class Page1Window : Window, IImageEditorHost
 {
     private TextBox StepCode => StepsSection.StepCodeControl;
     private TextBox StepName => StepsSection.StepNameControl;
@@ -88,7 +88,12 @@ public partial class Page1Window : Window
         InitializeComponent();
         foreach (var color in new[] { "#000001", "#0EA5E9", "#22C55E", "#E9EB71", "#F59E0B", "#A855F7", "#C3C3D4", "#FFFFFF", "#EF4444" })
         {
-            var button = new Button { Background = ImageRenderer.Brush(color), Width = 25, Height = 25, Padding = new Thickness(0), Margin = new Thickness(2), ToolTip = color };
+            var button = new Button
+            {
+                Background = ImageRenderer.Brush(color),
+                ToolTip = color,
+                Style = (Style)FindResource("EditorSwatchButtonStyle")
+            };
             button.Click += (_, _) => ColorInput.Text = color;
             Palette.Children.Add(button);
         }
@@ -141,6 +146,7 @@ public partial class Page1Window : Window
                 case "clear": if (_document.Items.Count > 0) { _document.Items.Clear(); _selected = null; Commit(); } break;
                 case "front": Reorder(true); break;
                 case "back": Reorder(false); break;
+                case "toggleLock": ToggleLockSelected(); break;
                 case "properties": ApplyProperties(); break;
                 case "resizeCanvas": ResizeCanvas(); break;
                 case "crop": ApplyCrop(); break;
@@ -241,6 +247,92 @@ public partial class Page1Window : Window
     internal void Surface_DragOver(object sender, DragEventArgs e) { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }
     internal void Surface_Drop(object sender, DragEventArgs e) { Guard(() => { if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) foreach (var path in paths) ImportFile(path); }); e.Handled = true; }
     internal void Tool_Click(object sender, RoutedEventArgs e) => SetTool(((FrameworkElement)sender).Tag.ToString()!);
+    public void SelectTool(string tool) => SetTool(tool);
+    public void ExecuteAction(string action) => Action_Click(new FrameworkElement { Tag = action }, new RoutedEventArgs());
+    public async System.Threading.Tasks.Task TriggerCapture() => await Capture();
+    public void SetStrokeWidth(double width)
+    {
+        StrokeSlider.Value = width;
+        if (Selected != null)
+        {
+            Selected.StrokeWidth = width;
+            Commit();
+        }
+    }
+    public void SetFillOpacity(double opacity)
+    {
+        opacity = Math.Clamp(opacity, 0.0, 1.0);
+        OpacitySlider.Value = opacity;
+        if (Selected != null)
+        {
+            Selected.Opacity = opacity;
+            Commit();
+        }
+    }
+    public void SetItemText(string text)
+    {
+        TextEditorInput.Text = text;
+        if (Selected != null && Selected.Kind == "Text")
+        {
+            Selected.Text = text;
+            Commit();
+        }
+    }
+    public void SetPrimaryColor(string hex)
+    {
+        ColorInput.Text = hex;
+        if (Selected != null)
+        {
+            Selected.Color = hex;
+            Commit();
+        }
+    }
+    public void SetFillColor(string hex)
+    {
+        FillInput.Text = hex;
+        if (Selected != null)
+        {
+            Selected.Fill = hex;
+            Commit();
+        }
+    }
+    public void SetTextColor(string hex)
+    {
+        TextColorInput.Text = hex;
+        if (Selected != null)
+        {
+            Selected.TextColor = hex;
+            Commit();
+        }
+    }
+    public void SetFontSize(double size)
+    {
+        FontSlider.Value = size;
+        if (Selected != null)
+        {
+            Selected.FontSize = size;
+            Commit();
+        }
+    }
+    public void ToggleBold()
+    {
+        BoldInput.IsChecked = !(BoldInput.IsChecked == true);
+        if (Selected != null)
+        {
+            Selected.Bold = BoldInput.IsChecked == true;
+            Commit();
+        }
+    }
+    public void ToggleLockSelected()
+    {
+        if (Selected != null)
+        {
+            Selected.Locked = !Selected.Locked;
+            Commit();
+            LoadProperties();
+            StatusText.Text = Selected.Locked ? "Camada travada (não pode ser arrastada)." : "Camada destravada.";
+        }
+    }
     private void SetTool(string tool)
     {
         if (_beforeGesture != null) CancelGesture(); _tool = tool; _crop = null;
@@ -266,8 +358,20 @@ public partial class Page1Window : Window
             _start = Position(e); _beforeGesture = _document.Clone(); _original = null; _gesture = "";
             if (_tool == "Select")
             {
-                if (Selected is { Kind: "Rectangle" or "Image" or "Text" } selected && HitHandle(selected, _start) is int h && h >= 0) { _handle = h; _original = selected.Clone(); _gesture = h == 8 ? "rotate" : "resize"; }
-                else { _selected = _document.Items.LastOrDefault(i => ImageGeometry.Hit(i, _start, 6 / _zoom))?.Id; if (Selected != null) { _original = Selected.Clone(); _gesture = "move"; LoadProperties(); } }
+                if (Selected is { Kind: "Rectangle" or "Image" or "Text" } selected && !selected.Locked && HitHandle(selected, _start) is int h && h >= 0) { _handle = h; _original = selected.Clone(); _gesture = h == 8 ? "rotate" : "resize"; }
+                else
+                {
+                    _selected = _document.Items.LastOrDefault(i => ImageGeometry.Hit(i, _start, 6 / _zoom))?.Id;
+                    if (Selected != null)
+                    {
+                        LoadProperties();
+                        if (!Selected.Locked)
+                        {
+                            _original = Selected.Clone();
+                            _gesture = "move";
+                        }
+                    }
+                }
             }
             else if (_tool == "Crop") { _gesture = "crop"; _crop = new Rect(_start, _start); }
             else
@@ -340,7 +444,8 @@ public partial class Page1Window : Window
         }
         if (ActiveStep is { } active) foreach (var item in _document.Items.Where(i => i.StepId == active.Id && i.Kind != "Eraser")) Outline(ImageGeometry.Bounds(item), active.Color, item.Rotation);
         if (_tool != "Select" || Selected is not { } selected) return;
-        Outline(ImageGeometry.Bounds(selected), "#F43F5E", selected.Rotation);
+        Outline(ImageGeometry.Bounds(selected), selected.Locked ? "#94A3B8" : "#F43F5E", selected.Rotation);
+        if (selected.Locked) return;
         if (selected.Kind is not ("Rectangle" or "Text" or "Image")) return;
         var handles = ImageGeometry.Handles(selected, 28 / _zoom);
         Adorners.Children.Add(new Line { X1 = handles[1].X, Y1 = handles[1].Y, X2 = handles[8].X, Y2 = handles[8].Y, Stroke = Brushes.HotPink, StrokeThickness = 1 / _zoom });
@@ -478,14 +583,16 @@ public partial class Page1Window : Window
     private void Window_Closing(object? sender, CancelEventArgs e) { if (!_ready) return; try { if (_beforeGesture != null) CancelGesture(); if (!CanReplace()) e.Cancel = true; } catch (Exception error) { Error(error); e.Cancel = true; } }
     private async System.Threading.Tasks.Task Capture()
     {
-        if (!CanReplace()) return; _capturing = true;
+        _capturing = true;
         try
         {
             Hide(); await System.Threading.Tasks.Task.Delay(250); if (_closed) return;
             var capture = DesktopImageCapture.Take(); var picker = new CaptureRegionWindow(capture.Image, capture.Bounds);
             if (picker.ShowDialog() != true || picker.Result == null) return;
-            _document = new ImageDocument { Width = picker.Result.PixelWidth, Height = picker.Result.PixelHeight };
-            _document.BaseAsset = AddAsset(picker.Result); _path = null; ResetSession(); _savedRevision = null; Commit();
+            
+            int count = _document.Items.Count(i => i.Kind == "Image" && i.Name.StartsWith("Captura")) + 1;
+            AddImage(picker.Result, $"Captura {count}");
+            StatusText.Text = $"Captura {count} adicionada como camada.";
         }
         finally { _capturing = false; if (!_closed) { Show(); Activate(); } }
     }
@@ -529,9 +636,10 @@ internal sealed class ImageItem
     public double StrokeWidth { get; set; } = 3;
     public double FontSize { get; set; } = 36;
     public bool Bold { get; set; } = true;
+    public bool Locked { get; set; } = false;
     public string Text { get; set; } = "";
     public List<ImagePoint> Points { get; set; } = [];
-    [JsonIgnore] public string Label => Kind switch { "Image" => Name, "Text" => Text.Replace('\n', ' '), "Pen" => "Traço", "Eraser" => "Borracha", _ => "Retângulo" };
+    [JsonIgnore] public string Label => $"{(Locked ? "🔒 " : "")}{(Kind switch { "Image" => Name, "Text" => Text.Replace('\n', ' '), "Pen" => "Traço", "Eraser" => "Borracha", _ => "Retângulo" })}";
     public ImageItem Clone() { var copy = (ImageItem)MemberwiseClone(); copy.Points = [.. Points]; return copy; }
 }
 internal readonly record struct ImagePoint(double X, double Y);

@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         UpdateStatus();
+        SetMode(_mode);
     }
 
     private void Module_Click(object sender, RoutedEventArgs e)
@@ -79,12 +80,58 @@ public partial class MainWindow : Window
         _mode = mode;
         StatusText.Text = mode switch
         {
-            "move" => "Arraste a barra para mover a janela",
-            "rotate" => "Gire pelo arraste ou pela roda do mouse",
-            "z" => "Arraste para inclinar no eixo Z",
-            "depth" => "Arraste para ajustar a profundidade",
+            "move" => "Modo: Mover Janela (Arraste a tela)",
+            "rotate" => "Modo: Girar Cubo (Arraste ou roda do mouse)",
+            "z" => "Modo: Rotação Z (Arraste horizontal)",
+            "depth" => "Modo: Profundidade (Arraste vertical)",
             _ => "Pronto"
         };
+        UpdateModeButtons();
+        UpdateCursor();
+    }
+
+    private void UpdateCursor()
+    {
+        var cursor = _mode switch
+        {
+            "move" => Cursors.SizeAll,
+            "rotate" => Cursors.Hand,
+            "z" => Cursors.SizeWE,
+            "depth" => Cursors.SizeNS,
+            _ => Cursors.Arrow
+        };
+
+        if (Viewport != null)
+            Viewport.Cursor = cursor;
+    }
+
+    private void UpdateModeButtons()
+    {
+        var activeBrush = new SolidColorBrush(Color.FromRgb(39, 75, 107));
+        var normalBrush = new SolidColorBrush(Color.FromRgb(19, 38, 61));
+        var activeBorder = new SolidColorBrush(Color.FromRgb(81, 216, 255));
+        var normalBorder = new SolidColorBrush(Color.FromRgb(87, 125, 155));
+
+        if (ModeMoveButton != null)
+        {
+            ModeMoveButton.Background = _mode == "move" ? activeBrush : normalBrush;
+            ModeMoveButton.BorderBrush = _mode == "move" ? activeBorder : normalBorder;
+        }
+        if (ModeRotateButton != null)
+        {
+            ModeRotateButton.Background = _mode == "rotate" ? activeBrush : normalBrush;
+            ModeRotateButton.BorderBrush = _mode == "rotate" ? activeBorder : normalBorder;
+        }
+        if (ModeZButton != null)
+        {
+            ModeZButton.Background = _mode == "z" ? activeBrush : normalBrush;
+            ModeZButton.BorderBrush = _mode == "z" ? activeBorder : normalBorder;
+        }
+        if (ModeDepthButton != null)
+        {
+            ModeDepthButton.Background = _mode == "depth" ? activeBrush : normalBrush;
+            ModeDepthButton.BorderBrush = _mode == "depth" ? activeBorder : normalBorder;
+        }
     }
 
     private void ModeMove_Click(object sender, RoutedEventArgs e) => SetMode("move");
@@ -135,6 +182,24 @@ public partial class MainWindow : Window
 
         DragMove();
         e.Handled = true;
+    }
+
+    private static readonly string[] Modes = ["move", "rotate", "z", "depth"];
+
+    private void CycleNextMode()
+    {
+        var currentIndex = Array.IndexOf(Modes, _mode);
+        var nextIndex = (currentIndex + 1) % Modes.Length;
+        SetMode(Modes[nextIndex]);
+    }
+
+    private void Root_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.RightButton == MouseButtonState.Pressed)
+        {
+            CycleNextMode();
+            e.Handled = true;
+        }
     }
 
     private static bool IsButton(DependencyObject? source)

@@ -1,11 +1,14 @@
-<components:EditorControl xmlns:components="clr-namespace:MaestriniDev.Windows.Editor.Components"
-  x:Class="MaestriniDev.Windows.Editor.Components.EditorTracking"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+<local:EditorControl x:Class="MaestriniDev.Windows.Editor.Components.EditorTracking" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
  Background="Transparent" Foreground="#F7F4FF">
-<Border Style="{StaticResource EditorCardStyle}" Margin="0" Padding="10"><StackPanel>
-<CheckBox x:Name="PreviewOverlay" Content="Mostrar legenda na imagem" Click="PreviewOverlay_Click" Style="{StaticResource EditorCheckBoxStyle}"/>
-<Border Background="#302B45" BorderBrush="#625A7A" BorderThickness="1" CornerRadius="9" Padding="10"><TextBlock Foreground="#D8D2E5" TextWrapping="Wrap" Text="Selecione um passo acima para destacar seus objetos. A legenda exportada é independente desta prévia."/></Border>
-</StackPanel></Border>
-</components:EditorControl>
+    <Border Style="{StaticResource EditorCardStyle}" Margin="0" Padding="12">
+        <StackPanel>
+            <CheckBox x:Name="PreviewOverlay" Content="Mostrar legenda na imagem" Click="PreviewOverlay_Click" Style="{StaticResource EditorCheckBoxStyle}"/>
+            <Border Background="#212947" BorderBrush="#5D6590" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,8,0,0">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="ⓘ" Foreground="{StaticResource EditorAccent}" Margin="0,0,10,0" VerticalAlignment="Top" FontSize="15"/>
+                    <TextBlock Foreground="{StaticResource EditorTextSecondary}" TextWrapping="Wrap" Text="Selecione um passo acima para destacar seus objetos. A legenda exportada é independente desta prévia."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</local:EditorControl>

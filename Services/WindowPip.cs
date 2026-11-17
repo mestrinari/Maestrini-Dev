@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace MaestriniDev.Services;
@@ -44,6 +46,15 @@ public static class WindowPip
         foreach (var controller in Windows.Values.ToArray()) controller.SetActive(active);
     }
 
+    public const int WM_NCLBUTTONDOWN = 0xA1;
+    public const int HT_CAPTION = 0x2;
+
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
     private sealed class Controller
     {
         private readonly Window _window;
@@ -83,6 +94,16 @@ public static class WindowPip
             {
                 if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
                     window.DragMove();
+            };
+            shell.PreviewMouseRightButtonDown += (_, e) =>
+            {
+                if (Active && e.RightButton == MouseButtonState.Pressed)
+                {
+                    e.Handled = true;
+                    var helper = new WindowInteropHelper(window);
+                    ReleaseCapture();
+                    SendMessage(helper.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                }
             };
             window.Content = null;
             _canvas.Children.Add(content);
