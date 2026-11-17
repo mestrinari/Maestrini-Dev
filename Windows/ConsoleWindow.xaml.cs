@@ -52,7 +52,7 @@ public partial class ConsoleWindow : Window
         CommandBindings.Add(new CommandBinding(draftCommand, (_, _) => SaveDraft()));
         InputBindings.Add(new KeyBinding(draftCommand, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
         Closing += OnClosing;
-        Loaded += (_, _) => { BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
+        Loaded += (_, _) => { InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
         UpdateStatus();
         RefreshDrafts();
     }

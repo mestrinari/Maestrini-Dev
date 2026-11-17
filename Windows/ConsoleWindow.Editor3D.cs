@@ -79,8 +79,8 @@ public partial class ConsoleWindow
     internal void ChooseFontWeight(FontWeight weight) => EditorTextBox.FontWeight = weight;
     internal void ChooseFontColor(Color color) => EditorTextBox.Foreground = new SolidColorBrush(color);
     internal void ChooseEditorOpacity(double opacity) => Opacity = Math.Clamp(opacity, 0.35, 1);
-    private Color _editorBackgroundColor = Color.FromRgb(13, 24, 32);
-    private double _editorBackgroundOpacity = 8.0 / 255.0;
+    private Color _editorBackgroundColor = Color.FromRgb(18, 55, 41);
+    private double _editorBackgroundOpacity = 0.5;
 
     internal void ChooseBackgroundColor(Color color)
     {
@@ -154,6 +154,7 @@ public partial class ConsoleWindow
             case "draft": SaveDraft(); break;
             case "drafts": OpenDraftsWindow(); break;
             case "copy": EditorTextBox.Copy(); break;
+            case "copy-all": System.Windows.Clipboard.SetText(EditorTextBox.Text); break;
             case "cut": EditorTextBox.Cut(); break;
             case "paste": EditorTextBox.Paste(); break;
             case "undo": EditorTextBox.Undo(); break;
@@ -161,6 +162,20 @@ public partial class ConsoleWindow
             case "select-all": EditorTextBox.SelectAll(); break;
             case "delete": EditorTextBox.SelectedText = ""; break;
             case "find": OpenFindReplace(false); break;
+            case "find-selection": _lastSearch = EditorTextBox.SelectedText; if (_lastSearch.Length > 0) FindNext(_lastSearch); break;
+            case "find-next": if (_lastSearch.Length > 0) FindNext(_lastSearch); else OpenFindReplace(false); break;
+            case "find-previous": if (_lastSearch.Length > 0) FindPrevious(_lastSearch); else OpenFindReplace(false); break;
+            case "goto-line": GoToLineDialog(); break;
+            case "document-start": EditorTextBox.CaretOffset = 0; EditorTextBox.ScrollToLine(1); EditorTextBox.Focus(); break;
+            case "document-end": EditorTextBox.CaretOffset = EditorTextBox.Document.TextLength; EditorTextBox.ScrollToLine(EditorTextBox.Document.LineCount); EditorTextBox.Focus(); break;
+            case "duplicate-line": DuplicateCurrentLine(); break;
+            case "delete-line": DeleteCurrentLine(); break;
+            case "trim-lines": TrimTrailingSpaces(); break;
+            case "uppercase": TransformSelectedText(true); break;
+            case "lowercase": TransformSelectedText(false); break;
+            case "word-count": ShowWordCount(); break;
+            case "clear-selection-font": ClearSelectionStyle(); break;
+            case "reset-type-font": ResetTypeStyles(); break;
             case "replace": OpenFindReplace(true); break;
             case "fold": UpdateFoldings(); if (_folding != null) foreach (var f in _folding.AllFoldings) f.IsFolded = true; break;
             case "unfold": if (_folding != null) foreach (var f in _folding.AllFoldings) f.IsFolded = false; break;
@@ -178,26 +193,69 @@ public partial class ConsoleWindow
     private void BuildEditorContextMenu()
     {
         var menu = new ContextMenu();
-        AddMenuItem(menu.Items, "Mostrar cubo de ferramentas", () => ShowEditorCube());
-        menu.Items.Add(new Separator());
-        AddMenuItem(menu.Items, "Desfazer", () => ExecuteEditorCommand("undo"), "Ctrl+Z");
-        AddMenuItem(menu.Items, "Refazer", () => ExecuteEditorCommand("redo"), "Ctrl+Y");
-        menu.Items.Add(new Separator());
-        foreach (var (name, key) in new[] { ("Copiar", "copy"), ("Recortar", "cut"), ("Colar", "paste"), ("Selecionar tudo", "select-all") })
-        {
-            var selected = key;
-            AddMenuItem(menu.Items, name, () => ExecuteEditorCommand(selected));
-        }
-        menu.Items.Add(new Separator());
-        AddMenuItem(menu.Items, "Localizar", () => ExecuteEditorCommand("find"), "Ctrl+F");
-        AddMenuItem(menu.Items, "Localizar e substituir", () => ExecuteEditorCommand("replace"), "Ctrl+H");
-        AddMenuItem(menu.Items, "Salvar", () => ExecuteEditorCommand("save"), "Ctrl+S");
-        AddMenuItem(menu.Items, "Salvar como", () => ExecuteEditorCommand("save-as"));
-        AddMenuItem(menu.Items, "Rascunhos locais", () => ExecuteEditorCommand("drafts"));
-        menu.Items.Add(new Separator());
-        AddEditorAppearanceMenu(menu.Items);
+        PopulateUnifiedEditorMenu(menu.Items);
         EditorTextBox.ContextMenu = menu;
         ContextMenu = menu;
+    }
+
+    internal void PopulateUnifiedEditorMenu(ItemCollection items)
+    {
+        AddMenuItem(items, "Mostrar cubo de ferramentas", ShowEditorCube);
+        var file = new MenuItem { Header = "Arquivo e rascunhos" };
+        AddCommandGroup(file.Items, new[] { ("Novo", "new"), ("Abrir", "open"), ("Salvar", "save"), ("Salvar como", "save-as"), ("Salvar rascunho", "draft"), ("Gerenciar rascunhos", "drafts") });
+        items.Add(file);
+        var edit = new MenuItem { Header = "Edição do texto" };
+        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
+        items.Add(edit);
+        var searchTools = new MenuItem { Header = "Localizar e navegar" };
+        AddCommandGroup(searchTools.Items, new[] { ("Localizar", "find"), ("Próxima ocorrência", "find-next"), ("Ocorrência anterior", "find-previous"), ("Substituir", "replace"), ("Ir para linha", "goto-line"), ("Início do documento", "document-start"), ("Fim do documento", "document-end") });
+        items.Add(searchTools);
+        var textTools = new MenuItem { Header = "Operações com linhas e texto" };
+        AddCommandGroup(textTools.Items, new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Maiúsculas", "uppercase"), ("Minúsculas", "lowercase"), ("Remover espaços finais", "trim-lines"), ("Contar palavras", "word-count") });
+        items.Add(textTools);
+        var languages = new MenuItem { Header = "Linguagem / tipo de arquivo" };
+        foreach (var language in new[] { "TXT", "JSON", "TSX", "CSS", "CS", "Markdown", "C#", "JS", "JSX", ".md", ".cs" })
+        {
+            var selected = language;
+            AddMenuItem(languages.Items, selected, () => ChooseLanguage(selected));
+        }
+        items.Add(languages);
+        var typography = new MenuItem { Header = "Fonte e estilo por tipo" };
+        AddMenuItem(typography.Items, "Família da fonte...", () => OpenTypographyDialog("family"));
+        AddMenuItem(typography.Items, "Peso da fonte...", () => OpenTypographyDialog("weight"));
+        AddMenuItem(typography.Items, "Tamanho da fonte...", () => OpenTypographyDialog("size"));
+        AddMenuItem(typography.Items, "Cor da fonte [por tipo]...", () => OpenTypographyDialog("color"));
+        AddMenuItem(typography.Items, "Editar todos os atributos...", () => OpenTypographyDialog("all"));
+        AddMenuItem(typography.Items, "Limpar estilos da seleção", ClearSelectionStyle);
+        AddMenuItem(typography.Items, "Restaurar cores e tamanhos por tipo", ResetTypeStyles);
+        items.Add(typography);
+        var navigation = new MenuItem { Header = "Exibição e blocos" };
+        AddCommandGroup(navigation.Items, new[] { ("Números de linha", "line-numbers"), ("Quebra de linha", "wrap"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Aumentar fonte global", "font-plus"), ("Diminuir fonte global", "font-minus") });
+        items.Add(navigation);
+        var indent = new MenuItem { Header = "Recuo" };
+        AddMenuItem(indent.Items, "2 espaços", () => ChooseIndent(2));
+        AddMenuItem(indent.Items, "4 espaços", () => ChooseIndent(4));
+        items.Add(indent);
+        var appearance = new MenuItem { Header = "Aparência da janela de texto" };
+        AddEditorAppearanceMenu(appearance.Items);
+        var opacity = new MenuItem { Header = "Opacidade da janela inteira" };
+        foreach (var percent in new[] { 100, 90, 80, 70, 60, 50, 40 })
+        {
+            var selected = percent;
+            AddMenuItem(opacity.Items, $"{selected}%", () => ChooseEditorOpacity(selected / 100.0));
+        }
+        appearance.Items.Add(opacity);
+        items.Add(appearance);
+        AddMenuItem(items, "Fechar editor de texto", () => Close());
+    }
+
+    private void AddCommandGroup(ItemCollection items, (string Label, string Command)[] commands)
+    {
+        foreach (var (label, command) in commands)
+        {
+            var selected = command;
+            AddMenuItem(items, label, () => ExecuteEditorCommand(selected));
+        }
     }
 
     internal static void AddMenuItem(ItemCollection items, string header, Action click, string shortcut = "")
@@ -251,7 +309,7 @@ public partial class ConsoleWindow
             Background = new SolidColorBrush(Color.FromRgb(16, 27, 43)), Foreground = Brushes.White
         };
         var layout = new StackPanel { Margin = new Thickness(16) };
-        var search = new TextBox { Text = EditorTextBox.SelectedText, Margin = new Thickness(0, 0, 0, 8), MinHeight = 27 };
+        var search = new TextBox { Text = EditorTextBox.SelectedText.Length > 0 ? EditorTextBox.SelectedText : _lastSearch, Margin = new Thickness(0, 0, 0, 8), MinHeight = 27 };
         layout.Children.Add(search);
         TextBox? replacement = null;
         if (replace)
@@ -261,7 +319,7 @@ public partial class ConsoleWindow
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var next = new Button { Content = "Próximo", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(4) };
-        next.Click += (_, _) => FindNext(search.Text);
+        next.Click += (_, _) => { _lastSearch = search.Text; FindNext(search.Text); };
         buttons.Children.Add(next);
         if (replace)
         {
@@ -291,8 +349,11 @@ public partial class ConsoleWindow
         search.Focus();
     }
 
+    private string _lastSearch = string.Empty;
+
     private void FindNext(string query)
     {
+        _lastSearch = query;
         if (string.IsNullOrEmpty(query)) return;
         var text = EditorTextBox.Text;
         var start = EditorTextBox.SelectionStart + EditorTextBox.SelectionLength;

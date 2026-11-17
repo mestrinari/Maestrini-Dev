@@ -25,6 +25,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     private readonly TranslateTransform3D _translation = new();
     private readonly TextBlock _status = new();
     private readonly TextBlock _transform = new();
+    private Window? _activeToolsPanel;
 
     Window ICubeHost.Window => this;
     FrameworkElement ICubeHost.InteractionSurface => _surface;
@@ -97,17 +98,17 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
         _cube = new CubeController(this);
         _cube.BuildContextMenu(ExtendContextMenu);
-        Closed += (_, _) => _cube.DetachEvents();
+        Closed += (_, _) => { _activeToolsPanel?.Close(); _cube.DetachEvents(); };
     }
 
     private void BuildFaces()
     {
-        AddFace("ARQUIVOS", new[] { ("Novo", "new"), ("Abrir", "open"), ("Salvar", "save"), ("Salvar como", "save-as"), ("Rascunho", "draft"), ("Rascunhos", "drafts") }, 0, 0, 0, 0, 0.86);
-        AddFace("EDIÇÃO", new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar", "select-all") }, 0, 90, 0.86, 0, 0);
-        AddFace("LINGUAGENS", new[] { ("Markdown", "lang:Markdown"), ("C#", "lang:C#"), ("JS", "lang:JS"), ("JSX", "lang:JSX"), (".md", "lang:.md"), (".cs", "lang:.cs") }, 0, 180, 0, 0, -0.86);
-        AddFace("FONTE", new[] { ("Fonte +", "font-plus"), ("Fonte −", "font-minus"), ("Negrito", "weight:bold"), ("Normal", "weight:normal"), ("Consolas", "font:Consolas"), ("Segoe UI", "font:Segoe UI") }, 0, -90, -0.86, 0, 0);
-        AddFace("LOCALIZAR", new[] { ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher", "fold"), ("Expandir", "unfold"), ("Indentar 4", "indent:4") }, -90, 0, 0, 0.86, 0);
-        AddFace("VISUAL", new[] { ("Linhas", "line-numbers"), ("Quebra", "wrap"), ("Texto azul", "color:blue"), ("Texto branco", "color:white"), ("Transparência", "opacity:70"), ("Opaco", "opacity:100") }, 90, 0, 0, -0.86, 0);
+        AddFace("ARQUIVOS", new[] { ("Novo / Abrir", "group:files"), ("Salvar", "group:save"), ("Rascunhos", "group:drafts"), ("Exportar", "group:export"), ("Janela", "group:window"), ("Ajuda", "group:help") }, 0, 0, 0, 0, 0.86);
+        AddFace("EDIÇÃO", new[] { ("Área de transferência", "group:clipboard"), ("Histórico", "group:history"), ("Seleção", "group:selection"), ("Linhas", "group:lines"), ("Texto", "group:text"), ("Formatação", "group:formatting") }, 0, 90, 0.86, 0, 0);
+        AddFace("LINGUAGENS", new[] { ("Programação", "group:programming"), ("Marcação", "group:markup"), ("Dados / Estilos", "group:data"), ("Indentação", "group:indent"), ("Formatar código", "group:codeformat"), ("Extensões", "group:extensions") }, 0, 180, 0, 0, -0.86);
+        AddFace("FONTE", new[] { ("Família...", "dialog:family"), ("Peso...", "dialog:weight"), ("Tamanho...", "dialog:size"), ("Cor...", "dialog:color"), ("Todos...", "dialog:all"), ("Restaurar", "group:reset-font") }, 0, -90, -0.86, 0, 0);
+        AddFace("LOCALIZAR", new[] { ("Buscar texto", "group:find"), ("Substituir", "group:replace"), ("Ir para", "group:navigate"), ("Blocos", "group:folds"), ("Seleção", "group:searchselection"), ("Limpeza", "group:cleanup") }, -90, 0, 0, 0.86, 0);
+        AddFace("VISUAL", new[] { ("Fundo", "group:background"), ("Transparência", "group:transparency"), ("Linhas / Guias", "group:guides"), ("Tipografia", "group:visual-font"), ("Janela", "group:visual-window"), ("Exibição", "group:display") }, 90, 0, 0, -0.86, 0);
     }
 
     private void AddFace(string title, (string Label, string Action)[] buttons, double angleX, double angleY, double offsetX, double offsetY, double offsetZ)
@@ -164,82 +165,89 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
     private void InvokeAction(string action)
     {
-        if (action.StartsWith("lang:", StringComparison.Ordinal)) _editor.ChooseLanguage(action[5..]);
-        else if (action.StartsWith("font:", StringComparison.Ordinal)) _editor.ChooseFont(action[5..]);
-        else if (action.StartsWith("weight:", StringComparison.Ordinal)) _editor.ChooseFontWeight(action[7..] == "bold" ? FontWeights.Bold : FontWeights.Normal);
-        else if (action.StartsWith("color:", StringComparison.Ordinal)) _editor.ChooseFontColor(action[6..] == "blue" ? Colors.DeepSkyBlue : Colors.White);
-        else if (action.StartsWith("opacity:", StringComparison.Ordinal) && double.TryParse(action[8..], out var percent)) _editor.ChooseEditorOpacity(percent / 100.0);
+        if (action.StartsWith("group:", StringComparison.Ordinal)) ShowToolsPanel(action[6..]);
+        else if (action.StartsWith("dialog:", StringComparison.Ordinal)) _editor.OpenTypographyDialog(action[7..]);
+        else if (action.StartsWith("lang:", StringComparison.Ordinal)) _editor.ChooseLanguage(action[5..]);
         else if (action.StartsWith("indent:", StringComparison.Ordinal) && int.TryParse(action[7..], out var indent)) _editor.ChooseIndent(indent);
+        else if (action.StartsWith("background:", StringComparison.Ordinal)) _editor.ChooseBackgroundColor((Color)ColorConverter.ConvertFromString(action[11..]));
+        else if (action.StartsWith("transparent:", StringComparison.Ordinal) && double.TryParse(action[12..], out var transparent)) _editor.ChooseBackgroundOpacity(1 - transparent / 100.0);
         else _editor.ExecuteEditorCommand(action);
+    }
+
+    private static readonly Dictionary<string, (string Title, (string Label, string Action)[] Options)> ToolGroups = new()
+    {
+        ["files"] = ("Novo e abrir", new[] { ("Novo documento", "new"), ("Abrir arquivo...", "open") }),
+        ["save"] = ("Salvar arquivos", new[] { ("Salvar", "save"), ("Salvar como...", "save-as"), ("Salvar rascunho", "draft") }),
+        ["drafts"] = ("Rascunhos locais", new[] { ("Salvar rascunho atual", "draft"), ("Gerenciar rascunhos...", "drafts") }),
+        ["export"] = ("Arquivo", new[] { ("Salvar como...", "save-as"), ("Copiar todo o texto", "copy-all") }),
+        ["window"] = ("Janela do editor", new[] { ("Fixar / soltar no topo", "topmost"), ("Exibir cubo", "cube"), ("Fechar editor", "close") }),
+        ["help"] = ("Ajuda e atalhos", new[] { ("Localizar  Ctrl+F", "find"), ("Salvar  Ctrl+S", "save"), ("Pesquisar/substituir", "replace") }),
+        ["clipboard"] = ("Área de transferência", new[] { ("Copiar  Ctrl+C", "copy"), ("Colar  Ctrl+V", "paste"), ("Recortar  Ctrl+X", "cut"), ("Copiar tudo", "copy-all") }),
+        ["history"] = ("Histórico", new[] { ("Desfazer  Ctrl+Z", "undo"), ("Refazer  Ctrl+Y", "redo") }),
+        ["selection"] = ("Seleção", new[] { ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Duplicar seleção / linha", "duplicate-line") }),
+        ["lines"] = ("Operações nas linhas", new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Ir para linha...", "goto-line") }),
+        ["text"] = ("Transformações de texto", new[] { ("Converter em maiúsculas", "uppercase"), ("Converter em minúsculas", "lowercase"), ("Remover espaços finais", "trim-lines") }),
+        ["formatting"] = ("Formatação", new[] { ("Formatar documento", "format"), ("Recuo de 2 espaços", "indent:2"), ("Recuo de 4 espaços", "indent:4") }),
+        ["programming"] = ("Linguagens de programação", new[] { ("C#", "lang:C#"), ("Arquivo .cs", "lang:.cs"), ("JavaScript", "lang:JS"), ("JSX", "lang:JSX"), ("TSX", "lang:TSX") }),
+        ["markup"] = ("Linguagens de marcação", new[] { ("Markdown", "lang:Markdown"), ("Arquivo .md", "lang:.md"), ("Texto comum", "lang:TXT") }),
+        ["data"] = ("Dados e estilos", new[] { ("JSON", "lang:JSON"), ("CSS", "lang:CSS"), ("Texto comum", "lang:TXT") }),
+        ["indent"] = ("Indentação", new[] { ("2 espaços", "indent:2"), ("4 espaços", "indent:4"), ("Formatar código", "format") }),
+        ["codeformat"] = ("Formatação de código", new[] { ("Formatar documento", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold") }),
+        ["extensions"] = ("Extensões e linguagem", new[] { (".cs — C#", "lang:.cs"), (".md — Markdown", "lang:.md"), (".jsx — JSX", "lang:JSX"), (".js — JavaScript", "lang:JS") }),
+        ["reset-font"] = ("Restaurar tipografia", new[] { ("Limpar estilo de seleção", "clear-selection-font"), ("Restaurar estilos por tipo", "reset-type-font") }),
+        ["find"] = ("Pesquisa de texto", new[] { ("Localizar...", "find"), ("Localizar próxima ocorrência", "find-next"), ("Localizar anterior", "find-previous"), ("Ir para linha...", "goto-line") }),
+        ["replace"] = ("Substituição", new[] { ("Localizar e substituir...", "replace"), ("Converter em maiúsculas", "uppercase"), ("Converter em minúsculas", "lowercase") }),
+        ["navigate"] = ("Navegação", new[] { ("Ir para número da linha", "goto-line"), ("Início do documento", "document-start"), ("Fim do documento", "document-end"), ("Próxima ocorrência", "find-next") }),
+        ["folds"] = ("Recolhimento de blocos", new[] { ("Recolher todos", "fold"), ("Expandir todos", "unfold") }),
+        ["searchselection"] = ("Texto selecionado", new[] { ("Localizar texto selecionado", "find-selection"), ("Copiar seleção", "copy"), ("Selecionar tudo", "select-all") }),
+        ["cleanup"] = ("Limpeza", new[] { ("Remover espaços no final das linhas", "trim-lines"), ("Excluir linha atual", "delete-line"), ("Desfazer última edição", "undo") }),
+        ["background"] = ("Cor do fundo", new[] { ("Verde escuro", "background:#123729"), ("Preto", "background:#000000"), ("Grafite", "background:#252A33"), ("Azul escuro", "background:#0D1820"), ("Branco", "background:#FFFFFF") }),
+        ["transparency"] = ("Transparência somente do fundo", new[] { ("0% — sólido", "transparent:0"), ("25%", "transparent:25"), ("50%", "transparent:50"), ("75%", "transparent:75"), ("90%", "transparent:90"), ("100% — invisível", "transparent:100") }),
+        ["guides"] = ("Linhas e guias", new[] { ("Mostrar / ocultar números de linha", "line-numbers"), ("Ativar / desativar quebra de linha", "wrap"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold") }),
+        ["visual-font"] = ("Tipografia visual", new[] { ("Fonte por tipo...", "dialog:all"), ("Aumentar fonte global", "font-plus"), ("Diminuir fonte global", "font-minus"), ("Cor por tipo...", "dialog:color") }),
+        ["visual-window"] = ("Comportamento da janela", new[] { ("Fixar / soltar no topo", "topmost"), ("Mostrar ferramentas", "cube"), ("Fechar editor", "close") }),
+        ["display"] = ("Exibição", new[] { ("Números de linha", "line-numbers"), ("Quebra automática", "wrap"), ("Contar palavras", "word-count"), ("Ir para linha...", "goto-line") })
+    };
+
+    private void ShowToolsPanel(string key)
+    {
+        if (!ToolGroups.TryGetValue(key, out var group)) return;
+        if (_activeToolsPanel != null) _activeToolsPanel.Close();
+        var panel = new Window
+        {
+            Title = group.Title, Owner = this, Width = 285, SizeToContent = SizeToContent.Height,
+            MinHeight = 120, MaxHeight = 420, ShowInTaskbar = false,
+            WindowStyle = WindowStyle.ToolWindow, ResizeMode = ResizeMode.NoResize,
+            Background = Brush("#14243B"), Foreground = Brushes.White,
+            Left = Math.Min(SystemParameters.WorkArea.Right - 295, Left + ActualWidth + 8),
+            Top = Math.Min(SystemParameters.WorkArea.Bottom - 440, Math.Max(SystemParameters.WorkArea.Top, Top + 30))
+        };
+        _activeToolsPanel = panel;
+        var options = new StackPanel { Margin = new Thickness(12) };
+        options.Children.Add(new TextBlock { Text = group.Title.ToUpperInvariant(), Foreground = Brush("#72D7FF"), FontWeight = FontWeights.Bold, Margin = new Thickness(4, 1, 4, 8) });
+        foreach (var (label, action) in group.Options)
+        {
+            var button = new Button
+            {
+                Content = label, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = Brush("#233B56"), Foreground = Brushes.White,
+                BorderBrush = Brush("#436B90"), Padding = new Thickness(9, 7, 9, 7),
+                Margin = new Thickness(2, 3, 2, 3)
+            };
+            button.Click += (_, _) => InvokeAction(action);
+            options.Children.Add(button);
+        }
+        panel.Content = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        panel.Closed += (_, _) => { if (ReferenceEquals(_activeToolsPanel, panel)) _activeToolsPanel = null; };
+        panel.Show();
     }
 
     private void ExtendContextMenu(ContextMenu menu)
     {
-        menu.Items.Insert(0, new Separator());
-        var editorMenu = new MenuItem { Header = "Ferramentas de edição" };
-        var formats = new MenuItem { Header = "Linguagem / formato" };
-        foreach (var language in new[] { "TXT", "JSON", "TSX", "CSS", "CS", "Markdown", "C#", "JS", "JSX", ".md", ".cs" })
-        {
-            var selected = language;
-            ConsoleWindow.AddMenuItem(formats.Items, selected, () => _editor.ChooseLanguage(selected));
-        }
-        editorMenu.Items.Add(formats);
-        foreach (var (name, action) in new[]
-        {
-            ("Novo", "new"), ("Abrir arquivo", "open"), ("Salvar", "save"), ("Salvar como", "save-as"),
-            ("Salvar rascunho", "draft"), ("Gerenciar rascunhos", "drafts"),
-            ("Copiar", "copy"), ("Colar", "paste"), ("Recortar", "cut"),
-            ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"),
-            ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"),
-            ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"),
-            ("Alternar numeração de linhas", "line-numbers"), ("Alternar quebra de linha", "wrap")
-        })
-        {
-            var selected = action;
-            ConsoleWindow.AddMenuItem(editorMenu.Items, name, () => InvokeAction(selected));
-        }
-        var fonts = new MenuItem { Header = "Família de fonte" };
-        foreach (var font in new[] { "Consolas", "Cascadia Code", "JetBrains Mono", "Fira Code", "Segoe UI", "Arial", "Courier New" })
-        {
-            var selected = font;
-            ConsoleWindow.AddMenuItem(fonts.Items, selected, () => _editor.ChooseFont(selected));
-        }
-        editorMenu.Items.Add(fonts);
-        var sizes = new MenuItem { Header = "Tamanho da fonte" };
-        foreach (var size in new[] { 10, 12, 14, 16, 18, 20, 24, 28, 32, 40 })
-        {
-            var selected = size;
-            ConsoleWindow.AddMenuItem(sizes.Items, $"{selected} px", () => _editor.ChooseFontSize(selected));
-        }
-        editorMenu.Items.Add(sizes);
-        var weights = new MenuItem { Header = "Peso da fonte" };
-        ConsoleWindow.AddMenuItem(weights.Items, "Regular", () => _editor.ChooseFontWeight(FontWeights.Regular));
-        ConsoleWindow.AddMenuItem(weights.Items, "Semibold", () => _editor.ChooseFontWeight(FontWeights.SemiBold));
-        ConsoleWindow.AddMenuItem(weights.Items, "Bold", () => _editor.ChooseFontWeight(FontWeights.Bold));
-        editorMenu.Items.Add(weights);
-        var colors = new MenuItem { Header = "Cor do texto" };
-        foreach (var (name, color) in new[] { ("Branco", Colors.White), ("Azul", Colors.DeepSkyBlue), ("Verde", Colors.LightGreen), ("Amarelo", Colors.Khaki), ("Rosa", Colors.LightPink), ("Cinza", Colors.LightGray) })
-        {
-            var selected = color;
-            ConsoleWindow.AddMenuItem(colors.Items, name, () => _editor.ChooseFontColor(selected));
-        }
-        editorMenu.Items.Add(colors);
-        var opacity = new MenuItem { Header = "Opacidade da janela de texto" };
-        foreach (var percent in new[] { 100, 90, 80, 70, 60, 50, 40 })
-        {
-            var selected = percent;
-            ConsoleWindow.AddMenuItem(opacity.Items, $"{selected}%", () => _editor.ChooseEditorOpacity(selected / 100.0));
-        }
-        editorMenu.Items.Add(opacity);
-        var indent = new MenuItem { Header = "Recuo" };
-        ConsoleWindow.AddMenuItem(indent.Items, "2 espaços", () => _editor.ChooseIndent(2));
-        ConsoleWindow.AddMenuItem(indent.Items, "4 espaços", () => _editor.ChooseIndent(4));
-        editorMenu.Items.Add(indent);
-        ConsoleWindow.AddMenuItem(editorMenu.Items, "Mostrar editor de texto", () => { if (_editor.WindowState == WindowState.Minimized) _editor.WindowState = WindowState.Normal; _editor.Activate(); });
-        menu.Items.Insert(0, editorMenu);
-        var appearanceMenu = new MenuItem { Header = "Aparência do editor de texto" };
-        _editor.AddEditorAppearanceMenu(appearanceMenu.Items);
-        menu.Items.Insert(1, appearanceMenu);
+        var tools = new MenuItem { Header = "Editor de texto — Todas as opções" };
+        _editor.PopulateUnifiedEditorMenu(tools.Items);
+        menu.Items.Insert(0, tools);
+        menu.Items.Insert(1, new Separator());
     }
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
