@@ -28,11 +28,22 @@ public partial class ConsoleWindow : Window
     private readonly NoteDraftStore _draftStore = new();
     private Guid? _draftId;
     private bool _selectingDraft;
-    private EditorCubeWindow? _editorCube;
+    private static readonly List<ConsoleWindow> OpenEditors = new();
+    private static EditorCubeWindow? _sharedEditorCube;
+    internal static IReadOnlyList<ConsoleWindow> AvailableEditors => OpenEditors.ToArray();
+    internal event EventHandler? EditorIdentityChanged;
+    private string? _lastEditorDisplayName;
+    public string EditorDisplayName => $"{(string.IsNullOrEmpty(_filePath) ? _draftId.HasValue ? "Rascunho" : "Sem título" : Path.GetFileName(_filePath))} — Editor {EditorNumber}";
+    private static int _nextEditorNumber;
+    internal int EditorNumber { get; } = ++_nextEditorNumber;
+
+    internal static event EventHandler? EditorListChanged;
 
     public ConsoleWindow()
     {
         InitializeComponent();
+        OpenEditors.Add(this);
+        EditorListChanged?.Invoke(null, EventArgs.Empty);
         _folding = FoldingManager.Install(EditorTextBox.TextArea);
         _foldTimer.Tick += (_, _) => { _foldTimer.Stop(); UpdateFoldings(); };
         EditorTextBox.TextArea.Caret.PositionChanged += (_, _) => UpdateStatus();
@@ -41,7 +52,7 @@ public partial class ConsoleWindow : Window
         var formatCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(formatCommand, async (_, _) => await FormatDocumentAsync()));
         InputBindings.Add(new KeyBinding(formatCommand, Key.F, ModifierKeys.Control | ModifierKeys.Shift));
-        Closed += (_, _) => { _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); if (_editorCube is { IsLoaded: true }) _editorCube.Close(); };
+        Closed += (_, _) => { _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); OpenEditors.Remove(this); EditorListChanged?.Invoke(null, EventArgs.Empty); if (OpenEditors.Count == 0 && _sharedEditorCube is { IsLoaded: true }) _sharedEditorCube.Close(); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveCurrentDocument()));
@@ -131,8 +142,13 @@ public partial class ConsoleWindow : Window
 
     private void NewDocument()
     {
-        if (!ConfirmDiscard()) return;
-        SetDocument("", null, new UTF8Encoding(false));
+        var newWindow = new ConsoleWindow
+        {
+            Left = Math.Min(SystemParameters.WorkArea.Right - 360, Left + 35),
+            Top = Math.Min(SystemParameters.WorkArea.Bottom - 220, Top + 35)
+        };
+        newWindow.Show();
+        _sharedEditorCube?.SelectEditor(newWindow);
     }
 
     private void OpenDocument()
@@ -244,6 +260,11 @@ public partial class ConsoleWindow : Window
         }
         StatusPositionText.Text = $"Ln {line}, Col {caret - start + 1}";
         StatusLengthText.Text = $"{text.Length:N0} caracteres";
+        if (_lastEditorDisplayName != EditorDisplayName)
+        {
+            _lastEditorDisplayName = EditorDisplayName;
+            EditorIdentityChanged?.Invoke(this, EventArgs.Empty);
+        }
         Title = $"{(_modified ? "* " : "")}{(_draftId != null ? "Rascunho local" : _filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Editor";
         if (CompactTitle != null) CompactTitle.Text = $"{(_modified ? "● " : "")}{(_filePath == null ? "Editor de texto" : Path.GetFileName(_filePath))} · {SelectedLanguage} · clique direito para opções";
     }
@@ -253,6 +274,7 @@ public partial class ConsoleWindow : Window
         if (EditorTextBox == null) return;
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
         EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" or "C#" or ".cs" => "C#", "TSX" or "JS" or "JSX" or "JSON" => "JavaScript", "CSS" => "CSS", "Markdown" or ".md" => "MarkDown", _ => "" });
+        EnsureTypographyTransformerLast();
         UpdateFoldings();
     }
     private void Indent_Changed(object sender, SelectionChangedEventArgs e)
