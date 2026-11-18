@@ -112,7 +112,7 @@ public partial class ConsoleWindow
     {
         LoadTypographyPreferences();
         _typographyTransformer = new TokenTypographyTransformer(this);
-        EditorTextBox.TextArea.TextView.LineTransformers.Add(_typographyTransformer);
+        EnsureTypographyTransformerLast();
         EditorTextBox.Document.Changed += (_, _) =>
         {
             if (_selectionStyles.Count > 0)
@@ -142,6 +142,33 @@ public partial class ConsoleWindow
         EditorTextBox.TextArea.TextView.Redraw();
         EditorTextBox.TextArea.TextView.InvalidateMeasure();
         EditorTextBox.TextArea.TextView.InvalidateVisual();
+        EditorTextBox.TextArea.TextView.UpdateLayout();
+    }
+
+    internal void EnsureTypographyTransformerLast()
+    {
+        if (_typographyTransformer == null) return;
+        var transformers = EditorTextBox.TextArea.TextView.LineTransformers;
+        if (transformers.Contains(_typographyTransformer)) transformers.Remove(_typographyTransformer);
+        transformers.Add(_typographyTransformer);
+        RefreshTypography();
+    }
+
+    private static readonly (string Name, string Hex)[] Palette =
+    [
+        ("Branco", "#FFFFFF"), ("Texto suave", "#F2F6FF"), ("Verde", "#8DE6A6"),
+        ("Ciano", "#56CCF2"), ("Âmbar", "#FFCA7A"), ("Roxo", "#D8A2FF"),
+        ("Rosa", "#FF7F90"), ("Cinza", "#AAB7C8"), ("Preto", "#000000"),
+        ("Azul", "#387FF8"), ("Laranja", "#FF9651"), ("Vermelho", "#FF5555")
+    ];
+
+    private static bool TryParseHexColor(string text, out Color result)
+    {
+        result = Colors.Transparent;
+        var candidate = text.Trim();
+        if (!Regex.IsMatch(candidate, @"^#[0-9a-fA-F]{6}$")) return false;
+        result = (Color)ColorConverter.ConvertFromString(candidate);
+        return true;
     }
 
     internal void OpenTypographyDialog(string section)
@@ -151,105 +178,167 @@ public partial class ConsoleWindow
             _typographyDialog.Activate();
             return;
         }
+
         var dialog = new Window
         {
-            Title = "Fonte e estilos por tipo — Maestrini Dev", Owner = this,
-            Width = 485, Height = 550, MinWidth = 405, MinHeight = 465,
+            Title = "Fonte por categoria — Maestrini Dev",
+            Owner = this,
+            Width = 520, Height = 660, MinWidth = 450, MinHeight = 540,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowStyle = WindowStyle.ToolWindow,
-            Background = new SolidColorBrush(Color.FromRgb(18, 30, 45)), Foreground = Brushes.White,
-            ShowInTaskbar = false, ResizeMode = ResizeMode.CanResize
+            Background = new SolidColorBrush(Color.FromRgb(18, 30, 45)),
+            Foreground = Brushes.White, ShowInTaskbar = false,
+            ResizeMode = ResizeMode.CanResize
         };
         _typographyDialog = dialog;
         dialog.Closed += (_, _) => _typographyDialog = null;
+
         var root = new DockPanel { Margin = new Thickness(16) };
         dialog.Content = root;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        DockPanel.SetDock(actions, Dock.Bottom);
-        root.Children.Add(actions);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        root.Children.Add(buttons);
         var controls = new StackPanel();
         root.Children.Add(new ScrollViewer { Content = controls, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        controls.Children.Add(new TextBlock { Text = "Aplicar alterações a", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
-        var scope = new ComboBox { Height = 31, Margin = new Thickness(0, 0, 0, 12) };
+
+        controls.Children.Add(new TextBlock { Text = "Escopo de aplicação", FontWeight = FontWeights.SemiBold });
+        var scope = new ComboBox { Height = 32, Margin = new Thickness(0, 5, 0, 12) };
         scope.Items.Add("Todo o editor");
-        scope.Items.Add("Somente a seleção");
+        scope.Items.Add("Somente o trecho selecionado");
         foreach (var kind in TypographyTypes) scope.Items.Add($"Tipo: {kind}");
         controls.Children.Add(scope);
+
         controls.Children.Add(new TextBlock { Text = "Família da fonte" });
-        var family = new ComboBox { Height = 31, IsEditable = true, Margin = new Thickness(0, 4, 0, 12) };
+        var family = new ComboBox { Height = 32, IsEditable = true, Margin = new Thickness(0, 5, 0, 12) };
         foreach (var font in Fonts.SystemFontFamilies.OrderBy(font => font.Source)) family.Items.Add(font.Source);
         controls.Children.Add(family);
-        controls.Children.Add(new TextBlock { Text = "Tamanho em px (6 a 128)" });
-        var size = new ComboBox { Height = 31, IsEditable = true, Margin = new Thickness(0, 4, 0, 12) };
-        foreach (var number in new[] { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128 })
+
+        controls.Children.Add(new TextBlock { Text = "Tamanho da fonte (6 a 128)" });
+        var size = new ComboBox { Height = 32, IsEditable = true, Margin = new Thickness(0, 5, 0, 12) };
+        foreach (var number in new[] { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 40, 48, 64, 96, 128 })
             size.Items.Add(number.ToString(CultureInfo.InvariantCulture));
         controls.Children.Add(size);
+
         controls.Children.Add(new TextBlock { Text = "Peso da fonte" });
-        var weight = new ComboBox { Height = 31, Margin = new Thickness(0, 4, 0, 12) };
-        foreach (var option in new[] { "Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black" })
-            weight.Items.Add(option);
+        var weight = new ComboBox { Height = 32, Margin = new Thickness(0, 5, 0, 12) };
+        foreach (var option in new[] { "Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black" }) weight.Items.Add(option);
         controls.Children.Add(weight);
-        controls.Children.Add(new TextBlock { Text = "Cor hexadecimal (#RRGGBB)" });
-        var color = new ComboBox { Height = 31, IsEditable = true, Margin = new Thickness(0, 4, 0, 12) };
-        foreach (var option in new[] { "#F2F6FF", "#FFFFFF", "#8DE6A6", "#56CCF2", "#FFCA7A", "#D8A2FF", "#FF7F90", "#AAB7C8", "#000000" })
-            color.Items.Add(option);
-        controls.Children.Add(color);
-        var hint = new TextBlock
+
+        controls.Children.Add(new TextBlock { Text = "Paleta de cores — clique para escolher" });
+        var palette = new ComboBox { Height = 32, Margin = new Thickness(0, 5, 0, 8) };
+        controls.Children.Add(palette);
+        foreach (var (name, hex) in Palette)
         {
-            Text = "Cada tipo mantém suas próprias configurações. Aplicar não fecha esta janela. Alterar a categoria carrega os valores já atribuídos a ela.",
-            TextWrapping = TextWrapping.Wrap, Opacity = 0.8, Margin = new Thickness(0, 5, 0, 10)
-        };
-        controls.Children.Add(hint);
-        var feedback = new TextBlock { Foreground = Brushes.LightGreen, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };
+            var itemRow = new StackPanel { Orientation = Orientation.Horizontal };
+            itemRow.Children.Add(new Border
+            {
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
+                Width = 20, Height = 20, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 10, 0)
+            });
+            itemRow.Children.Add(new TextBlock { Text = $"{name}   {hex}", VerticalAlignment = VerticalAlignment.Center });
+            palette.Items.Add(new ComboBoxItem { Content = itemRow, Tag = hex });
+        }
+
+        controls.Children.Add(new TextBlock { Text = "Cor hexadecimal — edição manual e prévia ao vivo" });
+        var colorRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 5, 0, 10) };
+        var colorSwatch = new Border { Width = 42, Height = 32, BorderThickness = new Thickness(1), BorderBrush = Brushes.LightGray, Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(colorSwatch, Dock.Right);
+        colorRow.Children.Add(colorSwatch);
+        var color = new TextBox { Height = 32, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 0, 8, 0) };
+        colorRow.Children.Add(color);
+        controls.Children.Add(colorRow);
+
+        var sample = new TextBlock { Text = "Aa Bb 123  —  Exemplo de estilo", FontSize = 18, Margin = new Thickness(4, 12, 4, 12) };
+        controls.Children.Add(sample);
+        var feedback = new TextBlock { Foreground = Brushes.LightGreen, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 9) };
         controls.Children.Add(feedback);
-        var close = new Button { Content = "Fechar", Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(4) };
+
+        var close = new Button { Content = "Fechar", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(4) };
         close.Click += (_, _) => dialog.Close();
-        var apply = new Button { Content = "Aplicar e continuar", Padding = new Thickness(16, 7, 16, 7), Margin = new Thickness(4) };
-        actions.Children.Add(close);
-        actions.Children.Add(apply);
+        var apply = new Button { Content = "Aplicar e continuar", Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(4) };
+        buttons.Children.Add(close);
+        buttons.Children.Add(apply);
+
+        void RefreshSample()
+        {
+            if (TryParseHexColor(color.Text, out var parsed))
+            {
+                colorSwatch.Background = new SolidColorBrush(parsed);
+                colorSwatch.BorderBrush = Brushes.LightGray;
+                sample.Foreground = new SolidColorBrush(parsed);
+            }
+            else
+            {
+                colorSwatch.Background = Brushes.Transparent;
+                colorSwatch.BorderBrush = Brushes.Red;
+            }
+            if (double.TryParse(size.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount) && amount is >= 6 and <= 128)
+                sample.FontSize = Math.Min(amount, 52);
+            if (!string.IsNullOrWhiteSpace(family.Text))
+                sample.FontFamily = new FontFamily(family.Text);
+            sample.FontWeight = ParseWeight(weight.SelectedItem?.ToString());
+        }
+        color.TextChanged += (_, _) => RefreshSample();
+        size.SelectionChanged += (_, _) => dialog.Dispatcher.BeginInvoke((Action)RefreshSample);
+        size.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new System.Windows.Controls.TextChangedEventHandler((_, _) => RefreshSample()));
+        family.SelectionChanged += (_, _) => dialog.Dispatcher.BeginInvoke((Action)RefreshSample);
+        weight.SelectionChanged += (_, _) => RefreshSample();
+        palette.SelectionChanged += (_, _) =>
+        {
+            if (palette.SelectedItem is ComboBoxItem { Tag: string hex }) color.Text = hex;
+        };
+
         void LoadScope()
         {
             TypographySettings values;
             if (scope.SelectedIndex >= 2 && _tokenStyles.TryGetValue(TypographyTypes[scope.SelectedIndex - 2], out var saved))
-                values = saved;
+                values = saved.Copy();
             else if (scope.SelectedIndex == 1 && _selectionStyles.Count > 0)
-                values = _selectionStyles[^1].Settings;
+                values = _selectionStyles[^1].Settings.Copy();
             else if (scope.SelectedIndex >= 2)
                 values = new TypographySettings();
             else
-                values = new TypographySettings
-                {
-                    Family = EditorTextBox.FontFamily.Source,
-                    Size = EditorTextBox.FontSize,
-                    Weight = EditorTextBox.FontWeight,
-                    Color = (EditorTextBox.Foreground as SolidColorBrush)?.Color
-                };
+                values = new TypographySettings { Family = EditorTextBox.FontFamily.Source, Size = EditorTextBox.FontSize,
+                    Weight = EditorTextBox.FontWeight, Color = (EditorTextBox.Foreground as SolidColorBrush)?.Color };
+
             family.Text = values.Family ?? EditorTextBox.FontFamily.Source;
             size.Text = (values.Size ?? EditorTextBox.FontSize).ToString(CultureInfo.InvariantCulture);
             weight.SelectedItem = values.Weight?.ToString() ?? EditorTextBox.FontWeight.ToString();
-            color.Text = values.Color?.ToString() ?? (EditorTextBox.Foreground as SolidColorBrush)?.Color.ToString() ?? "#F2F6FF";
-            feedback.Text = scope.SelectedIndex >= 2 ? $"Editando {TypographyTypes[scope.SelectedIndex - 2]}" : "";
+            color.Text = (values.Color ?? (EditorTextBox.Foreground as SolidColorBrush)?.Color ?? Colors.White).ToString()[^7..];
+            feedback.Text = scope.SelectedIndex >= 2 ? $"Categoria: {TypographyTypes[scope.SelectedIndex - 2]}" : "";
+            RefreshSample();
         }
         scope.SelectionChanged += (_, _) => LoadScope();
         scope.SelectedIndex = EditorTextBox.SelectionLength > 0 ? 1 : 0;
+
         apply.Click += (_, _) =>
         {
-            if (!double.TryParse(size.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) || px is < 6 or > 128)
+            if (!double.TryParse(size.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount) || amount is < 6 or > 128)
             {
-                MessageBox.Show(dialog, "Informe tamanho entre 6 e 128 px, usando ponto decimal.");
+                feedback.Text = "Tamanho inválido: use um número entre 6 e 128.";
                 return;
             }
-            Color parsedColor;
-            try { parsedColor = (Color)ColorConverter.ConvertFromString(color.Text); }
-            catch { MessageBox.Show(dialog, "Cor inválida. Utilize #RRGGBB."); return; }
-            FontFamily parsedFamily;
-            try { parsedFamily = new FontFamily(family.Text); }
-            catch { MessageBox.Show(dialog, "Família inválida."); return; }
-            var settings = new TypographySettings();
-            if (section is "all" or "family") settings.Family = parsedFamily.Source;
-            if (section is "all" or "size") settings.Size = px;
-            if (section is "all" or "weight") settings.Weight = ParseWeight(weight.SelectedItem?.ToString());
-            if (section is "all" or "color") settings.Color = parsedColor;
+            if (!TryParseHexColor(color.Text, out var chosenColor))
+            {
+                feedback.Text = "Cor inválida. Digite #RRGGBB.";
+                return;
+            }
+            var chosenFamily = Fonts.SystemFontFamilies.FirstOrDefault(f =>
+                f.Source.Equals(family.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (chosenFamily == null)
+            {
+                feedback.Text = "Selecione uma fonte instalada no Windows.";
+                return;
+            }
+            var settings = new TypographySettings
+            {
+                Family = section is "all" or "family" ? chosenFamily.Source : null,
+                Size = section is "all" or "size" ? amount : null,
+                Weight = section is "all" or "weight" ? ParseWeight(weight.SelectedItem?.ToString()) : null,
+                Color = section is "all" or "color" ? chosenColor : null
+            };
+
             if (scope.SelectedIndex == 0)
             {
                 if (settings.Family != null) ChooseFont(settings.Family);
@@ -261,7 +350,7 @@ public partial class ConsoleWindow
             {
                 if (EditorTextBox.SelectionLength == 0)
                 {
-                    MessageBox.Show(dialog, "Selecione um trecho antes de aplicar.");
+                    feedback.Text = "Selecione um trecho antes de aplicar o estilo.";
                     return;
                 }
                 _selectionStyles.Add(new SelectionStyle(EditorTextBox.SelectionStart,
@@ -276,12 +365,13 @@ public partial class ConsoleWindow
                 if (settings.Weight.HasValue) existing.Weight = settings.Weight;
                 if (settings.Color.HasValue) existing.Color = settings.Color;
                 _tokenStyles[kind] = existing;
-                if (!SaveTypographyPreferences()) return;
+                if (!SaveTypographyPreferences()) { feedback.Text = "Falha ao salvar as preferências."; return; }
             }
-            RefreshTypography();
+
+            EnsureTypographyTransformerLast();
             feedback.Text = scope.SelectedIndex >= 2
-                ? $"Aplicado e salvo: {TypographyTypes[scope.SelectedIndex - 2]}. Selecione outro tipo para continuar."
-                : "Estilo aplicado. Você pode continuar editando.";
+                ? $"Salvo: {TypographyTypes[scope.SelectedIndex - 2]} — selecione outra categoria para continuar."
+                : "Alteração aplicada. A janela permanecerá aberta.";
         };
         dialog.Show();
     }

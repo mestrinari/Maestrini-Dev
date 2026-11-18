@@ -13,7 +13,10 @@ namespace MaestriniDev.Windows;
 
 public sealed class EditorCubeWindow : Window, ICubeHost
 {
-    private readonly ConsoleWindow _editor;
+    private ConsoleWindow _editor;
+    private readonly ComboBox _editorPicker = new() { MinWidth = 170, Height = 26, Margin = new Thickness(4, 2, 4, 4) };
+    private bool _refreshingPicker;
+    private readonly List<ConsoleWindow> _subscribedEditors = new();
     private readonly CubeController _cube;
     private readonly Viewport3D _viewport = new();
     private readonly ModelVisual3D _cubeRoot = new();
@@ -55,6 +58,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
         var root = new Grid { Margin = new Thickness(8) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
@@ -64,7 +68,20 @@ public sealed class EditorCubeWindow : Window, ICubeHost
             FontSize = 11, Margin = new Thickness(8, 6, 0, 6), Foreground = Brush("#A5D8FF")
         };
         root.Children.Add(title);
-        Grid.SetRow(_surface, 1);
+        var targetRow = new DockPanel { LastChildFill = true };
+        targetRow.Children.Add(new TextBlock { Text = "EDITOR ATIVO", Foreground = Brush("#91C9EC"), FontSize = 10, Margin = new Thickness(5, 7, 5, 3) });
+        DockPanel.SetDock(targetRow.Children[0], Dock.Left);
+        targetRow.Children.Add(_editorPicker);
+        Grid.SetRow(targetRow, 1);
+        root.Children.Add(targetRow);
+        _editorPicker.DisplayMemberPath = "EditorDisplayName";
+        _editorPicker.SelectionChanged += (_, _) =>
+        {
+            if (!_refreshingPicker && _editorPicker.SelectedItem is ConsoleWindow chosen) SelectEditor(chosen);
+        };
+        ConsoleWindow.EditorListChanged += OnEditorListChanged;
+        RefreshEditorPicker();
+        Grid.SetRow(_surface, 2);
         _surface.Background = Brushes.Transparent;
         root.Children.Add(_surface);
         _viewport.Camera = new PerspectiveCamera(new Point3D(0, 0, 5.4), new Vector3D(0, 0, -5.4), new Vector3D(0, 1, 0), 31);
@@ -93,12 +110,60 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         _transform.Foreground = Brush("#71CFF6");
         footer.Children.Add(_status);
         footer.Children.Add(_transform);
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(footer, 3);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.Children.Add(footer);
 
         _cube = new CubeController(this);
         _cube.BuildContextMenu(ExtendContextMenu);
-        Closed += (_, _) => { _activeToolsPanel?.Close(); _cube.DetachEvents(); };
+        SelectEditor(editor);
+        Closed += (_, _) => { _activeToolsPanel?.Close(); _cube.DetachEvents(); ConsoleWindow.EditorListChanged -= OnEditorListChanged;
+            foreach (var editorWindow in _subscribedEditors) editorWindow.EditorIdentityChanged -= OnEditorIdentityChanged; };
+    }
+
+    private void OnEditorListChanged(object? sender, EventArgs e)
+    {
+        RefreshEditorPicker();
+        if (ConsoleWindow.AvailableEditors.Count > 0)
+        {
+            _cube.BuildContextMenu(ExtendContextMenu);
+            Title = $"Editor 3D — {_editor.EditorDisplayName}";
+        }
+    }
+
+    private void OnEditorIdentityChanged(object? sender, EventArgs e) => _editorPicker.Items.Refresh();
+
+    private void RefreshEditorPicker()
+    {
+        _refreshingPicker = true;
+        try
+        {
+            var editors = ConsoleWindow.AvailableEditors;
+            foreach (var known in _subscribedEditors) known.EditorIdentityChanged -= OnEditorIdentityChanged;
+            _subscribedEditors.Clear();
+            foreach (var known in editors)
+            {
+                known.EditorIdentityChanged += OnEditorIdentityChanged;
+                _subscribedEditors.Add(known);
+            }
+            _editorPicker.ItemsSource = null;
+            _editorPicker.ItemsSource = editors;
+            if (!editors.Contains(_editor)) _editor = editors.FirstOrDefault() ?? _editor;
+            _editorPicker.SelectedItem = editors.Contains(_editor) ? _editor : null;
+            _editorPicker.IsEnabled = editors.Count > 0;
+            if (editors.Count == 0) Close();
+        }
+        finally { _refreshingPicker = false; }
+    }
+
+    public void SelectEditor(ConsoleWindow editor)
+    {
+        if (!ConsoleWindow.AvailableEditors.Contains(editor)) return;
+        _editor = editor;
+        RefreshEditorPicker();
+        _activeToolsPanel?.Close();
+        _cube.BuildContextMenu(ExtendContextMenu);
+        Title = $"Editor 3D — {editor.EditorDisplayName}";
     }
 
     private void BuildFaces()

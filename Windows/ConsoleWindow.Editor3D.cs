@@ -33,19 +33,20 @@ public partial class ConsoleWindow
 
     private void ShowEditorCube()
     {
-        if (_editorCube is { IsLoaded: true })
+        if (_sharedEditorCube is { IsLoaded: true })
         {
-            _editorCube.Activate();
+            _sharedEditorCube.SelectEditor(this);
+            _sharedEditorCube.Activate();
             return;
         }
 
-        _editorCube = new EditorCubeWindow(this)
+        _sharedEditorCube = new EditorCubeWindow(this)
         {
             Left = Math.Max(SystemParameters.WorkArea.Left, Left + Width + 12),
             Top = Math.Max(SystemParameters.WorkArea.Top, Top)
         };
-        _editorCube.Closed += (_, _) => _editorCube = null;
-        _editorCube.Show();
+        _sharedEditorCube.Closed += (_, _) => _sharedEditorCube = null;
+        _sharedEditorCube.Show();
     }
 
     private void EditorTitle_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -73,10 +74,10 @@ public partial class ConsoleWindow
     }
 
     internal void ChooseIndent(int spaces) => IndentBox.SelectedIndex = spaces == 4 ? 1 : 0;
-    internal void ChooseFont(string family) => EditorTextBox.FontFamily = new FontFamily(family);
-    internal void ChooseFontSize(double size) => EditorTextBox.FontSize = Math.Clamp(size, 9, 64);
+    internal void ChooseFont(string family) { EditorTextBox.FontFamily = new FontFamily(family); EditorTextBox.TextArea.TextView.Redraw(); }
+    internal void ChooseFontSize(double size) { EditorTextBox.FontSize = Math.Clamp(size, 6, 128); EditorTextBox.TextArea.TextView.Redraw(); }
     internal void ChangeFontSize(double delta) => ChooseFontSize(EditorTextBox.FontSize + delta);
-    internal void ChooseFontWeight(FontWeight weight) => EditorTextBox.FontWeight = weight;
+    internal void ChooseFontWeight(FontWeight weight) { EditorTextBox.FontWeight = weight; EditorTextBox.TextArea.TextView.Redraw(); }
     internal void ChooseFontColor(Color color) => EditorTextBox.Foreground = new SolidColorBrush(color);
     internal void ChooseEditorOpacity(double opacity) => Opacity = Math.Clamp(opacity, 0.35, 1);
     private Color _editorBackgroundColor = Color.FromRgb(18, 55, 41);
@@ -118,7 +119,15 @@ public partial class ConsoleWindow
         })
         {
             var selected = option.Color;
-            AddMenuItem(background.Items, option.Label, () => ChooseBackgroundColor(selected));
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Border { Width = 17, Height = 17,
+                Margin = new Thickness(0, 0, 9, 0),
+                Background = new SolidColorBrush(selected),
+                BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1) });
+            row.Children.Add(new TextBlock { Text = $"{option.Label}  ({selected})", VerticalAlignment = VerticalAlignment.Center });
+            var optionItem = new MenuItem { Header = row };
+            optionItem.Click += (_, _) => ChooseBackgroundColor(selected);
+            background.Items.Add(optionItem);
         }
         items.Add(background);
 
