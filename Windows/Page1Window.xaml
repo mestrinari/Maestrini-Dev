@@ -8,7 +8,7 @@
         Width="1400"
         Height="900"
         MinWidth="1024"
-        MinHeight="600"
+        MinHeight="720"
         Background="{StaticResource EditorWindowBackground}"
         Foreground="White"
         PreviewKeyDown="Window_KeyDown"
@@ -74,51 +74,29 @@
                    TextWrapping="Wrap"
                    Margin="12,10,12,0"/>
 
-        <!-- Conteúdo principal -->
-        <Grid Grid.Row="3" Margin="12,10,12,10">
+        <Grid Grid.Row="3" Margin="12,10">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="220" MinHeight="100"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="*" MinHeight="180"/>
             </Grid.RowDefinitions>
-
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="252"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="10"/>
-                <ColumnDefinition Width="430" MinWidth="390"/>
+                <ColumnDefinition Width="190" MinWidth="150"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*" MinWidth="240"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="340" MinWidth="240"/>
             </Grid.ColumnDefinitions>
-
-            <!-- Steps no topo esquerdo -->
-            <editor:EditorSteps x:Name="StepsSection"
-                                Grid.Row="0"
-                                Grid.Column="0"
-                                Grid.ColumnSpan="2"
-                                Margin="0,0,0,8"/>
-
-            <!-- Ferramentas -->
-            <editor:EditorTools x:Name="ToolsSection"
-                                Grid.Row="1"
-                                Grid.Column="0"
-                                Margin="0,0,12,0"/>
-
-            <!-- Canvas -->
-            <editor:EditorCanvas x:Name="CanvasSection"
-                                 Grid.Row="1"
-                                 Grid.Column="1"/>
-
-            <!-- Splitter -->
-            <GridSplitter Grid.RowSpan="2"
-                          Grid.Column="2"
-                          Width="10"
-                          HorizontalAlignment="Stretch"
-                          Background="Transparent"/>
-
-            <!-- Sidebar subindo até o topo -->
-            <editor:EditorSidebar x:Name="SidebarSection"
-                                  Grid.Row="0"
-                                  Grid.RowSpan="2"
-                                  Grid.Column="3"
-                                  Margin="12,0,0,0"/>
+            <editor:EditorSteps x:Name="StepsSection" Grid.ColumnSpan="3"/>
+            <GridSplitter Grid.Row="1" Grid.ColumnSpan="3" Height="8" HorizontalAlignment="Stretch"
+                          ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{StaticResource EditorChromeBorder}"/>
+            <editor:EditorTools x:Name="ToolsSection" Grid.Row="2"/>
+            <GridSplitter Grid.Row="2" Grid.Column="1" Width="8" HorizontalAlignment="Stretch"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{StaticResource EditorChromeBorder}"/>
+            <editor:EditorCanvas x:Name="CanvasSection" Grid.Row="2" Grid.Column="2"/>
+            <GridSplitter Grid.RowSpan="3" Grid.Column="3" Width="8" HorizontalAlignment="Stretch"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{StaticResource EditorChromeBorder}"/>
+            <editor:EditorSidebar x:Name="SidebarSection" Grid.RowSpan="3" Grid.Column="4" Margin="8,0,0,0"/>
         </Grid>
 
         <!-- Rodapé -->

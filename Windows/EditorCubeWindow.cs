@@ -46,10 +46,10 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     {
         _editor = editor;
         Title = "Editor 3D — Maestrini Dev";
-        Width = 435;
-        Height = 480;
-        MinWidth = 345;
-        MinHeight = 365;
+        Width = 520;
+        Height = 600;
+        MinWidth = 400;
+        MinHeight = 460;
         Background = Brush("#0B1322");
         Foreground = Brushes.White;
         ResizeMode = ResizeMode.CanResize;
@@ -213,7 +213,8 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         {
             var button = new Button
             {
-                Content = label, Tag = action, Margin = new Thickness(3),
+                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+                ToolTip = label, Tag = action, Margin = new Thickness(3),
                 FontSize = 13, FontWeight = FontWeights.SemiBold,
                 Background = Brush("#233B56"), Foreground = Brushes.White,
                 BorderBrush = Brush("#436B90"), BorderThickness = new Thickness(1),
@@ -230,9 +231,10 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
     private void InvokeAction(string action)
     {
-        if (action.StartsWith("group:", StringComparison.Ordinal)) ShowToolsPanel(action[6..]);
+        if (action == "group:languages-all") _editor.OpenLanguageOptions();
+        else if (action.StartsWith("group:", StringComparison.Ordinal)) ShowToolsPanel(action[6..]);
         else if (action.StartsWith("dialog:", StringComparison.Ordinal)) _editor.OpenTypographyDialog(action[7..]);
-        else if (action.StartsWith("lang:", StringComparison.Ordinal)) _editor.ChooseLanguage(action[5..]);
+        else if (action.StartsWith("lang:", StringComparison.Ordinal)) _editor.OpenLanguageOptions(action[5..]);
         else if (action.StartsWith("indent:", StringComparison.Ordinal) && int.TryParse(action[7..], out var indent)) _editor.ChooseIndent(indent);
         else if (action.StartsWith("background:", StringComparison.Ordinal)) _editor.ChooseBackgroundColor((Color)ColorConverter.ConvertFromString(action[11..]));
         else if (action.StartsWith("transparent:", StringComparison.Ordinal) && double.TryParse(action[12..], out var transparent)) _editor.ChooseBackgroundOpacity(1 - transparent / 100.0);
@@ -281,11 +283,11 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         if (_activeToolsPanel != null) _activeToolsPanel.Close();
         var panel = new Window
         {
-            Title = group.Title, Owner = this, Width = 285, SizeToContent = SizeToContent.Height,
-            MinHeight = 120, MaxHeight = 420, ShowInTaskbar = false,
-            WindowStyle = WindowStyle.ToolWindow, ResizeMode = ResizeMode.NoResize,
+            Title = group.Title, Owner = this, Width = 360, Height = 420,
+            MinHeight = 220, MinWidth = 300, ShowInTaskbar = false,
+            WindowStyle = WindowStyle.ToolWindow, ResizeMode = ResizeMode.CanResize,
             Background = Brush("#14243B"), Foreground = Brushes.White,
-            Left = Math.Min(SystemParameters.WorkArea.Right - 295, Left + ActualWidth + 8),
+            Left = Math.Min(SystemParameters.WorkArea.Right - 370, Left + ActualWidth + 8),
             Top = Math.Min(SystemParameters.WorkArea.Bottom - 440, Math.Max(SystemParameters.WorkArea.Top, Top + 30))
         };
         _activeToolsPanel = panel;

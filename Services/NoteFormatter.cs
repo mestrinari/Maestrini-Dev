@@ -10,6 +10,12 @@ public static class NoteFormatter
 {
     public static async Task<string> FormatAsync(string text, string language, int indent, CancellationToken cancellation)
     {
+        language = NoteLanguages.Get(language).Id;
+        indent = Math.Clamp(indent, 1, 16);
+        if (language == "JSON")
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(text);
+        }
         if (language == "TXT")
             return string.Join(Environment.NewLine, text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(line => line.TrimEnd().Replace("\t", new string(' ', indent))));
         if (language == "CS")
@@ -36,7 +42,7 @@ public static class NoteFormatter
         start.ArgumentList.Add(indent.ToString());
         using var process = new Process { StartInfo = start };
         try { process.Start(); }
-        catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException("Instale Node.js e disponibilize node no PATH para formatar JSON, TSX e CSS."); }
+        catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException("Instale Node.js e disponibilize node no PATH para formatar JSON, JavaScript, TypeScript, CSS e Markdown."); }
         try
         {
             var output = process.StandardOutput.ReadToEndAsync(timeout.Token);

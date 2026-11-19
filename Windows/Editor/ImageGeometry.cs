@@ -6,7 +6,7 @@ namespace MaestriniDev.Windows;
 
 internal static class ImageGeometry
 {
-    public static FormattedText Text(ImageItem item) => new(item.Text.Length == 0 ? " " : item.Text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, item.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), item.FontSize, ImageRenderer.Brush(item.TextColor ?? item.Color), 1);
+    public static FormattedText Text(ImageItem item) => new(item.Text.Length == 0 ? " " : item.Text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily(item.FontFamily), FontStyles.Normal, item.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), item.FontSize, ImageRenderer.Brush(item.TextColor ?? item.Color), 1);
     public static Rect Bounds(ImageItem item)
     {
         if (item.Kind == "Text") { var text = Text(item); return new Rect(item.X, item.Y, Math.Max(1, text.WidthIncludingTrailingWhitespace), Math.Max(1, text.Height)); }
@@ -21,6 +21,38 @@ internal static class ImageGeometry
         Point[] points = [r.TopLeft, new(c.X, r.Top), r.TopRight, new(r.Right, c.Y), r.BottomRight, new(c.X, r.Bottom), r.BottomLeft, new(r.Left, c.Y), new(c.X, r.Top - offset)];
         return points.Select(p => Rotate(p, c, item.Rotation)).ToArray();
     }
+    public static Geometry Shape(ImageItem item)
+    {
+        var r = new Rect(item.X, item.Y, item.Width, item.Height);
+        if (item.Kind == "Circle") return new EllipseGeometry(r);
+        if (item.Kind == "Line") return new LineGeometry(item.LineReverse ? r.BottomLeft : r.TopLeft, item.LineReverse ? r.TopRight : r.BottomRight);
+        if (item.Kind == "Triangle")
+        {
+            var geometry = new StreamGeometry();
+            using (var context = geometry.Open())
+            {
+                context.BeginFigure(new Point(r.X + r.Width / 2, r.Top), true, true);
+                context.LineTo(r.BottomRight, true, false);
+                context.LineTo(r.BottomLeft, true, false);
+            }
+            geometry.Freeze();
+            return geometry;
+        }
+        return new RectangleGeometry(r);
+    }
+
+    public static void DrawBounds(ImageItem item, Point start, Point end)
+    {
+        if (item.Kind == "Circle")
+        {
+            var size = Math.Max(Math.Abs(end.X - start.X), Math.Abs(end.Y - start.Y));
+            end = new Point(start.X + (end.X < start.X ? -size : size), start.Y + (end.Y < start.Y ? -size : size));
+        }
+        var rect = new Rect(start, end);
+        item.X = rect.X; item.Y = rect.Y; item.Width = rect.Width; item.Height = rect.Height;
+        item.LineReverse = (end.X - start.X) * (end.Y - start.Y) < 0;
+    }
+
     public static bool Hit(ImageItem item, Point p, double tolerance)
     {
         if (item.Kind is "Pen" or "Eraser")
@@ -33,7 +65,13 @@ internal static class ImageGeometry
             }
             return false;
         }
-        var local = Rotate(p, Center(item), -item.Rotation); var r = Bounds(item); r.Inflate(tolerance, tolerance); return r.Contains(local);
+        var local = Rotate(p, Center(item), -item.Rotation);
+        if (item.Kind is "Line" or "Circle" or "Triangle")
+        {
+            var shape = Shape(item);
+            return (item.Kind != "Line" && shape.FillContains(local)) || shape.StrokeContains(new Pen(Brushes.Black, item.StrokeWidth + tolerance * 2), local);
+        }
+        var r = Bounds(item); r.Inflate(tolerance, tolerance); return r.Contains(local);
     }
     public static void Resize(ImageItem item, ImageItem original, int handle, Vector delta)
     {

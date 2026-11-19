@@ -97,7 +97,7 @@ public static class WindowPip
             };
             shell.PreviewMouseRightButtonDown += (_, e) =>
             {
-                if (Active && e.RightButton == MouseButtonState.Pressed)
+                if (Active && e.RightButton == MouseButtonState.Pressed && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
                 {
                     e.Handled = true;
                     var helper = new WindowInteropHelper(window);

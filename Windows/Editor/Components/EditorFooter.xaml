@@ -11,8 +11,8 @@
                 <Button Content="⌂  Ajustar" Tag="fit" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
             </WrapPanel>
             <WrapPanel VerticalAlignment="Center">
-                <TextBlock Text="🖼  1200 × 800 px" Margin="0,0,22,0"/>
-                <TextBlock Text="◈  0 camadas" Margin="0,0,22,0"/>
+
+
                 <TextBlock x:Name="StatusText" Text="Documento local"/>
             </WrapPanel>
         </DockPanel>

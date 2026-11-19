@@ -575,6 +575,18 @@ public class CubeController
     private void OnSurface_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (IsButton(e.OriginalSource as DependencyObject)) return;
+        var source = e.OriginalSource as DependencyObject;
+        while (source != null)
+        {
+            if (source is ScrollViewer { ScrollableHeight: > 0 } && Keyboard.Modifiers == ModifierKeys.None) return;
+            source = source switch
+            {
+                Visual visual => VisualTreeHelper.GetParent(visual),
+                Visual3D visual3D => VisualTreeHelper.GetParent(visual3D),
+                FrameworkContentElement element => element.Parent,
+                _ => null
+            };
+        }
         if (_interactionLocked)
             return;
 

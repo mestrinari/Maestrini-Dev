@@ -72,6 +72,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     public FloatingCanvasWindow()
     {
         InitializeComponent();
+        ImageEditorMenu.Attach(this, this);
         _history.Reset(_document);
         _session.Changed += Session_Changed;
         Closing += OnClosing;
@@ -200,7 +201,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     {
         _session.CancelPendingGesture();
         var editor = GetEditor();
-        if (editor != null && action is not ("crop" or "cancel"))
+        if (editor != null && action is not ("crop" or "cancel" or "fit"))
         {
             editor.ExecuteAction(action);
             return;
@@ -223,6 +224,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void SetStrokeWidth(double width)
     {
+        if (!double.IsFinite(width)) return;
+        width = Math.Clamp(width, 1, 120);
         var editor = GetEditor();
         if (editor != null) { editor.SetStrokeWidth(width); return; }
 
@@ -308,6 +311,44 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         if (Selected != null)
         {
             Selected.FontSize = size;
+            Commit();
+        }
+    }
+
+    public void SetFontFamily(string family)
+    {
+        if (GetEditor() is { } editor) { editor.SetFontFamily(family); return; }
+        if (!Fonts.SystemFontFamilies.Any(font => font.Source.Equals(family, StringComparison.OrdinalIgnoreCase))) return;
+        _session.FontFamily = family;
+        if (Selected is { Kind: "Text", Locked: false } item && item.FontFamily != family)
+        {
+            item.FontFamily = family;
+            Commit();
+        }
+    }
+
+    public void SetEraserWidth(double width)
+    {
+        if (GetEditor() is { } editor) { editor.SetEraserWidth(width); return; }
+        if (!double.IsFinite(width)) return;
+        width = Math.Clamp(width, 1, 300);
+        _session.EraserWidth = width;
+        if (Selected is { Kind: "Eraser", Locked: false } item && item.StrokeWidth != width)
+        {
+            item.StrokeWidth = width;
+            Commit();
+        }
+    }
+
+    public void SetEraserDensity(double density)
+    {
+        if (GetEditor() is { } editor) { editor.SetEraserDensity(density); return; }
+        if (!double.IsFinite(density)) return;
+        density = Math.Clamp(density, 0, 1);
+        _session.EraserDensity = density;
+        if (Selected is { Kind: "Eraser", Locked: false } item && item.EraserDensity != density)
+        {
+            item.EraserDensity = density;
             Commit();
         }
     }
@@ -401,9 +442,18 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 case "paste": Paste(); break;
                 case "import": ImportFiles(); break;
                 case "save": SaveProject(); break;
+                case "saveAs": SaveProject(true); break;
                 case "export": Export(); break;
                 case "undo": Restore(_history.Undo()); break;
                 case "redo": Restore(_history.Redo()); break;
+                case "copyImage": Clipboard.SetImage(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay)); break;
+                case "deleteUnlocked":
+                    if (_document.Items.RemoveAll(item => !item.Locked) > 0)
+                    {
+                        if (Selected == null) _selected = null;
+                        Commit();
+                    }
+                    break;
                 case "delete":
                     if (Selected != null)
                     {
@@ -461,7 +511,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
             if (_tool == "Select")
             {
-                if (Selected is { Kind: "Rectangle" or "Image" or "Text" } selected && !selected.Locked && HitHandle(selected, _start) is int h && h >= 0)
+                if (Selected is { Kind: "Rectangle" or "Image" or "Text" or "Line" or "Circle" or "Triangle" } selected && !selected.Locked && HitHandle(selected, _start) is int h && h >= 0)
                 {
                     _handle = h;
                     _original = selected.Clone();
@@ -551,11 +601,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 }
                 else
                 {
-                    var r = new Rect(_start, p);
-                    item.X = r.X;
-                    item.Y = r.Y;
-                    item.Width = r.Width;
-                    item.Height = r.Height;
+                    ImageGeometry.DrawBounds(item, _start, p);
                 }
             }
             else if (_original != null)
@@ -607,7 +653,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 return;
             }
 
-            if (gesture == "draw" && Selected is { } item && ((item.Kind == "Rectangle" && (item.Width < 2 || item.Height < 2)) || (item.Kind is "Pen" or "Eraser" && item.Points.Count < 2)))
+            if (gesture == "draw" && Selected is { } item && (((item.Kind is "Rectangle" or "Circle" or "Triangle") && (item.Width < 2 || item.Height < 2)) || (item.Kind == "Line" && Math.Max(item.Width, item.Height) < 2) || (item.Kind is "Pen" or "Eraser" && item.Points.Count < 2)))
             {
                 _document = before;
                 _selected = null;
@@ -685,7 +731,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             ObjectOpacity = 1.0,
             BorderOpacity = 1.0,
             TextColor = _currentTextColor,
-            StrokeWidth = _currentStrokeWidth,
+            StrokeWidth = kind == "Eraser" ? _session.EraserWidth : _currentStrokeWidth,
+            FontFamily = _session.FontFamily, EraserDensity = _session.EraserDensity,
             FontSize = _currentFontSize,
             Bold = _currentBold,
             Text = _currentText
@@ -717,7 +764,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         if (_tool != "Select" || Selected is not { } selected) return;
         Outline(ImageGeometry.Bounds(selected), selected.Locked ? "#94A3B8" : "#F43F5E", selected.Rotation);
         if (selected.Locked) return;
-        if (selected.Kind is not ("Rectangle" or "Text" or "Image")) return;
+        if (selected.Kind is not ("Rectangle" or "Text" or "Image" or "Line" or "Circle" or "Triangle")) return;
 
         var handles = ImageGeometry.Handles(selected, 28 / _zoom);
         Adorners.Children.Add(new Line { X1 = handles[1].X, Y1 = handles[1].Y, X2 = handles[8].X, Y2 = handles[8].Y, Stroke = Brushes.HotPink, StrokeThickness = 1 / _zoom });
@@ -869,10 +916,10 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Fit();
     }
 
-    private bool SaveProject()
+    private bool SaveProject(bool saveAs = false)
     {
         var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" };
-        var path = _path;
+        var path = saveAs ? null : _path;
         if (path == null)
         {
             if (dialog.ShowDialog(this) != true) return false;
@@ -947,7 +994,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (ctrl)
         {
-            if (e.Key == Key.Z) { ExecuteAction(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo"); e.Handled = true; }
+            if (e.Key == Key.C) { ExecuteAction("copyImage"); e.Handled = true; }
+            else if (e.Key == Key.Z) { ExecuteAction(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo"); e.Handled = true; }
             else if (e.Key == Key.Y) { ExecuteAction("redo"); e.Handled = true; }
             else if (e.Key == Key.V) { ExecuteAction("paste"); e.Handled = true; }
             else if (e.Key == Key.S) { ExecuteAction("save"); e.Handled = true; }

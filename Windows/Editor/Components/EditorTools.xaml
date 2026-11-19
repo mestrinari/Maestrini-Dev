@@ -9,6 +9,9 @@
                     <ToggleButton Content="✎  Lápis" Tag="Pen" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
                     <ToggleButton Content="⌫  Borracha" Tag="Eraser" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
                     <ToggleButton Content="▭  Retângulo" Tag="Rectangle" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
+                    <ToggleButton Content="╱  Linha" Tag="Line" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
+                    <ToggleButton Content="○  Círculo" Tag="Circle" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
+                    <ToggleButton Content="△  Triângulo" Tag="Triangle" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
                     <ToggleButton Content="T  Texto" Tag="Text" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
                     <ToggleButton Content="◫  Recortar" Tag="Crop" Click="Tool_Click" Style="{StaticResource EditorToggleStyle}"/>
                 </StackPanel>

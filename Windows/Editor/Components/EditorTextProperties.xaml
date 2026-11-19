@@ -4,7 +4,7 @@
         <StackPanel>
             <TextBlock Text="T  Texto" Style="{StaticResource EditorHeadingStyle}"/>
             <TextBlock Text="Texto" Style="{StaticResource EditorLabelStyle}"/>
-            <TextBox x:Name="TextEditorInput" Text="Altere o texto aqui" AcceptsReturn="True" TextWrapping="Wrap" Height="34" Style="{StaticResource EditorTextBoxStyle}"/>
+            <TextBox x:Name="TextEditorInput" Text="Altere o texto aqui" AcceptsReturn="True" TextWrapping="Wrap" Height="80" Style="{StaticResource EditorTextBoxStyle}"/>
             <TextBlock Text="Cor do texto" Style="{StaticResource EditorLabelStyle}"/>
             <Grid Margin="0,0,0,6">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -15,7 +15,7 @@
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
                 <Slider x:Name="FontSlider" Grid.Column="0" Minimum="10" Maximum="200" Value="36"/>
-                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="48 px" HorizontalAlignment="Center"/></Border>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="{Binding ElementName=FontSlider, Path=Value, StringFormat={}{0:0} px}" HorizontalAlignment="Center"/></Border>
             </Grid>
             <CheckBox x:Name="BoldInput" Content="B  Negrito" IsChecked="True" Style="{StaticResource EditorCheckBoxStyle}"/>
         </StackPanel>

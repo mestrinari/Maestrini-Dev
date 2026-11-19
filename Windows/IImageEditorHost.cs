@@ -14,6 +14,9 @@ public interface IImageEditorHost
     void SetFillColor(string hex);
     void SetTextColor(string hex);
     void SetFontSize(double size);
+    void SetFontFamily(string family);
+    void SetEraserWidth(double width);
+    void SetEraserDensity(double density);
     void ToggleBold();
     void ToggleLockSelected();
 }
