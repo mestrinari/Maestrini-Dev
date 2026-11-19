@@ -243,9 +243,9 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     private static readonly Dictionary<string, (string Title, (string Label, string Action)[] Options)> ToolGroups = new()
     {
         ["languages-all"] = ("Todos os tipos de arquivos", new[] { ("Texto .txt", "lang:TXT"), ("Markdown .md", "lang:.md"), ("C# .cs", "lang:.cs"), ("JavaScript .js", "lang:JS"), ("JSX .jsx", "lang:JSX"), ("TSX .tsx", "lang:TSX"), ("TypeScript .ts", "lang:TS"), ("Tipos .types.ts", "lang:TYPES.TS"), ("Schema .schema.ts", "lang:SCHEMA.TS"), ("Estilos .styles.ts", "lang:STYLES.TS"), ("Testes .test.ts", "lang:TEST.TS"), ("Spec .spec.ts", "lang:SPEC.TS"), ("Config .config.ts", "lang:CONFIG.TS"), ("Declarações .d.ts", "lang:D.TS"), ("JSON .json", "lang:JSON"), ("CSS .css", "lang:CSS") }),
-        ["files"] = ("Novo e abrir", new[] { ("Novo documento", "new"), ("Abrir arquivo...", "open") }),
-        ["save"] = ("Salvar arquivos", new[] { ("Salvar", "save"), ("Salvar como...", "save-as"), ("Salvar rascunho", "draft") }),
-        ["drafts"] = ("Rascunhos locais", new[] { ("Salvar rascunho atual", "draft"), ("Gerenciar rascunhos...", "drafts") }),
+        ["files"] = ("Novo e abrir", new[] { ("Novo documento", "new"), ("Abrir arquivo...", "open"), ("Nova nota de tarefa", "task-note-new"), ("Abrir arquivo .manote...", "task-note-open") }),
+        ["save"] = ("Salvar arquivos", new[] { ("Salvar", "save"), ("Salvar como...", "save-as"), ("Salvar rascunho", "draft"), ("Salvar como nota de tarefa...", "task-note-save-as") }),
+        ["drafts"] = ("Rascunhos e notas", new[] { ("Salvar rascunho atual", "draft"), ("Gerenciar rascunhos...", "drafts"), ("Nova nota de tarefa", "task-note-new"), ("Salvar como nota de tarefa...", "task-note-save-as") }),
         ["export"] = ("Arquivo", new[] { ("Salvar como...", "save-as"), ("Copiar todo o texto", "copy-all") }),
         ["window"] = ("Janela do editor", new[] { ("Fixar / soltar no topo", "topmost"), ("Exibir cubo", "cube"), ("Fechar editor", "close") }),
         ["help"] = ("Ajuda e atalhos", new[] { ("Localizar  Ctrl+F", "find"), ("Salvar  Ctrl+S", "save"), ("Pesquisar/substituir", "replace") }),

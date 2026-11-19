@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using MaestriniDev.Services;
+using MaestriniDev.Windows.TaskNotes;
 
 namespace MaestriniDev.Windows;
 
@@ -156,6 +157,10 @@ public partial class ConsoleWindow
             case "save-as": SaveDocument(true); break;
             case "draft": SaveDraft(); break;
             case "drafts": OpenDraftsWindow(); break;
+            case "task-note-new": NewTaskNote(); break;
+            case "task-note-save-as": SaveAsTaskNote(); break;
+            case "task-note-open": OpenTaskNote(); break;
+            case "task-note-list": TaskNoteWindow.OpenNotesManagerHandler?.Invoke(NewTaskNote()); break;
             case "copy": CopyWithHistory(false); break;
             case "copy-all": CopyWithHistory(true); break;
             case "cut": CopyWithHistory(false); EditorTextBox.SelectedText = ""; break;
@@ -216,8 +221,13 @@ public partial class ConsoleWindow
     {
         AddMenuItem(items, "Mostrar cubo de ferramentas", ShowEditorCube);
         var file = new MenuItem { Header = "Arquivo e rascunhos" };
-        AddCommandGroup(file.Items, new[] { ("Novo", "new"), ("Abrir", "open"), ("Salvar", "save"), ("Salvar como", "save-as"), ("Salvar rascunho", "draft"), ("Gerenciar rascunhos", "drafts") });
+        AddCommandGroup(file.Items, new[] { ("Novo", "new"), ("Abrir", "open"), ("Salvar", "save"), ("Salvar como", "save-as"), ("Salvar rascunho", "draft"), ("Gerenciar rascunhos", "drafts"), ("Nova nota de tarefa", "task-note-new"), ("Salvar como nota de tarefa…", "task-note-save-as"), ("Abrir arquivo .manote…", "task-note-open") });
         items.Add(file);
+        var taskNotes = new MenuItem { Header = "Nota de Tarefa (.manote)" };
+        AddMenuItem(taskNotes.Items, "Nova nota de tarefa", () => NewTaskNote(), "Ctrl+Shift+N");
+        AddMenuItem(taskNotes.Items, "Salvar como nota de tarefa…", () => SaveAsTaskNote(), "Ctrl+Alt+S");
+        AddMenuItem(taskNotes.Items, "Abrir arquivo .manote…", () => OpenTaskNote(), "Ctrl+Alt+O");
+        items.Add(taskNotes);
         var edit = new MenuItem { Header = "Edição do texto" };
         AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
         items.Add(edit);
