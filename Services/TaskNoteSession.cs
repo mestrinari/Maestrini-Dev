@@ -41,6 +41,7 @@ public sealed class TaskNoteSession : IDisposable
     private bool _hasExternalConflict;
     private TaskNoteDocument? _pendingRecoveryDocument;
     private Task<bool>? _activeSaveTask;
+    private bool _isShared;
     private bool _notifying;
     private bool _disposed;
 
@@ -63,7 +64,7 @@ public sealed class TaskNoteSession : IDisposable
 
     public string SaveStateText => SaveState switch
     {
-        TaskNoteSaveState.Saving => "Salvando...",
+        TaskNoteSaveState.Saving => "Salvando",
         TaskNoteSaveState.Saved => "Salvo",
         TaskNoteSaveState.Failed => "Falha ao salvar",
         _ => "Alterações pendentes"
@@ -195,6 +196,24 @@ public sealed class TaskNoteSession : IDisposable
                 return existingByPath;
         }
 
+        if (!File.Exists(fullPath))
+        {
+            var pathRecovery = actualStore.TryLoadRecoveryForPath(fullPath);
+            if (pathRecovery != null)
+            {
+                lock (RegistryLock)
+                {
+                    if (ActiveById.TryGetValue(pathRecovery.NoteId, out var activeRecovered) && !activeRecovered._disposed)
+                        return activeRecovered;
+
+                    var recoveredSession = new TaskNoteSession(actualStore, pathRecovery.Document, fullPath, isAlreadySavedOnDisk: false);
+                    recoveredSession._pendingRecoveryDocument = pathRecovery.Document.DeepCopy();
+                    RegisterSharedLocked(recoveredSession);
+                    return recoveredSession;
+                }
+            }
+        }
+
         var loaded = actualStore.Load(fullPath);
 
         lock (RegistryLock)
@@ -248,6 +267,17 @@ public sealed class TaskNoteSession : IDisposable
     {
         var actualStore = store ?? new TaskNoteStore();
         var fullPath = TaskNoteStore.NormalizeDocumentPath(path);
+        if (!File.Exists(fullPath))
+        {
+            var pathRecovery = actualStore.TryLoadRecoveryForPath(fullPath);
+            if (pathRecovery != null)
+            {
+                var recoveredSession = new TaskNoteSession(actualStore, pathRecovery.Document, fullPath, isAlreadySavedOnDisk: false);
+                recoveredSession._pendingRecoveryDocument = pathRecovery.Document.DeepCopy();
+                return recoveredSession;
+            }
+        }
+
         var loaded = actualStore.Load(fullPath);
         return new TaskNoteSession(actualStore, loaded, fullPath, isAlreadySavedOnDisk: true);
     }
@@ -267,7 +297,10 @@ public sealed class TaskNoteSession : IDisposable
         {
             _attachedViews.Add(view);
         }
-        RegisterShared(this);
+        if (_isShared)
+        {
+            RegisterShared(this);
+        }
     }
 
     public void DetachView(object view)
@@ -279,7 +312,7 @@ public sealed class TaskNoteSession : IDisposable
             _attachedViews.Remove(view);
             hasRemainingViews = _attachedViews.Count > 0;
         }
-        if (!hasRemainingViews)
+        if (_isShared && !hasRemainingViews)
         {
             UnregisterShared(this);
         }
@@ -295,6 +328,7 @@ public sealed class TaskNoteSession : IDisposable
 
     private static void RegisterSharedLocked(TaskNoteSession session)
     {
+        session._isShared = true;
         ActiveById[session.Document.Id] = session;
         if (!string.IsNullOrWhiteSpace(session.FilePath))
             ActiveByPath[session.FilePath] = session;
@@ -318,6 +352,15 @@ public sealed class TaskNoteSession : IDisposable
 
     private void UpdateFilePathRegistration(string newFullPath)
     {
+        if (!_isShared)
+        {
+            lock (_stateLock)
+            {
+                _filePath = newFullPath;
+            }
+            return;
+        }
+
         lock (RegistryLock)
         {
             if (!string.IsNullOrWhiteSpace(_filePath) &&
@@ -844,40 +887,42 @@ public sealed class TaskNoteSession : IDisposable
     /// <summary>
     /// Saves the document asynchronously without allowing concurrent writes.
     /// </summary>
-    public async Task<bool> SaveAsync(string? path = null, bool forceOverwrite = false, object? source = null, CancellationToken cancellationToken = default)
+    public Task<bool> SaveAsync(string? path = null, bool forceOverwrite = false, object? source = null, CancellationToken cancellationToken = default)
     {
         var targetPath = ResolveTargetPath(path);
-        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var task = Task.Run(async () =>
         {
-            var task = Task.Run(() =>
+            await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                try
-                {
-                    ExecuteSaveCore(targetPath, forceOverwrite, source);
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
-            }, CancellationToken.None);
+                ExecuteSaveCore(targetPath, forceOverwrite, source);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                _saveGate.Release();
+            }
+        }, CancellationToken.None);
 
+        lock (_stateLock)
+        {
+            _activeSaveTask = task;
+        }
+
+        _ = task.ContinueWith(t =>
+        {
             lock (_stateLock)
             {
-                _activeSaveTask = task;
+                if (ReferenceEquals(_activeSaveTask, t))
+                    _activeSaveTask = null;
             }
+        }, TaskScheduler.Default);
 
-            return await task.ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (_stateLock)
-            {
-                _activeSaveTask = null;
-            }
-            _saveGate.Release();
-        }
+        return task;
     }
 
     private string ExecuteSaveCore(string targetPath, bool forceOverwrite, object? source)

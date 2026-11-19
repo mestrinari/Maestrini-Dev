@@ -167,17 +167,13 @@ public partial class TaskNoteWindow : Window
     {
         if (Keyboard.Modifiers != ModifierKeys.Control) return;
 
-        // When focus is not inside a text editor with its own local typing undo stack, route Ctrl+Z / Ctrl+Y to the session.
-        if (Keyboard.FocusedElement is not TextBoxBase)
+        if (e.Key == Key.Z)
         {
-            if (e.Key == Key.Z)
-            {
-                if (_session.Undo(this)) e.Handled = true;
-            }
-            else if (e.Key == Key.Y)
-            {
-                if (_session.Redo(this)) e.Handled = true;
-            }
+            if (_session.Undo(this)) e.Handled = true;
+        }
+        else if (e.Key == Key.Y)
+        {
+            if (_session.Redo(this)) e.Handled = true;
         }
     }
 
