@@ -1,0 +1,641 @@
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using MaestriniDev.Models;
+using MaestriniDev.Services;
+using MaestriniDev.Windows.TaskNotes;
+
+internal static class Program
+{
+    private static int _checks;
+    private static string _tempRoot = "";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "MaestriniDev_TaskNotesTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempRoot);
+        var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+
+        try
+        {
+            Test1_CreateAndSaveNote();
+            Test2_CloseAndReopenWithoutDataLoss();
+            Test3_CheckAndUncheckItems();
+            Test4_UndoAndRedoCheckmarks();
+            Test5_UndoAndRedoDeletions();
+            Test6_ReorderChecklistItems();
+            Test7_ExplicitNoteCompletion();
+            Test8_FullChecklistDoesNotAutoCompleteNote();
+            Test9_CloseWindowDuringWrite();
+            Test10_SimulateWriteFailure();
+            Test11_RecoverPendingChanges();
+            Test12_OpenSameNoteInMultipleWindows();
+            Test13_PreventSilentOverwrite();
+            Test14_RestorePositionAfterResolutionChange();
+            Test15_OpenInvalidFilesWithoutDestroyingThem();
+            Test16_ValidateFormatCompatibility();
+            Test17_ComplementaryFeaturesAndEditorConversion();
+
+            Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+        finally
+        {
+            try { app.Shutdown(); } catch { }
+            try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static string NewTestDir(string name)
+    {
+        var dir = Path.Combine(_tempRoot, name + "_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition)
+            throw new Exception("FAIL: " + name);
+        _checks++;
+        Console.WriteLine("PASS: " + name);
+    }
+
+    private static void Test1_CreateAndSaveNote()
+    {
+        var store = new TaskNoteStore(NewTestDir("t1"));
+        using var session = TaskNoteSession.CreateNew(store, "Implementar autenticação", "Preparar o acesso à aplicação.", "Validar também o comportamento sem conexão.");
+        Check(session.IsDirty && session.SaveState == TaskNoteSaveState.Unsaved, "new note starts dirty and unsaved");
+
+        var item1 = session.AddChecklistItem("Criar formulário de login");
+        var item2 = session.AddChecklistItem("Tratar erros de autenticação");
+        session.SetChecklistItemDone(item1.Id, true);
+        session.SetStatus(TaskNoteStatus.InProgress);
+
+        var savedPath = session.Save();
+        Check(File.Exists(savedPath), "saved .manote file exists on disk");
+        Check(!session.IsDirty && session.SaveState == TaskNoteSaveState.Saved && session.SaveStateText == "Salvo", "session marks Saved state only after disk confirmation");
+    }
+
+    private static void Test2_CloseAndReopenWithoutDataLoss()
+    {
+        var store = new TaskNoteStore(NewTestDir("t2"));
+        Guid noteId;
+        Guid item1Id, item2Id, logId;
+        string savedPath;
+
+        using (var session = TaskNoteSession.CreateNew(store, "Refatorar módulo de rede", "Isolar captura HTTP", "Linhas de anotação\nSegunda linha"))
+        {
+            noteId = session.Document.Id;
+            item1Id = session.AddChecklistItem("Extrair interface").Id;
+            item2Id = session.AddChecklistItem("Criar testes").Id;
+            session.SetChecklistItemDone(item1Id, true);
+            logId = session.AddExecutionLogEntry("Iniciada análise dos pacotes").Id;
+            session.SetStatus(TaskNoteStatus.InProgress);
+            savedPath = session.Save();
+        }
+
+        using var reopened = TaskNoteSession.OpenShared(savedPath, store);
+        var doc = reopened.Document;
+        Check(doc.Id == noteId, "reopened note preserves Id");
+        Check(doc.Title == "Refatorar módulo de rede", "reopened note preserves Title");
+        Check(doc.Description == "Isolar captura HTTP", "reopened note preserves Description");
+        Check(doc.Notes == "Linhas de anotação\nSegunda linha", "reopened note preserves Notes");
+        Check(doc.Status == TaskNoteStatus.InProgress && doc.CompletedAt == null, "reopened note preserves Status");
+        Check(doc.Checklist.Count == 2 && doc.Checklist[0].Id == item1Id && doc.Checklist[0].Done && doc.Checklist[1].Id == item2Id && !doc.Checklist[1].Done, "reopened note preserves Checklist items and states");
+        Check(doc.ExecutionLog.Count == 1 && doc.ExecutionLog[0].Id == logId && doc.ExecutionLog[0].Text == "Iniciada análise dos pacotes", "reopened note preserves ExecutionLog");
+        Check(!reopened.IsDirty && reopened.SaveState == TaskNoteSaveState.Saved, "reopened note starts clean and Saved");
+    }
+
+    private static void Test3_CheckAndUncheckItems()
+    {
+        var store = new TaskNoteStore(NewTestDir("t3"));
+        using var session = TaskNoteSession.CreateNew(store, "Checklist interativo");
+        var a = session.AddChecklistItem("Item 1");
+        var b = session.AddChecklistItem("Item 2");
+        var c = session.AddChecklistItem("Item 3");
+
+        Check(session.CompletedChecklistCount == 0 && session.TotalChecklistCount == 3, "initial progress 0 of 3");
+        Check(session.ProgressSummary == "0 de 3 itens concluídos", "initial progress text formatted");
+
+        session.SetChecklistItemDone(a.Id, true);
+        session.ToggleChecklistItem(c.Id);
+        Check(session.CompletedChecklistCount == 2 && session.ProgressSummary == "2 de 3 itens concluídos", "checking items updates progress count");
+
+        session.SetChecklistItemDone(a.Id, false);
+        Check(session.CompletedChecklistCount == 1 && !session.Document.Checklist[0].Done, "unchecking item updates state and progress");
+    }
+
+    private static void Test4_UndoAndRedoCheckmarks()
+    {
+        var store = new TaskNoteStore(NewTestDir("t4"));
+        using var session = TaskNoteSession.CreateNew(store, "Undo de marcações");
+        var item = session.AddChecklistItem("Configurar CI");
+        Check(!session.Document.Checklist[0].Done, "item initially unchecked");
+
+        session.SetChecklistItemDone(item.Id, true);
+        Check(session.Document.Checklist[0].Done, "item checked");
+
+        Check(session.Undo(), "undo checkmark succeeds");
+        Check(!session.Document.Checklist[0].Done, "undo restores unchecked state");
+
+        Check(session.Redo(), "redo checkmark succeeds");
+        Check(session.Document.Checklist[0].Done, "redo restores checked state");
+    }
+
+    private static void Test5_UndoAndRedoDeletions()
+    {
+        var store = new TaskNoteStore(NewTestDir("t5"));
+        using var session = TaskNoteSession.CreateNew(store, "Undo de exclusões");
+        var first = session.AddChecklistItem("Passo A");
+        var second = session.AddChecklistItem("Passo B");
+        var third = session.AddChecklistItem("Passo C");
+        session.SetChecklistItemDone(second.Id, true);
+
+        Check(session.RemoveChecklistItem(second.Id), "remove middle item");
+        Check(session.Document.Checklist.Count == 2 && session.Document.Checklist.All(x => x.Id != second.Id), "item removed from checklist");
+
+        Check(session.Undo(), "undo deletion succeeds");
+        Check(session.Document.Checklist.Count == 3 &&
+              session.Document.Checklist[1].Id == second.Id &&
+              session.Document.Checklist[1].Text == "Passo B" &&
+              session.Document.Checklist[1].Done,
+              "undo restores deleted item at original index with original Id, Text and Done state");
+
+        Check(session.Redo(), "redo deletion succeeds");
+        Check(session.Document.Checklist.Count == 2, "redo removes item again");
+    }
+
+    private static void Test6_ReorderChecklistItems()
+    {
+        var store = new TaskNoteStore(NewTestDir("t6"));
+        using var session = TaskNoteSession.CreateNew(store, "Reordenação");
+        var i1 = session.AddChecklistItem("Primeiro");
+        var i2 = session.AddChecklistItem("Segundo");
+        var i3 = session.AddChecklistItem("Terceiro");
+
+        Check(session.MoveChecklistItemDown(i1.Id), "move first item down");
+        Check(session.Document.Checklist[0].Id == i2.Id && session.Document.Checklist[1].Id == i1.Id, "order after MoveDown is [i2, i1, i3]");
+
+        Check(session.MoveChecklistItemUp(i3.Id), "move third item up");
+        Check(session.Document.Checklist[1].Id == i3.Id && session.Document.Checklist[2].Id == i1.Id, "order after MoveUp is [i2, i3, i1]");
+
+        Check(session.MoveChecklistItem(i1.Id, 0), "move i1 back to index 0");
+        Check(session.Document.Checklist[0].Id == i1.Id, "i1 at index 0");
+
+        Check(session.Undo(), "undo reorder restores previous order");
+        Check(session.Document.Checklist[2].Id == i1.Id, "i1 returned to index 2 after undo");
+    }
+
+    private static void Test7_ExplicitNoteCompletion()
+    {
+        var store = new TaskNoteStore(NewTestDir("t7"));
+        using var session = TaskNoteSession.CreateNew(store, "Conclusão explícita");
+        session.AddChecklistItem("Item pendente");
+
+        Check(session.Document.Status == TaskNoteStatus.Todo && session.Document.CompletedAt == null, "initial status is Todo without CompletedAt");
+
+        session.CompleteNote();
+        Check(session.Document.Status == TaskNoteStatus.Completed && session.Document.CompletedAt != null, "explicit CompleteNote sets Status=Completed and CompletedAt");
+
+        var path = session.Save();
+        var loaded = store.Load(path);
+        Check(loaded.Status == TaskNoteStatus.Completed && loaded.CompletedAt == session.Document.CompletedAt, "persisted completed note retains CompletedAt");
+
+        session.SetStatus(TaskNoteStatus.InProgress);
+        Check(session.Document.Status == TaskNoteStatus.InProgress && session.Document.CompletedAt == null, "changing status back to InProgress clears CompletedAt");
+    }
+
+    private static void Test8_FullChecklistDoesNotAutoCompleteNote()
+    {
+        var store = new TaskNoteStore(NewTestDir("t8"));
+        using var session = TaskNoteSession.CreateNew(store, "Checklist 100% não conclui nota");
+        session.SetStatus(TaskNoteStatus.InProgress);
+        var i1 = session.AddChecklistItem("Etapa 1");
+        var i2 = session.AddChecklistItem("Etapa 2");
+
+        session.SetChecklistItemDone(i1.Id, true);
+        session.SetChecklistItemDone(i2.Id, true);
+
+        Check(session.CompletedChecklistCount == 2 && session.TotalChecklistCount == 2 && session.ProgressRatio == 1.0, "all checklist items are done (100%)");
+        Check(session.Document.Status == TaskNoteStatus.InProgress && session.Document.CompletedAt == null, "CRITICAL: completing all checklist items does NOT auto-complete the note");
+    }
+
+    private static void Test9_CloseWindowDuringWrite()
+    {
+        var dir = NewTestDir("t9");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var session = TaskNoteSession.CreateNew(store, "Fechar durante gravação");
+        session.AddChecklistItem("Gravação em andamento");
+
+        using var writeStarted = new ManualResetEventSlim(false);
+        using var allowFinishWrite = new ManualResetEventSlim(false);
+
+        store.WriteInterceptor = (_, _) =>
+        {
+            writeStarted.Set();
+            allowFinishWrite.Wait(TimeSpan.FromSeconds(5));
+        };
+
+        var window = new TaskNoteWindow(session, prefsStore) { AutosaveEnabled = false };
+        var saveTask = session.SaveAsync();
+        Check(writeStarted.Wait(TimeSpan.FromSeconds(3)), "async save entered disk write stage");
+        Check(session.SaveState == TaskNoteSaveState.Saving && session.SaveStateText == "Salvando", "SaveState is Saving while write is in flight");
+
+        // Release the write slightly after Close initiates FlushOnClose on the window.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(80);
+            allowFinishWrite.Set();
+        });
+
+        window.Close();
+        var completedOk = saveTask.GetAwaiter().GetResult();
+        store.WriteInterceptor = null;
+
+        Check(completedOk, "in-flight save completed cleanly during window close");
+        var savedOnDisk = store.Load(session.FilePath!);
+        Check(savedOnDisk.Title == "Fechar durante gravação" && savedOnDisk.Checklist.Count == 1, "file on disk is valid and complete after closing during write");
+    }
+
+    private static void Test10_SimulateWriteFailure()
+    {
+        var store = new TaskNoteStore(NewTestDir("t10"));
+        using var session = TaskNoteSession.CreateNew(store, "Versão inicial estável");
+        session.AddChecklistItem("Item salvo antes da falha");
+        var path = session.Save();
+
+        // Mutate the session and simulate an I/O failure during save.
+        session.SetTitle("Título editado pendente");
+        session.SetNotes("Anotação importante que não pode ser perdida");
+        store.WriteInterceptor = (_, _) => throw new IOException("Disco cheio simulado");
+
+        var saved = session.TrySave(out var error);
+        store.WriteInterceptor = null;
+
+        Check(!saved && error != null && error.Contains("Disco cheio simulado"), "TrySave reports simulated write failure");
+        Check(session.SaveState == TaskNoteSaveState.Failed && session.SaveStateText == "Falha ao salvar", "SaveState transitions to Failed");
+        Check(session.IsDirty, "session remains dirty when save fails");
+        Check(session.Document.Title == "Título editado pendente" && session.Document.Notes == "Anotação importante que não pode ser perdida", "pending changes are preserved in memory");
+
+        var diskDoc = store.Load(path);
+        Check(diskDoc.Title == "Versão inicial estável" && string.IsNullOrEmpty(diskDoc.Notes), "original file on disk was NOT corrupted or truncated by failed write");
+    }
+
+    private static void Test11_RecoverPendingChanges()
+    {
+        var store = new TaskNoteStore(NewTestDir("t11"));
+        Guid noteId;
+        string path;
+
+        using (var session = TaskNoteSession.CreateNew(store, "Nota original"))
+        {
+            noteId = session.Document.Id;
+            path = session.Save();
+
+            // User makes edits, then save fails and session is disposed (simulating unexpected close after failure).
+            session.SetTitle("Nota com alterações pendentes para recuperação");
+            session.AddChecklistItem("Item recuperado após falha");
+            session.SetNotes("Conteúdo recuperado com sucesso");
+
+            store.WriteInterceptor = (_, _) => throw new IOException("Falha de escrita antes de encerrar");
+            session.TrySave(out _);
+            store.WriteInterceptor = null;
+        }
+
+        // Reopen the note from disk: disk still has "Nota original", but recovery snapshot has the pending changes.
+        using var reopened = TaskNoteSession.OpenShared(path, store);
+        Check(reopened.Document.Title == "Nota original", "disk document loaded initially");
+        Check(reopened.HasPendingRecovery && reopened.PendingRecoveryDocument != null, "reopened session detects pending recovery snapshot");
+        Check(reopened.PendingRecoveryDocument!.Title == "Nota com alterações pendentes para recuperação", "recovery snapshot holds the exact unsaved edits");
+
+        Check(reopened.RecoverPendingChanges(), "RecoverPendingChanges applies recovery snapshot");
+        Check(!reopened.HasPendingRecovery && reopened.IsDirty, "recovered state is active and marked dirty");
+        Check(reopened.Document.Title == "Nota com alterações pendentes para recuperação" &&
+              reopened.Document.Checklist.Count == 1 &&
+              reopened.Document.Notes == "Conteúdo recuperado com sucesso",
+              "all pending changes restored into session");
+
+        reopened.Save();
+        Check(!reopened.IsDirty && reopened.SaveState == TaskNoteSaveState.Saved, "recovered changes saved to disk");
+        Check(store.TryLoadRecovery(noteId) == null, "recovery snapshot cleaned up after successful save");
+    }
+
+    private static void Test12_OpenSameNoteInMultipleWindows()
+    {
+        var dir = NewTestDir("t12");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        using var baseSession = TaskNoteSession.CreateNew(store, "Nota compartilhada entre janelas");
+        var path = baseSession.Save();
+
+        var session1 = TaskNoteSession.OpenShared(path, store);
+        var session2 = TaskNoteSession.OpenShared(path, store);
+        Check(ReferenceEquals(session1, session2), "OpenShared returns the exact same TaskNoteSession instance for the same note");
+
+        var window1 = new TaskNoteWindow(session1, prefsStore) { AutosaveEnabled = false };
+        var window2 = new TaskNoteWindow(session2, prefsStore) { AutosaveEnabled = false };
+
+        Check(session1.AttachedViewCount == 2, "session tracks both attached windows");
+
+        var added = session1.AddChecklistItem("Adicionado na Janela 1");
+        session1.SetNotes("Editado na Janela 1");
+
+        Check(window2.Session.Document.Checklist.Count == 1 &&
+              window2.Session.Document.Checklist[0].Id == added.Id &&
+              window2.Session.Document.Notes == "Editado na Janela 1",
+              "Window 2 sees edits made in Window 1 immediately without conflict");
+
+        window1.Close();
+        window2.Close();
+    }
+
+    private static void Test13_PreventSilentOverwrite()
+    {
+        var store = new TaskNoteStore(NewTestDir("t13"));
+        using var initial = TaskNoteSession.CreateNew(store, "Concorrência de arquivos");
+        var path = initial.Save();
+
+        // Simulate two independent sessions opened on the same file.
+        using var sessionA = TaskNoteSession.LoadIsolated(path, store);
+        using var sessionB = TaskNoteSession.LoadIsolated(path, store);
+
+        sessionA.SetNotes("Alteração salva pela Sessão A");
+        sessionA.Save();
+
+        sessionB.SetNotes("Alteração concorrente da Sessão B");
+        var threwConcurrency = false;
+        try
+        {
+            sessionB.Save();
+        }
+        catch (TaskNoteConcurrencyException)
+        {
+            threwConcurrency = true;
+        }
+
+        Check(threwConcurrency, "saving stale isolated session throws TaskNoteConcurrencyException instead of silently overwriting");
+        Check(sessionB.HasExternalConflict && sessionB.SaveState == TaskNoteSaveState.Failed, "sessionB flags HasExternalConflict and Failed state");
+
+        var onDisk = store.Load(path);
+        Check(onDisk.Notes == "Alteração salva pela Sessão A", "Session A's saved changes on disk were NOT silently overwritten");
+
+        // Verify Session B can reload from disk while keeping its previous attempt in Undo history.
+        sessionB.ReloadFromDisk();
+        Check(!sessionB.HasExternalConflict && sessionB.Document.Notes == "Alteração salva pela Sessão A", "ReloadFromDisk synchronizes with disk version");
+        Check(sessionB.CanUndo, "Session B's pre-reload edits remain available in undo stack");
+    }
+
+    private static void Test14_RestorePositionAfterResolutionChange()
+    {
+        var dir = NewTestDir("t14");
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        var noteId = Guid.NewGuid();
+
+        // Saved when user had a second 4K monitor to the right (X=2800, Y=1100, Size=600x750).
+        prefsStore.Save(new TaskNoteWindowPreferences
+        {
+            NoteId = noteId,
+            Left = 2800,
+            Top = 1100,
+            Width = 600,
+            Height = 750,
+            ExpandedWidth = 600,
+            ExpandedHeight = 750,
+            Opacity = 0.85,
+            IsTopmost = true,
+            IsCompact = false
+        });
+
+        var loadedPrefs = prefsStore.Load(noteId);
+
+        // Now monitor 2 is disconnected and resolution decreased to 1366x768.
+        var smallerScreen = new Rect(0, 0, 1366, 768);
+        var smallerWorkArea = new Rect(0, 0, 1366, 728);
+        var restored = TaskNotePreferencesStore.RestoreBoundsWithinScreen(loadedPrefs, smallerScreen, smallerWorkArea);
+
+        Check(restored.Left >= smallerScreen.Left &&
+              restored.Top >= smallerScreen.Top &&
+              restored.Right <= smallerScreen.Right &&
+              restored.Bottom <= smallerScreen.Bottom,
+              "restored window bounds fit completely inside the new smaller 1366x768 resolution");
+
+        // Also test negative off-screen coordinates and oversized window dimensions.
+        var offscreenPrefs = loadedPrefs with
+        {
+            Left = -1500,
+            Top = -900,
+            ExpandedWidth = 3000,
+            ExpandedHeight = 2000
+        };
+        var clampedOffscreen = TaskNotePreferencesStore.RestoreBoundsWithinScreen(offscreenPrefs, smallerScreen, smallerWorkArea);
+        Check(clampedOffscreen.Left == 0 && clampedOffscreen.Top == 0 &&
+              clampedOffscreen.Width == 1366 && clampedOffscreen.Height == 768,
+              "offscreen negative coordinates and oversized dimensions are clamped to visible screen");
+    }
+
+    private static void Test15_OpenInvalidFilesWithoutDestroyingThem()
+    {
+        var dir = NewTestDir("t15");
+        var store = new TaskNoteStore(dir);
+
+        var corruptedPath = Path.Combine(dir, "corrompido.manote");
+        var rawCorruptedContent = "{ \"schemaVersion\": 1, \"title\": \"JSON truncado...";
+        File.WriteAllText(corruptedPath, rawCorruptedContent, Encoding.UTF8);
+
+        var unknownFieldPath = Path.Combine(dir, "campo_desconhecido.manote");
+        var rawUnknownField = """
+        {
+          "schemaVersion": 1,
+          "id": "6c4e9f52-55a4-4f21-9b30-2a1d7c499111",
+          "title": "Nota com campo extra",
+          "status": "todo",
+          "description": "",
+          "checklist": [],
+          "notes": "",
+          "executionLog": [],
+          "createdAt": "2026-11-19T14:00:00Z",
+          "updatedAt": "2026-11-19T14:00:00Z",
+          "completedAt": null,
+          "unexpectedField": true
+        }
+        """;
+        File.WriteAllText(unknownFieldPath, rawUnknownField, Encoding.UTF8);
+
+        var rejectedCorrupted = false;
+        try { store.Load(corruptedPath); }
+        catch (InvalidDataException) { rejectedCorrupted = true; }
+        Check(rejectedCorrupted, "corrupted JSON is rejected with InvalidDataException");
+        Check(File.Exists(corruptedPath) && File.ReadAllText(corruptedPath, Encoding.UTF8) == rawCorruptedContent,
+              "corrupted .manote file is preserved intact without deletion or modification");
+
+        var rejectedUnknown = false;
+        try { store.Load(unknownFieldPath); }
+        catch (InvalidDataException) { rejectedUnknown = true; }
+        Check(rejectedUnknown, "unmapped JSON field is rejected with InvalidDataException");
+        Check(File.Exists(unknownFieldPath) && File.ReadAllText(unknownFieldPath, Encoding.UTF8) == rawUnknownField,
+              "invalid .manote file with unknown field is preserved intact");
+
+        // Verify LoadAll isolates invalid files while loading valid ones.
+        var validNote = TaskNoteDocument.Create("Nota válida na mesma pasta");
+        store.Save(validNote);
+        var (notes, unreadable) = store.LoadAll();
+        Check(notes.Count == 1 && notes[0].Document.Id == validNote.Id && unreadable.Count == 2,
+              "LoadAll returns valid notes and reports unreadable files without deleting them");
+
+        // Verify TaskNoteSession refuses to automatically overwrite an invalid file on disk.
+        using var session = TaskNoteSession.CreateNew(store, "Tentativa sobre arquivo inválido");
+        var overwriteSaved = session.TrySave(out _, path: corruptedPath, forceOverwrite: false);
+        Check(!overwriteSaved && File.ReadAllText(corruptedPath, Encoding.UTF8) == rawCorruptedContent,
+              "session refuses to overwrite an existing invalid .manote file automatically");
+    }
+
+    private static void Test16_ValidateFormatCompatibility()
+    {
+        var dir = NewTestDir("t16");
+        var store = new TaskNoteStore(dir);
+
+        // Validate exact schema structure from specification Section 3.
+        var sampleJson = """
+        {
+          "schemaVersion": 1,
+          "id": "2c5f4e88-9b34-4c1a-8e33-91b7c5432101",
+          "title": "Implementar autenticação",
+          "status": "in_progress",
+          "description": "Preparar o acesso à aplicação.",
+          "checklist": [
+            { "id": "a1111111-1111-1111-1111-111111111111", "text": "Criar formulário de login", "done": true },
+            { "id": "b2222222-2222-2222-2222-222222222222", "text": "Tratar erros de autenticação", "done": false }
+          ],
+          "notes": "Validar também o comportamento sem conexão.",
+          "executionLog": [],
+          "createdAt": "2026-11-19T14:00:00Z",
+          "updatedAt": "2026-11-19T15:30:00Z",
+          "completedAt": null
+        }
+        """;
+
+        var samplePath = Path.Combine(dir, "spec_sample.manote");
+        File.WriteAllText(samplePath, sampleJson, Encoding.UTF8);
+
+        var loaded = store.Load(samplePath);
+        Check(loaded.SchemaVersion == 1 &&
+              loaded.Title == "Implementar autenticação" &&
+              loaded.Status == TaskNoteStatus.InProgress &&
+              loaded.Checklist.Count == 2 &&
+              loaded.Checklist[0].Done &&
+              !loaded.Checklist[1].Done &&
+              loaded.Notes == "Validar também o comportamento sem conexão." &&
+              loaded.CompletedAt == null,
+              "specification JSON schema deserializes accurately");
+
+        var reserialized = TaskNoteStore.Serialize(loaded);
+        using var jsonDoc = JsonDocument.Parse(reserialized);
+        var root = jsonDoc.RootElement;
+        Check(root.GetProperty("schemaVersion").GetInt32() == 1 &&
+              root.GetProperty("status").GetString() == "in_progress" &&
+              !root.TryGetProperty("progressText", out _) &&
+              !root.TryGetProperty("completedChecklistCount", out _),
+              "serialized .manote uses snake_case status and excludes computed UI properties");
+
+        // Unsupported future version is rejected and preserved untouched.
+        var futureJson = sampleJson.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 99");
+        var futurePath = Path.Combine(dir, "future_v99.manote");
+        File.WriteAllText(futurePath, futureJson, Encoding.UTF8);
+
+        var rejectedFuture = false;
+        try { store.Load(futurePath); }
+        catch (InvalidDataException) { rejectedFuture = true; }
+        Check(rejectedFuture && File.ReadAllText(futurePath, Encoding.UTF8) == futureJson,
+              "unsupported schemaVersion 99 is rejected and preserved without modification");
+    }
+
+    private static void Test17_ComplementaryFeaturesAndEditorConversion()
+    {
+        var dir = NewTestDir("t17");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        // 1. Text conversion rule: 100% of text preserved in Notes, 0 items auto-created in Checklist.
+        var originalCodeAndText = "Linha 1: Revisar contrato HTTP.\n- [ ] Isso parece item mas é texto original\n    if (x > 0) {\n        return true;\n    }";
+        var convertedDoc = TaskNoteDocument.FromTextContent("Contrato HTTP", originalCodeAndText);
+        Check(convertedDoc.Notes == originalCodeAndText && convertedDoc.Checklist.Count == 0,
+              "converting text document preserves 100% of original text in Notes and does not create checklist items");
+
+        // 2. Compact vs Expanded mode and Topmost on the same TaskNoteWindow.
+        using var session = new TaskNoteSession(store, convertedDoc);
+        var item1 = session.AddChecklistItem("Validar cabeçalhos");
+        var item2 = session.AddChecklistItem("Testar timeout");
+        session.SetChecklistItemDone(item1.Id, true);
+        var logEntry = session.AddExecutionLogEntry("Teste de carga concluído com sucesso");
+
+        // Verify normal editing does not modify ExecutionLog retroactively.
+        session.SetNotes(originalCodeAndText + "\nObservação adicional.");
+        Check(session.Document.ExecutionLog.Count == 1 &&
+              session.Document.ExecutionLog[0].Id == logEntry.Id &&
+              session.Document.ExecutionLog[0].Text == "Teste de carga concluído com sucesso",
+              "editing notes does not alter existing ExecutionLog entries");
+
+        var window = new TaskNoteWindow(session, prefsStore) { AutosaveEnabled = false };
+        Check(!window.IsCompactMode && window.AnnotationsComponent.Visibility == Visibility.Visible,
+              "window starts in Expanded mode with Annotations visible");
+
+        window.SetCompactMode(true);
+        Check(window.IsCompactMode &&
+              window.ChecklistComponent.Visibility == Visibility.Visible &&
+              window.AnnotationsComponent.Visibility == Visibility.Collapsed &&
+              window.ExecutionLogComponent.Visibility == Visibility.Collapsed,
+              "Compact mode hides Annotations and ExecutionLog while keeping Checklist in the same window");
+
+        window.SetCompactMode(false);
+        Check(!window.IsCompactMode &&
+              window.AnnotationsComponent.Visibility == Visibility.Visible &&
+              window.ExecutionLogComponent.Visibility == Visibility.Visible,
+              "Expanded mode restores Annotations and ExecutionLog in the same window");
+
+        window.SetWindowTopmost(false);
+        Check(!window.Topmost && !prefsStore.Load(session.Document.Id).IsTopmost, "Topmost toggle updates window and local preferences");
+        window.SetWindowTopmost(true);
+        Check(window.Topmost && prefsStore.Load(session.Document.Id).IsTopmost, "Topmost re-enabled and persisted locally");
+        window.Close();
+
+        // 3. Markdown export (- [ ] and - [x], annotations and execution log).
+        var markdown = TaskNoteStore.ExportMarkdown(session.Document);
+        Check(markdown.Contains("- [x] Validar cabeçalhos", StringComparison.Ordinal) &&
+              markdown.Contains("- [ ] Testar timeout", StringComparison.Ordinal) &&
+              markdown.Contains("Observação adicional.", StringComparison.Ordinal) &&
+              markdown.Contains("Teste de carga concluído com sucesso", StringComparison.Ordinal),
+              "Markdown export includes - [x], - [ ], annotations and execution log entries");
+
+        // 4. Search and Status Filters in TaskNotesListWindow.
+        var noteTodo = TaskNoteDocument.Create("Migrar banco de dados", "PostgreSQL", "Ajustar índices");
+        var noteInProgress = session.Document with { Status = TaskNoteStatus.InProgress, UpdatedAt = DateTimeOffset.UtcNow };
+        var noteCompleted = TaskNoteDocument.Create("Publicar release", "Versão 1.2", "Build assinado") with
+        {
+            Status = TaskNoteStatus.Completed,
+            CompletedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        store.Save(noteTodo);
+        store.Save(noteInProgress);
+        store.Save(noteCompleted);
+
+        var (allNotes, _) = store.LoadAll();
+        Check(allNotes.Count == 3, "store loads all 3 saved notes");
+        var onlyCompleted = TaskNotesListWindow.FilterEntries(allNotes, searchQuery: null, statusFilter: TaskNoteStatus.Completed);
+        Check(onlyCompleted.Count == 1 && onlyCompleted[0].Document.Id == noteCompleted.Id, "status filter isolates Completed notes");
+
+        var bySearch = TaskNotesListWindow.FilterEntries(allNotes, searchQuery: "PostgreSQL", statusFilter: null);
+        Check(bySearch.Count == 1 && bySearch[0].Document.Id == noteTodo.Id, "search query matches note content");
+    }
+}
+
