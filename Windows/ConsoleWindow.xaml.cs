@@ -20,7 +20,8 @@ public partial class ConsoleWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private bool _formatting;
     private string SelectedLanguage => (LanguageBox?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "TXT";
-    private int IndentSize => IndentBox?.SelectedIndex == 1 ? 4 : 2;
+    private int IndentSize => _customIndentSize;
+    private int _customIndentSize = 2;
     private string? _filePath;
     private bool _modified;
     private bool _loading;
@@ -63,7 +64,7 @@ public partial class ConsoleWindow : Window
         CommandBindings.Add(new CommandBinding(draftCommand, (_, _) => SaveDraft()));
         InputBindings.Add(new KeyBinding(draftCommand, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
         Closing += OnClosing;
-        Loaded += (_, _) => { InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
+        Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
         UpdateStatus();
         RefreshDrafts();
     }
@@ -117,8 +118,8 @@ public partial class ConsoleWindow : Window
         try
         {
             _draftId = draft.Id;
-            LanguageBox.SelectedIndex = draft.Language switch { "JSON" => 1, "TSX" => 2, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MARKDOWN" => 5, "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
-            IndentBox.SelectedIndex = draft.IndentSize == 4 ? 1 : 0;
+            ChooseLanguage(draft.Language);
+            ChooseIndent(draft.IndentSize);
         }
         finally { _loading = false; }
         RefreshDrafts();
@@ -211,7 +212,7 @@ public partial class ConsoleWindow : Window
             _filePath = path;
             _draftId = null;
             var extension = Path.GetExtension(path ?? "").TrimStart('.').ToUpperInvariant();
-            LanguageBox.SelectedIndex = extension switch { "JSON" => 1, "TSX" or "TS" => 2, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MARKDOWN" => 5, "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
+            LanguageBox.SelectedIndex = (path != null && path.EndsWith(".types.ts", StringComparison.OrdinalIgnoreCase) ? "TYPES.TS" : path != null && path.EndsWith(".schema.ts", StringComparison.OrdinalIgnoreCase) ? "SCHEMA.TS" : path != null && path.EndsWith(".styles.ts", StringComparison.OrdinalIgnoreCase) ? "STYLES.TS" : path != null && path.EndsWith(".test.ts", StringComparison.OrdinalIgnoreCase) ? "TEST.TS" : path != null && path.EndsWith(".spec.ts", StringComparison.OrdinalIgnoreCase) ? "SPEC.TS" : path != null && path.EndsWith(".config.ts", StringComparison.OrdinalIgnoreCase) ? "CONFIG.TS" : path != null && path.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase) ? "D.TS" : extension) switch { "JSON" => 1, "TSX" => 2, "TS" => 11, "TYPES.TS" => 12, "SCHEMA.TS" => 13, "STYLES.TS" => 14, "TEST.TS" => 15, "SPEC.TS" => 16, "CONFIG.TS" => 17, "D.TS" => 18, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MD" or "MARKDOWN" => 5,  "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
             _encoding = encoding;
             _modified = false;
         }
@@ -249,17 +250,9 @@ public partial class ConsoleWindow : Window
     private void UpdateStatus()
     {
         if (EditorTextBox == null || StatusPositionText == null || StatusLengthText == null) return;
-        var text = EditorTextBox.Text;
-        var caret = EditorTextBox.CaretOffset;
-        var line = 1;
-        var start = 0;
-        for (var index = 0; index < caret; index++)
-        {
-            if (text[index] == '\n') { line++; start = index + 1; }
-            else if (text[index] == '\r' && (index + 1 >= text.Length || text[index + 1] != '\n')) { line++; start = index + 1; }
-        }
-        StatusPositionText.Text = $"Ln {line}, Col {caret - start + 1}";
-        StatusLengthText.Text = $"{text.Length:N0} caracteres";
+        var caret = EditorTextBox.TextArea.Caret;
+        StatusPositionText.Text = $"Ln {caret.Line}, Col {caret.Column}";
+        StatusLengthText.Text = $"{EditorTextBox.Document.TextLength:N0} caracteres";
         if (_lastEditorDisplayName != EditorDisplayName)
         {
             _lastEditorDisplayName = EditorDisplayName;
@@ -273,7 +266,7 @@ public partial class ConsoleWindow : Window
     {
         if (EditorTextBox == null) return;
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
-        EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" or "C#" or ".cs" => "C#", "TSX" or "JS" or "JSX" or "JSON" => "JavaScript", "CSS" => "CSS", "Markdown" or ".md" => "MarkDown", _ => "" });
+        EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" or "C#" or ".cs" => "C#", "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "TSX" or "JS" or "JSX" or "JSON" => "JavaScript", "CSS" => "CSS", "Markdown" or ".md" => "MarkDown", _ => "" });
         EnsureTypographyTransformerLast();
         UpdateFoldings();
     }

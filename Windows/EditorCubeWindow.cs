@@ -54,7 +54,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         Foreground = Brushes.White;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = false;
-        Topmost = false;
+        Topmost = true;
 
         var root = new Grid { Margin = new Thickness(8) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -170,7 +170,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     {
         AddFace("ARQUIVOS", new[] { ("Novo / Abrir", "group:files"), ("Salvar", "group:save"), ("Rascunhos", "group:drafts"), ("Exportar", "group:export"), ("Janela", "group:window"), ("Ajuda", "group:help") }, 0, 0, 0, 0, 0.86);
         AddFace("EDIÇÃO", new[] { ("Área de transferência", "group:clipboard"), ("Histórico", "group:history"), ("Seleção", "group:selection"), ("Linhas", "group:lines"), ("Texto", "group:text"), ("Formatação", "group:formatting") }, 0, 90, 0.86, 0, 0);
-        AddFace("LINGUAGENS", new[] { ("Programação", "group:programming"), ("Marcação", "group:markup"), ("Dados / Estilos", "group:data"), ("Indentação", "group:indent"), ("Formatar código", "group:codeformat"), ("Extensões", "group:extensions") }, 0, 180, 0, 0, -0.86);
+        AddFace("LINGUAGENS", new[] { ("Todos os formatos", "group:languages-all"), ("Indentação", "group:indent"), ("Formatar código", "group:codeformat"), ("Extensões", "group:extensions"), ("Texto", "group:text"), ("Arquivo", "group:files") }, 0, 180, 0, 0, -0.86);
         AddFace("FONTE", new[] { ("Família...", "dialog:family"), ("Peso...", "dialog:weight"), ("Tamanho...", "dialog:size"), ("Cor...", "dialog:color"), ("Todos...", "dialog:all"), ("Restaurar", "group:reset-font") }, 0, -90, -0.86, 0, 0);
         AddFace("LOCALIZAR", new[] { ("Buscar texto", "group:find"), ("Substituir", "group:replace"), ("Ir para", "group:navigate"), ("Blocos", "group:folds"), ("Seleção", "group:searchselection"), ("Limpeza", "group:cleanup") }, -90, 0, 0, 0.86, 0);
         AddFace("VISUAL", new[] { ("Fundo", "group:background"), ("Transparência", "group:transparency"), ("Linhas / Guias", "group:guides"), ("Tipografia", "group:visual-font"), ("Janela", "group:visual-window"), ("Exibição", "group:display") }, 90, 0, 0, -0.86, 0);
@@ -241,22 +241,23 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
     private static readonly Dictionary<string, (string Title, (string Label, string Action)[] Options)> ToolGroups = new()
     {
+        ["languages-all"] = ("Todos os tipos de arquivos", new[] { ("Texto .txt", "lang:TXT"), ("Markdown .md", "lang:.md"), ("C# .cs", "lang:.cs"), ("JavaScript .js", "lang:JS"), ("JSX .jsx", "lang:JSX"), ("TSX .tsx", "lang:TSX"), ("TypeScript .ts", "lang:TS"), ("Tipos .types.ts", "lang:TYPES.TS"), ("Schema .schema.ts", "lang:SCHEMA.TS"), ("Estilos .styles.ts", "lang:STYLES.TS"), ("Testes .test.ts", "lang:TEST.TS"), ("Spec .spec.ts", "lang:SPEC.TS"), ("Config .config.ts", "lang:CONFIG.TS"), ("Declarações .d.ts", "lang:D.TS"), ("JSON .json", "lang:JSON"), ("CSS .css", "lang:CSS") }),
         ["files"] = ("Novo e abrir", new[] { ("Novo documento", "new"), ("Abrir arquivo...", "open") }),
         ["save"] = ("Salvar arquivos", new[] { ("Salvar", "save"), ("Salvar como...", "save-as"), ("Salvar rascunho", "draft") }),
         ["drafts"] = ("Rascunhos locais", new[] { ("Salvar rascunho atual", "draft"), ("Gerenciar rascunhos...", "drafts") }),
         ["export"] = ("Arquivo", new[] { ("Salvar como...", "save-as"), ("Copiar todo o texto", "copy-all") }),
         ["window"] = ("Janela do editor", new[] { ("Fixar / soltar no topo", "topmost"), ("Exibir cubo", "cube"), ("Fechar editor", "close") }),
         ["help"] = ("Ajuda e atalhos", new[] { ("Localizar  Ctrl+F", "find"), ("Salvar  Ctrl+S", "save"), ("Pesquisar/substituir", "replace") }),
-        ["clipboard"] = ("Área de transferência", new[] { ("Copiar  Ctrl+C", "copy"), ("Colar  Ctrl+V", "paste"), ("Recortar  Ctrl+X", "cut"), ("Copiar tudo", "copy-all") }),
+        ["clipboard"] = ("Área de transferência", new[] { ("Copiar  Ctrl+C", "copy"), ("Colar  Ctrl+V", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar  Ctrl+X", "cut"), ("Copiar tudo", "copy-all") }),
         ["history"] = ("Histórico", new[] { ("Desfazer  Ctrl+Z", "undo"), ("Refazer  Ctrl+Y", "redo") }),
         ["selection"] = ("Seleção", new[] { ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Duplicar seleção / linha", "duplicate-line") }),
         ["lines"] = ("Operações nas linhas", new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Ir para linha...", "goto-line") }),
-        ["text"] = ("Transformações de texto", new[] { ("Converter em maiúsculas", "uppercase"), ("Converter em minúsculas", "lowercase"), ("Remover espaços finais", "trim-lines") }),
-        ["formatting"] = ("Formatação", new[] { ("Formatar documento", "format"), ("Recuo de 2 espaços", "indent:2"), ("Recuo de 4 espaços", "indent:4") }),
+        ["text"] = ("Transformações de texto", new[] { ("Converter em maiúsculas", "uppercase"), ("Converter em minúsculas", "lowercase"), ("camelCase", "camel"), ("PascalCase", "pascal"), ("snake_case", "snake"), ("kebab-case", "kebab"), ("CONSTANT_CASE", "constant"), ("Title Case", "title-case"), ("Remover espaços finais", "trim-lines"), ("Remover linhas vazias", "trim-empty") }),
+        ["formatting"] = ("Formatação", new[] { ("Formatar documento", "format"), ("Configurar recuo e linhas vazias...", "format-options"), ("Remover linhas vazias", "trim-empty"), ("Remover espaços finais", "trim-lines") }),
         ["programming"] = ("Linguagens de programação", new[] { ("C#", "lang:C#"), ("Arquivo .cs", "lang:.cs"), ("JavaScript", "lang:JS"), ("JSX", "lang:JSX"), ("TSX", "lang:TSX") }),
         ["markup"] = ("Linguagens de marcação", new[] { ("Markdown", "lang:Markdown"), ("Arquivo .md", "lang:.md"), ("Texto comum", "lang:TXT") }),
         ["data"] = ("Dados e estilos", new[] { ("JSON", "lang:JSON"), ("CSS", "lang:CSS"), ("Texto comum", "lang:TXT") }),
-        ["indent"] = ("Indentação", new[] { ("2 espaços", "indent:2"), ("4 espaços", "indent:4"), ("Formatar código", "format") }),
+        ["indent"] = ("Indentação", new[] { ("Recuo personalizado...", "indent-options"), ("Formatar código", "format"), ("Remover linhas vazias", "trim-empty") }),
         ["codeformat"] = ("Formatação de código", new[] { ("Formatar documento", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold") }),
         ["extensions"] = ("Extensões e linguagem", new[] { (".cs — C#", "lang:.cs"), (".md — Markdown", "lang:.md"), (".jsx — JSX", "lang:JSX"), (".js — JavaScript", "lang:JS") }),
         ["reset-font"] = ("Restaurar tipografia", new[] { ("Limpar estilo de seleção", "clear-selection-font"), ("Restaurar estilos por tipo", "reset-type-font") }),
@@ -269,7 +270,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         ["background"] = ("Cor do fundo", new[] { ("Verde escuro", "background:#123729"), ("Preto", "background:#000000"), ("Grafite", "background:#252A33"), ("Azul escuro", "background:#0D1820"), ("Branco", "background:#FFFFFF") }),
         ["transparency"] = ("Transparência somente do fundo", new[] { ("0% — sólido", "transparent:0"), ("25%", "transparent:25"), ("50%", "transparent:50"), ("75%", "transparent:75"), ("90%", "transparent:90"), ("100% — invisível", "transparent:100") }),
         ["guides"] = ("Linhas e guias", new[] { ("Mostrar / ocultar números de linha", "line-numbers"), ("Ativar / desativar quebra de linha", "wrap"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold") }),
-        ["visual-font"] = ("Tipografia visual", new[] { ("Fonte por tipo...", "dialog:all"), ("Aumentar fonte global", "font-plus"), ("Diminuir fonte global", "font-minus"), ("Cor por tipo...", "dialog:color") }),
+        ["visual-font"] = ("Tipografia visual", new[] { ("Fonte por tipo...", "dialog:all"), ("Configurar fonte global...", "global-font"), ("Configurar fonte por tipo...", "dialog:all"), ("Cor por tipo...", "dialog:color") }),
         ["visual-window"] = ("Comportamento da janela", new[] { ("Fixar / soltar no topo", "topmost"), ("Mostrar ferramentas", "cube"), ("Fechar editor", "close") }),
         ["display"] = ("Exibição", new[] { ("Números de linha", "line-numbers"), ("Quebra automática", "wrap"), ("Contar palavras", "word-count"), ("Ir para linha...", "goto-line") })
     };

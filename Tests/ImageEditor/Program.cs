@@ -110,7 +110,7 @@ internal static class Program
         document.Steps.Add(new ImageStep { Code = "PASSO-01", Name = "Validar o formulário", Description = "Confira os campos destacados antes de continuar.", Color = "#0EA5E9" });
         document.Items.Add(Rect(80, 80, 500, 300, "#0EA5E9")); document.Items[0].Opacity = .12; document.Items[0].StepId = document.Steps[0].Id;
         document.Items.Add(new ImageItem { Kind = "Text", X = 100, Y = 130, Text = "Editor local\nCamadas editáveis", FontSize = 32, Color = "#14243B" });
-        typeof(Page1Window).GetField("_document", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, document);
+        window.Session.Document = document;
         typeof(Page1Window).GetMethod("ResetSession", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
         var root = (FrameworkElement)window.Content;
         window.Content = null;
@@ -119,22 +119,22 @@ internal static class Program
         root.Measure(new Size(1400, 900)); root.Arrange(new Rect(0, 0, 1400, 900)); root.UpdateLayout();
         var image = ImageRenderer.Raster(1400, 900, dc => { dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(11, 18, 32)), null, new Rect(0, 0, 1400, 900)); dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, 1400, 900)); });
         File.WriteAllBytes(Path.Combine(Output, "editor-layout.png"), ImageFiles.Png(image));
-        Check(window.FindName("Surface") is Grid && window.FindName("ItemsList") is ListBox { Items.Count: 2 }, "window loads XAML and populated state");
+        Check(typeof(Page1Window).GetProperty("Surface", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is Grid && typeof(Page1Window).GetProperty("ItemsList", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is ListBox { Items.Count: 2 }, "window loads XAML and populated state");
         var fields = BindingFlags.Instance | BindingFlags.NonPublic;
         void Invoke(string method, params object[] values) => typeof(Page1Window).GetMethod(method, fields)!.Invoke(window, values);
-        ImageDocument Current() => (ImageDocument)typeof(Page1Window).GetField("_document", fields)!.GetValue(window)!;
+        ImageDocument Current() => window.Session.Document;
         typeof(Page1Window).GetField("_crop", fields)!.SetValue(window, new Rect(40, 50, 50, 50));
         Invoke("ApplyCrop");
         Check(Current().Width == 50 && Current().Height == 50 && Current().Items[0].X == 40 && Current().Items[0].Y == 30, "50 pixel crop translates editable objects");
         Check(Current().Items[0].StepId == document.Steps[0].Id, "crop preserves tracking linkage");
-        var history = (ImageHistory)typeof(Page1Window).GetField("_history", fields)!.GetValue(window)!;
+        var history = window.Session.History;
         Invoke("Restore", history.Undo()!);
         Check(Current().Width == 900 && Current().Items[0].X == 80, "undo crop restores document");
-        ((TextBox)window.FindName("CanvasW")).Text = "1000";
-        ((TextBox)window.FindName("CanvasH")).Text = "700";
+        ((TextBox)typeof(Page1Window).GetProperty("CanvasW", fields)!.GetValue(window)!).Text = "1000";
+        ((TextBox)typeof(Page1Window).GetProperty("CanvasH", fields)!.GetValue(window)!).Text = "700";
         Invoke("ResizeCanvas");
         Check(Current().Width == 1000 && Current().Items[0].Width == 500 && Current().Items[0].X == 80, "canvas enlargement does not scale layers");
-        typeof(Page1Window).GetField("_savedRevision", fields)!.SetValue(window, Current().Revision);
+        window.Session.SavedRevision = Current().Revision;
         window.Close(); app.Shutdown();
     }
 }

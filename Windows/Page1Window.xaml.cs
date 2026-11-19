@@ -59,15 +59,30 @@ public partial class Page1Window : Window, IImageEditorHost
     private Button RedoButton => FooterSection.RedoButtonControl;
     private TextBlock ZoomText => FooterSection.ZoomTextControl;
     private TextBlock StatusText => FooterSection.StatusTextControl;
-    private ImageDocument _document = new();
-    private readonly ImageHistory _history = new();
+    internal ImageEditorSession Session { get; } = new();
+    private ImageDocument _document { get => Session.Document; set => Session.Document = value; }
+    private ImageHistory _history => Session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
-    private string? _path, _selected, _activeStep, _savedRevision;
-    private string _tool = "Select", _gesture = "";
+    private string? _path { get => Session.Path; set => Session.Path = value; }
+    private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
+    private string? _savedRevision { get => Session.SavedRevision; set => Session.SavedRevision = value; }
+    private string? _activeStep;
+    private string _tool { get => Session.Tool; set => Session.Tool = value; }
+    private string _gesture = "";
     private Point _start, _panelStart;
-    private ImageDocument? _beforeGesture;
+    private ImageDocument? _gestureSnapshot;
+    private ImageDocument? _beforeGesture
+    {
+        get => _gestureSnapshot;
+        set
+        {
+            if (value != null) Session.BeginGesture(this, CancelGesture);
+            _gestureSnapshot = value;
+            if (value == null) Session.EndGesture(this);
+        }
+    }
     private ImageItem? _original;
     private Rect? _crop;
     private int _handle;
@@ -111,9 +126,22 @@ public partial class Page1Window : Window, IImageEditorHost
             Grid.SetRow(resize, 1); host.Children.Add(resize); panel.Content = host;
         }
         _draftTimer.Tick += (_, _) => SaveDraft();
+        Session.Changed += Session_Changed;
         _ready = true;
         Loaded += (_, _) => { Refresh(); Fit(); };
-        Closed += (_, _) => { _closed = true; _draftTimer.Stop(); _bitmaps.Clear(); };
+        Closed += (_, _) => { _closed = true; Session.Changed -= Session_Changed; _draftTimer.Stop(); _bitmaps.Clear(); };
+    }
+
+    private void Session_Changed(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, this) || !_ready || _closed) return;
+        foreach (var button in ToolsPanel.Children.OfType<ToggleButton>())
+            button.IsChecked = button.Tag?.ToString() == _tool;
+        Surface.Cursor = _tool == "Select" ? Cursors.Arrow : Cursors.Cross;
+        if (ActiveStep == null) _activeStep = null;
+        LoadProperties();
+        Refresh();
+        if (Dirty) { _draftTimer.Stop(); _draftTimer.Start(); }
     }
 
     private void Error(Exception error) { ErrorText.Text = error.Message; ErrorText.Visibility = Visibility.Visible; }
@@ -127,7 +155,7 @@ public partial class Page1Window : Window, IImageEditorHost
         {
             ClearError();
             if (action == "capture") { await Capture(); return; }
-            if (_beforeGesture != null) CancelGesture();
+            Session.CancelPendingGesture();
             if (action.StartsWith("rotate:")) { Rotate(double.Parse(action[7..], CultureInfo.InvariantCulture)); return; }
             switch (action)
             {
@@ -163,9 +191,8 @@ public partial class Page1Window : Window, IImageEditorHost
     }
     private void Commit()
     {
-        ImageFiles.PruneAssets(_document);
+        Session.Commit();
         foreach (var key in _bitmaps.Keys.Where(key => !_document.Assets.ContainsKey(key)).ToArray()) _bitmaps.Remove(key);
-        _document.Revision = Guid.NewGuid().ToString("N"); _history.Push(_document);
         _draftTimer.Stop(); _draftTimer.Start(); Refresh();
     }
     private void Restore(ImageDocument? state)
@@ -206,6 +233,7 @@ public partial class Page1Window : Window, IImageEditorHost
             DrawAdorners();
         }
         finally { _sync = false; }
+        Session.NotifyChanged(this);
     }
     private BitmapSource Bitmap(string key)
     {
@@ -338,14 +366,14 @@ public partial class Page1Window : Window, IImageEditorHost
         if (_beforeGesture != null) CancelGesture(); _tool = tool; _crop = null;
         foreach (var button in ToolsPanel.Children.OfType<ToggleButton>()) button.IsChecked = button.Tag.ToString() == tool;
         Surface.Cursor = tool == "Select" ? Cursors.Arrow : Cursors.Cross;
-        if (_ready) DrawAdorners();
+        if (_ready) { DrawAdorners(); Session.NotifyChanged(this); }
     }
     private Point Position(MouseEventArgs e)
     {
         var p = e.GetPosition(Surface); // WPF inverts zoom, DPI and the parent PiP transform.
         return new Point(Math.Clamp(p.X, 0, _document.Width), Math.Clamp(p.Y, 0, _document.Height));
     }
-    private ImageItem NewItem(string kind, Point p)
+    internal ImageItem NewItem(string kind, Point p)
     {
         _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text);
         return new ImageItem { Kind = kind, X = p.X, Y = p.Y, Color = ActiveStep?.Color ?? ColorInput.Text, Fill = FillInput.Text, Opacity = OpacitySlider.Value, ObjectOpacity = ObjectOpacitySlider.Value, BorderOpacity = BorderOpacitySlider.Value, TextColor = TextColorInput.Text, StrokeWidth = StrokeSlider.Value, FontSize = FontSlider.Value, Bold = BoldInput.IsChecked == true, Text = TextEditorInput.Text, StepId = _activeStep };
@@ -355,6 +383,7 @@ public partial class Page1Window : Window, IImageEditorHost
         if (_capturing) return;
         Guard(() =>
         {
+            Session.CancelPendingGesture();
             _start = Position(e); _beforeGesture = _document.Clone(); _original = null; _gesture = "";
             if (_tool == "Select")
             {
@@ -575,12 +604,12 @@ public partial class Page1Window : Window, IImageEditorHost
     }
     private void SaveDraft()
     {
-        if (_beforeGesture != null || _capturing) return;
+        if (Session.HasPendingGesture || _capturing) return;
         _draftTimer.Stop();
         try { if (Dirty) ImageFiles.Save(Path.Combine(_draftDirectory, _document.Id + ".maimage"), _document); }
         catch (Exception e) { Error(new IOException("Não foi possível salvar o rascunho: " + e.Message)); }
     }
-    private void Window_Closing(object? sender, CancelEventArgs e) { if (!_ready) return; try { if (_beforeGesture != null) CancelGesture(); if (!CanReplace()) e.Cancel = true; } catch (Exception error) { Error(error); e.Cancel = true; } }
+    private void Window_Closing(object? sender, CancelEventArgs e) { if (!_ready) return; try { Session.CancelPendingGesture(); if (!CanReplace()) e.Cancel = true; } catch (Exception error) { Error(error); e.Cancel = true; } }
     private async System.Threading.Tasks.Task Capture()
     {
         _capturing = true;
@@ -597,347 +626,4 @@ public partial class Page1Window : Window, IImageEditorHost
         finally { _capturing = false; if (!_closed) { Show(); Activate(); } }
     }
     private sealed record Choice(string Id, string Label);
-}
-
-public sealed record ImageEditorResult(byte[] Png, byte[] Project);
-
-internal sealed class ImageDocument
-{
-    public int Version { get; set; } = 1;
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Revision { get; set; } = Guid.NewGuid().ToString("N");
-    public int Width { get; set; } = 1200;
-    public int Height { get; set; } = 800;
-    public string? BaseAsset { get; set; }
-    public bool IncludeOverlay { get; set; } = true;
-    public List<ImageItem> Items { get; set; } = [];
-    public List<ImageStep> Steps { get; set; } = [];
-    [JsonIgnore] public Dictionary<string, byte[]> Assets { get; set; } = [];
-    public ImageDocument Clone() => new() { Version = Version, Id = Id, Revision = Revision, Width = Width, Height = Height, BaseAsset = BaseAsset, IncludeOverlay = IncludeOverlay, Items = Items.Select(i => i.Clone()).ToList(), Steps = Steps.Select(s => s.Clone()).ToList(), Assets = new(Assets) };
-}
-internal sealed class ImageItem
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Kind { get; set; } = "Rectangle";
-    public string? StepId { get; set; }
-    public string? Asset { get; set; }
-    public string Name { get; set; } = "Imagem";
-    public double X { get; set; }
-    public double Y { get; set; }
-    public double Width { get; set; }
-    public double Height { get; set; }
-    public double Rotation { get; set; }
-    public string Color { get; set; } = "#0EA5E9";
-    public string Fill { get; set; } = "transparent";
-    public double Opacity { get; set; } = .15;
-    public double ObjectOpacity { get; set; } = 1;
-    public double BorderOpacity { get; set; } = 1;
-    public string? TextColor { get; set; }
-    public double StrokeWidth { get; set; } = 3;
-    public double FontSize { get; set; } = 36;
-    public bool Bold { get; set; } = true;
-    public bool Locked { get; set; } = false;
-    public string Text { get; set; } = "";
-    public List<ImagePoint> Points { get; set; } = [];
-    [JsonIgnore] public string Label => $"{(Locked ? "🔒 " : "")}{(Kind switch { "Image" => Name, "Text" => Text.Replace('\n', ' '), "Pen" => "Traço", "Eraser" => "Borracha", _ => "Retângulo" })}";
-    public ImageItem Clone() { var copy = (ImageItem)MemberwiseClone(); copy.Points = [.. Points]; return copy; }
-}
-internal readonly record struct ImagePoint(double X, double Y);
-internal static class ImageGeometry
-{
-    public static FormattedText Text(ImageItem item) => new(item.Text.Length == 0 ? " " : item.Text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, item.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), item.FontSize, ImageRenderer.Brush(item.TextColor ?? item.Color), 1);
-    public static Rect Bounds(ImageItem item)
-    {
-        if (item.Kind == "Text") { var text = Text(item); return new Rect(item.X, item.Y, Math.Max(1, text.WidthIncludingTrailingWhitespace), Math.Max(1, text.Height)); }
-        if (item.Kind is "Pen" or "Eraser" && item.Points.Count > 0) { double x = item.Points.Min(p => p.X), y = item.Points.Min(p => p.Y); return new Rect(x, y, Math.Max(1, item.Points.Max(p => p.X) - x), Math.Max(1, item.Points.Max(p => p.Y) - y)); }
-        return new Rect(item.X, item.Y, Math.Max(0, item.Width), Math.Max(0, item.Height));
-    }
-    public static Point Center(ImageItem item) { var r = Bounds(item); return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
-    public static Point Rotate(Point p, Point center, double degrees) => new RotateTransform(degrees, center.X, center.Y).Transform(p);
-    public static Point[] Handles(ImageItem item, double offset)
-    {
-        var r = Bounds(item); var c = Center(item);
-        Point[] points = [r.TopLeft, new(c.X, r.Top), r.TopRight, new(r.Right, c.Y), r.BottomRight, new(c.X, r.Bottom), r.BottomLeft, new(r.Left, c.Y), new(c.X, r.Top - offset)];
-        return points.Select(p => Rotate(p, c, item.Rotation)).ToArray();
-    }
-    public static bool Hit(ImageItem item, Point p, double tolerance)
-    {
-        if (item.Kind is "Pen" or "Eraser")
-        {
-            for (int n = 1; n < item.Points.Count; n++)
-            {
-                var a = new Point(item.Points[n - 1].X, item.Points[n - 1].Y); var b = new Point(item.Points[n].X, item.Points[n].Y);
-                var v = b - a; var t = v.LengthSquared == 0 ? 0 : Math.Clamp(Vector.Multiply(p - a, v) / v.LengthSquared, 0, 1);
-                if ((p - (a + v * t)).Length <= tolerance + item.StrokeWidth / 2) return true;
-            }
-            return false;
-        }
-        var local = Rotate(p, Center(item), -item.Rotation); var r = Bounds(item); r.Inflate(tolerance, tolerance); return r.Contains(local);
-    }
-    public static void Resize(ImageItem item, ImageItem original, int handle, Vector delta)
-    {
-        var r = Bounds(original); var d = new RotateTransform(-original.Rotation).Value.Transform(delta);
-        bool left = handle is 0 or 6 or 7, right = handle is 2 or 3 or 4, top = handle is 0 or 1 or 2, bottom = handle is 4 or 5 or 6;
-        double width = Math.Max(5, r.Width + (left ? -d.X : right ? d.X : 0)), height = Math.Max(5, r.Height + (top ? -d.Y : bottom ? d.Y : 0));
-        if (item.Kind == "Text") { double ratio = top || bottom ? height / r.Height : width / Math.Max(1, r.Width); item.FontSize = Math.Clamp(original.FontSize * ratio, 10, 200); var measured = Text(item); width = Math.Max(1, measured.WidthIncludingTrailingWhitespace); height = measured.Height; }
-        var centerShift = new Vector(left ? (r.Width - width) / 2 : right ? (width - r.Width) / 2 : 0, top ? (r.Height - height) / 2 : bottom ? (height - r.Height) / 2 : 0);
-        var newCenter = Center(original) + new RotateTransform(original.Rotation).Value.Transform(centerShift);
-        item.X = newCenter.X - width / 2; item.Y = newCenter.Y - height / 2; item.Width = width; item.Height = height;
-    }
-}
-
-internal static class ImageRenderer
-{
-    public static SolidColorBrush Brush(string value)
-    {
-        try { var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); brush.Freeze(); return brush; }
-        catch { throw new InvalidOperationException($"Cor inválida: {value}. Use #RRGGBB ou transparent."); }
-    }
-    public static BitmapSource Raster(int width, int height, Action<DrawingContext> draw)
-    {
-        var visual = new DrawingVisual(); using (var dc = visual.RenderOpen()) draw(dc);
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual); bitmap.Freeze(); return bitmap;
-    }
-    public static BitmapSource Render(ImageDocument document, Func<string, BitmapSource> bitmap, bool overlay, double scale = 1)
-    {
-        int width = Math.Max(1, (int)Math.Round(document.Width * scale)), height = Math.Max(1, (int)Math.Round(document.Height * scale));
-        var transform = new ScaleTransform((double)width / document.Width, (double)height / document.Height);
-        BitmapSource? composed = null; var batch = new List<ImageItem>(); bool first = true;
-        void Flush()
-        {
-            var previous = composed;
-            composed = Raster(width, height, dc =>
-            {
-                if (previous != null) dc.DrawImage(previous, new Rect(0, 0, width, height));
-                dc.PushTransform(transform);
-                if (previous == null && first && document.BaseAsset != null) dc.DrawImage(bitmap(document.BaseAsset), new Rect(0, 0, document.Width, document.Height));
-                foreach (var item in batch) DrawItem(dc, item, bitmap);
-                dc.Pop();
-            });
-            first = false; batch.Clear();
-        }
-        foreach (var item in document.Items)
-        {
-            if (item.Kind != "Eraser") { batch.Add(item); continue; }
-            Flush(); var mask = Raster(width, height, dc => { dc.PushTransform(transform); DrawStroke(dc, item, Brushes.Black); dc.Pop(); });
-            int stride = width * 4; var pixels = new byte[stride * height]; var coverage = new byte[pixels.Length];
-            composed!.CopyPixels(pixels, stride, 0); mask.CopyPixels(coverage, stride, 0);
-            for (int i = 0; i < pixels.Length; i += 4) { int remaining = 255 - coverage[i + 3]; for (int channel = 0; channel < 4; channel++) pixels[i + channel] = (byte)((pixels[i + channel] * remaining + 127) / 255); }
-            composed = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, stride); composed.Freeze();
-        }
-        Flush(); if (!overlay) return composed!;
-        var result = composed;
-        return Raster(width, height, dc => { dc.DrawImage(result, new Rect(0, 0, width, height)); dc.PushTransform(transform); DrawTracking(dc, document); dc.Pop(); });
-    }
-    private static void DrawStroke(DrawingContext dc, ImageItem item, Brush color)
-    {
-        if (item.Points.Count < 2) return;
-        var geometry = new StreamGeometry();
-        using (var context = geometry.Open()) { context.BeginFigure(new Point(item.Points[0].X, item.Points[0].Y), false, false); context.PolyLineTo(item.Points.Skip(1).Select(p => new Point(p.X, p.Y)).ToArray(), true, false); }
-        geometry.Freeze(); dc.DrawGeometry(null, new Pen(color, item.StrokeWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, geometry);
-    }
-    private static void DrawItem(DrawingContext dc, ImageItem item, Func<string, BitmapSource> bitmap)
-    {
-        dc.PushOpacity(item.ObjectOpacity);
-        if (item.Kind == "Pen") { DrawStroke(dc, item, Brush(item.Color)); dc.Pop(); return; }
-        var center = ImageGeometry.Center(item); dc.PushTransform(new RotateTransform(item.Rotation, center.X, center.Y));
-        if (item.Kind == "Image" && item.Asset != null) dc.DrawImage(bitmap(item.Asset), new Rect(item.X, item.Y, item.Width, item.Height));
-        else if (item.Kind == "Text") dc.DrawText(ImageGeometry.Text(item), new Point(item.X, item.Y));
-        else if (item.Kind == "Rectangle") { var r = new Rect(item.X, item.Y, item.Width, item.Height); dc.PushOpacity(item.Opacity); dc.DrawRectangle(Brush(item.Fill), null, r); dc.Pop(); dc.PushOpacity(item.BorderOpacity); dc.DrawRectangle(null, new Pen(Brush(item.Color), item.StrokeWidth), r); dc.Pop(); }
-        dc.Pop(); dc.Pop();
-    }
-    private static FormattedText Label(string text, double size, Brush brush, bool bold = false) => new(text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);
-    private static void DrawTracking(DrawingContext dc, ImageDocument document)
-    {
-        var steps = document.Steps.Where(s => document.Items.Any(i => i.StepId == s.Id && i.Kind != "Eraser")).ToList(); if (steps.Count == 0) return;
-        double font = Math.Clamp(document.Width / 85d, 11, 20), radius = Math.Max(9, font * .9), padding = Math.Min(font, Math.Min(document.Width, document.Height) / 8d);
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, document.Width, document.Height)));
-        for (int n = 0; n < steps.Count; n++) foreach (var item in document.Items.Where(i => i.StepId == steps[n].Id && i.Kind != "Eraser"))
-        {
-            var bounds = ImageGeometry.Bounds(item); double x = Math.Clamp(bounds.X, 0, document.Width), y = Math.Clamp(bounds.Y, 0, document.Height);
-            dc.DrawEllipse(Brush(steps[n].Color), new Pen(Brushes.White, 2), new Point(x, y), radius, radius);
-            var number = Label((n + 1).ToString(), font, Brushes.White, true); dc.DrawText(number, new Point(x - number.Width / 2, y - number.Height / 2));
-        }
-        double width = Math.Max(1, Math.Min(document.Width - padding * 2, Math.Max(240, document.Width * .4)));
-        var panel = new Rect(Math.Max(0, document.Width - width - padding), padding, width, Math.Max(1, document.Height - padding * 2));
-        var rows = steps.Select((s, index) => Label($"{index + 1}. {s.Label}\n{s.Description}", font, Brushes.White)).ToList();
-        foreach (var row in rows) row.MaxTextWidth = Math.Max(1, width - padding * 2);
-        panel.Height = Math.Min(panel.Height, rows.Sum(row => row.Height + padding) + font * 2 + padding * 2);
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(225, 10, 15, 30)), null, panel, 4, 4); dc.PushClip(new RectangleGeometry(panel));
-        var title = Label("RASTREAMENTO DA EDIÇÃO", font, Brushes.White, true); title.MaxTextWidth = Math.Max(1, width - padding * 2);
-        dc.DrawText(title, new Point(panel.X + padding, panel.Y + padding)); double cursor = panel.Y + padding + title.Height + padding;
-        foreach (var row in rows) { dc.DrawText(row, new Point(panel.X + padding, cursor)); cursor += row.Height + padding; }
-        dc.Pop(); dc.Pop();
-    }
-}
-
-internal static class ImageFiles
-{
-    public const long MaxArchiveBytes = 256L * 1024 * 1024;
-    public static void CheckDimensions(int width, int height) { if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long)width * height > 16777216) throw new InvalidOperationException("Use dimensões de 1 a 8192 px e até 16 megapixels. Reduza imagens maiores antes de importar."); }
-    public static BitmapSource Decode(byte[] bytes)
-    {
-        using var stream = new MemoryStream(bytes, false);
-        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var frame = decoder.Frames[0]; CheckDimensions(frame.PixelWidth, frame.PixelHeight); frame.Freeze(); return frame;
-    }
-    public static byte[] Png(BitmapSource image) { var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); using var stream = new MemoryStream(); encoder.Save(stream); return stream.ToArray(); }
-    public static void AtomicWrite(string path, Action<Stream> write)
-    {
-        string full = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); string temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write)) { write(stream); stream.Flush(true); } File.Move(temporary, full, true); }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-    }
-    public static void Save(string path, ImageDocument document)
-    {
-        Validate(document);
-        AtomicWrite(path, output => WriteProject(output, document));
-    }
-    public static byte[] ProjectBytes(ImageDocument document)
-    {
-        Validate(document);
-        using var output = new MemoryStream(); WriteProject(output, document); return output.ToArray();
-    }
-    private static void WriteProject(Stream output, ImageDocument document)
-    {
-            using var archive = new ZipArchive(output, ZipArchiveMode.Create, true);
-            using (var stream = archive.CreateEntry("manifest.json").Open()) JsonSerializer.Serialize(stream, document);
-            foreach (string key in ReferencedAssets(document)) { using var stream = archive.CreateEntry($"assets/{key}.png", CompressionLevel.Fastest).Open(); stream.Write(document.Assets[key]); }
-    }
-    public static void PruneAssets(ImageDocument document)
-    { var used = ReferencedAssets(document).ToHashSet(); foreach (string key in document.Assets.Keys.Where(key => !used.Contains(key)).ToArray()) document.Assets.Remove(key); }
-    private static IEnumerable<string> ReferencedAssets(ImageDocument document) => document.Items.Where(i => i.Asset != null).Select(i => i.Asset!).Concat(document.BaseAsset == null ? [] : new[] { document.BaseAsset }).Distinct();
-    public static ImageDocument Load(string path)
-    {
-        using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count > 10002 || archive.Entries.Sum(e => e.Length) > MaxArchiveBytes) throw new InvalidDataException("Projeto excede o limite de 256 MiB descompactados.");
-        var manifest = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("Manifesto não encontrado.");
-        if (manifest.Length > 32 * 1024 * 1024) throw new InvalidDataException("Manifesto muito grande.");
-        ImageDocument document; using (var stream = manifest.Open()) document = JsonSerializer.Deserialize<ImageDocument>(stream) ?? throw new InvalidDataException("Projeto vazio.");
-        if (document.Items == null || document.Steps == null || document.Items.Any(i => i == null)) throw new InvalidDataException("Coleções inválidas.");
-        foreach (string key in ReferencedAssets(document))
-        {
-            if (key.Length != 64 || !key.All(Uri.IsHexDigit)) throw new InvalidDataException("Identificador de imagem inválido.");
-            var entry = archive.GetEntry($"assets/{key}.png") ?? throw new InvalidDataException("Imagem do projeto ausente.");
-            using var stream = entry.Open(); using var bytes = new MemoryStream(); stream.CopyTo(bytes); var data = bytes.ToArray();
-            if (Convert.ToHexString(SHA256.HashData(data)) != key) throw new InvalidDataException("Imagem do projeto está corrompida.");
-            _ = Decode(data); document.Assets[key] = data;
-        }
-        Validate(document); return document;
-    }
-    public static void Validate(ImageDocument document)
-    {
-        if (document.Version != 1) throw new InvalidDataException("Versão do projeto não suportada.");
-        if (!Guid.TryParseExact(document.Id, "N", out _)) throw new InvalidDataException("Identidade do documento inválida.");
-        CheckDimensions(document.Width, document.Height);
-        if (document.Items == null || document.Steps == null || document.Items.Count > 10000 || document.Steps.Count > 1000) throw new InvalidDataException("Quantidade de objetos ou passos inválida.");
-        if (document.Items.Any(i => i == null) || document.Steps.Any(s => s == null)) throw new InvalidDataException("Objeto vazio no projeto.");
-        if (document.Items.Select(i => i.Id).Distinct().Count() != document.Items.Count || document.Steps.Select(s => s.Id).Distinct().Count() != document.Steps.Count) throw new InvalidDataException("IDs duplicados no projeto.");
-        if (document.Steps.Select(s => s.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() != document.Steps.Count) throw new InvalidDataException("Códigos de passo duplicados.");
-        foreach (var step in document.Steps)
-        {
-            if (string.IsNullOrWhiteSpace(step.Id) || string.IsNullOrWhiteSpace(step.Code) || step.Code.Length > 32 || string.IsNullOrWhiteSpace(step.Name) || step.Name.Length > 80 || step.Description == null || step.Description.Length > 240) throw new InvalidDataException("Passo inválido.");
-            _ = ImageRenderer.Brush(step.Color);
-        }
-        long points = 0;
-        foreach (var item in document.Items)
-        {
-            if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("Pen" or "Eraser" or "Rectangle" or "Text" or "Image") || item.Points == null || item.Text == null || item.Text.Length > 100000) throw new InvalidDataException("Objeto inválido.");
-            double[] numbers = [item.X, item.Y, item.Width, item.Height, item.Rotation, item.StrokeWidth, item.FontSize, item.Opacity, item.ObjectOpacity, item.BorderOpacity];
-            if (numbers.Any(v => !double.IsFinite(v) || Math.Abs(v) > 1000000) || item.Width < 0 || item.Height < 0 || item.StrokeWidth < 1 || item.StrokeWidth > 20 || item.FontSize < 10 || item.FontSize > 200 || item.Opacity < 0 || item.Opacity > 1 || item.ObjectOpacity < 0 || item.ObjectOpacity > 1 || item.BorderOpacity < 0 || item.BorderOpacity > 1) throw new InvalidDataException("Geometria inválida.");
-            points += item.Points.Count;
-            if (points > 1000000 || item.Points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 1000000 || Math.Abs(p.Y) > 1000000)) throw new InvalidDataException("Traço inválido ou muito grande.");
-            if (item.StepId != null && !document.Steps.Any(s => s.Id == item.StepId)) throw new InvalidDataException("Vínculo de passo inválido.");
-            if (item.Kind == "Image" && item.Asset == null) throw new InvalidDataException("Camada sem imagem.");
-            _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill); if (item.TextColor != null) _ = ImageRenderer.Brush(item.TextColor);
-        }
-        foreach (var asset in ReferencedAssets(document)) if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
-        if (ReferencedAssets(document).Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");
-    }
-}
-
-internal static class DesktopImageCapture
-{
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
-    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr target, int x, int y, int width, int height, IntPtr source, int sx, int sy, uint operation);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
-    public static (BitmapSource Image, Rect Bounds) Take()
-    {
-        int x = GetSystemMetrics(76), y = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79); ImageFiles.CheckDimensions(width, height);
-        IntPtr screen = GetDC(IntPtr.Zero), memory = IntPtr.Zero, bitmap = IntPtr.Zero, old = IntPtr.Zero;
-        try
-        {
-            if (screen == IntPtr.Zero) throw new IOException("Tela indisponível para captura.");
-            memory = CreateCompatibleDC(screen); bitmap = CreateCompatibleBitmap(screen, width, height);
-            if (memory == IntPtr.Zero || bitmap == IntPtr.Zero) throw new IOException("Não foi possível preparar a captura.");
-            old = SelectObject(memory, bitmap);
-            if (!BitBlt(memory, 0, 0, width, height, screen, x, y, 0x40CC0020)) throw new IOException("Não foi possível capturar a tela. Use Win+Shift+S e cole no editor.");
-            var image = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); image.Freeze(); return (image, new Rect(x, y, width, height));
-        }
-        finally { if (old != IntPtr.Zero) SelectObject(memory, old); if (bitmap != IntPtr.Zero) DeleteObject(bitmap); if (memory != IntPtr.Zero) DeleteDC(memory); if (screen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screen); }
-    }
-}
-internal sealed class CaptureRegionWindow : Window
-{
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
-    private readonly BitmapSource _source;
-    private readonly Canvas _overlay = new();
-    private Point? _start;
-    public BitmapSource? Result { get; private set; }
-    public CaptureRegionWindow(BitmapSource source, Rect bounds)
-    {
-        _source = source; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; Topmost = true; ShowInTaskbar = false; Background = Brushes.Black; Cursor = Cursors.Cross;
-        var grid = new Grid(); grid.Children.Add(new Image { Source = source, Stretch = Stretch.Fill }); grid.Children.Add(_overlay);
-        grid.Children.Add(new TextBlock { Text = "Arraste para capturar uma região · Enter: tela inteira · Esc: cancelar", Foreground = Brushes.White, Background = Brushes.Black, Padding = new Thickness(16), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false }); Content = grid;
-        SourceInitialized += (_, _) => SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), (int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height, 0x0040);
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) DialogResult = false; if (e.Key == Key.Enter) { Result = _source; DialogResult = true; } };
-        grid.MouseLeftButtonDown += (_, e) => { _start = e.GetPosition(grid); grid.CaptureMouse(); };
-        grid.MouseMove += (_, e) =>
-        {
-            if (_start == null) return; var rect = new Rect(_start.Value, e.GetPosition(grid)); _overlay.Children.Clear();
-            var outline = new Rectangle { Width = rect.Width, Height = rect.Height, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromArgb(35, 0, 120, 255)) }; Canvas.SetLeft(outline, rect.X); Canvas.SetTop(outline, rect.Y); _overlay.Children.Add(outline);
-        };
-        grid.MouseLeftButtonUp += (_, e) =>
-        {
-            if (_start == null) return; grid.ReleaseMouseCapture(); var rect = new Rect(_start.Value, e.GetPosition(grid)); _start = null;
-            int x = Math.Clamp((int)(rect.X * source.PixelWidth / grid.ActualWidth), 0, source.PixelWidth - 1), y = Math.Clamp((int)(rect.Y * source.PixelHeight / grid.ActualHeight), 0, source.PixelHeight - 1);
-            int w = Math.Clamp((int)(rect.Width * source.PixelWidth / grid.ActualWidth), 1, source.PixelWidth - x), h = Math.Clamp((int)(rect.Height * source.PixelHeight / grid.ActualHeight), 1, source.PixelHeight - y);
-            if (w < 2 || h < 2) return; Result = new CroppedBitmap(source, new Int32Rect(x, y, w, h)); Result.Freeze(); DialogResult = true;
-        };
-    }
-}
-internal sealed class ImageStep
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Code { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Description { get; set; } = "";
-    public string Color { get; set; } = "#0EA5E9";
-    [JsonIgnore] public string Label => $"{Code} · {Name}";
-    public ImageStep Clone() => (ImageStep)MemberwiseClone();
-}
-internal sealed class ImageHistory
-{
-    private readonly List<ImageDocument> _states = [];
-    private int _index;
-    public bool CanUndo => _index > 0;
-    public bool CanRedo => _index < _states.Count - 1;
-    public void Reset(ImageDocument document) { _states.Clear(); _states.Add(document.Clone()); _index = 0; }
-    public void Push(ImageDocument document)
-    {
-        _states.RemoveRange(_index + 1, _states.Count - _index - 1); _states.Add(document.Clone());
-        if (_states.Count > 50) _states.RemoveAt(0);
-        // Bitmap bytes are immutable and shared across snapshots.
-        while (_states.Count > 2 && EstimatedBytes() > 256L * 1024 * 1024) _states.RemoveAt(0);
-        _index = _states.Count - 1;
-    }
-    private long EstimatedBytes() => _states.SelectMany(s => s.Assets.Values).Distinct().Sum(b => (long)b.Length) + _states.Sum(s => s.Items.Sum(i => 256L + i.Points.Count * 16L));
-    public ImageDocument? Undo() => CanUndo ? _states[--_index].Clone() : null;
-    public ImageDocument? Redo() => CanRedo ? _states[++_index].Clone() : null;
 }

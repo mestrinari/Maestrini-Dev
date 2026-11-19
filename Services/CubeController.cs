@@ -452,7 +452,7 @@ public class CubeController
     {
         while (source is not null)
         {
-            if (source is ButtonBase)
+            if (source is ButtonBase or TextBoxBase or PasswordBox or Slider or ComboBox or ListBox or ScrollBar or Thumb)
                 return true;
 
             source = source switch
@@ -574,6 +574,7 @@ public class CubeController
 
     private void OnSurface_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (IsButton(e.OriginalSource as DependencyObject)) return;
         if (_interactionLocked)
             return;
 
