@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -9,13 +10,32 @@ namespace MaestriniDev.Windows.Editor.Components;
 
 public class EditorControl : UserControl
 {
+    private static ResourceDictionary? _sharedEditorTheme;
     private bool _resizeChromeInstalled;
 
-    public EditorControl() => Loaded += (_, _) => InstallResizeChrome();
+    public EditorControl()
+    {
+        EnsureEditorTheme();
+        Loaded += (_, _) => InstallResizeChrome();
+    }
+
+    private void EnsureEditorTheme()
+    {
+        if (TryFindResource("EditorCardStyle") != null) return;
+        _sharedEditorTheme ??= (ResourceDictionary)Application.LoadComponent(
+            new Uri("/Maestrini Dev;component/resources/imageeditortheme.xaml", UriKind.Relative));
+        if (Application.Current != null)
+            Application.Current.Resources.MergedDictionaries.Add(_sharedEditorTheme);
+        else
+            Resources.MergedDictionaries.Add(_sharedEditorTheme);
+    }
+
+    private bool IsResizablePropertyCard =>
+        this is not (EditorToolbar or EditorFooter or EditorCanvas or EditorSteps or EditorTools or EditorSidebar);
 
     private void InstallResizeChrome()
     {
-        if (_resizeChromeInstalled || Content is not Border card) return;
+        if (_resizeChromeInstalled || !IsResizablePropertyCard || Content is not Border card) return;
         _resizeChromeInstalled = true;
         Content = null;
         var layout = new Grid();
@@ -138,6 +158,25 @@ public class EditorControl : UserControl
     {
         if (FloatingCanvas != null) FloatingCanvas.HandleViewportSizeChanged(e);
         else Editor?.Viewport_SizeChanged(sender, e);
+    }
+
+    protected static void UpdateColorSwatch(Border swatch, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            swatch.Background = Brushes.Transparent;
+            return;
+        }
+        try
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(text.Trim()));
+            brush.Freeze();
+            swatch.Background = brush;
+        }
+        catch
+        {
+            // Keep the previous swatch brush while the user is typing an incomplete hex code.
+        }
     }
 
     protected void Panel_Down(object sender, MouseButtonEventArgs e) => Editor?.Panel_Down(sender, e);

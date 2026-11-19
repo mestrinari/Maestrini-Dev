@@ -13,14 +13,15 @@ dotnet run --project "Maestrini Dev.csproj"
 
 Não execute npm. A pasta React permanece preservada, mas não participa desta versão. Os arquivos antigos ReactWindow.cs, NativeHttpBridge.cs e DesktopContracts.cs estão excluídos da compilação como referência da branch anterior.
 
-## Modais do painel
+## Módulos do Cubo 3D Principal
 
-1. Cliente HTTP: ApiWindow, interface XAML e execução com HttpClient em C#.
-2. Workflows: nova modal XAML com Lorem ipsum.
-3. Coleções: nova modal XAML com Lorem ipsum.
-4. Console: nova modal XAML com Lorem ipsum.
+1. **HTTP (`ApiWindow`)**: Cliente HTTP nativo em C#/WPF com `HttpClient`, sincronização URL/query params, autenticação Bearer/Basic/API Key, importação cURL Bash, visualização JSON formatada/árvore e chamadas salvas.
+2. **FLOW (`WorkflowsWindow` — Flow · Network)**: Monitor de conexões TCP/UDP IPv4/IPv6 por processo/PID, proxy HTTP/HTTPS local com CA temporária de sessão (`Titanium.Web.Proxy`) e captura de pacotes via `Pktmon` (`.etl` / `.pcapng`).
+3. **Notes / LOG (`ConsoleWindow` + `EditorCubeWindow`)**: Editor de código e notas baseado em `AvalonEdit` com realce sintático, tipografia customizável por categoria de token, formatação via Roslyn (C#) e Prettier/Node.js (JSON, JS, JSX, TS, TSX, CSS, Markdown), rascunhos locais e cubo 3D auxiliar de ferramentas.
+4. **IMG (`Page1Window` + `FloatingCanvasWindow`)**: Editor de imagem por camadas com lápis, borracha com remoção de alfa sequencial, formas geométricas (retângulo, linha, círculo, triângulo), texto multilinha, recorte, passos de rastreamento numerados, captura de tela/região, projeto `.maimage` (ZIP com deduplicação SHA-256) e Canvas Flutuante sincronizado ou autônomo.
+5. **PÁG 2 (`Page2Window`)**: Cubo 3D de ferramentas sincronizado em tempo real com o Editor de Imagem e o Canvas Flutuante.
 
-Todas usam Owner e ShowDialog: enquanto uma modal está aberta, o painel principal fica bloqueado. Feche a modal para escolher outro módulo.
+As janelas abrem de forma independente (`Show()`) e suportam o modo compacto **Picture-in-Picture (PiP)** sempre no topo (`Ctrl+Alt+P`).
 
 ## Cliente de API
 

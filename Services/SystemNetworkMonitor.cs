@@ -18,6 +18,9 @@ public sealed record NetworkConnection(DateTimeOffset FirstSeen, DateTimeOffset 
 public sealed class SystemNetworkMonitor
 {
     private readonly Dictionary<string, NetworkConnection> _history = [];
+    private static readonly Dictionary<int, (string Name, long Tick)> ProcessNameCache = [];
+    private static readonly object ProcessCacheGate = new();
+    private const long ProcessCacheTtlMs = 10_000;
     private readonly object _gate = new();
     public const int Limit = 5000;
 
@@ -69,8 +72,7 @@ public sealed class SystemNetworkMonitor
                 int pid = checked((int)Number(tcp ? (ipv6 ? 52 : 20) : (ipv6 ? 24 : 8)));
                 if (!names.TryGetValue(pid, out var name))
                 {
-                    try { using var process = Process.GetProcessById(pid); name = process.ProcessName; }
-                    catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException) { name = pid == 0 ? "Sistema" : "Indisponível"; }
+                    name = ResolveProcessName(pid);
                     names[pid] = name;
                 }
                 var state = tcp ? ((TcpState)Number(ipv6 ? 48 : 0)).ToString() : "Endpoint UDP";
@@ -78,6 +80,33 @@ public sealed class SystemNetworkMonitor
             }
         }
         return rows.ToArray();
+    }
+
+    private static string ResolveProcessName(int pid)
+    {
+        if (pid == 0) return "Sistema";
+        var now = Environment.TickCount64;
+        lock (ProcessCacheGate)
+        {
+            if (ProcessNameCache.TryGetValue(pid, out var cached) && now - cached.Tick < ProcessCacheTtlMs)
+                return cached.Name;
+        }
+        string name;
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            name = process.ProcessName;
+        }
+        catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException)
+        {
+            name = "Indisponível";
+        }
+        lock (ProcessCacheGate)
+        {
+            if (ProcessNameCache.Count > 2048) ProcessNameCache.Clear();
+            ProcessNameCache[pid] = (name, now);
+        }
+        return name;
     }
 
     private static byte[] ReadTable(bool tcp, bool ipv6)

@@ -6,4 +6,8 @@ public partial class EditorBorderProperties : EditorControl
     public TextBox ColorInputControl => ColorInput;
     public Slider StrokeSliderControl => StrokeSlider;
     public Slider BorderOpacitySliderControl => BorderOpacitySlider;
+    private void ColorInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (ColorSwatch != null) UpdateColorSwatch(ColorSwatch, ColorInput.Text);
+    }
 }

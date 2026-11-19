@@ -38,8 +38,8 @@
                                     <ColumnDefinition Width="36"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Background="#0EA5E9" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#A6D9FF" BorderThickness="1"/>
-                                <TextBox x:Name="StepColor" Grid.Column="1" Text="#0EA5E9" Style="{StaticResource EditorTextBoxStyle}"/>
+                                <Border x:Name="StepColorSwatch" Grid.Column="0" Background="#0EA5E9" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#A6D9FF" BorderThickness="1"/>
+                                <TextBox x:Name="StepColor" Grid.Column="1" Text="#0EA5E9" TextChanged="StepColor_TextChanged" Style="{StaticResource EditorTextBoxStyle}"/>
                             </Grid>
                         </StackPanel>
 

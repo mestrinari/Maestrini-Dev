@@ -9,4 +9,8 @@ public partial class EditorSteps : EditorControl
     public TextBox StepDescriptionControl => StepDescription;
     public CheckBox IncludeOverlayControl => IncludeOverlay;
     public ListBox StepsListControl => StepsList;
+    private void StepColor_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (StepColorSwatch != null) UpdateColorSwatch(StepColorSwatch, StepColor.Text);
+    }
 }

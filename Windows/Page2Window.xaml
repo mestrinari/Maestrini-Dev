@@ -233,7 +233,7 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0" Text="3" Style="{StaticResource CubeTextBox}"
+                                            <TextBox x:Name="PenStrokeInput" Grid.Column="0" Text="3" Style="{StaticResource CubeTextBox}"
                                                      LostFocus="StrokeInput_LostFocus" KeyDown="StrokeInput_KeyDown"
                                                      ToolTip="Digite a espessura em px (ex: 3) e pressione Enter"/>
                                             <TextBlock Grid.Column="1" Text="px" Foreground="#8FA3BF" VerticalAlignment="Center" Margin="5,0,2,0" FontSize="11"/>
@@ -286,7 +286,7 @@
                                             <ToggleButton Content="Triângulo" Tag="Triangle" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
                                         </WrapPanel>
                                         <TextBlock Text="Largura da borda (1–120 px)" Style="{StaticResource EditorLabelStyle}"/>
-                                        <TextBox Text="3" LostFocus="StrokeInput_LostFocus" KeyDown="StrokeInput_KeyDown" Style="{StaticResource CubeTextBox}"/>
+                                        <TextBox x:Name="ShapeStrokeInput" Text="3" LostFocus="StrokeInput_LostFocus" KeyDown="StrokeInput_KeyDown" Style="{StaticResource CubeTextBox}"/>
                                         <TextBlock Text="Cor da borda" Style="{StaticResource EditorLabelStyle}"/>
                                         <editor:ImageColorPicker x:Name="BorderColorPicker"/>
                                         <TextBlock Text="Cor do preenchimento" Style="{StaticResource EditorLabelStyle}"/>
@@ -300,16 +300,16 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="42"/>
                                             </Grid.ColumnDefinitions>
-                                            <Slider Grid.Column="0" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.1"
+                                            <Slider x:Name="FillOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="0.15" SmallChange="0.05" LargeChange="0.1"
                                                     ValueChanged="OpacitySlider_ValueChanged" Style="{StaticResource CubeSlider}"
                                                     ToolTip="Ajuste a opacidade de 0% (transparente) a 100%"/>
-                                            <TextBox Grid.Column="1" Text="100%" Style="{StaticResource CubeTextBox}" Margin="4,0,0,0"
+                                            <TextBox x:Name="FillOpacityInput" Grid.Column="1" Text="15%" Style="{StaticResource CubeTextBox}" Margin="4,0,0,0"
                                                      HorizontalContentAlignment="Center" LostFocus="OpacityInput_LostFocus" KeyDown="OpacityInput_KeyDown"
                                                      ToolTip="Digite a porcentagem (ex: 50% ou 0) e Enter"/>
                                         </Grid>
 
                                         <!-- Fundo Rápido -->
-                                        <TextBlock Text="Preenchimento (Fundo):" Style="{StaticResource EditorLabelStyle}" Margin="0,2,0,1"/>
+                                        <TextBlock Text="Preenchimento rápido:" Style="{StaticResource EditorLabelStyle}" Margin="0,2,0,1"/>
                                         <Grid Margin="0,0,0,3">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -320,17 +320,6 @@
                                             <Button Grid.Column="1" Content="Branco" Tag="#FFFFFF" Click="FillSwatch_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
                                             <Button Grid.Column="2" Content="Azul" Tag="#0EA5E9" Click="FillSwatch_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
                                         </Grid>
-
-                                        <!-- Contorno / Borda -->
-                                        <TextBlock Text="Borda / Contorno:" Style="{StaticResource EditorLabelStyle}" Margin="0,1,0,1"/>
-                                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,2">
-                                            <Button Background="#EF4444" Tag="#EF4444" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Vermelho"/>
-                                            <Button Background="#0EA5E9" Tag="#0EA5E9" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Azul"/>
-                                            <Button Background="#22C55E" Tag="#22C55E" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Verde"/>
-                                            <Button Background="#E9EB71" Tag="#E9EB71" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Amarelo"/>
-                                            <Button Background="#FFFFFF" Tag="#FFFFFF" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Branco"/>
-                                            <Button Background="#101018" Tag="#101018" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Preto"/>
-                                        </WrapPanel>
                                     </StackPanel>
                                 </Border>
                             </Viewport2DVisual3D.Visual>
@@ -405,7 +394,7 @@
 
                                         <!-- Caixa para digitar o texto diretamente no cubo -->
                                         <TextBlock Text="Texto a inserir/editar:" Style="{StaticResource EditorLabelStyle}" Margin="0,3,0,1"/>
-                                        <TextBox Text="Digite seu texto..." Style="{StaticResource CubeTextBox}"
+                                        <TextBox x:Name="CubeTextInput" Text="Digite seu texto..." Style="{StaticResource CubeTextBox}"
                                                  TextChanged="CubeText_TextChanged" Margin="0,0,0,3"
                                                  ToolTip="Digite o texto aqui e ele será replicado em tempo real no editor"/>
 
@@ -417,23 +406,12 @@
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="38"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0" Text="32" Style="{StaticResource CubeTextBox}"
+                                            <TextBox x:Name="CubeFontSizeInput" Grid.Column="0" Text="36" Style="{StaticResource CubeTextBox}"
                                                      LostFocus="FontSizeInput_LostFocus" KeyDown="FontSizeInput_KeyDown"
                                                      ToolTip="Digite o tamanho em px (ex: 28) e pressione Enter"/>
                                             <TextBlock Grid.Column="1" Text="px" Foreground="#8FA3BF" VerticalAlignment="Center" Margin="4,0,4,0" FontSize="11"/>
                                             <Button Grid.Column="2" Content="B" Tag="bold" Click="BoldToggle_Click" Style="{StaticResource CubePrimaryButton}" FontWeight="Bold" Margin="0" Height="26"/>
                                         </Grid>
-
-                                        <!-- Cor do texto -->
-                                        <TextBlock Text="Cor do texto:" Style="{StaticResource EditorLabelStyle}" Margin="0,1,0,1"/>
-                                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,2">
-                                            <Button Background="#FFFFFF" Tag="#FFFFFF" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Branco"/>
-                                            <Button Background="#EF4444" Tag="#EF4444" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Vermelho"/>
-                                            <Button Background="#0EA5E9" Tag="#0EA5E9" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Azul"/>
-                                            <Button Background="#22C55E" Tag="#22C55E" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Verde"/>
-                                            <Button Background="#E9EB71" Tag="#E9EB71" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Amarelo"/>
-                                            <Button Background="#101018" Tag="#101018" Click="TextColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Preto"/>
-                                        </WrapPanel>
                                     </StackPanel>
                                 </Border>
                             </Viewport2DVisual3D.Visual>

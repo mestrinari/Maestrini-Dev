@@ -111,7 +111,6 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         footer.Children.Add(_status);
         footer.Children.Add(_transform);
         Grid.SetRow(footer, 3);
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.Children.Add(footer);
 
         _cube = new CubeController(this);

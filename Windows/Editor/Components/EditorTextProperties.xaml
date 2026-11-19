@@ -8,8 +8,8 @@
             <TextBlock Text="Cor do texto" Style="{StaticResource EditorLabelStyle}"/>
             <Grid Margin="0,0,0,6">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Background="#FFFFFF" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#E5E7F4" BorderThickness="1"/>
-                <TextBox x:Name="TextColorInput" Grid.Column="1" Text="#FFFFFF" Style="{StaticResource EditorTextBoxStyle}"/>
+                <Border x:Name="TextColorSwatch" Grid.Column="0" Background="#FFFFFF" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#E5E7F4" BorderThickness="1"/>
+                <TextBox x:Name="TextColorInput" Grid.Column="1" Text="#FFFFFF" TextChanged="TextColorInput_TextChanged" Style="{StaticResource EditorTextBoxStyle}"/>
             </Grid>
             <TextBlock Text="Tamanho do texto (10–200 px)" Style="{StaticResource EditorLabelStyle}"/>
             <Grid>
