@@ -18,6 +18,14 @@ public partial class ConsoleWindow
         "JS" => "js",
         "JSX" => "jsx",
         "TSX" => "tsx",
+        "TS" => "ts",
+        "TYPES.TS" => "types.ts",
+        "SCHEMA.TS" => "schema.ts",
+        "STYLES.TS" => "styles.ts",
+        "TEST.TS" => "test.ts",
+        "SPEC.TS" => "spec.ts",
+        "CONFIG.TS" => "config.ts",
+        "D.TS" => "d.ts",
         "JSON" => "json",
         "CSS" => "css",
         _ => "txt"
@@ -26,7 +34,7 @@ public partial class ConsoleWindow
     private static string NormalizeFormatterLanguage(string language) => language switch
     {
         "C#" or ".cs" => "CS",
-        "JS" or "JSX" => "TSX",
+        "JS" or "JSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" => "TSX",
         "Markdown" or ".md" => "TXT",
         _ => language
     };
@@ -70,10 +78,19 @@ public partial class ConsoleWindow
     {
         var item = LanguageBox.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(value => string.Equals(value.Content?.ToString(), language, StringComparison.OrdinalIgnoreCase));
-        if (item != null) LanguageBox.SelectedItem = item;
+        LanguageBox.SelectedItem = item ?? LanguageBox.Items.OfType<ComboBoxItem>().First(value => value.Content?.ToString() == "TXT");
+        UpdateStatus();
     }
 
-    internal void ChooseIndent(int spaces) => IndentBox.SelectedIndex = spaces == 4 ? 1 : 0;
+    internal void ChooseIndent(int spaces)
+    {
+        var next = Math.Clamp(spaces, 1, 16);
+        if (!_loading && _draftId != null && next != _customIndentSize) _modified = true;
+        _customIndentSize = next;
+        EditorTextBox.Options.IndentationSize = _customIndentSize;
+        EditorTextBox.Options.ConvertTabsToSpaces = true;
+        UpdateStatus();
+    }
     internal void ChooseFont(string family) { EditorTextBox.FontFamily = new FontFamily(family); EditorTextBox.TextArea.TextView.Redraw(); }
     internal void ChooseFontSize(double size) { EditorTextBox.FontSize = Math.Clamp(size, 6, 128); EditorTextBox.TextArea.TextView.Redraw(); }
     internal void ChangeFontSize(double delta) => ChooseFontSize(EditorTextBox.FontSize + delta);
@@ -162,10 +179,21 @@ public partial class ConsoleWindow
             case "save-as": SaveDocument(true); break;
             case "draft": SaveDraft(); break;
             case "drafts": OpenDraftsWindow(); break;
-            case "copy": EditorTextBox.Copy(); break;
-            case "copy-all": System.Windows.Clipboard.SetText(EditorTextBox.Text); break;
-            case "cut": EditorTextBox.Cut(); break;
+            case "copy": CopyWithHistory(false); break;
+            case "copy-all": CopyWithHistory(true); break;
+            case "cut": CopyWithHistory(false); EditorTextBox.SelectedText = ""; break;
             case "paste": EditorTextBox.Paste(); break;
+            case "paste-history": OpenClipboardHistory(); break;
+            case "format-options": OpenFormattingOptions(); break;
+            case "indent-options": OpenFormattingOptions(); break;
+            case "global-font": OpenGlobalFontPanel(); break;
+            case "camel": TransformCase("camel"); break;
+            case "pascal": TransformCase("pascal"); break;
+            case "snake": TransformCase("snake"); break;
+            case "kebab": TransformCase("kebab"); break;
+            case "constant": TransformCase("constant"); break;
+            case "title-case": TransformCase("title"); break;
+            case "trim-empty": RemoveEmptyLines(); break;
             case "undo": EditorTextBox.Undo(); break;
             case "redo": EditorTextBox.Redo(); break;
             case "select-all": EditorTextBox.SelectAll(); break;
@@ -214,16 +242,16 @@ public partial class ConsoleWindow
         AddCommandGroup(file.Items, new[] { ("Novo", "new"), ("Abrir", "open"), ("Salvar", "save"), ("Salvar como", "save-as"), ("Salvar rascunho", "draft"), ("Gerenciar rascunhos", "drafts") });
         items.Add(file);
         var edit = new MenuItem { Header = "Edição do texto" };
-        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
+        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
         items.Add(edit);
         var searchTools = new MenuItem { Header = "Localizar e navegar" };
         AddCommandGroup(searchTools.Items, new[] { ("Localizar", "find"), ("Próxima ocorrência", "find-next"), ("Ocorrência anterior", "find-previous"), ("Substituir", "replace"), ("Ir para linha", "goto-line"), ("Início do documento", "document-start"), ("Fim do documento", "document-end") });
         items.Add(searchTools);
         var textTools = new MenuItem { Header = "Operações com linhas e texto" };
-        AddCommandGroup(textTools.Items, new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Maiúsculas", "uppercase"), ("Minúsculas", "lowercase"), ("Remover espaços finais", "trim-lines"), ("Contar palavras", "word-count") });
+        AddCommandGroup(textTools.Items, new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Maiúsculas", "uppercase"), ("Minúsculas", "lowercase"), ("camelCase", "camel"), ("PascalCase", "pascal"), ("snake_case", "snake"), ("kebab-case", "kebab"), ("CONSTANT_CASE", "constant"), ("Title Case", "title-case"), ("Remover linhas vazias", "trim-empty"), ("Remover espaços finais", "trim-lines"), ("Contar palavras", "word-count") });
         items.Add(textTools);
         var languages = new MenuItem { Header = "Linguagem / tipo de arquivo" };
-        foreach (var language in new[] { "TXT", "JSON", "TSX", "CSS", "CS", "Markdown", "C#", "JS", "JSX", ".md", ".cs" })
+        foreach (var language in new[] { "TXT", "JSON", "TSX", "CSS", "CS", "Markdown", "C#", "JS", "JSX", ".md", ".cs", "TS", "TYPES.TS", "SCHEMA.TS", "STYLES.TS", "TEST.TS", "SPEC.TS", "CONFIG.TS", "D.TS" })
         {
             var selected = language;
             AddMenuItem(languages.Items, selected, () => ChooseLanguage(selected));
@@ -238,13 +266,16 @@ public partial class ConsoleWindow
         AddMenuItem(typography.Items, "Limpar estilos da seleção", ClearSelectionStyle);
         AddMenuItem(typography.Items, "Restaurar cores e tamanhos por tipo", ResetTypeStyles);
         items.Add(typography);
+        AddMenuItem(typography.Items, "Fonte global: tamanho, peso e família...", OpenGlobalFontPanel);
         var navigation = new MenuItem { Header = "Exibição e blocos" };
         AddCommandGroup(navigation.Items, new[] { ("Números de linha", "line-numbers"), ("Quebra de linha", "wrap"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Aumentar fonte global", "font-plus"), ("Diminuir fonte global", "font-minus") });
         items.Add(navigation);
-        var indent = new MenuItem { Header = "Recuo" };
+        var indent = new MenuItem { Header = "Recuo e linhas vazias" };
+        AddMenuItem(indent.Items, "Configurar recuo e linhas vazias...", OpenFormattingOptions);
         AddMenuItem(indent.Items, "2 espaços", () => ChooseIndent(2));
         AddMenuItem(indent.Items, "4 espaços", () => ChooseIndent(4));
         items.Add(indent);
+        AddMenuItem(items, "Formatação avançada de linhas...", OpenFormattingOptions);
         var appearance = new MenuItem { Header = "Aparência da janela de texto" };
         AddEditorAppearanceMenu(appearance.Items);
         var opacity = new MenuItem { Header = "Opacidade da janela inteira" };

@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
+using System.Windows.Threading;
 
 namespace MaestriniDev.Windows;
 
@@ -140,6 +141,7 @@ public partial class ConsoleWindow
     private void RefreshTypography()
     {
         EditorTextBox.TextArea.TextView.Redraw();
+        EditorTextBox.TextArea.TextView.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => EditorTextBox.TextArea.TextView.Redraw()));
         EditorTextBox.TextArea.TextView.InvalidateMeasure();
         EditorTextBox.TextArea.TextView.InvalidateVisual();
         EditorTextBox.TextArea.TextView.UpdateLayout();
@@ -173,11 +175,7 @@ public partial class ConsoleWindow
 
     internal void OpenTypographyDialog(string section)
     {
-        if (_typographyDialog is { IsLoaded: true })
-        {
-            _typographyDialog.Activate();
-            return;
-        }
+        if (_typographyDialog is { IsLoaded: true }) _typographyDialog.Close();
 
         var dialog = new Window
         {
@@ -305,7 +303,8 @@ public partial class ConsoleWindow
             family.Text = values.Family ?? EditorTextBox.FontFamily.Source;
             size.Text = (values.Size ?? EditorTextBox.FontSize).ToString(CultureInfo.InvariantCulture);
             weight.SelectedItem = values.Weight?.ToString() ?? EditorTextBox.FontWeight.ToString();
-            color.Text = (values.Color ?? (EditorTextBox.Foreground as SolidColorBrush)?.Color ?? Colors.White).ToString()[^7..];
+            var selectedColor = values.Color ?? (EditorTextBox.Foreground as SolidColorBrush)?.Color ?? Colors.White;
+            color.Text = $"#{selectedColor.R:X2}{selectedColor.G:X2}{selectedColor.B:X2}";
             feedback.Text = scope.SelectedIndex >= 2 ? $"Categoria: {TypographyTypes[scope.SelectedIndex - 2]}" : "";
             RefreshSample();
         }
@@ -391,7 +390,7 @@ public partial class ConsoleWindow
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
             var isMarkdown = language is "Markdown" or ".md";
-            var isCode = language is "CS" or "C#" or ".cs" or "JS" or "JSX" or "TSX" or "JSON" or "CSS";
+            var isCode = language is "CS" or "C#" or ".cs" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
             if (isCode)
@@ -443,7 +442,10 @@ public partial class ConsoleWindow
             ChangeLinePart(start, end, element =>
             {
                 if (settings.Color.HasValue) element.TextRunProperties.SetForegroundBrush(new SolidColorBrush(settings.Color.Value));
-                if (settings.Size.HasValue) element.TextRunProperties.SetFontRenderingEmSize(settings.Size.Value);
+                if (settings.Size.HasValue)
+                {
+                    element.TextRunProperties.SetFontRenderingEmSize(settings.Size.Value);
+                }
                 if (settings.Family != null || settings.Weight.HasValue)
                 {
                     var typeface = element.TextRunProperties.Typeface;

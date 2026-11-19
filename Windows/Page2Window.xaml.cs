@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -16,6 +16,11 @@ public partial class Page2Window : Window, ICubeHost
 {
     private readonly CubeController _cubeController;
     private string _currentTool = "Select";
+    private readonly ComboBox _targetPicker = new() { MinWidth = 180, Margin = new Thickness(8), DisplayMemberPath = "Label" };
+    private IImageEditorHost? _targetHost;
+    private bool _refreshingTargets;
+    private bool _ready;
+    private sealed record EditorTarget(IImageEditorHost Host, string Label);
 
     public Window Window => this;
     public FrameworkElement InteractionSurface => CubeInteractionSurface;
@@ -33,15 +38,60 @@ public partial class Page2Window : Window, ICubeHost
     {
         InitializeComponent();
         _cubeController = new CubeController(this, initialMode: "rotate");
+        var originalContent = (UIElement)Content;
+        Content = null;
+        var layout = new DockPanel();
+        var targetRow = new StackPanel { Orientation = Orientation.Horizontal, Background = new SolidColorBrush(Color.FromRgb(20, 36, 59)) };
+        targetRow.Children.Add(new TextBlock { Text = "Editor ativo", Margin = new Thickness(12, 12, 0, 0), Foreground = Brushes.White });
+        targetRow.Children.Add(_targetPicker);
+        DockPanel.SetDock(targetRow, Dock.Top);
+        layout.Children.Add(targetRow);
+        layout.Children.Add(originalContent);
+        Content = layout;
+        _targetPicker.DropDownOpened += (_, _) => RefreshTargets();
+        _targetPicker.SelectionChanged += (_, _) =>
+        {
+            if (!_refreshingTargets) _targetHost = (_targetPicker.SelectedItem as EditorTarget)?.Host;
+        };
+        Activated += (_, _) => RefreshTargets();
+        Closed += (_, _) => _cubeController.DetachEvents();
+        _ready = true;
+        RefreshTargets();
     }
 
-    private static IEnumerable<IImageEditorHost> GetActiveEditorHosts()
+    private void RefreshTargets()
     {
-        if (Application.Current == null) yield break;
-        foreach (var window in Application.Current.Windows.OfType<IImageEditorHost>())
+        if (Application.Current == null) return;
+        var targets = new List<EditorTarget>();
+        var seen = new HashSet<ImageEditorSession>();
+        foreach (var host in Application.Current.Windows.OfType<IImageEditorHost>())
         {
-            yield return window;
+            var session = host switch
+            {
+                Page1Window editor => editor.Session,
+                FloatingCanvasWindow canvas => canvas.Session,
+                _ => null
+            };
+            if (session == null || !seen.Add(session)) continue;
+            var window = (Window)host;
+            targets.Add(new EditorTarget(host, window.Title));
         }
+        _refreshingTargets = true;
+        try
+        {
+            var chosen = targets.FirstOrDefault(t => ReferenceEquals(t.Host, _targetHost)) ?? targets.FirstOrDefault();
+            _targetHost = chosen?.Host;
+            _targetPicker.ItemsSource = targets;
+            _targetPicker.SelectedItem = chosen;
+        }
+        finally { _refreshingTargets = false; }
+    }
+
+    private IEnumerable<IImageEditorHost> GetActiveEditorHosts()
+    {
+        if (!_ready) yield break;
+        RefreshTargets();
+        if (_targetHost != null) yield return _targetHost;
     }
 
     private void Tool_Click(object sender, RoutedEventArgs e)
@@ -113,6 +163,8 @@ public partial class Page2Window : Window, ICubeHost
             if (editorWindow.WindowState == WindowState.Minimized)
                 editorWindow.WindowState = WindowState.Normal;
             editorWindow.Activate();
+            _targetHost = editorWindow;
+            RefreshTargets();
             editorWindow.SelectTool(_currentTool);
             StatusText.Text = "Editor aberto";
             return;
@@ -129,6 +181,8 @@ public partial class Page2Window : Window, ICubeHost
             if (canvasWindow.WindowState == WindowState.Minimized)
                 canvasWindow.WindowState = WindowState.Normal;
             canvasWindow.Activate();
+            _targetHost = canvasWindow.GetEditor() is { } linked ? linked : canvasWindow;
+            RefreshTargets();
             StatusText.Text = "Canvas flutuante aberto";
             return;
         }

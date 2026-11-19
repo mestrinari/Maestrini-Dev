@@ -15,8 +15,8 @@ public class EditorControl : UserControl
 
     protected void Action_Click(object sender, RoutedEventArgs e)
     {
-        if (Editor != null) Editor.Action_Click(sender, e);
-        else FloatingCanvas?.Action_Click(sender, e);
+        if (FloatingCanvas != null) FloatingCanvas.Action_Click(sender, e);
+        else Editor?.Action_Click(sender, e);
     }
 
     protected void Tool_Click(object sender, RoutedEventArgs e)

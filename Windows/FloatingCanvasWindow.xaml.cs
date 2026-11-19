@@ -22,17 +22,31 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private Page1Window? _linkedEditor;
 
     // Estado autônomo do documento quando não há Page1Window
-    private ImageDocument _document = new();
-    private readonly ImageHistory _history = new();
+    private ImageEditorSession _session = new();
+    internal ImageEditorSession Session => _session;
+    private ImageDocument _document { get => _session.Document; set => _session.Document = value; }
+    private ImageHistory _history => _session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
-    private string? _path, _selected;
-    private string _tool = "Select", _gesture = "";
+    private string? _path { get => _session.Path; set => _session.Path = value; }
+    private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
+    private string _tool { get => _session.Tool; set => _session.Tool = value; }
+    private string _gesture = "";
     private Point _start;
-    private ImageDocument? _beforeGesture;
+    private ImageDocument? _gestureSnapshot;
+    private ImageDocument? _beforeGesture
+    {
+        get => _gestureSnapshot;
+        set
+        {
+            if (value != null) _session.BeginGesture(this, CancelGesture);
+            _gestureSnapshot = value;
+            if (value == null) _session.EndGesture(this);
+        }
+    }
     private ImageItem? _original;
     private Rect? _crop;
     private int _handle;
-    private bool _ready, _capturing;
+    private bool _ready, _capturing, _closed;
     private double _zoom = 0.5;
 
     // Propriedades padrão de estilo para novos itens ou modificações
@@ -59,18 +73,20 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     {
         InitializeComponent();
         _history.Reset(_document);
+        _session.Changed += Session_Changed;
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _session.Changed -= Session_Changed;
+            if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
+            _bitmaps.Clear();
+        };
         _ready = true;
         Loaded += FloatingCanvasWindow_Loaded;
     }
 
-    public Page1Window? GetEditor()
-    {
-        if (_linkedEditor != null && _linkedEditor.IsLoaded)
-            return _linkedEditor;
-
-        _linkedEditor = Application.Current.Windows.OfType<Page1Window>().FirstOrDefault();
-        return _linkedEditor;
-    }
+    public Page1Window? GetEditor() => _linkedEditor;
 
     private void FloatingCanvasWindow_Loaded(object sender, RoutedEventArgs e)
     {
@@ -81,16 +97,48 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void AttachToEditor(Page1Window? editor = null)
     {
-        _linkedEditor = editor ?? Application.Current.Windows.OfType<Page1Window>().FirstOrDefault();
-        if (_linkedEditor != null)
-        {
-            _linkedEditor.Closed += (_, _) =>
-            {
-                _linkedEditor = null;
-                UpdateSyncStatus();
-            };
-        }
+        var target = editor ?? Application.Current.Windows.OfType<Page1Window>().FirstOrDefault();
+        if (target == null || ReferenceEquals(target, _linkedEditor)) return;
+        // Never replace a standalone document implicitly.
+        if (_session.Dirty || _document.Items.Count > 0 || _path != null) return;
+        if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
+        _session.Changed -= Session_Changed;
+        _linkedEditor = target;
+        _session = target.Session;
+        _session.Changed += Session_Changed;
+        target.Closed += LinkedEditor_Closed;
+        _bitmaps.Clear();
         UpdateSyncStatus();
+        Refresh();
+    }
+
+    private void LinkedEditor_Closed(object? sender, EventArgs e)
+    {
+        if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
+        _linkedEditor = null;
+        // Keep the document and its history when the other view closes.
+        UpdateSyncStatus();
+    }
+
+    private void Session_Changed(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(sender, this) && _ready && !_closed) Refresh();
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_beforeGesture != null) CancelGesture();
+        if (_linkedEditor != null || !_session.Dirty) return;
+        var choice = MessageBox.Show(this, "Salvar o projeto editável antes de fechar?",
+            "Alterações não salvas", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (choice == MessageBoxResult.Cancel) { e.Cancel = true; return; }
+        if (choice != MessageBoxResult.Yes) return;
+        try { e.Cancel = !SaveProject(); }
+        catch (Exception error)
+        {
+            e.Cancel = true;
+            MessageBox.Show(this, error.Message, "Não foi possível salvar", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void UpdateSyncStatus()
@@ -142,12 +190,17 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     #region Implementação de IImageEditorHost
 
-    public void SelectTool(string tool) => SetTool(tool);
+    public void SelectTool(string tool)
+    {
+        if (_linkedEditor != null) _linkedEditor.SelectTool(tool);
+        SetTool(tool);
+    }
 
     public void ExecuteAction(string action)
     {
+        _session.CancelPendingGesture();
         var editor = GetEditor();
-        if (editor != null)
+        if (editor != null && action is not ("crop" or "cancel"))
         {
             editor.ExecuteAction(action);
             return;
@@ -307,23 +360,15 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     public async void Action_Click(object sender, RoutedEventArgs e)
     {
         var action = (sender as FrameworkElement)?.Tag?.ToString() ?? "";
-        if (string.IsNullOrEmpty(action)) return;
-
-        var editor = GetEditor();
-        if (editor != null)
+        try
         {
-            if (action == "capture") await editor.TriggerCapture();
-            else editor.ExecuteAction(action);
-            return;
+            if (action == "capture") await TriggerCapture();
+            else ExecuteAction(action);
         }
-
-        if (action == "capture")
+        catch (Exception error)
         {
-            await CaptureScreen();
-            return;
+            MessageBox.Show(this, error.Message, "Canvas Flutuante", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-
-        HandleAutonomousAction(action);
     }
 
     private void UpdateToolToggleState(string tool)
@@ -343,7 +388,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         _crop = null;
         UpdateToolToggleState(tool);
         Surface.Cursor = tool == "Select" ? Cursors.Arrow : Cursors.Cross;
-        if (_ready) DrawAdorners();
+        if (_ready) { DrawAdorners(); _session.NotifyChanged(this); }
     }
 
     private void HandleAutonomousAction(string action)
@@ -403,17 +448,12 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void HandleSurfaceDown(MouseButtonEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null)
-        {
-            editor.Surface_Down(CanvasSection, e);
-            return;
-        }
 
         if (_capturing) return;
 
         try
         {
+            _session.CancelPendingGesture();
             _start = Position(e);
             _beforeGesture = _document.Clone();
             _original = null;
@@ -474,17 +514,15 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             Refresh();
             e.Handled = true;
         }
-        catch { }
+        catch (Exception error)
+        {
+            if (_beforeGesture != null) CancelGesture();
+            StatusInfoText.Text = $"Não foi possível concluir a edição: {error.Message}";
+        }
     }
 
     public void HandleSurfaceMove(MouseEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null)
-        {
-            editor.Surface_Move(CanvasSection, e);
-            return;
-        }
 
         if (_beforeGesture == null || _gesture.Length == 0) return;
 
@@ -542,17 +580,15 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             }
             Refresh(false);
         }
-        catch { }
+        catch (Exception error)
+        {
+            if (_beforeGesture != null) CancelGesture();
+            StatusInfoText.Text = $"Não foi possível concluir a edição: {error.Message}";
+        }
     }
 
     public void HandleSurfaceUp(MouseButtonEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null)
-        {
-            editor.Surface_Up(CanvasSection, e);
-            return;
-        }
 
         if (_beforeGesture == null) return;
 
@@ -584,24 +620,20 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             else
                 Refresh();
         }
-        catch { }
+        catch (Exception error)
+        {
+            if (_beforeGesture != null) CancelGesture();
+            StatusInfoText.Text = $"Não foi possível concluir a edição: {error.Message}";
+        }
     }
 
     public void HandleSurfaceLostCapture(MouseEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null)
-        {
-            editor.Surface_LostCapture(CanvasSection, e);
-            return;
-        }
         if (_beforeGesture != null) CancelGesture();
     }
 
     public void HandleSurfaceDragOver(DragEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null) { editor.Surface_DragOver(CanvasSection, e); return; }
 
         e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
@@ -609,8 +641,6 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void HandleSurfaceDrop(DragEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null) { editor.Surface_Drop(CanvasSection, e); return; }
 
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
         {
@@ -622,12 +652,6 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void HandleViewportSizeChanged(SizeChangedEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null)
-        {
-            editor.Viewport_SizeChanged(CanvasSection, e);
-            return;
-        }
         if (_ready && IsLoaded) DrawAdorners();
     }
 
@@ -649,6 +673,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private ImageItem NewItem(string kind, Point p)
     {
+        if (_linkedEditor != null) return _linkedEditor.NewItem(kind, p);
         return new ImageItem
         {
             Kind = kind,
@@ -725,6 +750,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private void Refresh(bool reRender = true)
     {
         if (!_ready) return;
+        UpdateToolToggleState(_tool);
+        Surface.Cursor = _tool == "Select" ? Cursors.Arrow : Cursors.Cross;
         Surface.Width = _document.Width;
         Surface.Height = _document.Height;
         double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
@@ -734,16 +761,15 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         StatusInfoText.Text = $"{_document.Width} × {_document.Height} px · {_document.Items.Count} camada(s) · Ferramenta: {_tool}";
         ZoomPercentText.Text = $"{_zoom:P0}";
         DrawAdorners();
+        _session.NotifyChanged(this);
     }
 
     private void Commit()
     {
-        ImageFiles.PruneAssets(_document);
+        _session.Commit();
         foreach (var key in _bitmaps.Keys.Where(key => !_document.Assets.ContainsKey(key)).ToArray())
             _bitmaps.Remove(key);
 
-        _document.Revision = Guid.NewGuid().ToString("N");
-        _history.Push(_document);
         Refresh();
     }
 
@@ -843,20 +869,27 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Fit();
     }
 
-    private void SaveProject()
+    private bool SaveProject()
     {
         var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" };
-        if (dialog.ShowDialog(this) != true) return;
-        ImageFiles.Save(dialog.FileName, _document);
-        _path = dialog.FileName;
+        var path = _path;
+        if (path == null)
+        {
+            if (dialog.ShowDialog(this) != true) return false;
+            path = dialog.FileName;
+        }
+        ImageFiles.Save(path, _document);
+        _path = path;
+        _session.SavedRevision = _document.Revision;
         Refresh();
+        return true;
     }
 
     private void Export()
     {
         var dialog = new SaveFileDialog { Filter = "Imagem PNG|*.png", DefaultExt = ".png", FileName = "imagem-editada.png" };
         if (dialog.ShowDialog(this) != true) return;
-        ImageFiles.AtomicWrite(dialog.FileName, stream => stream.Write(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, true))));
+        ImageFiles.AtomicWrite(dialog.FileName, stream => stream.Write(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay))));
     }
 
     private async Task CaptureScreen()
@@ -866,6 +899,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         {
             Hide();
             await Task.Delay(250);
+            if (_closed) return;
             var capture = DesktopImageCapture.Take();
             var picker = new CaptureRegionWindow(capture.Image, capture.Bounds);
             if (picker.ShowDialog() == true && picker.Result != null)
@@ -877,8 +911,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         finally
         {
             _capturing = false;
-            Show();
-            Activate();
+            if (!_closed) { Show(); Activate(); }
         }
     }
 
@@ -900,14 +933,6 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        var editor = GetEditor();
-        if (editor != null && e.Key == Key.Escape)
-        {
-            editor.ExecuteAction("cancel");
-            e.Handled = true;
-            return;
-        }
-
         if (e.Key == Key.Escape)
         {
             CancelGesture();
@@ -922,14 +947,14 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (ctrl)
         {
-            if (e.Key == Key.Z) { HandleAutonomousAction(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo"); e.Handled = true; }
-            else if (e.Key == Key.Y) { HandleAutonomousAction("redo"); e.Handled = true; }
-            else if (e.Key == Key.V) { HandleAutonomousAction("paste"); e.Handled = true; }
-            else if (e.Key == Key.S) { HandleAutonomousAction("save"); e.Handled = true; }
+            if (e.Key == Key.Z) { ExecuteAction(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo"); e.Handled = true; }
+            else if (e.Key == Key.Y) { ExecuteAction("redo"); e.Handled = true; }
+            else if (e.Key == Key.V) { ExecuteAction("paste"); e.Handled = true; }
+            else if (e.Key == Key.S) { ExecuteAction("save"); e.Handled = true; }
         }
         else if (e.Key == Key.Delete)
         {
-            HandleAutonomousAction("delete");
+            ExecuteAction("delete");
             e.Handled = true;
         }
     }

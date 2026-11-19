@@ -23,7 +23,7 @@
                 FontFamily="Consolas" FontSize="15"
                 ShowLineNumbers="True" WordWrap="True"
                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                TextChanged="EditorTextBox_TextChanged"/>
+                TextChanged="EditorTextBox_TextChanged" PreviewKeyDown="EditorTextBox_PreviewKeyDown"/>
             <Grid x:Name="HiddenLegacyControls" Visibility="Collapsed" IsHitTestVisible="False">
                 <ComboBox x:Name="LanguageBox" SelectedIndex="0" SelectionChanged="Language_Changed">
                     <ComboBoxItem>TXT</ComboBoxItem><ComboBoxItem>JSON</ComboBoxItem>
@@ -31,6 +31,8 @@
                     <ComboBoxItem>CS</ComboBoxItem><ComboBoxItem>Markdown</ComboBoxItem>
                     <ComboBoxItem>C#</ComboBoxItem><ComboBoxItem>JS</ComboBoxItem>
                     <ComboBoxItem>JSX</ComboBoxItem><ComboBoxItem>.md</ComboBoxItem><ComboBoxItem>.cs</ComboBoxItem>
+                    <ComboBoxItem>TS</ComboBoxItem><ComboBoxItem>TYPES.TS</ComboBoxItem><ComboBoxItem>SCHEMA.TS</ComboBoxItem><ComboBoxItem>STYLES.TS</ComboBoxItem>
+                    <ComboBoxItem>TEST.TS</ComboBoxItem><ComboBoxItem>SPEC.TS</ComboBoxItem><ComboBoxItem>CONFIG.TS</ComboBoxItem><ComboBoxItem>D.TS</ComboBoxItem>
                 </ComboBox>
                 <ComboBox x:Name="IndentBox" SelectedIndex="0" SelectionChanged="Indent_Changed">
                     <ComboBoxItem>2 espaços</ComboBoxItem><ComboBoxItem>4 espaços</ComboBoxItem>
