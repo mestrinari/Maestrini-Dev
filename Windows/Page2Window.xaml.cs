@@ -122,6 +122,8 @@ public partial class Page2Window : Window, ICubeHost
         _syncControls = true;
         try
         {
+            _currentTool = _observedSession.Tool;
+            SyncToolToggles(_currentTool);
             var item = _observedSession.Document.Items.FirstOrDefault(item => item.Id == _observedSession.SelectedId);
             ImageFontFamily.SelectedItem = item?.Kind == "Text" ? item.FontFamily : _observedSession.FontFamily;
             EraserWidthSlider.Value = item?.Kind == "Eraser" ? item.StrokeWidth : _observedSession.EraserWidth;
@@ -131,9 +133,46 @@ public partial class Page2Window : Window, ICubeHost
                 BorderColorPicker.SetColor(item.Color);
                 FillColorPicker.SetColor(item.Fill);
                 TextColorPicker.SetColor(item.TextColor ?? item.Color);
+                if (item.Kind != "Eraser")
+                {
+                    var strokeText = item.StrokeWidth.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                    if (PenStrokeInput != null) PenStrokeInput.Text = strokeText;
+                    if (ShapeStrokeInput != null) ShapeStrokeInput.Text = strokeText;
+                }
+                if (FillOpacitySlider != null) FillOpacitySlider.Value = item.Opacity;
+                if (FillOpacityInput != null) FillOpacityInput.Text = $"{(int)Math.Round(item.Opacity * 100)}%";
+                if (item.Kind == "Text")
+                {
+                    if (CubeTextInput != null && !CubeTextInput.IsKeyboardFocused) CubeTextInput.Text = item.Text;
+                    if (CubeFontSizeInput != null && !CubeFontSizeInput.IsKeyboardFocused)
+                        CubeFontSizeInput.Text = item.FontSize.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                }
             }
         }
         finally { _syncControls = false; }
+    }
+
+    private void SyncToolToggles(string activeTool)
+    {
+        foreach (var visual in CubeRoot.Children.OfType<Viewport2DVisual3D>())
+        {
+            if (visual.Visual is not Border border) continue;
+            if (border.Child is Panel panel) SyncTogglesInPanel(panel, activeTool);
+            else if (border.Child is ScrollViewer { Content: Panel scrollPanel }) SyncTogglesInPanel(scrollPanel, activeTool);
+        }
+    }
+
+    private static void SyncTogglesInPanel(Panel panel, string activeTool)
+    {
+        foreach (var child in panel.Children)
+        {
+            if (child is ToggleButton toggle)
+                toggle.IsChecked = string.Equals(toggle.Tag?.ToString(), activeTool, StringComparison.Ordinal);
+            else if (child is Panel childPanel)
+                SyncTogglesInPanel(childPanel, activeTool);
+            else if (child is ScrollViewer { Content: Panel svPanel })
+                SyncTogglesInPanel(svPanel, activeTool);
+        }
     }
 
     private IEnumerable<IImageEditorHost> GetActiveEditorHosts()
@@ -446,13 +485,25 @@ public partial class Page2Window : Window, ICubeHost
 
     private void ApplyFillOpacity(double opacity)
     {
+        if (!_syncControls)
+        {
+            _syncControls = true;
+            try
+            {
+                if (FillOpacitySlider != null && Math.Abs(FillOpacitySlider.Value - opacity) > 0.001)
+                    FillOpacitySlider.Value = opacity;
+                if (FillOpacityInput != null && !FillOpacityInput.IsKeyboardFocused)
+                    FillOpacityInput.Text = $"{(int)Math.Round(opacity * 100)}%";
+            }
+            finally { _syncControls = false; }
+        }
         foreach (var host in GetActiveEditorHosts())
         {
             host.SetFillOpacity(opacity);
         }
         if (StatusText != null)
         {
-            StatusText.Text = $"Transparência: {(int)(opacity * 100)}%";
+            StatusText.Text = $"Transparência: {(int)Math.Round(opacity * 100)}%";
         }
     }
 

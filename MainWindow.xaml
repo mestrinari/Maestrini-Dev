@@ -133,7 +133,7 @@
                             <Viewport2DVisual3D.Visual>
                                 <Border Width="140" Height="140" Background="#102238"
                                         BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click">
+                                    <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click" ToolTip="Cliente de API HTTP">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
                                             <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
@@ -164,10 +164,10 @@
                             <Viewport2DVisual3D.Visual>
                                 <Border Width="160" Height="160" Background="#102238"
                                         BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="workflows" Click="Module_Click">
+                                    <Button Style="{StaticResource FaceButton}" Tag="workflows" Click="Module_Click" ToolTip="Flow · Network (Conexões, Proxy e Pacotes)">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="▷" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
-                                            <TextBlock Text="Api" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                            <TextBlock Text="FLOW" HorizontalAlignment="Center" Foreground="#EAF8FF"
                                                        FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </Button>
@@ -257,7 +257,7 @@
                             <Viewport2DVisual3D.Visual>
                                 <Border Width="160" Height="160" Background="#102238"
                                         BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="page-1" Click="Module_Click" ToolTip="Img">
+                                    <Button Style="{StaticResource FaceButton}" Tag="page-1" Click="Module_Click" ToolTip="Editor de Imagem">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="□" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
                                             <TextBlock Text="IMG" HorizontalAlignment="Center" Foreground="#EAF8FF"
@@ -288,7 +288,7 @@
                             <Viewport2DVisual3D.Visual>
                                 <Border Width="160" Height="160" Background="#102238"
                                         BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="page-2" Click="Module_Click" ToolTip="Abrir Página 2">
+                                    <Button Style="{StaticResource FaceButton}" Tag="page-2" Click="Module_Click" ToolTip="Cubo de Ferramentas de Imagem">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="□" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
                                             <TextBlock Text="PÁG 2" HorizontalAlignment="Center" Foreground="#EAF8FF"

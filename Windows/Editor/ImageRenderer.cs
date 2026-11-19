@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -7,9 +9,21 @@ namespace MaestriniDev.Windows;
 
 internal static class ImageRenderer
 {
+    private static readonly ConcurrentDictionary<string, SolidColorBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
+
     public static SolidColorBrush Brush(string value)
     {
-        try { var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); brush.Freeze(); return brush; }
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException("Cor inválida: vazio. Use #RRGGBB ou transparent.");
+        var key = value.Trim();
+        if (BrushCache.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(key));
+            brush.Freeze();
+            BrushCache[key] = brush;
+            return brush;
+        }
         catch { throw new InvalidOperationException($"Cor inválida: {value}. Use #RRGGBB ou transparent."); }
     }
     public static BitmapSource Raster(int width, int height, Action<DrawingContext> draw)
@@ -38,11 +52,34 @@ internal static class ImageRenderer
         foreach (var item in document.Items)
         {
             if (item.Kind != "Eraser") { batch.Add(item); continue; }
-            Flush(); var mask = Raster(width, height, dc => { dc.PushTransform(transform); dc.PushOpacity(item.EraserDensity); DrawStroke(dc, item, Brushes.Black); dc.Pop(); dc.Pop(); });
-            int stride = width * 4; var pixels = new byte[stride * height]; var coverage = new byte[pixels.Length];
-            composed!.CopyPixels(pixels, stride, 0); mask.CopyPixels(coverage, stride, 0);
-            for (int i = 0; i < pixels.Length; i += 4) { int remaining = 255 - coverage[i + 3]; for (int channel = 0; channel < 4; channel++) pixels[i + channel] = (byte)((pixels[i + channel] * remaining + 127) / 255); }
-            composed = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, stride); composed.Freeze();
+            Flush();
+            var mask = Raster(width, height, dc => { dc.PushTransform(transform); dc.PushOpacity(item.EraserDensity); DrawStroke(dc, item, Brushes.Black); dc.Pop(); dc.Pop(); });
+            int stride = width * 4;
+            int totalBytes = stride * height;
+            byte[] pixels = ArrayPool<byte>.Shared.Rent(totalBytes);
+            byte[] coverage = ArrayPool<byte>.Shared.Rent(totalBytes);
+            try
+            {
+                composed!.CopyPixels(new Int32Rect(0, 0, width, height), pixels, stride, 0);
+                mask.CopyPixels(new Int32Rect(0, 0, width, height), coverage, stride, 0);
+                for (int i = 0; i < totalBytes; i += 4)
+                {
+                    int erased = coverage[i + 3];
+                    if (erased == 0) continue;
+                    int remaining = 255 - erased;
+                    pixels[i] = (byte)((pixels[i] * remaining + 127) / 255);
+                    pixels[i + 1] = (byte)((pixels[i + 1] * remaining + 127) / 255);
+                    pixels[i + 2] = (byte)((pixels[i + 2] * remaining + 127) / 255);
+                    pixels[i + 3] = (byte)((pixels[i + 3] * remaining + 127) / 255);
+                }
+                composed = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+                composed.Freeze();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(pixels);
+                ArrayPool<byte>.Shared.Return(coverage);
+            }
         }
         Flush(); if (!overlay) return composed!;
         var result = composed;

@@ -4,7 +4,7 @@
         <StackPanel>
             <TextBlock Text="◔  Aparência (Objeto)" Style="{StaticResource EditorHeadingStyle}"/>
             <TextBlock x:Name="PropertyTarget" Text="Próximo objeto" Foreground="{StaticResource EditorTextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-            <TextBlock Text="Próximo objeto" Style="{StaticResource EditorLabelStyle}"/>
+            <TextBlock Text="Paleta rápida" Style="{StaticResource EditorLabelStyle}"/>
             <WrapPanel x:Name="Palette" Margin="0,0,0,12"/>
             <TextBlock Text="Opacidade do objeto" Style="{StaticResource EditorLabelStyle}"/>
             <Grid>

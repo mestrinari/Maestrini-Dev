@@ -486,9 +486,15 @@ public partial class ConsoleWindow
         private void ApplyRange(int start, int end, TypographySettings settings)
         {
             if (start >= end) return;
+            SolidColorBrush? brush = null;
+            if (settings.Color.HasValue)
+            {
+                brush = new SolidColorBrush(settings.Color.Value);
+                brush.Freeze();
+            }
             ChangeLinePart(start, end, element =>
             {
-                if (settings.Color.HasValue) element.TextRunProperties.SetForegroundBrush(new SolidColorBrush(settings.Color.Value));
+                if (brush != null) element.TextRunProperties.SetForegroundBrush(brush);
                 if (settings.Size.HasValue)
                 {
                     element.TextRunProperties.SetFontRenderingEmSize(settings.Size.Value);

@@ -27,6 +27,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private ImageDocument _document { get => _session.Document; set => _session.Document = value; }
     private ImageHistory _history => _session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
+    private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => _session.Path; set => _session.Path = value; }
     private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
     private string _tool { get => _session.Tool; set => _session.Tool = value; }
@@ -74,11 +76,13 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         InitializeComponent();
         ImageEditorMenu.Attach(this, this);
         _history.Reset(_document);
+        _draftTimer.Tick += (_, _) => SaveDraft();
         _session.Changed += Session_Changed;
         Closing += OnClosing;
         Closed += (_, _) =>
         {
             _closed = true;
+            _draftTimer.Stop();
             _session.Changed -= Session_Changed;
             if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
             _bitmaps.Clear();
@@ -414,12 +418,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private void UpdateToolToggleState(string tool)
     {
-        ToolSelect.IsChecked = tool == "Select";
-        ToolPen.IsChecked = tool == "Pen";
-        ToolEraser.IsChecked = tool == "Eraser";
-        ToolRect.IsChecked = tool == "Rectangle";
-        ToolText.IsChecked = tool == "Text";
-        ToolCrop.IsChecked = tool == "Crop";
+        foreach (var button in ToolsPanel.Children.OfType<ToggleButton>())
+            button.IsChecked = button.Tag?.ToString() == tool;
     }
 
     private void SetTool(string tool)
@@ -439,6 +439,22 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             if (_beforeGesture != null) CancelGesture();
             switch (action)
             {
+                case "new":
+                    if (!_session.Dirty || ConfirmReplace())
+                    {
+                        _document = new();
+                        _path = null;
+                        _history.Reset(_document);
+                        _session.SavedRevision = _document.Revision;
+                        _selected = null;
+                        _crop = null;
+                        _bitmaps.Clear();
+                        _draftTimer.Stop();
+                        Refresh();
+                        Fit();
+                    }
+                    break;
+                case "open": OpenProject(); break;
                 case "paste": Paste(); break;
                 case "import": ImportFiles(); break;
                 case "save": SaveProject(); break;
@@ -615,7 +631,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 else if (_gesture == "rotate")
                 {
                     var center = ImageGeometry.Center(_original);
-                    double angle = _original.Rotation + (Math.Atan2(p.Y - center.Y, p.X - center.X) - Math.Atan2(_start.Y - center.Y, _start.X - center.Y)) * 180 / Math.PI;
+                    double angle = _original.Rotation + (Math.Atan2(p.Y - center.Y, p.X - center.X) - Math.Atan2(_start.Y - center.Y, _start.X - center.X)) * 180 / Math.PI;
                     if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) angle = Math.Round(angle / 5) * 5;
                     item.Rotation = (angle % 360 + 360) % 360;
                 }
@@ -687,13 +703,18 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void HandleSurfaceDrop(DragEventArgs e)
     {
-
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        try
         {
             foreach (var path in paths)
                 ImportFile(path);
         }
-        e.Handled = true;
+        catch (Exception error)
+        {
+            StatusInfoText.Text = $"Não foi possível importar: {error.Message}";
+            MessageBox.Show(this, error.Message, "Canvas Flutuante", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     public void HandleViewportSizeChanged(SizeChangedEventArgs e)
@@ -802,7 +823,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Surface.Width = _document.Width;
         Surface.Height = _document.Height;
         double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
-        PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, true, previewScale);
+        PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay, previewScale);
         EmptyHint.Visibility = _document.Items.Count == 0 && _document.BaseAsset == null ? Visibility.Visible : Visibility.Collapsed;
 
         StatusInfoText.Text = $"{_document.Width} × {_document.Height} px · {_document.Items.Count} camada(s) · Ferramenta: {_tool}";
@@ -816,8 +837,30 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         _session.Commit();
         foreach (var key in _bitmaps.Keys.Where(key => !_document.Assets.ContainsKey(key)).ToArray())
             _bitmaps.Remove(key);
-
+        if (_linkedEditor == null)
+        {
+            _draftTimer.Stop();
+            _draftTimer.Start();
+        }
         Refresh();
+    }
+
+    private void SaveDraft()
+    {
+        if (_linkedEditor != null || _session.HasPendingGesture || _capturing) return;
+        _draftTimer.Stop();
+        try
+        {
+            if (_session.Dirty)
+            {
+                Directory.CreateDirectory(_draftDirectory);
+                ImageFiles.Save(Path.Combine(_draftDirectory, _document.Id + ".maimage"), _document);
+            }
+        }
+        catch (Exception error)
+        {
+            StatusInfoText.Text = "Não foi possível salvar o rascunho: " + error.Message;
+        }
     }
 
     private void Restore(ImageDocument? state)
@@ -916,6 +959,33 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Fit();
     }
 
+    private bool ConfirmReplace()
+    {
+        if (!_session.Dirty) return true;
+        var choice = MessageBox.Show(this, "Salvar o projeto editável antes de continuar?",
+            "Alterações não salvas", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (choice == MessageBoxResult.Cancel) return false;
+        return choice != MessageBoxResult.Yes || SaveProject();
+    }
+
+    private void OpenProject()
+    {
+        var dialog = new OpenFileDialog { Filter = "Projeto de imagem Maestrini|*.maimage" };
+        if (dialog.ShowDialog(this) != true) return;
+        var loaded = ImageFiles.Load(dialog.FileName);
+        if (!ConfirmReplace()) return;
+        _document = loaded;
+        _path = dialog.FileName;
+        _history.Reset(_document);
+        _session.SavedRevision = _document.Revision;
+        _selected = null;
+        _crop = null;
+        _bitmaps.Clear();
+        _draftTimer.Stop();
+        Refresh();
+        Fit();
+    }
+
     private bool SaveProject(bool saveAs = false)
     {
         var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" };
@@ -999,10 +1069,18 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             else if (e.Key == Key.Y) { ExecuteAction("redo"); e.Handled = true; }
             else if (e.Key == Key.V) { ExecuteAction("paste"); e.Handled = true; }
             else if (e.Key == Key.S) { ExecuteAction("save"); e.Handled = true; }
+            else if (e.Key == Key.O) { ExecuteAction("open"); e.Handled = true; }
+            else if (e.Key == Key.N) { ExecuteAction("new"); e.Handled = true; }
         }
         else if (e.Key == Key.Delete)
         {
             ExecuteAction("delete");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.R && Selected is { Kind: "Text" or "Rectangle" or "Image" or "Line" or "Circle" or "Triangle", Locked: false } item)
+        {
+            item.Rotation = ((item.Rotation + 15) % 360 + 360) % 360;
+            Commit();
             e.Handled = true;
         }
     }

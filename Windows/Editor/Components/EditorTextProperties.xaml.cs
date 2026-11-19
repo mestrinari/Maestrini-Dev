@@ -7,4 +7,8 @@ public partial class EditorTextProperties : EditorControl
     public TextBox TextColorInputControl => TextColorInput;
     public Slider FontSliderControl => FontSlider;
     public CheckBox BoldInputControl => BoldInput;
+    private void TextColorInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TextColorSwatch != null) UpdateColorSwatch(TextColorSwatch, TextColorInput.Text);
+    }
 }

@@ -6,20 +6,20 @@
             <TextBlock Text="Cor da borda" Style="{StaticResource EditorLabelStyle}"/>
             <Grid Margin="0,0,0,6">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Background="#EF4444" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#F5A2B0" BorderThickness="1"/>
-                <TextBox x:Name="ColorInput" Grid.Column="1" Text="#22C55E" Style="{StaticResource EditorTextBoxStyle}"/>
+                <Border x:Name="ColorSwatch" Grid.Column="0" Background="#22C55E" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#F5A2B0" BorderThickness="1"/>
+                <TextBox x:Name="ColorInput" Grid.Column="1" Text="#22C55E" TextChanged="ColorInput_TextChanged" Style="{StaticResource EditorTextBoxStyle}"/>
             </Grid>
             <TextBlock Text="Espessura (1–120 px)" Style="{StaticResource EditorLabelStyle}"/>
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
                 <Slider x:Name="StrokeSlider" Grid.Column="0" Minimum="1" Maximum="120" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
-                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="2 px" HorizontalAlignment="Center"/></Border>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="{Binding ElementName=StrokeSlider, Path=Value, StringFormat={}{0:0} px}" HorizontalAlignment="Center"/></Border>
             </Grid>
             <TextBlock Text="Opacidade da borda" Style="{StaticResource EditorLabelStyle}"/>
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
-                <Slider x:Name="BorderOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="1" ToolTip="0% a 100%"/>
-                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="100%" HorizontalAlignment="Center"/></Border>
+                <Slider x:Name="BorderOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="1" TickFrequency="0.01" ToolTip="0% a 100%"/>
+                <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="{Binding ElementName=BorderOpacitySlider, Path=Value, StringFormat={}{0:P0}}" HorizontalAlignment="Center"/></Border>
             </Grid>
         </StackPanel>
     </Border>

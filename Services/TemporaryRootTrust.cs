@@ -42,17 +42,39 @@ public sealed class TemporaryRootTrust : IDisposable
     public static void RecoverOrphaned()
     {
         if (!Directory.Exists(Folder)) return;
-        foreach (var path in Directory.EnumerateFiles(Folder, "*.json"))
+        var failures = new List<string>();
+        // Each record is independent: one unreadable file must not block the removal of the others.
+        foreach (var path in Directory.EnumerateFiles(Folder, "*.json").ToArray())
         {
-            var owner = JsonSerializer.Deserialize<Owner>(File.ReadAllText(path)) ?? throw new IOException("Registro de certificado inválido.");
             try
             {
-                using var process = Process.GetProcessById(owner.Pid);
-                if (!process.HasExited && process.StartTime.ToUniversalTime().Ticks == owner.Started) continue;
+                var owner = JsonSerializer.Deserialize<Owner>(File.ReadAllText(path));
+                if (owner == null || string.IsNullOrWhiteSpace(owner.Thumbprint))
+                {
+                    // The thumbprint is also the file name; use it when the content is damaged.
+                    var thumbprint = Path.GetFileNameWithoutExtension(path);
+                    if (thumbprint.Length == 0 || !thumbprint.All(Uri.IsHexDigit)) throw new IOException("Registro de certificado inválido.");
+                    Remove(thumbprint);
+                    File.Delete(path);
+                    continue;
+                }
+                try
+                {
+                    using var process = Process.GetProcessById(owner.Pid);
+                    if (!process.HasExited && process.StartTime.ToUniversalTime().Ticks == owner.Started) continue;
+                }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                Remove(owner.Thumbprint);
+                File.Delete(path);
             }
-            catch (ArgumentException) { }
-            Remove(owner.Thumbprint);
-            File.Delete(path);
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+                or System.Security.Cryptography.CryptographicException)
+            {
+                failures.Add($"{Path.GetFileName(path)}: {error.Message}");
+            }
         }
+        if (failures.Count > 0)
+            throw new IOException("Alguns certificados temporários não puderam ser removidos:\n" + string.Join("\n", failures));
     }
 }
