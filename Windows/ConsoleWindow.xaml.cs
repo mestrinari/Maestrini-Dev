@@ -2,6 +2,7 @@ using ICSharpCode.AvalonEdit.Folding;
 using ICSharpCode.AvalonEdit.Highlighting;
 using System.Windows.Threading;
 using MaestriniDev.Services;
+using MaestriniDev.Windows.TaskNotes;
 using System.ComponentModel;
 using System.IO;
 using System.Text;
@@ -66,6 +67,15 @@ public partial class ConsoleWindow : Window
         var draftCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(draftCommand, (_, _) => SaveDraft()));
         InputBindings.Add(new KeyBinding(draftCommand, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
+        var newTaskNoteCommand = new RoutedCommand();
+        CommandBindings.Add(new CommandBinding(newTaskNoteCommand, (_, _) => NewTaskNote()));
+        InputBindings.Add(new KeyBinding(newTaskNoteCommand, Key.N, ModifierKeys.Control | ModifierKeys.Shift));
+        var saveAsTaskNoteCommand = new RoutedCommand();
+        CommandBindings.Add(new CommandBinding(saveAsTaskNoteCommand, (_, _) => SaveAsTaskNote()));
+        InputBindings.Add(new KeyBinding(saveAsTaskNoteCommand, Key.S, ModifierKeys.Control | ModifierKeys.Alt));
+        var openTaskNoteCommand = new RoutedCommand();
+        CommandBindings.Add(new CommandBinding(openTaskNoteCommand, (_, _) => OpenTaskNote()));
+        InputBindings.Add(new KeyBinding(openTaskNoteCommand, Key.O, ModifierKeys.Control | ModifierKeys.Alt));
         Closing += OnClosing;
         Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
         UpdateStatus();
@@ -157,9 +167,18 @@ public partial class ConsoleWindow : Window
 
     private void OpenDocument()
     {
-        if (!ConfirmDiscard()) return;
-        var dialog = new OpenFileDialog { Filter = "Arquivos de código e texto|*.txt;*.md;*.cs;*.js;*.jsx;*.json;*.ts;*.tsx;*.css|Todos os arquivos (*.*)|*.*" };
+        var dialog = new OpenFileDialog
+        {
+            Filter = "Arquivos de código, texto e notas|*.txt;*.md;*.manote;*.cs;*.js;*.jsx;*.json;*.ts;*.tsx;*.css|Nota de Tarefa (*.manote)|*.manote|Todos os arquivos (*.*)|*.*"
+        };
         if (dialog.ShowDialog(this) != true) return;
+        if (Path.GetExtension(dialog.FileName).Equals(TaskNoteStore.FileExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            try { OpenTaskNoteFile(dialog.FileName); }
+            catch (Exception error) { ShowError("abrir a nota de tarefa", error); }
+            return;
+        }
+        if (!ConfirmDiscard()) return;
         try
         {
             using var reader = new StreamReader(dialog.FileName, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
@@ -167,6 +186,90 @@ public partial class ConsoleWindow : Window
             SetDocument(text, dialog.FileName, reader.CurrentEncoding);
         }
         catch (Exception error) { ShowError("abrir", error); }
+    }
+
+    public TaskNoteWindow NewTaskNote(TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null) =>
+        TaskNoteWindow.OpenNew(store, preferencesStore);
+
+    public TaskNoteWindow OpenTaskNoteFile(string path, TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null) =>
+        TaskNoteWindow.OpenFromFile(path, store, preferencesStore);
+
+    public TaskNoteWindow? OpenTaskNote(TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null)
+    {
+        var actualStore = store ?? new TaskNoteStore();
+        var dialog = new OpenFileDialog
+        {
+            Title = "Abrir Nota de Tarefa (.manote)",
+            Filter = "Nota de Tarefa (*.manote)|*.manote|Todos os arquivos (*.*)|*.*",
+            DefaultExt = TaskNoteStore.FileExtension,
+            InitialDirectory = Directory.Exists(actualStore.DirectoryPath) ? actualStore.DirectoryPath : null
+        };
+        if (dialog.ShowDialog(this) != true) return null;
+        try
+        {
+            return OpenTaskNoteFile(dialog.FileName, actualStore, preferencesStore);
+        }
+        catch (Exception error)
+        {
+            ShowError("abrir a nota de tarefa", error);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Converts the current text document into a TaskNoteSession preserving 100% of the text inside Notes
+    /// and keeping Checklist empty.
+    /// </summary>
+    public TaskNoteSession ConvertCurrentDocumentToTaskNoteSession(string? savePath = null, TaskNoteStore? store = null)
+    {
+        var suggestedTitle = !string.IsNullOrWhiteSpace(_filePath)
+            ? Path.GetFileNameWithoutExtension(_filePath)
+            : null;
+        var session = TaskNoteSession.CreateFromTextDocument(store, suggestedTitle, EditorTextBox.Text);
+        if (!string.IsNullOrWhiteSpace(savePath))
+        {
+            session.Save(savePath, forceOverwrite: true, source: this);
+        }
+        return session;
+    }
+
+    public TaskNoteWindow? SaveAsTaskNote(string? destinationPath = null, TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null)
+    {
+        var actualStore = store ?? new TaskNoteStore();
+        var targetPath = destinationPath;
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            var baseName = !string.IsNullOrWhiteSpace(_filePath)
+                ? Path.GetFileNameWithoutExtension(_filePath)
+                : "Nota de Tarefa";
+            var dialog = new SaveFileDialog
+            {
+                Title = "Salvar como Nota de Tarefa (.manote)",
+                Filter = "Nota de Tarefa (*.manote)|*.manote|Todos os arquivos (*.*)|*.*",
+                DefaultExt = TaskNoteStore.FileExtension,
+                AddExtension = true,
+                FileName = baseName + TaskNoteStore.FileExtension,
+                InitialDirectory = !string.IsNullOrWhiteSpace(_filePath)
+                    ? Path.GetDirectoryName(_filePath)
+                    : (Directory.Exists(actualStore.DirectoryPath) ? actualStore.DirectoryPath : null)
+            };
+            if (dialog.ShowDialog(this) != true) return null;
+            targetPath = dialog.FileName;
+        }
+
+        try
+        {
+            var session = ConvertCurrentDocumentToTaskNoteSession(targetPath, actualStore);
+            var window = new TaskNoteWindow(session, preferencesStore);
+            window.Show();
+            window.Activate();
+            return window;
+        }
+        catch (Exception error)
+        {
+            ShowError("salvar como nota de tarefa", error);
+            return null;
+        }
     }
 
     private bool SaveDocument(bool saveAs = false)
