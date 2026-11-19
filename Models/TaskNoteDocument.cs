@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace MaestriniDev.Models;
@@ -26,15 +27,96 @@ public sealed record TaskNoteDocument
     [JsonRequired] public DateTimeOffset UpdatedAt { get; init; }
     [JsonRequired] public DateTimeOffset? CompletedAt { get; init; }
 
-    public static TaskNoteDocument Create(string title)
+    [JsonIgnore] public int CompletedChecklistCount => Checklist?.Count(item => item.Done) ?? 0;
+    [JsonIgnore] public int TotalChecklistCount => Checklist?.Count ?? 0;
+    [JsonIgnore] public double ProgressRatio => TotalChecklistCount == 0 ? 0.0 : (double)CompletedChecklistCount / TotalChecklistCount;
+    [JsonIgnore] public string ProgressText => $"{CompletedChecklistCount} de {TotalChecklistCount} itens concluídos";
+
+    public static TaskNoteDocument Create(string title = "Nova nota de tarefa", string description = "", string notes = "")
     {
+        var safeTitle = string.IsNullOrWhiteSpace(title) ? "Nova nota de tarefa" : title.Trim();
+        if (safeTitle.Length > 500) safeTitle = safeTitle[..500];
         var now = DateTimeOffset.UtcNow;
         return new TaskNoteDocument
         {
             SchemaVersion = CurrentSchemaVersion,
-            Id = Guid.NewGuid(), Title = title, Status = TaskNoteStatus.Todo,
-            CreatedAt = now, UpdatedAt = now
+            Id = Guid.NewGuid(),
+            Title = safeTitle,
+            Status = TaskNoteStatus.Todo,
+            Description = description ?? "",
+            Checklist = [],
+            Notes = notes ?? "",
+            ExecutionLog = [],
+            CreatedAt = now,
+            UpdatedAt = now,
+            CompletedAt = null
         };
+    }
+
+    /// <summary>
+    /// Converts an existing plain text/code document into a TaskNoteDocument preserving 100% of the original content
+    /// in the Notes field without splitting sentences into checklist items.
+    /// </summary>
+    public static TaskNoteDocument FromTextContent(string? suggestedTitle, string originalContent)
+    {
+        ArgumentNullException.ThrowIfNull(originalContent);
+        var title = string.IsNullOrWhiteSpace(suggestedTitle)
+            ? DeriveTitleFromText(originalContent)
+            : suggestedTitle.Trim();
+        if (title.Length > 500) title = title[..500];
+        return Create(title, description: "", notes: originalContent);
+    }
+
+    private static string DeriveTitleFromText(string text)
+    {
+        var firstLine = text
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .FirstOrDefault(line => !string.IsNullOrWhiteSpace(line));
+        if (string.IsNullOrWhiteSpace(firstLine)) return "Nota de tarefa";
+        return firstLine.Length > 80 ? firstLine[..80] + "…" : firstLine;
+    }
+
+    public TaskNoteDocument DeepCopy() => this with
+    {
+        Checklist = Checklist?.Select(item => item with { }).ToArray() ?? [],
+        ExecutionLog = ExecutionLog?.Select(entry => entry with { }).ToArray() ?? []
+    };
+
+    public bool Equals(TaskNoteDocument? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        return SchemaVersion == other.SchemaVersion
+            && Id == other.Id
+            && string.Equals(Title, other.Title, StringComparison.Ordinal)
+            && Status == other.Status
+            && string.Equals(Description, other.Description, StringComparison.Ordinal)
+            && string.Equals(Notes, other.Notes, StringComparison.Ordinal)
+            && CreatedAt == other.CreatedAt
+            && UpdatedAt == other.UpdatedAt
+            && CompletedAt == other.CompletedAt
+            && (Checklist ?? []).SequenceEqual(other.Checklist ?? [])
+            && (ExecutionLog ?? []).SequenceEqual(other.ExecutionLog ?? []);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(SchemaVersion);
+        hash.Add(Id);
+        hash.Add(Title, StringComparer.Ordinal);
+        hash.Add(Status);
+        hash.Add(Description, StringComparer.Ordinal);
+        hash.Add(Notes, StringComparer.Ordinal);
+        hash.Add(CreatedAt);
+        hash.Add(UpdatedAt);
+        hash.Add(CompletedAt);
+        if (Checklist != null)
+            foreach (var item in Checklist) hash.Add(item);
+        if (ExecutionLog != null)
+            foreach (var entry in ExecutionLog) hash.Add(entry);
+        return hash.ToHashCode();
     }
 }
 

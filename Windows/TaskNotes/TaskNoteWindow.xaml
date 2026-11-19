@@ -1,0 +1,126 @@
+<Window xmlns:pip="clr-namespace:MaestriniDev.Services" pip:WindowPip.Enabled="True"
+        x:Class="MaestriniDev.Windows.TaskNotes.TaskNoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:components="clr-namespace:MaestriniDev.Windows.TaskNotes.Components"
+        Title="Maestrini Dev — Nota de Tarefa"
+        Width="520" Height="680" MinWidth="320" MinHeight="220"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanResizeWithGrip" ShowInTaskbar="True" Topmost="True"
+        SnapsToDevicePixels="True" UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="/Resources/ImageEditorTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border x:Name="OuterChromeBorder"
+            Margin="8"
+            CornerRadius="16"
+            Background="#0C1322"
+            BorderBrush="#334155"
+            BorderThickness="1.5">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Color="#000000" Opacity="0.55"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <!-- 0: Cabeçalho -->
+                <RowDefinition Height="Auto"/>
+                <!-- 1: Barra de Status / Progresso / Ações -->
+                <RowDefinition Height="Auto"/>
+                <!-- 2: Corpo Principal (Compacto ou Expandido) -->
+                <RowDefinition Height="*"/>
+                <!-- 3: Rodapé -->
+                <RowDefinition Height="24"/>
+            </Grid.RowDefinitions>
+
+            <!-- 0: Cabeçalho da Nota -->
+            <components:TaskNoteHeader x:Name="HeaderComponent" Grid.Row="0"/>
+
+            <!-- 1: Toolbar da Nota -->
+            <components:TaskNoteToolbar x:Name="ToolbarComponent" Grid.Row="1"/>
+
+            <!-- 2: Conteúdo Principal -->
+            <Grid x:Name="BodyGrid" Grid.Row="2" Margin="8,8,8,4">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="ChecklistRowDefinition" Height="220" MinHeight="120"/>
+                    <RowDefinition x:Name="Splitter1RowDefinition" Height="8"/>
+                    <RowDefinition x:Name="AnnotationsRowDefinition" Height="*" MinHeight="120"/>
+                    <RowDefinition x:Name="Splitter2RowDefinition" Height="8"/>
+                    <RowDefinition x:Name="ExecutionLogRowDefinition" Height="155" MinHeight="95"/>
+                </Grid.RowDefinitions>
+
+                <!-- Checklist (visível tanto no modo compacto quanto no expandido) -->
+                <components:TaskNoteChecklist x:Name="ChecklistComponent" Grid.Row="0"/>
+
+                <!-- Divisor 1 (apenas modo expandido) -->
+                <GridSplitter x:Name="ChecklistSplitter"
+                              Grid.Row="1"
+                              Height="4"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="#1E293B"
+                              ShowsPreview="False"/>
+
+                <!-- Descrição e Anotações Livres (apenas modo expandido) -->
+                <components:TaskNoteAnnotations x:Name="AnnotationsComponent" Grid.Row="2"/>
+
+                <!-- Divisor 2 (apenas modo expandido) -->
+                <GridSplitter x:Name="AnnotationsSplitter"
+                              Grid.Row="3"
+                              Height="4"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="#1E293B"
+                              ShowsPreview="False"/>
+
+                <!-- Registros Datados de Execução (apenas modo expandido) -->
+                <components:TaskNoteExecutionLog x:Name="ExecutionLogComponent" Grid.Row="4"/>
+            </Grid>
+
+            <!-- 3: Rodapé -->
+            <Border Grid.Row="3" Background="#0A111F" CornerRadius="0,0,15,15" Padding="12,0">
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FooterStatusText"
+                               Grid.Column="0"
+                               Text="Pronto"
+                               FontSize="10.5"
+                               Foreground="#64748B"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"
+                               Margin="0"/>
+                    <TextBlock x:Name="FooterModeText"
+                               Grid.Column="1"
+                               Text="Modo Expandido · Ctrl+S para salvar"
+                               FontSize="10.5"
+                               Foreground="#475569"
+                               VerticalAlignment="Center"
+                               Margin="8,0,14,0"/>
+                </Grid>
+            </Border>
+
+            <!-- Alça de redimensionamento no canto inferior direito -->
+            <Thumb Grid.Row="3"
+                   Width="14"
+                   Height="14"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Cursor="SizeNWSE"
+                   Opacity="0.3"
+                   DragDelta="ResizeThumb_DragDelta"
+                   ToolTip="Arraste para redimensionar"/>
+        </Grid>
+    </Border>
+</Window>
+
