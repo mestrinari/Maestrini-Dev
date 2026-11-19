@@ -37,6 +37,7 @@ public partial class TaskNoteWindow : Window
     }
 
     public static Action<TaskNoteWindow>? OpenNotesManagerHandler { get; set; }
+        = window => TaskNotesListWindow.ShowManager(window, window.Session.Store, window.PreferencesStore);
 
     public TaskNoteWindow()
         : this(TaskNoteSession.CreateNew(), null)

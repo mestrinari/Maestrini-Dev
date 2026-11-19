@@ -160,7 +160,7 @@ public partial class ConsoleWindow
             case "task-note-new": NewTaskNote(); break;
             case "task-note-save-as": SaveAsTaskNote(); break;
             case "task-note-open": OpenTaskNote(); break;
-            case "task-note-list": TaskNoteWindow.OpenNotesManagerHandler?.Invoke(NewTaskNote()); break;
+            case "task-note-list": TaskNotesListWindow.ShowManager(this); break;
             case "copy": CopyWithHistory(false); break;
             case "copy-all": CopyWithHistory(true); break;
             case "cut": CopyWithHistory(false); EditorTextBox.SelectedText = ""; break;
@@ -227,6 +227,7 @@ public partial class ConsoleWindow
         AddMenuItem(taskNotes.Items, "Nova nota de tarefa", () => NewTaskNote(), "Ctrl+Shift+N");
         AddMenuItem(taskNotes.Items, "Salvar como nota de tarefa…", () => SaveAsTaskNote(), "Ctrl+Alt+S");
         AddMenuItem(taskNotes.Items, "Abrir arquivo .manote…", () => OpenTaskNote(), "Ctrl+Alt+O");
+        AddMenuItem(taskNotes.Items, "Lista de notas de tarefa…", () => TaskNotesListWindow.ShowManager(this));
         items.Add(taskNotes);
         var edit = new MenuItem { Header = "Edição do texto" };
         AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });

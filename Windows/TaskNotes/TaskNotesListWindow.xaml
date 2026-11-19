@@ -1,0 +1,173 @@
+<Window x:Class="MaestriniDev.Windows.TaskNotes.TaskNotesListWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Maestrini Dev — Lista de Notas de Tarefa"
+        Width="660" Height="540" MinWidth="460" MinHeight="340"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B1220" Foreground="#F1F5F9">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../../Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="../../Resources/ImageEditorTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Cabeçalho -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Notas de Tarefa (.manote)" FontSize="17" FontWeight="Bold" Foreground="#69CDF5" Margin="0,0,0,2"/>
+                <TextBlock x:Name="SubtitleText" Text="Gerencie, pesquise e filtre suas notas de tarefa" FontSize="11.5" Foreground="#94A3B8" Margin="0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="NewNoteButton"
+                        Content="+ Nova Nota"
+                        Background="#0284C7"
+                        BorderBrush="#38BDF8"
+                        Foreground="White"
+                        FontWeight="SemiBold"
+                        Padding="12,6"
+                        Margin="0,0,6,0"
+                        Click="NewNoteButton_Click"/>
+                <Button x:Name="OpenExternalButton"
+                        Content="📂 Abrir .manote…"
+                        Background="#1E293B"
+                        BorderBrush="#475569"
+                        Foreground="#E2E8F0"
+                        Padding="12,6"
+                        Margin="0"
+                        Click="OpenExternalButton_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Barra de Busca e Filtro por Status -->
+        <Border Grid.Row="1" CornerRadius="10" Background="#11192C" BorderBrush="#26334D" BorderThickness="1" Padding="10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="175"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBox x:Name="SearchTextBox"
+                         Grid.Column="0"
+                         FontFamily="Segoe UI"
+                         FontSize="12.5"
+                         Foreground="#F1F5F9"
+                         CaretBrush="#38BDF8"
+                         Background="#0B1120"
+                         BorderBrush="#334155"
+                         BorderThickness="1"
+                         Padding="8,5"
+                         Margin="0,0,10,0"
+                         VerticalContentAlignment="Center"
+                         ToolTip="Buscar por título, descrição, checklist, anotações ou histórico"
+                         TextChanged="SearchTextBox_TextChanged"/>
+
+                <TextBlock Grid.Column="1"
+                           Text="Status:"
+                           FontSize="12"
+                           Foreground="#94A3B8"
+                           VerticalAlignment="Center"
+                           Margin="0,0,6,0"/>
+
+                <ComboBox x:Name="StatusFilterCombo"
+                          Grid.Column="2"
+                          SelectedIndex="0"
+                          MinHeight="30"
+                          Margin="0,0,8,0"
+                          SelectionChanged="StatusFilterCombo_SelectionChanged">
+                    <ComboBoxItem Content="Todos os status" Tag="all"/>
+                    <ComboBoxItem Content="A fazer (todo)" Tag="todo"/>
+                    <ComboBoxItem Content="Em andamento (in_progress)" Tag="in_progress"/>
+                    <ComboBoxItem Content="Concluída (completed)" Tag="completed"/>
+                </ComboBox>
+
+                <Button x:Name="RefreshButton"
+                        Grid.Column="3"
+                        Content="↻"
+                        ToolTip="Atualizar lista de notas"
+                        Padding="10,5"
+                        Margin="0"
+                        Click="RefreshButton_Click"/>
+            </Grid>
+        </Border>
+
+        <!-- Lista de Notas -->
+        <Border Grid.Row="2" CornerRadius="10" Background="#11192C" BorderBrush="#26334D" BorderThickness="1" Padding="6">
+            <Grid>
+                <ListBox x:Name="NotesListBox"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         MouseDoubleClick="NotesListBox_MouseDoubleClick"
+                         SelectionChanged="NotesListBox_SelectionChanged"/>
+                <TextBlock x:Name="EmptyListText"
+                           Text="Nenhuma nota encontrada para os filtros informados."
+                           FontSize="12"
+                           Foreground="#64748B"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False"/>
+            </Grid>
+        </Border>
+
+        <!-- Aviso de Arquivos Inválidos Preservados -->
+        <TextBlock x:Name="UnreadableNoticeText"
+                   Grid.Row="3"
+                   Text=""
+                   FontSize="11"
+                   Foreground="#FBBF24"
+                   TextWrapping="Wrap"
+                   Visibility="Collapsed"
+                   Margin="0,8,0,0"/>
+
+        <!-- Ações do Rodapé -->
+        <Grid Grid.Row="4" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="CountSummaryText"
+                       Grid.Column="0"
+                       Text="0 nota(s)"
+                       FontSize="11.5"
+                       Foreground="#94A3B8"
+                       VerticalAlignment="Center"
+                       Margin="0"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="ExportMarkdownButton"
+                        Content="📤 Exportar Markdown…"
+                        IsEnabled="False"
+                        Padding="12,6"
+                        Margin="0,0,8,0"
+                        Click="ExportMarkdownButton_Click"/>
+                <Button x:Name="OpenSelectedButton"
+                        Content="Abrir em Janela Flutuante"
+                        IsEnabled="False"
+                        Background="#0284C7"
+                        BorderBrush="#38BDF8"
+                        Foreground="White"
+                        FontWeight="SemiBold"
+                        Padding="14,6"
+                        Margin="0"
+                        Click="OpenSelectedButton_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
