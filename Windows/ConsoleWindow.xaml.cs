@@ -43,6 +43,9 @@ public partial class ConsoleWindow : Window
     public ConsoleWindow()
     {
         InitializeComponent();
+        foreach (var language in NoteLanguages.All)
+            LanguageBox.Items.Add(new ComboBoxItem { Content = language.Id, ToolTip = language.Description });
+        LanguageBox.SelectedIndex = 0;
         OpenEditors.Add(this);
         EditorListChanged?.Invoke(null, EventArgs.Empty);
         _folding = FoldingManager.Install(EditorTextBox.TextArea);
@@ -155,7 +158,7 @@ public partial class ConsoleWindow : Window
     private void OpenDocument()
     {
         if (!ConfirmDiscard()) return;
-        var dialog = new OpenFileDialog { Filter = "Arquivos de código e texto|*.txt;*.md;*.cs;*.js;*.jsx;*.json;*.tsx;*.css|Todos os arquivos (*.*)|*.*" };
+        var dialog = new OpenFileDialog { Filter = "Arquivos de código e texto|*.txt;*.md;*.cs;*.js;*.jsx;*.json;*.ts;*.tsx;*.css|Todos os arquivos (*.*)|*.*" };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -211,8 +214,7 @@ public partial class ConsoleWindow : Window
             EditorTextBox.CaretOffset = 0;
             _filePath = path;
             _draftId = null;
-            var extension = Path.GetExtension(path ?? "").TrimStart('.').ToUpperInvariant();
-            LanguageBox.SelectedIndex = (path != null && path.EndsWith(".types.ts", StringComparison.OrdinalIgnoreCase) ? "TYPES.TS" : path != null && path.EndsWith(".schema.ts", StringComparison.OrdinalIgnoreCase) ? "SCHEMA.TS" : path != null && path.EndsWith(".styles.ts", StringComparison.OrdinalIgnoreCase) ? "STYLES.TS" : path != null && path.EndsWith(".test.ts", StringComparison.OrdinalIgnoreCase) ? "TEST.TS" : path != null && path.EndsWith(".spec.ts", StringComparison.OrdinalIgnoreCase) ? "SPEC.TS" : path != null && path.EndsWith(".config.ts", StringComparison.OrdinalIgnoreCase) ? "CONFIG.TS" : path != null && path.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase) ? "D.TS" : extension) switch { "JSON" => 1, "TSX" => 2, "TS" => 11, "TYPES.TS" => 12, "SCHEMA.TS" => 13, "STYLES.TS" => 14, "TEST.TS" => 15, "SPEC.TS" => 16, "CONFIG.TS" => 17, "D.TS" => 18, "CSS" => 3, "CS" or "C#" or ".cs" => 4, "MD" or "MARKDOWN" => 5,  "JS" => 7, "JSX" => 8, ".md" => 9, _ => 0 };
+            ChooseLanguage(NoteLanguages.FromPath(path).Id);
             _encoding = encoding;
             _modified = false;
         }
@@ -266,7 +268,8 @@ public partial class ConsoleWindow : Window
     {
         if (EditorTextBox == null) return;
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
-        EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition(SelectedLanguage switch { "CS" or "C#" or ".cs" => "C#", "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "TSX" or "JS" or "JSX" or "JSON" => "JavaScript", "CSS" => "CSS", "Markdown" or ".md" => "MarkDown", _ => "" });
+        var highlighting = NoteLanguages.Get(SelectedLanguage).Highlighting;
+        EditorTextBox.SyntaxHighlighting = highlighting == null ? null : HighlightingManager.Instance.GetDefinition(highlighting);
         EnsureTypographyTransformerLast();
         UpdateFoldings();
     }

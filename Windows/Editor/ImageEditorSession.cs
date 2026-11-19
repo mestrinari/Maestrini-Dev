@@ -8,6 +8,9 @@ internal sealed class ImageEditorSession
     public ImageDocument Document { get; set; } = new();
     public ImageHistory History { get; } = new();
     public string? SelectedId { get; set; }
+    public string FontFamily { get; set; } = "Segoe UI";
+    public double EraserWidth { get; set; } = 20;
+    public double EraserDensity { get; set; } = 1;
     public string Tool { get; set; } = "Select";
     public string? Path { get; set; }
     public string? SavedRevision { get; set; }

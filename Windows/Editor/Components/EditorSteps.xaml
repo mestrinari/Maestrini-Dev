@@ -9,9 +9,7 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2.2*"/>
-                    <ColumnDefinition Width="12"/>
-                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -59,7 +57,7 @@
 
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Lista de passos" Style="{StaticResource EditorLabelStyle}"/>
-                            <ListBox x:Name="StepsList" Height="44" SelectionChanged="Steps_SelectionChanged" DisplayMemberPath="Label" Style="{StaticResource EditorListStyle}"/>
+                            <ListBox x:Name="StepsList" Height="80" SelectionChanged="Steps_SelectionChanged" DisplayMemberPath="Label" Style="{StaticResource EditorListStyle}"/>
                             <WrapPanel Margin="0,4,0,0">
                                 <Button Content="⟳  Atualizar ativo" Tag="stepUpdate" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
                                 <Button Content="✎  Edição livre" Tag="stepOff" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
@@ -68,15 +66,15 @@
 
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Descrição do passo" Style="{StaticResource EditorLabelStyle}"/>
-                            <TextBox x:Name="StepDescription" Height="110" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="240" Style="{StaticResource EditorTextBoxStyle}" Text="Descreva aqui o objetivo ou detalhes do passo..."/>
+                            <TextBox x:Name="StepDescription" Height="110" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="240" Style="{StaticResource EditorTextBoxStyle}" ToolTip="Descreva o objetivo do passo"/>
                             <CheckBox x:Name="IncludeOverlay" Content="Legenda no PNG" IsChecked="True" Click="Overlay_Click" Style="{StaticResource EditorCheckBoxStyle}" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Grid>
                 </StackPanel>
 
-                <Border Grid.Column="1" Width="1" Background="{StaticResource EditorSeparator}"/>
 
-                <StackPanel Grid.Column="2" Visibility="Collapsed"/>
+
+
             </Grid>
         </StackPanel>
     </Border>

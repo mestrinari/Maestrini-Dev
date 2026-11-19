@@ -16,10 +16,12 @@ public partial class Page2Window : Window, ICubeHost
 {
     private readonly CubeController _cubeController;
     private string _currentTool = "Select";
-    private readonly ComboBox _targetPicker = new() { MinWidth = 180, Margin = new Thickness(8), DisplayMemberPath = "Label" };
+    private readonly ComboBox _targetPicker = new() { MinWidth = 180, MaxWidth = 360, Height = 32, Margin = new Thickness(8), DisplayMemberPath = "Label" };
     private IImageEditorHost? _targetHost;
     private bool _refreshingTargets;
     private bool _ready;
+    private bool _syncControls;
+    private ImageEditorSession? _observedSession;
     private sealed record EditorTarget(IImageEditorHost Host, string Label);
 
     public Window Window => this;
@@ -37,6 +39,23 @@ public partial class Page2Window : Window, ICubeHost
     public Page2Window()
     {
         InitializeComponent();
+        ImageFontFamily.ItemsSource = Fonts.SystemFontFamilies.Select(font => font.Source).OrderBy(name => name).ToArray();
+        ImageFontFamily.SelectedItem = "Segoe UI";
+        BorderColorPicker.SetColor("#0EA5E9"); FillColorPicker.SetColor("transparent"); TextColorPicker.SetColor("#FFFFFF");
+        BorderColorPicker.ColorSelected += color => { foreach (var host in GetActiveEditorHosts()) host.SetPrimaryColor(color); };
+        FillColorPicker.ColorSelected += color => { foreach (var host in GetActiveEditorHosts()) host.SetFillColor(color); };
+        TextColorPicker.ColorSelected += color => { foreach (var host in GetActiveEditorHosts()) host.SetTextColor(color); };
+
+        foreach (var face in CubeRoot.Children.OfType<Viewport2DVisual3D>())
+        {
+            if (face.Visual is not Border border || border.Child is not UIElement content) continue;
+            border.Child = null;
+            border.Child = new ScrollViewer
+            {
+                Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(2)
+            };
+        }
         _cubeController = new CubeController(this, initialMode: "rotate");
         var originalContent = (UIElement)Content;
         Content = null;
@@ -51,10 +70,10 @@ public partial class Page2Window : Window, ICubeHost
         _targetPicker.DropDownOpened += (_, _) => RefreshTargets();
         _targetPicker.SelectionChanged += (_, _) =>
         {
-            if (!_refreshingTargets) _targetHost = (_targetPicker.SelectedItem as EditorTarget)?.Host;
+            if (!_refreshingTargets) { _targetHost = (_targetPicker.SelectedItem as EditorTarget)?.Host; RefreshTargets(); }
         };
         Activated += (_, _) => RefreshTargets();
-        Closed += (_, _) => _cubeController.DetachEvents();
+        Closed += (_, _) => { _cubeController.DetachEvents(); if (_observedSession != null) _observedSession.Changed -= EditorSessionChanged; };
         _ready = true;
         RefreshTargets();
     }
@@ -81,15 +100,45 @@ public partial class Page2Window : Window, ICubeHost
         {
             var chosen = targets.FirstOrDefault(t => ReferenceEquals(t.Host, _targetHost)) ?? targets.FirstOrDefault();
             _targetHost = chosen?.Host;
+            var session = _targetHost switch { Page1Window editor => editor.Session, FloatingCanvasWindow canvas => canvas.Session, _ => null };
+            if (!ReferenceEquals(session, _observedSession))
+            {
+                if (_observedSession != null) _observedSession.Changed -= EditorSessionChanged;
+                _observedSession = session;
+                if (_observedSession != null) _observedSession.Changed += EditorSessionChanged;
+                SyncEditingControls();
+            }
             _targetPicker.ItemsSource = targets;
             _targetPicker.SelectedItem = chosen;
         }
         finally { _refreshingTargets = false; }
     }
 
+    private void EditorSessionChanged(object? sender, EventArgs e) => SyncEditingControls();
+
+    private void SyncEditingControls()
+    {
+        if (_observedSession == null || !_ready) return;
+        _syncControls = true;
+        try
+        {
+            var item = _observedSession.Document.Items.FirstOrDefault(item => item.Id == _observedSession.SelectedId);
+            ImageFontFamily.SelectedItem = item?.Kind == "Text" ? item.FontFamily : _observedSession.FontFamily;
+            EraserWidthSlider.Value = item?.Kind == "Eraser" ? item.StrokeWidth : _observedSession.EraserWidth;
+            EraserDensitySlider.Value = item?.Kind == "Eraser" ? item.EraserDensity : _observedSession.EraserDensity;
+            if (item != null)
+            {
+                BorderColorPicker.SetColor(item.Color);
+                FillColorPicker.SetColor(item.Fill);
+                TextColorPicker.SetColor(item.TextColor ?? item.Color);
+            }
+        }
+        finally { _syncControls = false; }
+    }
+
     private IEnumerable<IImageEditorHost> GetActiveEditorHosts()
     {
-        if (!_ready) yield break;
+        if (!_ready || _syncControls) yield break;
         RefreshTargets();
         if (_targetHost != null) yield return _targetHost;
     }
@@ -118,10 +167,9 @@ public partial class Page2Window : Window, ICubeHost
     {
         foreach (var visual in CubeRoot.Children.OfType<Viewport2DVisual3D>())
         {
-            if (visual.Visual is Border border && border.Child is Panel panel)
-            {
-                UncheckInPanel(panel, current);
-            }
+            if (visual.Visual is not Border border) continue;
+            if (border.Child is Panel panel) UncheckInPanel(panel, current);
+            else if (border.Child is ScrollViewer { Content: Panel scrollPanel }) UncheckInPanel(scrollPanel, current);
         }
     }
 
@@ -238,6 +286,7 @@ public partial class Page2Window : Window, ICubeHost
         {
             host.SetPrimaryColor(colorHex);
         }
+        BorderColorPicker.SetColor(colorHex);
         StatusText.Text = $"Cor definida: {colorHex}";
     }
 
@@ -250,6 +299,7 @@ public partial class Page2Window : Window, ICubeHost
         {
             host.SetFillColor(fillHex);
         }
+        FillColorPicker.SetColor(fillHex);
         StatusText.Text = $"Fundo definido: {fillHex}";
     }
 
@@ -262,6 +312,7 @@ public partial class Page2Window : Window, ICubeHost
         {
             host.SetTextColor(colorHex);
         }
+        TextColorPicker.SetColor(colorHex);
         StatusText.Text = $"Cor do texto: {colorHex}";
     }
 
@@ -309,7 +360,7 @@ public partial class Page2Window : Window, ICubeHost
         if (double.TryParse(text.Replace("px", "").Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var width) ||
             double.TryParse(text.Replace("px", "").Trim(), out width))
         {
-            width = Math.Clamp(width, 1, 20);
+            width = Math.Clamp(width, 1, 120);
             foreach (var host in GetActiveEditorHosts())
             {
                 host.SetStrokeWidth(width);
@@ -403,6 +454,20 @@ public partial class Page2Window : Window, ICubeHost
         {
             StatusText.Text = $"Transparência: {(int)(opacity * 100)}%";
         }
+    }
+
+    private void ImageFontFamily_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || ImageFontFamily.SelectedItem is not string family) return;
+        foreach (var host in GetActiveEditorHosts()) host.SetFontFamily(family);
+    }
+    private void EraserWidth_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        foreach (var host in GetActiveEditorHosts()) host.SetEraserWidth(e.NewValue);
+    }
+    private void EraserDensity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        foreach (var host in GetActiveEditorHosts()) host.SetEraserDensity(e.NewValue);
     }
 
     private void BoldToggle_Click(object sender, RoutedEventArgs e)

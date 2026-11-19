@@ -38,7 +38,7 @@ internal static class ImageRenderer
         foreach (var item in document.Items)
         {
             if (item.Kind != "Eraser") { batch.Add(item); continue; }
-            Flush(); var mask = Raster(width, height, dc => { dc.PushTransform(transform); DrawStroke(dc, item, Brushes.Black); dc.Pop(); });
+            Flush(); var mask = Raster(width, height, dc => { dc.PushTransform(transform); dc.PushOpacity(item.EraserDensity); DrawStroke(dc, item, Brushes.Black); dc.Pop(); dc.Pop(); });
             int stride = width * 4; var pixels = new byte[stride * height]; var coverage = new byte[pixels.Length];
             composed!.CopyPixels(pixels, stride, 0); mask.CopyPixels(coverage, stride, 0);
             for (int i = 0; i < pixels.Length; i += 4) { int remaining = 255 - coverage[i + 3]; for (int channel = 0; channel < 4; channel++) pixels[i + channel] = (byte)((pixels[i + channel] * remaining + 127) / 255); }
@@ -62,7 +62,17 @@ internal static class ImageRenderer
         var center = ImageGeometry.Center(item); dc.PushTransform(new RotateTransform(item.Rotation, center.X, center.Y));
         if (item.Kind == "Image" && item.Asset != null) dc.DrawImage(bitmap(item.Asset), new Rect(item.X, item.Y, item.Width, item.Height));
         else if (item.Kind == "Text") dc.DrawText(ImageGeometry.Text(item), new Point(item.X, item.Y));
-        else if (item.Kind == "Rectangle") { var r = new Rect(item.X, item.Y, item.Width, item.Height); dc.PushOpacity(item.Opacity); dc.DrawRectangle(Brush(item.Fill), null, r); dc.Pop(); dc.PushOpacity(item.BorderOpacity); dc.DrawRectangle(null, new Pen(Brush(item.Color), item.StrokeWidth), r); dc.Pop(); }
+        else if (item.Kind is "Rectangle" or "Circle" or "Triangle" or "Line")
+        {
+            var shape = ImageGeometry.Shape(item);
+            if (item.Kind != "Line")
+            {
+                dc.PushOpacity(item.Opacity); dc.DrawGeometry(Brush(item.Fill), null, shape); dc.Pop();
+            }
+            dc.PushOpacity(item.BorderOpacity);
+            dc.DrawGeometry(null, new Pen(Brush(item.Color), item.StrokeWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, shape);
+            dc.Pop();
+        }
         dc.Pop(); dc.Pop();
     }
     private static FormattedText Label(string text, double size, Brush brush, bool bold = false) => new(text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);

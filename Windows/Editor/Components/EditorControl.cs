@@ -1,11 +1,78 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Automation;
 
 namespace MaestriniDev.Windows.Editor.Components;
 
 public class EditorControl : UserControl
 {
+    private bool _resizeChromeInstalled;
+
+    public EditorControl() => Loaded += (_, _) => InstallResizeChrome();
+
+    private void InstallResizeChrome()
+    {
+        if (_resizeChromeInstalled || Content is not Border card) return;
+        _resizeChromeInstalled = true;
+        Content = null;
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        if (this is EditorCanvas)
+            layout.Children.Add(card);
+        else
+            layout.Children.Add(new ScrollViewer
+            {
+                Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+            });
+        var grip = new Thumb
+        {
+            Height = 16, MinWidth = 40, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Cursor = Cursors.SizeNWSE, Focusable = true,
+            Background = new SolidColorBrush(Color.FromRgb(35, 52, 75)),
+            ToolTip = "Arraste para ajustar largura e altura. Duplo clique para restaurar. Setas também redimensionam."
+        };
+        AutomationProperties.SetName(grip, "Redimensionar painel");
+        void Resize(double dx, double dy)
+        {
+            var available = (Parent as FrameworkElement)?.ActualWidth ?? 1600;
+            Width = Math.Clamp(ActualWidth + dx, Math.Min(160, available), Math.Max(160, available));
+            Height = Math.Clamp(ActualHeight + dy, this is EditorCanvas ? 180 : 64, 1800);
+            HorizontalAlignment = HorizontalAlignment.Left;
+            VerticalAlignment = VerticalAlignment.Top;
+        }
+        grip.DragDelta += (_, e) => Resize(e.HorizontalChange, e.VerticalChange);
+        grip.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+            Resize(e.Key == Key.Left ? -16 : e.Key == Key.Right ? 16 : 0,
+                e.Key == Key.Up ? -16 : e.Key == Key.Down ? 16 : 0);
+            e.Handled = true;
+        };
+        grip.PreviewMouseDoubleClick += (_, e) =>
+        {
+            Width = Height = double.NaN;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            VerticalAlignment = VerticalAlignment.Stretch;
+            e.Handled = true;
+        };
+        Grid.SetRow(grip, 1);
+        layout.Children.Add(grip);
+        var label = new TextBlock
+        {
+            Text = "↘ Redimensionar", FontSize = 10, Foreground = Brushes.LightSteelBlue,
+            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0),
+            IsHitTestVisible = false
+        };
+        Grid.SetRow(label, 1);
+        layout.Children.Add(label);
+        Content = layout;
+    }
+
     private MaestriniDev.Windows.Page1Window? Editor =>
         (Window.GetWindow(this) as MaestriniDev.Windows.Page1Window)
         ?? (Window.GetWindow(this) as MaestriniDev.Windows.FloatingCanvasWindow)?.GetEditor();

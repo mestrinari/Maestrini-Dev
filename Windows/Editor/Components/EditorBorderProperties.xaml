@@ -9,10 +9,10 @@
                 <Border Grid.Column="0" Background="#EF4444" CornerRadius="8" Margin="0,0,8,0" BorderBrush="#F5A2B0" BorderThickness="1"/>
                 <TextBox x:Name="ColorInput" Grid.Column="1" Text="#22C55E" Style="{StaticResource EditorTextBoxStyle}"/>
             </Grid>
-            <TextBlock Text="Espessura (1–20 px)" Style="{StaticResource EditorLabelStyle}"/>
+            <TextBlock Text="Espessura (1–120 px)" Style="{StaticResource EditorLabelStyle}"/>
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
-                <Slider x:Name="StrokeSlider" Grid.Column="0" Minimum="1" Maximum="20" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <Slider x:Name="StrokeSlider" Grid.Column="0" Minimum="1" Maximum="120" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
                 <Border Grid.Column="1" Margin="8,0,0,8" Style="{StaticResource EditorTagBadgeStyle}"><TextBlock Text="2 px" HorizontalAlignment="Center"/></Border>
             </Grid>
             <TextBlock Text="Opacidade da borda" Style="{StaticResource EditorLabelStyle}"/>

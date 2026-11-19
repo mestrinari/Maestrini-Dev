@@ -21,11 +21,14 @@ internal sealed class ImageItem
     public double BorderOpacity { get; set; } = 1;
     public string? TextColor { get; set; }
     public double StrokeWidth { get; set; } = 3;
+    public string FontFamily { get; set; } = "Segoe UI";
+    public double EraserDensity { get; set; } = 1;
+    public bool LineReverse { get; set; }
     public double FontSize { get; set; } = 36;
     public bool Bold { get; set; } = true;
     public bool Locked { get; set; } = false;
     public string Text { get; set; } = "";
     public List<ImagePoint> Points { get; set; } = [];
-    [JsonIgnore] public string Label => $"{(Locked ? "🔒 " : "")}{(Kind switch { "Image" => Name, "Text" => Text.Replace('\n', ' '), "Pen" => "Traço", "Eraser" => "Borracha", _ => "Retângulo" })}";
+    [JsonIgnore] public string Label => $"{(Locked ? "🔒 " : "")}{(Kind switch { "Image" => Name, "Text" => Text.Replace('\n', ' '), "Pen" => "Traço", "Eraser" => "Borracha", "Line" => "Linha", "Circle" => "Círculo", "Triangle" => "Triângulo", _ => "Retângulo" })}";
     public ImageItem Clone() { var copy = (ImageItem)MemberwiseClone(); copy.Points = [.. Points]; return copy; }
 }

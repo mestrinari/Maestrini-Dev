@@ -6,38 +6,14 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
+using MaestriniDev.Services;
 
 namespace MaestriniDev.Windows;
 
 public partial class ConsoleWindow
 {
-    private static string ExtensionForLanguage(string language) => language switch
-    {
-        "Markdown" or ".md" => "md",
-        "CS" or "C#" or ".cs" => "cs",
-        "JS" => "js",
-        "JSX" => "jsx",
-        "TSX" => "tsx",
-        "TS" => "ts",
-        "TYPES.TS" => "types.ts",
-        "SCHEMA.TS" => "schema.ts",
-        "STYLES.TS" => "styles.ts",
-        "TEST.TS" => "test.ts",
-        "SPEC.TS" => "spec.ts",
-        "CONFIG.TS" => "config.ts",
-        "D.TS" => "d.ts",
-        "JSON" => "json",
-        "CSS" => "css",
-        _ => "txt"
-    };
-
-    private static string NormalizeFormatterLanguage(string language) => language switch
-    {
-        "C#" or ".cs" => "CS",
-        "JS" or "JSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" => "TSX",
-        "Markdown" or ".md" => "TXT",
-        _ => language
-    };
+    private static string ExtensionForLanguage(string language) => NoteLanguages.Get(language).Extension;
+    private static string NormalizeFormatterLanguage(string language) => NoteLanguages.Get(language).Id;
 
     private void ShowEditorCube()
     {
@@ -76,6 +52,7 @@ public partial class ConsoleWindow
 
     internal void ChooseLanguage(string language)
     {
+        language = NoteLanguages.Get(language).Id;
         var item = LanguageBox.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(value => string.Equals(value.Content?.ToString(), language, StringComparison.OrdinalIgnoreCase));
         LanguageBox.SelectedItem = item ?? LanguageBox.Items.OfType<ComboBoxItem>().First(value => value.Content?.ToString() == "TXT");
@@ -251,10 +228,11 @@ public partial class ConsoleWindow
         AddCommandGroup(textTools.Items, new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Maiúsculas", "uppercase"), ("Minúsculas", "lowercase"), ("camelCase", "camel"), ("PascalCase", "pascal"), ("snake_case", "snake"), ("kebab-case", "kebab"), ("CONSTANT_CASE", "constant"), ("Title Case", "title-case"), ("Remover linhas vazias", "trim-empty"), ("Remover espaços finais", "trim-lines"), ("Contar palavras", "word-count") });
         items.Add(textTools);
         var languages = new MenuItem { Header = "Linguagem / tipo de arquivo" };
-        foreach (var language in new[] { "TXT", "JSON", "TSX", "CSS", "CS", "Markdown", "C#", "JS", "JSX", ".md", ".cs", "TS", "TYPES.TS", "SCHEMA.TS", "STYLES.TS", "TEST.TS", "SPEC.TS", "CONFIG.TS", "D.TS" })
+        AddMenuItem(languages.Items, "Formatação e validação…", () => OpenLanguageOptions());
+        foreach (var language in NoteLanguages.All.Select(item => item.Id))
         {
             var selected = language;
-            AddMenuItem(languages.Items, selected, () => ChooseLanguage(selected));
+            AddMenuItem(languages.Items, selected, () => OpenLanguageOptions(selected));
         }
         items.Add(languages);
         var typography = new MenuItem { Header = "Fonte e estilo por tipo" };

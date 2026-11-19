@@ -101,6 +101,7 @@ public partial class Page1Window : Window, IImageEditorHost
     public Page1Window()
     {
         InitializeComponent();
+        ImageEditorMenu.Attach(this, this);
         foreach (var color in new[] { "#000001", "#0EA5E9", "#22C55E", "#E9EB71", "#F59E0B", "#A855F7", "#C3C3D4", "#FFFFFF", "#EF4444" })
         {
             var button = new Button
@@ -113,18 +114,6 @@ public partial class Page1Window : Window, IImageEditorHost
             Palette.Children.Add(button);
         }
         _history.Reset(_document); _savedRevision = _document.Revision;
-        foreach (var panel in PropertiesPanels.Children.OfType<Expander>())
-        {
-            var content = (UIElement)panel.Content;
-            panel.Content = null;
-            var host = new Grid();
-            host.RowDefinitions.Add(new RowDefinition());
-            host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            host.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            var resize = new Thumb { Height = 10, Width = 28, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.SizeNS, Background = new SolidColorBrush(Color.FromRgb(53, 73, 101)), ToolTip = "Arraste para ajustar a altura do painel" };
-            resize.DragDelta += (_, e) => host.Height = Math.Clamp(host.ActualHeight + e.VerticalChange, 80, 700);
-            Grid.SetRow(resize, 1); host.Children.Add(resize); panel.Content = host;
-        }
         _draftTimer.Tick += (_, _) => SaveDraft();
         Session.Changed += Session_Changed;
         _ready = true;
@@ -170,6 +159,14 @@ public partial class Page1Window : Window, IImageEditorHost
                 case "confirm": Result = new(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay)), ImageFiles.ProjectBytes(_document)); DocumentConfirmed?.Invoke(this, Result); StatusText.Text = "Resultado disponível em memória; o projeto permanece aberto."; break;
                 case "undo": Restore(_history.Undo()); break;
                 case "redo": Restore(_history.Redo()); break;
+                case "copyImage": Clipboard.SetImage(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay)); break;
+                case "deleteUnlocked":
+                    if (_document.Items.RemoveAll(item => !item.Locked) > 0)
+                    {
+                        if (Selected == null) _selected = null;
+                        Commit();
+                    }
+                    break;
                 case "delete": if (Selected != null) { _document.Items.Remove(Selected); _selected = null; Commit(); } break;
                 case "clear": if (_document.Items.Count > 0) { _document.Items.Clear(); _selected = null; Commit(); } break;
                 case "front": Reorder(true); break;
@@ -280,6 +277,8 @@ public partial class Page1Window : Window, IImageEditorHost
     public async System.Threading.Tasks.Task TriggerCapture() => await Capture();
     public void SetStrokeWidth(double width)
     {
+        if (!double.IsFinite(width)) return;
+        width = Math.Clamp(width, 1, 120);
         StrokeSlider.Value = width;
         if (Selected != null)
         {
@@ -342,6 +341,41 @@ public partial class Page1Window : Window, IImageEditorHost
             Commit();
         }
     }
+    public void SetFontFamily(string family)
+    {
+        if (!Fonts.SystemFontFamilies.Any(font => font.Source.Equals(family, StringComparison.OrdinalIgnoreCase))) return;
+        Session.FontFamily = family;
+        if (Selected is { Kind: "Text", Locked: false } item && item.FontFamily != family)
+        {
+            item.FontFamily = family;
+            Commit();
+        }
+    }
+
+    public void SetEraserWidth(double width)
+    {
+        if (!double.IsFinite(width)) return;
+        width = Math.Clamp(width, 1, 300);
+        Session.EraserWidth = width;
+        if (Selected is { Kind: "Eraser", Locked: false } item && item.StrokeWidth != width)
+        {
+            item.StrokeWidth = width;
+            Commit();
+        }
+    }
+
+    public void SetEraserDensity(double density)
+    {
+        if (!double.IsFinite(density)) return;
+        density = Math.Clamp(density, 0, 1);
+        Session.EraserDensity = density;
+        if (Selected is { Kind: "Eraser", Locked: false } item && item.EraserDensity != density)
+        {
+            item.EraserDensity = density;
+            Commit();
+        }
+    }
+
     public void ToggleBold()
     {
         BoldInput.IsChecked = !(BoldInput.IsChecked == true);
@@ -376,7 +410,7 @@ public partial class Page1Window : Window, IImageEditorHost
     internal ImageItem NewItem(string kind, Point p)
     {
         _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text);
-        return new ImageItem { Kind = kind, X = p.X, Y = p.Y, Color = ActiveStep?.Color ?? ColorInput.Text, Fill = FillInput.Text, Opacity = OpacitySlider.Value, ObjectOpacity = ObjectOpacitySlider.Value, BorderOpacity = BorderOpacitySlider.Value, TextColor = TextColorInput.Text, StrokeWidth = StrokeSlider.Value, FontSize = FontSlider.Value, Bold = BoldInput.IsChecked == true, Text = TextEditorInput.Text, StepId = _activeStep };
+        return new ImageItem { Kind = kind, X = p.X, Y = p.Y, Color = ActiveStep?.Color ?? ColorInput.Text, Fill = FillInput.Text, Opacity = OpacitySlider.Value, ObjectOpacity = ObjectOpacitySlider.Value, BorderOpacity = BorderOpacitySlider.Value, TextColor = TextColorInput.Text, StrokeWidth = kind == "Eraser" ? Session.EraserWidth : StrokeSlider.Value, FontFamily = Session.FontFamily, EraserDensity = Session.EraserDensity, FontSize = FontSlider.Value, Bold = BoldInput.IsChecked == true, Text = TextEditorInput.Text, StepId = _activeStep };
     }
     internal void Surface_Down(object sender, MouseButtonEventArgs e)
     {
@@ -387,7 +421,7 @@ public partial class Page1Window : Window, IImageEditorHost
             _start = Position(e); _beforeGesture = _document.Clone(); _original = null; _gesture = "";
             if (_tool == "Select")
             {
-                if (Selected is { Kind: "Rectangle" or "Image" or "Text" } selected && !selected.Locked && HitHandle(selected, _start) is int h && h >= 0) { _handle = h; _original = selected.Clone(); _gesture = h == 8 ? "rotate" : "resize"; }
+                if (Selected is { Kind: "Rectangle" or "Image" or "Text" or "Line" or "Circle" or "Triangle" } selected && !selected.Locked && HitHandle(selected, _start) is int h && h >= 0) { _handle = h; _original = selected.Clone(); _gesture = h == 8 ? "rotate" : "resize"; }
                 else
                 {
                     _selected = _document.Items.LastOrDefault(i => ImageGeometry.Hit(i, _start, 6 / _zoom))?.Id;
@@ -431,7 +465,7 @@ public partial class Page1Window : Window, IImageEditorHost
             if (_gesture == "draw")
             {
                 if (item.Kind is "Pen" or "Eraser") { var last = item.Points.Last(); if ((p - new Point(last.X, last.Y)).Length >= .5) item.Points.Add(new ImagePoint(p.X, p.Y)); }
-                else { var r = new Rect(_start, p); item.X = r.X; item.Y = r.Y; item.Width = r.Width; item.Height = r.Height; }
+                else { ImageGeometry.DrawBounds(item, _start, p); }
             }
             else if (_original != null)
             {
@@ -455,7 +489,7 @@ public partial class Page1Window : Window, IImageEditorHost
         {
             var before = _beforeGesture; var gesture = _gesture; _beforeGesture = null; _gesture = ""; Surface.ReleaseMouseCapture();
             if (gesture == "crop") { if (_crop?.Width < 50 || _crop?.Height < 50) _crop = null; Refresh(); return; }
-            if (gesture == "draw" && Selected is { } item && ((item.Kind == "Rectangle" && (item.Width < 2 || item.Height < 2)) || (item.Kind is "Pen" or "Eraser" && item.Points.Count < 2))) { _document = before; _selected = null; Refresh(); return; }
+            if (gesture == "draw" && Selected is { } item && (((item.Kind is "Rectangle" or "Circle" or "Triangle") && (item.Width < 2 || item.Height < 2)) || (item.Kind == "Line" && Math.Max(item.Width, item.Height) < 2) || (item.Kind is "Pen" or "Eraser" && item.Points.Count < 2))) { _document = before; _selected = null; Refresh(); return; }
             if (gesture.Length > 0 && (gesture == "draw" || (Position(e) - _start).Length > .01)) Commit(); else Refresh();
             LoadProperties();
         });
@@ -475,7 +509,7 @@ public partial class Page1Window : Window, IImageEditorHost
         if (_tool != "Select" || Selected is not { } selected) return;
         Outline(ImageGeometry.Bounds(selected), selected.Locked ? "#94A3B8" : "#F43F5E", selected.Rotation);
         if (selected.Locked) return;
-        if (selected.Kind is not ("Rectangle" or "Text" or "Image")) return;
+        if (selected.Kind is not ("Rectangle" or "Text" or "Image" or "Line" or "Circle" or "Triangle")) return;
         var handles = ImageGeometry.Handles(selected, 28 / _zoom);
         Adorners.Children.Add(new Line { X1 = handles[1].X, Y1 = handles[1].Y, X2 = handles[8].X, Y2 = handles[8].Y, Stroke = Brushes.HotPink, StrokeThickness = 1 / _zoom });
         foreach (var p in handles) { double size = 9 / _zoom; var dot = new Ellipse { Width = size, Height = size, Fill = Brushes.White, Stroke = Brushes.DeepPink, StrokeThickness = 1.5 / _zoom }; Canvas.SetLeft(dot, p.X - size / 2); Canvas.SetTop(dot, p.Y - size / 2); Adorners.Children.Add(dot); }
@@ -497,12 +531,12 @@ public partial class Page1Window : Window, IImageEditorHost
         _ = ImageRenderer.Brush(ColorInput.Text); _ = ImageRenderer.Brush(FillInput.Text); _ = ImageRenderer.Brush(TextColorInput.Text);
         if (Selected is not { } item) { StatusText.Text = "Propriedades prontas para o próximo objeto."; return; }
         if (!double.TryParse(RotationInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation) || !double.IsFinite(rotation)) throw new InvalidOperationException("Informe uma rotação válida.");
-        item.Color = ColorInput.Text; item.Fill = FillInput.Text; item.Opacity = OpacitySlider.Value; item.ObjectOpacity = ObjectOpacitySlider.Value; item.BorderOpacity = BorderOpacitySlider.Value; item.TextColor = TextColorInput.Text; item.StrokeWidth = StrokeSlider.Value; item.Text = TextEditorInput.Text; item.FontSize = FontSlider.Value; item.Bold = BoldInput.IsChecked == true;
-        if (item.Kind is "Text" or "Rectangle" or "Image") item.Rotation = (rotation % 360 + 360) % 360;
+        item.Color = ColorInput.Text; item.Fill = FillInput.Text; item.Opacity = OpacitySlider.Value; item.ObjectOpacity = ObjectOpacitySlider.Value; item.BorderOpacity = BorderOpacitySlider.Value; item.TextColor = TextColorInput.Text; if (item.Kind != "Eraser") item.StrokeWidth = StrokeSlider.Value; item.Text = TextEditorInput.Text; item.FontSize = FontSlider.Value; item.Bold = BoldInput.IsChecked == true;
+        if (item.Kind is "Text" or "Rectangle" or "Image" or "Line" or "Circle" or "Triangle") item.Rotation = (rotation % 360 + 360) % 360;
         Commit();
     }
     private void Reorder(bool front) { if (Selected is not { } item) return; _document.Items.Remove(item); _document.Items.Insert(front ? _document.Items.Count : 0, item); Commit(); }
-    private void Rotate(double angle) { if (Selected is not { Kind: "Text" or "Rectangle" or "Image" } item) return; item.Rotation = (angle % 360 + 360) % 360; Commit(); LoadProperties(); }
+    private void Rotate(double angle) { if (Selected is not { Kind: "Text" or "Rectangle" or "Image" or "Line" or "Circle" or "Triangle" } item) return; item.Rotation = (angle % 360 + 360) % 360; Commit(); LoadProperties(); }
     private void ResizeCanvas()
     {
         if (!int.TryParse(CanvasW.Text, out int width) || !int.TryParse(CanvasH.Text, out int height)) throw new InvalidOperationException("Informe dimensões inteiras.");
@@ -555,7 +589,7 @@ public partial class Page1Window : Window, IImageEditorHost
         if (e.Key == Key.Escape) { CancelGesture(); _selected = null; Refresh(); e.Handled = true; return; }
         if (Keyboard.FocusedElement is TextBoxBase or ComboBox) return;
         string? action = null; bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        if (ctrl) action = e.Key switch { Key.Z => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo", Key.Y => "redo", Key.V => "paste", Key.S => "save", Key.O => "open", _ => null };
+        if (ctrl) action = e.Key switch { Key.Z => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? "redo" : "undo", Key.Y => "redo", Key.V => "paste", Key.C => "copyImage", Key.S => "save", Key.O => "open", _ => null };
         else if (e.Key == Key.Delete) action = "delete";
         else if (e.Key == Key.R && Selected != null) { Guard(() => Rotate(Selected.Rotation + 15)); e.Handled = true; }
         if (action != null) { Action_Click(new Button { Tag = action }, new RoutedEventArgs()); e.Handled = true; }

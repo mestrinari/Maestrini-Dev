@@ -173,6 +173,46 @@ public partial class ConsoleWindow
         return true;
     }
 
+    private TypographySettings CurrentTypography(string? category = null)
+    {
+        var current = new TypographySettings
+        {
+            Family = EditorTextBox.FontFamily.Source, Size = EditorTextBox.FontSize,
+            Weight = EditorTextBox.FontWeight, Color = (EditorTextBox.Foreground as SolidColorBrush)?.Color ?? Colors.White
+        };
+        void Merge(TypographySettings value)
+        {
+            current.Family = value.Family ?? current.Family;
+            current.Size = value.Size ?? current.Size;
+            current.Weight = value.Weight ?? current.Weight;
+            current.Color = value.Color ?? current.Color;
+        }
+        if (category != null)
+        {
+            string[] names = category switch
+            {
+                "Comentários" => ["Comment"], "Strings" => ["String"],
+                "Números" => ["Number"], "Palavras-chave" => ["Keywords", "Keyword"],
+                "Tipos e classes" => ["Type", "Types"], "Operadores" => ["Operator"],
+                "Propriedades e métodos" => ["MethodCall", "Property"],
+                "Tags JSX" => ["XmlTag", "Tag"], "Atributos JSX" => ["XmlAttribute", "Attribute"],
+                "Cabeçalhos Markdown" => ["Heading", "Header"], "Links Markdown" => ["Link"],
+                "Código Markdown" => ["Code"], _ => []
+            };
+            var definition = EditorTextBox.SyntaxHighlighting;
+            var syntax = names.Select(name => definition?.GetNamedColor(name)).FirstOrDefault(color => color != null);
+            if (syntax != null)
+            {
+                current.Color = syntax.Foreground?.GetColor(null) ?? current.Color;
+                current.Weight = syntax.FontWeight ?? current.Weight;
+            }
+            // The plain override is applied after syntax highlighting in the renderer.
+            if (_tokenStyles.TryGetValue("Texto comum", out var plain)) Merge(plain);
+            if (_tokenStyles.TryGetValue(category, out var specific)) Merge(specific);
+        }
+        return current;
+    }
+
     internal void OpenTypographyDialog(string section)
     {
         if (_typographyDialog is { IsLoaded: true }) _typographyDialog.Close();
@@ -289,27 +329,34 @@ public partial class ConsoleWindow
 
         void LoadScope()
         {
-            TypographySettings values;
-            if (scope.SelectedIndex >= 2 && _tokenStyles.TryGetValue(TypographyTypes[scope.SelectedIndex - 2], out var saved))
-                values = saved.Copy();
-            else if (scope.SelectedIndex == 1 && _selectionStyles.Count > 0)
-                values = _selectionStyles[^1].Settings.Copy();
-            else if (scope.SelectedIndex >= 2)
-                values = new TypographySettings();
-            else
-                values = new TypographySettings { Family = EditorTextBox.FontFamily.Source, Size = EditorTextBox.FontSize,
-                    Weight = EditorTextBox.FontWeight, Color = (EditorTextBox.Foreground as SolidColorBrush)?.Color };
-
+            var category = scope.SelectedIndex >= 2 ? TypographyTypes[scope.SelectedIndex - 2] : null;
+            var values = CurrentTypography(category);
+            if (scope.SelectedIndex == 1)
+            {
+                var selectionStart = EditorTextBox.SelectionStart;
+                foreach (var span in _selectionStyles.Where(span => span.Start <= selectionStart && span.End > selectionStart))
+                {
+                    values.Family = span.Settings.Family ?? values.Family;
+                    values.Size = span.Settings.Size ?? values.Size;
+                    values.Weight = span.Settings.Weight ?? values.Weight;
+                    values.Color = span.Settings.Color ?? values.Color;
+                }
+            }
             family.Text = values.Family ?? EditorTextBox.FontFamily.Source;
             size.Text = (values.Size ?? EditorTextBox.FontSize).ToString(CultureInfo.InvariantCulture);
             weight.SelectedItem = values.Weight?.ToString() ?? EditorTextBox.FontWeight.ToString();
             var selectedColor = values.Color ?? (EditorTextBox.Foreground as SolidColorBrush)?.Color ?? Colors.White;
             color.Text = $"#{selectedColor.R:X2}{selectedColor.G:X2}{selectedColor.B:X2}";
-            feedback.Text = scope.SelectedIndex >= 2 ? $"Categoria: {TypographyTypes[scope.SelectedIndex - 2]}" : "";
+            feedback.Text = category == null ? "Valores atuais do editor." : $"{category} · {SelectedLanguage} · valores atuais, incluindo estilos herdados.";
+            palette.SelectedItem = palette.Items.OfType<ComboBoxItem>().FirstOrDefault(item => string.Equals(item.Tag as string, color.Text, StringComparison.OrdinalIgnoreCase));
             RefreshSample();
         }
+        family.IsEnabled = section is "all" or "family";
+        size.IsEnabled = section is "all" or "size";
+        weight.IsEnabled = section is "all" or "weight";
+        color.IsEnabled = palette.IsEnabled = section is "all" or "color";
         scope.SelectionChanged += (_, _) => LoadScope();
-        scope.SelectedIndex = EditorTextBox.SelectionLength > 0 ? 1 : 0;
+        scope.SelectedIndex = EditorTextBox.SelectionLength > 0 ? 1 : 2;
 
         apply.Click += (_, _) =>
         {
