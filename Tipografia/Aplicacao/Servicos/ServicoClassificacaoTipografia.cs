@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using MaestriniDev.Tipografia.Aplicacao.Modelos;
+using MaestriniDev.Tipografia.Dominio.Contratos;
+using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+
+namespace MaestriniDev.Tipografia.Aplicacao.Servicos;
+
+/// <summary>
+/// Serviço de aplicação responsável por orquestrar a classificação de um documento:
+/// 1) Classificadores de código registrados (ex.: Roslyn para C#)
+/// 2) Motor de regras manuais respeitando as regiões reais detectadas
+/// 3) Consolidação em um <see cref="ResultadoClassificacao"/> imutável
+/// </summary>
+public sealed class ServicoClassificacaoTipografia
+{
+    private readonly IReadOnlyList<IClassificadorCodigo> _classificadores;
+    private readonly IMotorRegrasManuais _motorRegrasManuais;
+
+    public ServicoClassificacaoTipografia(
+        IEnumerable<IClassificadorCodigo> classificadores,
+        IMotorRegrasManuais motorRegrasManuais)
+    {
+        ArgumentNullException.ThrowIfNull(classificadores);
+        ArgumentNullException.ThrowIfNull(motorRegrasManuais);
+
+        _classificadores = new List<IClassificadorCodigo>(classificadores);
+        _motorRegrasManuais = motorRegrasManuais;
+    }
+
+    public ResultadoClassificacao Classificar(
+        InstantaneoDocumento documento,
+        PerfilTipografia perfil,
+        CancellationToken cancelamento = default)
+    {
+        ArgumentNullException.ThrowIfNull(documento);
+        ArgumentNullException.ThrowIfNull(perfil);
+
+        if (string.IsNullOrEmpty(documento.Texto))
+            return new ResultadoClassificacao(documento.Versao, documento.Linguagem, [], []);
+
+        var trechos = new List<TrechoClassificado>();
+        IReadOnlyList<RegiaoSintatica> regioes = [];
+
+        if (perfil.UsarAnaliseRoslyn)
+        {
+            foreach (var classificador in _classificadores)
+            {
+                cancelamento.ThrowIfCancellationRequested();
+
+                if (!classificador.SuportaLinguagem(documento.Linguagem))
+                    continue;
+
+                var resultadoClassificador = classificador.Classificar(
+                    documento.Texto,
+                    documento.Linguagem,
+                    perfil,
+                    cancelamento);
+
+                if (resultadoClassificador.Trechos.Count > 0)
+                    trechos.AddRange(resultadoClassificador.Trechos);
+
+                if (resultadoClassificador.Regioes.Count > 0)
+                    regioes = resultadoClassificador.Regioes;
+
+                break;
+            }
+        }
+
+        cancelamento.ThrowIfCancellationRequested();
+
+        var trechosManuais = _motorRegrasManuais.Aplicar(
+            documento.Texto,
+            documento.Linguagem,
+            perfil,
+            regioes,
+            cancelamento);
+
+        if (trechosManuais.Count > 0)
+            trechos.AddRange(trechosManuais);
+
+        return new ResultadoClassificacao(
+            documento.Versao,
+            documento.Linguagem,
+            trechos,
+            regioes);
+    }
+}
+
