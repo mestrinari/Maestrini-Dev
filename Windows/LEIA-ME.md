@@ -36,15 +36,15 @@ A categoria `Alertas próprios` será incluída automaticamente no modal **Cores
 
 ## Parâmetros
 
-| Parâmetro | Finalidade |
-|---|---|
-| `category` | Nome exibido nos modais e chave no JSON de tipografia. |
-| `pattern` | Regex do .NET para procurar na linha atual. |
-| `languages` | Nomes exatos de `SelectedLanguage`; podem ser arrays definidos no catálogo. |
-| `priority` | Prioridade entre regras manuais; regras maiores são aplicadas depois. |
-| `region` | `Any`, `Comment`, `String` ou `Code`. |
+| Parâmetro      | Finalidade                                                                     |
+| -------------- | ------------------------------------------------------------------------------ |
+| `category`     | Nome exibido nos modais e chave no JSON de tipografia.                         |
+| `pattern`      | Regex do .NET para procurar na linha atual.                                    |
+| `languages`    | Nomes exatos de `SelectedLanguage`; podem ser arrays definidos no catálogo.    |
+| `priority`     | Prioridade entre regras manuais; regras maiores são aplicadas depois.          |
+| `region`       | `Any`, `Comment`, `String` ou `Code`.                                          |
 | `captureGroup` | Nome do grupo que deve receber o estilo, se não for a correspondência inteira. |
-| `options` | `RegexOptions` adicionais, como `IgnoreCase`. |
+| `options`      | `RegexOptions` adicionais, como `IgnoreCase`.                                  |
 
 ## Exemplos de prioridade e grupos
 

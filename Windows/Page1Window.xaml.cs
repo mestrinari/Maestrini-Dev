@@ -674,6 +674,12 @@ public partial class Page1Window : Window, IImageEditorHost
         ImageFiles.AtomicWrite(dialog.FileName, stream => stream.Write(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay))));
         StatusText.Text = "PNG exportado. Use Salvar projeto para conservar as camadas.";
     }
+
+    private void SidebarSection_Loaded()
+    {
+
+    }
+
     private void RecoverDraft()
     {
         Directory.CreateDirectory(_draftDirectory);

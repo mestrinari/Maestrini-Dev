@@ -23,6 +23,7 @@ Nova estrutura independente para classificação sintática (Roslyn) e tipografi
 ## Como usar
 
 ### 1. Começar tudo do zero
+
 ```csharp
 var perfil = FabricaPerfilTipografia.CriarDoZero("Meu Perfil");
 
@@ -36,6 +37,7 @@ perfil.MapearElementoRoslyn(ElementoSintaticoCSharp.DeclaracaoClasse, "minhas-cl
 ```
 
 ### 2. Aproveitar todos os padrões do Roslyn + adicionar itens manuais
+
 ```csharp
 var perfil = FabricaPerfilTipografia.CriarPadraoRoslynCompleto();
 
@@ -62,6 +64,7 @@ perfil.AdicionarOuAtualizarRegraManual(new RegraManualTipografia(
 ```
 
 ### 3. Persistir em JSON
+
 ```csharp
 var repositorio = new RepositorioPerfilTipografiaJson();
 await repositorio.SalvarAsync(perfil, caminhoJson);
@@ -69,10 +72,10 @@ var perfilCarregado = await repositorio.CarregarAsync(caminhoJson);
 ```
 
 ### 4. Conectar ao AvalonEdit quando quiser ativar
+
 ```csharp
 var integrador = new IntegradorEditorAvalonEdit(
     EditorTextBox,
     () => SelectedLanguage,
     perfil);
 ```
-
