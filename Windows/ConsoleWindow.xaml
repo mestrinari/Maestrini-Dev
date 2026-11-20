@@ -29,12 +29,39 @@
                     <Button x:Name="FormatTxtToJsonButton"
                             Content="{}{ } Formatar TXT em JSON"
                             Click="FormatTxtToJson_Click"
-                            Padding="7,2"
+                            Padding="7,2" Margin="0,0,4,0"
                             FontSize="10.5" FontWeight="SemiBold"
                             Background="#1E4B38" Foreground="#D4FCE6"
                             BorderBrush="#4EC9B0" BorderThickness="1"
                             Cursor="Hand"
                             ToolTip="Converter texto/log sem formatação em JSON estruturado (.json)"/>
+                    <Button x:Name="FormatTxtToMarkdownButton"
+                            Content="📝 Formatar TXT em Markdown"
+                            Click="FormatTxtToMarkdown_Click"
+                            Padding="7,2" Margin="0,0,4,0"
+                            FontSize="10.5" FontWeight="SemiBold"
+                            Background="#3B2754" Foreground="#F3E5FF"
+                            BorderBrush="#B388FF" BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="Converter relatório técnico em TXT para Markdown (.md) com títulos, tabelas, código, indentação e seções recolhíveis"/>
+                    <Button x:Name="FoldAllButton"
+                            Content="▾ Recolher"
+                            Click="Fold_Click"
+                            Padding="6,2" Margin="0,0,3,0"
+                            FontSize="10"
+                            Background="#1A2C42" Foreground="#B9D7F2"
+                            BorderBrush="#436B90" BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="Recolher seções, tabelas e blocos de código"/>
+                    <Button x:Name="UnfoldAllButton"
+                            Content="▸ Expandir"
+                            Click="Unfold_Click"
+                            Padding="6,2"
+                            FontSize="10"
+                            Background="#1A2C42" Foreground="#B9D7F2"
+                            BorderBrush="#436B90" BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="Expandir todas as seções e blocos"/>
                 </StackPanel>
                 <TextBlock x:Name="CompactTitle" Text="Editor de texto · clique direito para ferramentas" Foreground="#C3E2FF" FontSize="10" Margin="10,4" VerticalAlignment="Center" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
             </DockPanel>

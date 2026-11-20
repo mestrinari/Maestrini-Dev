@@ -201,6 +201,7 @@ public partial class ConsoleWindow
             case "format": _ = FormatDocumentAsync(); break;
             case "format-log-csharp": FormatLogToCSharp(); break;
             case "format-txt-json": FormatTxtToJson(); break;
+            case "format-txt-markdown": FormatTxtToMarkdown(); break;
             case "wrap": ToggleWrap(); break;
             case "line-numbers": ToggleLineNumbers(); break;
             case "font-plus": ChangeFontSize(1); break;
@@ -232,7 +233,7 @@ public partial class ConsoleWindow
         AddMenuItem(taskNotes.Items, "Lista de notas de tarefa…", () => TaskNotesListWindow.ShowManager(this));
         items.Add(taskNotes);
         var edit = new MenuItem { Header = "Edição do texto" };
-        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Formatar Log em C# (C#LogTOJSON)", "format-log-csharp"), ("Formatar TXT em JSON (.json)", "format-txt-json"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
+        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Formatar Log em C# (C#LogTOJSON)", "format-log-csharp"), ("Formatar TXT em JSON (.json)", "format-txt-json"), ("Formatar TXT em Markdown (.md)", "format-txt-markdown"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
         items.Add(edit);
         var searchTools = new MenuItem { Header = "Localizar e navegar" };
         AddCommandGroup(searchTools.Items, new[] { ("Localizar", "find"), ("Próxima ocorrência", "find-next"), ("Ocorrência anterior", "find-previous"), ("Substituir", "replace"), ("Ir para linha", "goto-line"), ("Início do documento", "document-start"), ("Fim do documento", "document-end") });
@@ -244,6 +245,7 @@ public partial class ConsoleWindow
         AddMenuItem(languages.Items, "Formatação e validação…", () => OpenLanguageOptions());
         AddMenuItem(languages.Items, "⚡ C#LogTOJSON: Formatar Log em C# (Object Initializers)", () => FormatLogToCSharp());
         AddMenuItem(languages.Items, "{ } C#LogTOJSON: Formatar TXT em JSON", () => FormatTxtToJson());
+        AddMenuItem(languages.Items, "📝 TXTToMarkdown: Formatar TXT em Markdown (.md)", () => FormatTxtToMarkdown());
         foreach (var language in NoteLanguages.All.Select(item => item.Id))
         {
             var selected = language;

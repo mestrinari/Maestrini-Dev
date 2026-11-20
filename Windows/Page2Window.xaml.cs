@@ -56,7 +56,7 @@ public partial class Page2Window : Window, ICubeHost
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(2)
             };
         }
-        _cubeController = new CubeController(this, initialMode: "rotate");
+        _cubeController = new CubeController(this, initialMode: "move");
         var originalContent = (UIElement)Content;
         Content = null;
         var layout = new DockPanel();

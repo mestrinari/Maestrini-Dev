@@ -34,8 +34,9 @@ public partial class ConsoleWindow
         var validate = new Button { Content = "Validar sintaxe", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         var formatLogCs = new Button { Content = "⚡ Formatar Log em C# (Object Initializers)", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         var formatTxtJson = new Button { Content = "{ } Formatar TXT em JSON", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
+        var formatTxtMd = new Button { Content = "📝 Formatar TXT em Markdown (.md)", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         actions.Children.Add(apply); actions.Children.Add(format); actions.Children.Add(validate);
-        actions.Children.Add(formatLogCs); actions.Children.Add(formatTxtJson);
+        actions.Children.Add(formatLogCs); actions.Children.Add(formatTxtJson); actions.Children.Add(formatTxtMd);
         panel.Children.Add(actions);
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Foreground = Brushes.LightSkyBlue };
         panel.Children.Add(feedback);
@@ -80,6 +81,16 @@ public partial class ConsoleWindow
             {
                 UpdateLanguage();
                 feedback.Text = "Texto/log convertido e formatado em JSON estruturado (.json).";
+            }
+        };
+        formatTxtMd.Click += (_, _) =>
+        {
+            FormatTxtToMarkdown();
+            picker.SelectedItem = NoteLanguages.Get("TXTToMarkdown");
+            if (dialog.IsLoaded)
+            {
+                UpdateLanguage();
+                feedback.Text = "Relatório TXT convertido para Markdown (.md) com títulos, tabelas, blocos de código, indentação e seções recolhíveis.";
             }
         };
         validate.Click += async (_, _) =>

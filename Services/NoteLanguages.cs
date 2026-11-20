@@ -16,6 +16,7 @@ public static class NoteLanguages
         new("CS", "C#", "cs", "C#", "Roslyn verifica a sintaxe e formata. Não compila o projeto nem resolve referências.", true),
         new("C#LogTOJSON", "C#LogTOJSON — Log C# / JSON", "json", "C#", "Converte logs lineares de objetos e entidades C#/ORM em Object Initializers C# organizados ou em JSON estruturado (.json).", true),
         new("Markdown", "Markdown", "md", "MarkDown", "Formatação Markdown com Prettier. Não há diagnóstico de código válido/inválido para texto Markdown.", false),
+        new("TXTToMarkdown", "TXTToMarkdown — Relatório Técnico (.md)", "md", "MarkDown", "Converte relatórios técnicos e documentos em TXT para Markdown (.md) organizado com títulos, metadados, tabelas alinhadas, blocos de código, indentação e seções recolhíveis.", true),
         new("TYPES.TS", "TypeScript — tipos", "types.ts", "JavaScript", "Mesmo parser TypeScript; o sufixo identifica a finalidade do arquivo.", true),
         new("SCHEMA.TS", "TypeScript — schema", "schema.ts", "JavaScript", "Mesmo parser TypeScript. Não valida o comportamento de schemas Zod, Yup ou outros.", true),
         new("STYLES.TS", "TypeScript — estilos", "styles.ts", "JavaScript", "Mesmo parser TypeScript; não é um arquivo CSS e não usa o parser CSS.", true),
@@ -31,6 +32,7 @@ public static class NoteLanguages
         {
             "C#" or ".CS" => "CS",
             "C#LOGTOJSON" or "CSLOGTOJSON" or ".C#LOGTOJSON" => "C#LogTOJSON",
+            "TXTTOMARKDOWN" or "TXT2MD" or "TXTTOMD" or ".TXTTOMARKDOWN" => "TXTToMarkdown",
             "MD" or ".MD" or "MARKDOWN" => "Markdown",
             _ => id
         };
