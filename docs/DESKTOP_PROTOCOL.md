@@ -12,13 +12,13 @@ Todo comando contém `version: 1`, `id` (UUID de correlação), `windowId` (UUID
 
 O host injeta `window.maestriniDesktop = {version, windowId}` antes do carregamento da página. A origem continua sendo validada por ReactWindow; o ID identifica a instância, não substitui a validação de origem. Não é compatível com o executável anterior: frontend e host devem ser recompilados juntos.
 
-| Comando | Payload | Retorno | Situação |
-| --- | --- | --- | --- |
-| http.send | url, method, headers, bodyBase64, redirect | status, statusText, headers, body | Implementado |
-| http.cancel | null; id igual ao envio original | Sem confirmação separada; envio pode terminar com request_cancelled | Implementado |
-| window.open | route | windowId da nova instância | Reservado para próxima etapa |
-| window.close | targetWindowId | windowId da instância | Reservado para próxima etapa |
-| window.activate | targetWindowId | windowId da instância | Reservado para próxima etapa |
+| Comando         | Payload                                    | Retorno                                                             | Situação                     |
+| --------------- | ------------------------------------------ | ------------------------------------------------------------------- | ---------------------------- |
+| http.send       | url, method, headers, bodyBase64, redirect | status, statusText, headers, body                                   | Implementado                 |
+| http.cancel     | null; id igual ao envio original           | Sem confirmação separada; envio pode terminar com request_cancelled | Implementado                 |
+| window.open     | route                                      | windowId da nova instância                                          | Reservado para próxima etapa |
+| window.close    | targetWindowId                             | windowId da instância                                               | Reservado para próxima etapa |
+| window.activate | targetWindowId                             | windowId da instância                                               | Reservado para próxima etapa |
 
 Respostas incluem `version`, `id`, `windowId` e exatamente um campo: `result` ou `error: {code, message}`. O id HTTP identifica tanto a operação em andamento quanto a correlação de sua resposta. Comandos futuros de janela terão id próprio, independente do targetWindowId.
 

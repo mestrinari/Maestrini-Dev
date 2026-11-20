@@ -295,10 +295,10 @@
                             <Viewport2DVisual3D.Visual>
                                 <Border Width="160" Height="160" Background="#102238"
                                         BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="page-2" Click="Module_Click" ToolTip="Cubo de Ferramentas de Imagem">
+                                    <Button Style="{StaticResource FaceButton}" Tag="macro-config" Click="Module_Click" ToolTip="Macro Configurável de Teclado">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock Text="□" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
-                                            <TextBlock Text="PÁG 2" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                            <TextBlock Text="⌨" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
+                                            <TextBlock Text="MACRO" HorizontalAlignment="Center" Foreground="#EAF8FF"
                                                        FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </Button>

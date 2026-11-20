@@ -14,29 +14,29 @@ Já existem os arquivos `D:\Software\dev\Maestrini Dev\Windows\Page1Window.xaml`
 
 ## Inventário do componente estudado
 
-| Origem React | Responsabilidade | Equivalente planejado |
-|---|---|---|
-| `ImageEditorModal.tsx` | Composição, estados vazio/carregando/erro, área de desenho e recorte | Grid principal e estados visuais da janela |
-| `components/EditorHeader.tsx` | Captura, colagem, importação, exportação, confirmação e envio | Barra de ações locais |
-| `components/EditorToolbar.tsx` | Seis ferramentas, limpar, histórico e zoom | Barra lateral com comandos |
-| `components/EditorProperties.tsx` | Dimensões, camadas, cores, vínculo, espessura, texto, rotação e zoom | Painéis de propriedades e lista de objetos |
-| `components/ConfigPanel.tsx` | Painéis recolhíveis e reordenáveis | Expander com arraste e alças de tamanho |
-| `components/TrackingWorkspace.tsx` | Criar, ativar e editar passos por cor | Formulário e cartões de rastreamento |
-| `components/EditorFooter.tsx` | Estado do documento, passo ativo, atalhos, histórico e zoom | Barra inferior |
-| `useImageEditor.ts` | Estado, importação em fila, entrada, seleção, transformações, recorte | Controlador local e máquina de estados de interação |
-| `useEditorHistory.ts` | Até 50 snapshots de objetos, base e dimensões | Histórico de documentos imutáveis |
-| `useImageExport.ts` | Renderização final e documento editável separados | Exportação PNG e persistência local |
-| `useScreenCapture.ts` | Captura de tela/janela com cancelamento | Captura nativa do Windows |
-| `geometry.ts` | Hit testing, resize, rotação, medidas de texto, âncoras e cores | Geometria em coordenadas do documento |
-| `canvasRendering.ts` | Traços, borracha, retângulos, imagens e texto | Compositor local compartilhado |
-| `trackingExport.ts` | Marcadores numerados e legenda da exportação | Renderização opcional de rastreamento |
-| `types.ts`, `constants.ts` | Contratos, ferramentas, parâmetros e limites | Modelos tipados e constantes |
-| `styles.ts`, `ui/Button.tsx`, `dialog.tsx` | Layout, tema, botões, foco, diálogo e transições | Recursos XAML, templates e janela nativa |
-| `FloatingImageEditor.tsx`, `PictureInPictureOptions.tsx` | Janela destacada, PiP, ciclo de vida e tema | Janela WPF e serviço WindowPip existente |
-| `TicketImageMarkerPreview.tsx` | Prévia vetorial, marcadores e destaque interativo de passos | Prévia local com tooltip e seleção de passo |
-| `ticketImageEvidence.ts` | Documento, marcadores, store e eventos | Documento local e resultado em memória |
-| `ticketImageDrafts.ts` | Rascunhos por operador/chamado | Rascunhos locais por documento |
-| `index.ts` | Exportações públicas | Construtor e contrato de resultado da janela |
+| Origem React                                             | Responsabilidade                                                      | Equivalente planejado                               |
+| -------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
+| `ImageEditorModal.tsx`                                   | Composição, estados vazio/carregando/erro, área de desenho e recorte  | Grid principal e estados visuais da janela          |
+| `components/EditorHeader.tsx`                            | Captura, colagem, importação, exportação, confirmação e envio         | Barra de ações locais                               |
+| `components/EditorToolbar.tsx`                           | Seis ferramentas, limpar, histórico e zoom                            | Barra lateral com comandos                          |
+| `components/EditorProperties.tsx`                        | Dimensões, camadas, cores, vínculo, espessura, texto, rotação e zoom  | Painéis de propriedades e lista de objetos          |
+| `components/ConfigPanel.tsx`                             | Painéis recolhíveis e reordenáveis                                    | Expander com arraste e alças de tamanho             |
+| `components/TrackingWorkspace.tsx`                       | Criar, ativar e editar passos por cor                                 | Formulário e cartões de rastreamento                |
+| `components/EditorFooter.tsx`                            | Estado do documento, passo ativo, atalhos, histórico e zoom           | Barra inferior                                      |
+| `useImageEditor.ts`                                      | Estado, importação em fila, entrada, seleção, transformações, recorte | Controlador local e máquina de estados de interação |
+| `useEditorHistory.ts`                                    | Até 50 snapshots de objetos, base e dimensões                         | Histórico de documentos imutáveis                   |
+| `useImageExport.ts`                                      | Renderização final e documento editável separados                     | Exportação PNG e persistência local                 |
+| `useScreenCapture.ts`                                    | Captura de tela/janela com cancelamento                               | Captura nativa do Windows                           |
+| `geometry.ts`                                            | Hit testing, resize, rotação, medidas de texto, âncoras e cores       | Geometria em coordenadas do documento               |
+| `canvasRendering.ts`                                     | Traços, borracha, retângulos, imagens e texto                         | Compositor local compartilhado                      |
+| `trackingExport.ts`                                      | Marcadores numerados e legenda da exportação                          | Renderização opcional de rastreamento               |
+| `types.ts`, `constants.ts`                               | Contratos, ferramentas, parâmetros e limites                          | Modelos tipados e constantes                        |
+| `styles.ts`, `ui/Button.tsx`, `dialog.tsx`               | Layout, tema, botões, foco, diálogo e transições                      | Recursos XAML, templates e janela nativa            |
+| `FloatingImageEditor.tsx`, `PictureInPictureOptions.tsx` | Janela destacada, PiP, ciclo de vida e tema                           | Janela WPF e serviço WindowPip existente            |
+| `TicketImageMarkerPreview.tsx`                           | Prévia vetorial, marcadores e destaque interativo de passos           | Prévia local com tooltip e seleção de passo         |
+| `ticketImageEvidence.ts`                                 | Documento, marcadores, store e eventos                                | Documento local e resultado em memória              |
+| `ticketImageDrafts.ts`                                   | Rascunhos por operador/chamado                                        | Rascunhos locais por documento                      |
+| `index.ts`                                               | Exportações públicas                                                  | Construtor e contrato de resultado da janela        |
 
 A integração em `src/components/TicketImages.tsx` foi examinada para identificar a fronteira com a rede: consulta de chamados, carregamento, salvamento e exclusão remotos estão fora do núcleo de desenho. A prévia também depende de contexto de comentários e diretório de usuários; essas dependências não devem entrar no editor local.
 
@@ -63,17 +63,17 @@ A integração em `src/components/TicketImages.tsx` foi examinada para identific
 
 ## Limites observados e regras propostas
 
-| Parâmetro | Origem | Plano |
-|---|---|---|
-| Arquivo importado | Até 20 MiB | Manter; validar também dimensões decodificadas |
-| Área editável | Eixos de 1 a 8192; até 16.777.216 pixels | Manter para criação/resize; aplicar orçamento de memória à importação e captura |
-| Recorte | Mínimo de 50 px por eixo | Aceitar inclusive exatamente 50, eliminando diferença entre botão e validação da origem |
-| Espessura | 1–20 px; padrão 3 | Manter |
-| Texto | Painel 10–72 px; padrão 36 em negrito; resize até 200 | Manter e tornar o painel capaz de representar tamanhos obtidos pelo resize |
-| Histórico | 50 snapshots | Manter limite de quantidade e acrescentar orçamento de memória |
-| Passo novo | Código 32, nome 80, descrição 240 caracteres | Validar também na edição e reabertura |
-| Código de passo | Obrigatório, único ignorando maiúsculas em pt-BR | Manter juntamente com nome obrigatório |
-| Cores | Nove cores e escolha personalizada | Preservar a paleta do arquivo constants.ts |
+| Parâmetro         | Origem                                                | Plano                                                                                   |
+| ----------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Arquivo importado | Até 20 MiB                                            | Manter; validar também dimensões decodificadas                                          |
+| Área editável     | Eixos de 1 a 8192; até 16.777.216 pixels              | Manter para criação/resize; aplicar orçamento de memória à importação e captura         |
+| Recorte           | Mínimo de 50 px por eixo                              | Aceitar inclusive exatamente 50, eliminando diferença entre botão e validação da origem |
+| Espessura         | 1–20 px; padrão 3                                     | Manter                                                                                  |
+| Texto             | Painel 10–72 px; padrão 36 em negrito; resize até 200 | Manter e tornar o painel capaz de representar tamanhos obtidos pelo resize              |
+| Histórico         | 50 snapshots                                          | Manter limite de quantidade e acrescentar orçamento de memória                          |
+| Passo novo        | Código 32, nome 80, descrição 240 caracteres          | Validar também na edição e reabertura                                                   |
+| Código de passo   | Obrigatório, único ignorando maiúsculas em pt-BR      | Manter juntamente com nome obrigatório                                                  |
+| Cores             | Nove cores e escolha personalizada                    | Preservar a paleta do arquivo constants.ts                                              |
 
 Os limites de pixels da origem se aplicam ao resize, não a todas as entradas. Aplicá-los cegamente à captura pode rejeitar monitores de alta resolução; oferecer redução local explícita quando a entrada ultrapassar o orçamento, sem reduzir silenciosamente.
 
@@ -137,17 +137,17 @@ Captura: primeira entrega deve incluir seleção local de monitor ou janela, cap
 
 ## Etapas de construção e critérios de saída
 
-| Etapa | Entrega | Critério para avançar |
-|---|---|---|
-| 1. Fundação e prova gráfica | Modelos, superfície, compositor, geometria e caso com borracha entre camadas | PNG e prévia respeitam ordem, alfa e dimensões; interação correta em DPI/zoom diferentes |
-| 2. Janela e entradas | XAML completo, estados, arquivo, drop, clipboard, canvas vazio e fila | Primeira imagem e imagens adicionais viram camadas sem perda de estado |
-| 3. Ferramentas básicas | Lápis, borracha, retângulo, texto, seleção e exclusão | Cada criação e exclusão desfaz/refaz corretamente |
-| 4. Transformações | Movimento, oito alças, rotação, presets, lista e ordem de camadas | Objetos rotacionados não saltam; um gesto gera uma entrada |
-| 5. Recorte e área | Recorte editável, resize da área, zoom e ajuste | Camadas e vínculos sobrevivem; undo restaura base e dimensões |
-| 6. Rastreamento | Criação/edição de passos, vínculos, recoloração e prévia | Contagens, cores, marcadores e IDs permanecem coerentes após undo/redo |
-| 7. Arquivos locais | PNG, projeto editável, reabertura, rascunhos e resultado local | Salvar/reabrir preserva dados e aparência sem acesso à rede |
-| 8. Captura e janela flutuante | Captura nativa, cancelamento, PiP e restauração | Capturar e alternar PiP não corrompem sessão nem deixam recursos ativos |
-| 9. Acabamento e validação | Painéis ajustáveis, teclado, foco, erros, desempenho e comparação visual | Matriz de aceite completa; build e verificação offline concluídos |
+| Etapa                         | Entrega                                                                      | Critério para avançar                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1. Fundação e prova gráfica   | Modelos, superfície, compositor, geometria e caso com borracha entre camadas | PNG e prévia respeitam ordem, alfa e dimensões; interação correta em DPI/zoom diferentes |
+| 2. Janela e entradas          | XAML completo, estados, arquivo, drop, clipboard, canvas vazio e fila        | Primeira imagem e imagens adicionais viram camadas sem perda de estado                   |
+| 3. Ferramentas básicas        | Lápis, borracha, retângulo, texto, seleção e exclusão                        | Cada criação e exclusão desfaz/refaz corretamente                                        |
+| 4. Transformações             | Movimento, oito alças, rotação, presets, lista e ordem de camadas            | Objetos rotacionados não saltam; um gesto gera uma entrada                               |
+| 5. Recorte e área             | Recorte editável, resize da área, zoom e ajuste                              | Camadas e vínculos sobrevivem; undo restaura base e dimensões                            |
+| 6. Rastreamento               | Criação/edição de passos, vínculos, recoloração e prévia                     | Contagens, cores, marcadores e IDs permanecem coerentes após undo/redo                   |
+| 7. Arquivos locais            | PNG, projeto editável, reabertura, rascunhos e resultado local               | Salvar/reabrir preserva dados e aparência sem acesso à rede                              |
+| 8. Captura e janela flutuante | Captura nativa, cancelamento, PiP e restauração                              | Capturar e alternar PiP não corrompem sessão nem deixam recursos ativos                  |
+| 9. Acabamento e validação     | Painéis ajustáveis, teclado, foco, erros, desempenho e comparação visual     | Matriz de aceite completa; build e verificação offline concluídos                        |
 
 Todas as etapas fazem parte da entrega completa; não encerrar a migração após apenas reproduzir o layout.
 

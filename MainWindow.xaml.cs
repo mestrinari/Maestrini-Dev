@@ -16,6 +16,7 @@ namespace Maestrini_Dev;
 public partial class MainWindow : Window, ICubeHost
 {
     private readonly Dictionary<string, Window> _modules = new();
+    private readonly List<MaestriniDev.Windows.MacroConfiguravelWindow> _macroWindows = new();
     private readonly CubeController _cubeController;
 
     public Window Window => this;
@@ -36,10 +37,17 @@ public partial class MainWindow : Window, ICubeHost
         _cubeController = new CubeController(this, initialMode: "move");
     }
 
+
     private void Module_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string module })
             return;
+
+        if (module == "macro-config")
+        {
+            CriarNovoBotaoMacro();
+            return;
+        }
 
         var windowType = module switch
         {
@@ -47,8 +55,9 @@ public partial class MainWindow : Window, ICubeHost
             "http-client" => "ApiWindow",
             "workflows" => "WorkflowsWindow",
             "console" => "ConsoleWindow",
-            "page-1" => "Page1Window",
-            "page-2" => "Page2Window",
+            "page-1" => "ColarWindow",
+            "page-2" => "MacroWindow",
+            "macro-config" => "MacroConfiguravelWindow",
             "floating-canvas" => "FloatingCanvasWindow",
             _ => null
         };
@@ -61,7 +70,11 @@ public partial class MainWindow : Window, ICubeHost
             if (existing.WindowState == WindowState.Minimized)
                 existing.WindowState = WindowState.Normal;
 
-            existing.Activate();
+            if (existing is not MaestriniDev.Windows.MacroWindow &&
+                existing is not MaestriniDev.Windows.ColarWindow &&
+                existing is not MaestriniDev.Windows.MacroConfiguravelWindow)
+                existing.Activate();
+
             return;
         }
 
@@ -83,8 +96,44 @@ public partial class MainWindow : Window, ICubeHost
         }
 
         _modules[module] = window;
+
         window.Closed += (_, _) => _modules.Remove(module);
+
         window.Show();
-        window.Activate();
+
+        if (window is not MaestriniDev.Windows.MacroWindow &&
+            window is not MaestriniDev.Windows.ColarWindow &&
+            window is not MaestriniDev.Windows.MacroConfiguravelWindow)
+            window.Activate();
     }
+
+    private void CriarNovoBotaoMacro()
+    {
+        var sugestao = new MacroTecladoConfig
+        {
+            NomeBotao = $"Macro {_macroWindows.Count + 1}"
+        };
+
+        var modal = new MaestriniDev.Windows.MacroConfigModalWindow(sugestao);
+        if (modal.ShowDialog() != true)
+            return;
+
+        var config = modal.ResultadoConfig;
+        MacroTecladoConfig.SalvarNoRepositorio(config);
+
+        var macroWindow = new MaestriniDev.Windows.MacroConfiguravelWindow(config);
+        var indice = _macroWindows.Count;
+        var area = SystemParameters.WorkArea;
+        var coluna = indice % 4;
+        var linha = indice / 4;
+
+        macroWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+        macroWindow.Left = area.Left + (area.Width - macroWindow.Width) / 2 + (coluna * 124) - 180;
+        macroWindow.Top = area.Top + (area.Height - macroWindow.Height) / 2 + (linha * 66);
+
+        _macroWindows.Add(macroWindow);
+        macroWindow.Closed += (_, _) => _macroWindows.Remove(macroWindow);
+        macroWindow.Show();
+    }
+
 }
