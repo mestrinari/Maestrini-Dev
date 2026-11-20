@@ -28,11 +28,37 @@
                 FontSize="11"
                 Cursor="Hand"/>
 
+        <Button x:Name="CacheButton"
+                Focusable="False"
+                Width="18"
+                Height="18"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Panel.ZIndex="10"
+                Cursor="Hand"
+                ToolTip="Abrir Cache de Copiar/Cortar e Saves"
+                Click="Cache_Click">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="#0F4C81"
+                            CornerRadius="9">
+                        <TextBlock Text="?"
+                                   Foreground="White"
+                                   FontSize="10"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Margin="0,-1,0,0"/>
+                    </Border>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+
         <Border x:Name="LockIndicator"
                 Width="16"
                 Height="16"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
+                Margin="20,1,0,0"
                 Panel.ZIndex="10"
                 Background="#D97706"
                 CornerRadius="8"
