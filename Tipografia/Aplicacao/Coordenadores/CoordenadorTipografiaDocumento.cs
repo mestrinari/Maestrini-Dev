@@ -19,8 +19,10 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
     private readonly ServicoClassificacaoTipografia _servicoClassificacao;
     private readonly OpcoesCoordenadorTipografia _opcoes;
     private readonly object _trava = new();
+    private readonly Timer _temporizadorDebounce;
 
     private CancellationTokenSource? _cancelamentoAtual;
+    private InstantaneoDocumento? _documentoPendente;
     private PerfilTipografia _perfilAtual;
     private ResultadoClassificacao _ultimoResultado = ResultadoClassificacao.Vazio;
     private long _ultimaVersaoSolicitada;
@@ -49,6 +51,7 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
         _servicoClassificacao = servicoClassificacao;
         _perfilAtual = perfilInicial;
         _opcoes = opcoes ?? OpcoesCoordenadorTipografia.Padrao;
+        _temporizadorDebounce = new Timer(AoDispararDebounce, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
@@ -69,7 +72,8 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
     }
 
     /// <summary>
-    /// Agenda a análise do documento em segundo plano, cancelando qualquer análise anterior em andamento.
+    /// Agenda a análise do documento em segundo plano, cancelando cooperativamente qualquer análise anterior
+    /// (sem lançar OperationCanceledException / TaskCanceledException durante a digitação).
     /// </summary>
     public void SolicitarAtualizacao(InstantaneoDocumento documento, bool imediata = false)
     {
@@ -84,23 +88,24 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
             return;
         }
 
-        CancellationTokenSource novoCancelamento;
-        PerfilTipografia perfilSnapshot;
-
         lock (_trava)
         {
             if (_descartado)
                 return;
 
             _ultimaVersaoSolicitada = documento.Versao;
+            _documentoPendente = documento;
+
             _cancelamentoAtual?.Cancel();
             _cancelamentoAtual?.Dispose();
             _cancelamentoAtual = new CancellationTokenSource();
-            novoCancelamento = _cancelamentoAtual;
-            perfilSnapshot = _perfilAtual;
-        }
 
-        _ = ExecutarAnaliseAsync(documento, perfilSnapshot, imediata, novoCancelamento.Token);
+            var atraso = imediata || _opcoes.AtrasoAnalise <= TimeSpan.Zero
+                ? TimeSpan.Zero
+                : _opcoes.AtrasoAnalise;
+
+            _temporizadorDebounce.Change(atraso, Timeout.InfiniteTimeSpan);
+        }
     }
 
     /// <summary>
@@ -122,30 +127,38 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
         return resultado;
     }
 
-    private async Task ExecutarAnaliseAsync(
-        InstantaneoDocumento documento,
-        PerfilTipografia perfil,
-        bool imediata,
-        CancellationToken cancelamento)
+    private void AoDispararDebounce(object? estado)
     {
-        try
-        {
-            if (!imediata && _opcoes.AtrasoAnalise > TimeSpan.Zero)
-                await Task.Delay(_opcoes.AtrasoAnalise, cancelamento).ConfigureAwait(false);
+        InstantaneoDocumento? documento;
+        PerfilTipografia perfil;
+        CancellationToken cancelamento;
 
-            var resultado = await Task.Run(
-                () => _servicoClassificacao.Classificar(documento, perfil, cancelamento),
-                cancelamento).ConfigureAwait(false);
+        lock (_trava)
+        {
+            if (_descartado || _documentoPendente == null || _cancelamentoAtual == null)
+                return;
+
+            documento = _documentoPendente;
+            _documentoPendente = null;
+            perfil = _perfilAtual;
+            cancelamento = _cancelamentoAtual.Token;
+        }
+
+        if (cancelamento.IsCancellationRequested)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            if (cancelamento.IsCancellationRequested)
+                return;
+
+            var resultado = _servicoClassificacao.Classificar(documento, perfil, cancelamento);
 
             if (cancelamento.IsCancellationRequested)
                 return;
 
             PublicarResultado(resultado, documento.Versao);
-        }
-        catch (OperationCanceledException)
-        {
-            // Análise substituída por uma edição mais recente.
-        }
+        });
     }
 
     private void PublicarResultado(ResultadoClassificacao resultado, long versaoEsperada)
@@ -169,6 +182,8 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
                 return;
 
             _descartado = true;
+            _documentoPendente = null;
+            _temporizadorDebounce.Dispose();
             _cancelamentoAtual?.Cancel();
             _cancelamentoAtual?.Dispose();
             _cancelamentoAtual = null;

@@ -1,3 +1,4 @@
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
@@ -36,7 +37,7 @@ public static class FabricaPerfilTipografia
             PerfilTipografia.IdCategoriaTextoComum,
             "Texto comum",
             GrupoCategoria.Base,
-            EstiloTipografico.Vazio,
+            TemaPadraoVisualStudioRoslyn.EstiloTextoComum,
             "Estilo padrão aplicado ao documento antes das demais categorias.",
             prioridade: 0,
             origem: OrigemClassificacao.Base));
@@ -69,7 +70,7 @@ public static class FabricaPerfilTipografia
                 id,
                 nomeExibicao,
                 grupo,
-                EstiloTipografico.Vazio,
+                TemaPadraoVisualStudioRoslyn.ObterEstiloParaElemento(elemento),
                 descricao,
                 prioridade,
                 ativa: true,
@@ -79,55 +80,55 @@ public static class FabricaPerfilTipografia
         }
 
         // Palavras-chave
-        Registrar(ElementoSintaticoCSharp.PalavraChave, "palavra-chave", "Palavras-chave", GrupoCategoria.PalavrasChave, "Modificadores e palavras reservadas gerais (public, class, static, new, using...).");
-        Registrar(ElementoSintaticoCSharp.PalavraChaveControleFluxo, "controle-fluxo", "Controle de fluxo", GrupoCategoria.PalavrasChave, "if, else, switch, for, foreach, while, return, try, catch, await, throw...");
-        Registrar(ElementoSintaticoCSharp.PalavraChaveContextual, "palavra-chave-contextual", "Palavras-chave contextuais", GrupoCategoria.PalavrasChave, "var, async, partial, record, init, where, select, nameof, with...");
-        Registrar(ElementoSintaticoCSharp.TipoPrimitivo, "tipo-primitivo", "Tipos primitivos", GrupoCategoria.PalavrasChave, "int, string, bool, double, decimal, void, object, char...");
-        Registrar(ElementoSintaticoCSharp.LiteralBooleanoOuNulo, "booleano-nulo", "Booleanos e nulos", GrupoCategoria.PalavrasChave, "true, false, null, default.");
+        Registrar(ElementoSintaticoCSharp.PalavraChave, "palavra-chave", "Palavras-chave (public, static, class, new, using)", GrupoCategoria.PalavrasChave, "Modificadores e palavras reservadas gerais do C#.");
+        Registrar(ElementoSintaticoCSharp.PalavraChaveControleFluxo, "controle-fluxo", "Controle de fluxo (if, else, switch, for, return, await)", GrupoCategoria.PalavrasChave, "if, else, switch, case, for, foreach, while, return, try, catch, await, throw.");
+        Registrar(ElementoSintaticoCSharp.PalavraChaveContextual, "palavra-chave-contextual", "Contextuais (var, async, partial, record, where, select)", GrupoCategoria.PalavrasChave, "var, async, partial, record, init, where, select, nameof, with.");
+        Registrar(ElementoSintaticoCSharp.TipoPrimitivo, "tipo-primitivo", "Tipos primitivos (int, string, bool, double, void)", GrupoCategoria.PalavrasChave, "int, string, bool, double, decimal, float, long, char, object, void.");
+        Registrar(ElementoSintaticoCSharp.LiteralBooleanoOuNulo, "booleano-nulo", "true / false / null / default", GrupoCategoria.PalavrasChave, "Literais booleanos, null e default.");
 
         // Declarações e referências de tipos
-        Registrar(ElementoSintaticoCSharp.DeclaracaoNamespace, "declaracao-namespace", "Namespaces", GrupoCategoria.TiposEDeclaracoes, "Nomes declarados em instruções namespace.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoClasse, "declaracao-classe", "Declarações de classe", GrupoCategoria.TiposEDeclaracoes, "Nome de classes em declarações class.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoInterface, "declaracao-interface", "Declarações de interface", GrupoCategoria.TiposEDeclaracoes, "Nome de interfaces em declarações interface.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoStruct, "declaracao-struct", "Declarações de struct", GrupoCategoria.TiposEDeclaracoes, "Nome de structs em declarações struct.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoRecord, "declaracao-record", "Declarações de record", GrupoCategoria.TiposEDeclaracoes, "Nome de records em declarações record.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoEnum, "declaracao-enum", "Declarações de enum", GrupoCategoria.TiposEDeclaracoes, "Nome de enums em declarações enum.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoDelegate, "declaracao-delegate", "Declarações de delegate", GrupoCategoria.TiposEDeclaracoes, "Nome de delegates em declarações delegate.");
-        Registrar(ElementoSintaticoCSharp.ParametroTipoGenerico, "parametro-generico", "Parâmetros genéricos", GrupoCategoria.TiposEDeclaracoes, "Parâmetros de tipo como T, TChave, TValor.");
-        Registrar(ElementoSintaticoCSharp.ReferenciaTipo, "referencia-tipo", "Referências de tipos", GrupoCategoria.TiposEDeclaracoes, "Uso de tipos em variáveis, retornos, herança, casts e new Tipo().");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoNamespace, "declaracao-namespace", "namespace", GrupoCategoria.TiposEDeclaracoes, "Nomes declarados em instruções namespace.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoClasse, "declaracao-classe", "Declaração de class", GrupoCategoria.TiposEDeclaracoes, "Nome de classes em declarações class.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoInterface, "declaracao-interface", "Declaração de interface", GrupoCategoria.TiposEDeclaracoes, "Nome de interfaces em declarações interface.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoStruct, "declaracao-struct", "Declaração de struct", GrupoCategoria.TiposEDeclaracoes, "Nome de structs em declarações struct.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoRecord, "declaracao-record", "Declaração de record", GrupoCategoria.TiposEDeclaracoes, "Nome de records em declarações record.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoEnum, "declaracao-enum", "Declaração de enum", GrupoCategoria.TiposEDeclaracoes, "Nome de enums em declarações enum.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoDelegate, "declaracao-delegate", "Declaração de delegate", GrupoCategoria.TiposEDeclaracoes, "Nome de delegates em declarações delegate.");
+        Registrar(ElementoSintaticoCSharp.ParametroTipoGenerico, "parametro-generico", "Generic (<T>, <TResult>)", GrupoCategoria.TiposEDeclaracoes, "Parâmetros de tipo genérico como T, TChave, TValor.");
+        Registrar(ElementoSintaticoCSharp.ReferenciaTipo, "referencia-tipo", "Referência de tipo (new Tipo, retorno, herança)", GrupoCategoria.TiposEDeclaracoes, "Uso de tipos em variáveis, retornos, herança, casts e new Tipo().");
 
         // Membros e variáveis
-        Registrar(ElementoSintaticoCSharp.DeclaracaoMetodo, "declaracao-metodo", "Declarações de método", GrupoCategoria.MembrosEVariaveis, "Nome de métodos declarados.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoConstrutor, "declaracao-construtor", "Construtores", GrupoCategoria.MembrosEVariaveis, "Nome de construtores.");
-        Registrar(ElementoSintaticoCSharp.InvocacaoMetodo, "invocacao-metodo", "Invocações de método", GrupoCategoria.MembrosEVariaveis, "Chamadas de métodos e funções.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoPropriedade, "declaracao-propriedade", "Declarações de propriedade", GrupoCategoria.MembrosEVariaveis, "Nome de propriedades declaradas.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoCampo, "declaracao-campo", "Declarações de campo", GrupoCategoria.MembrosEVariaveis, "Nome de campos/constantes de classe.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoEvento, "declaracao-evento", "Declarações de evento", GrupoCategoria.MembrosEVariaveis, "Nome de eventos declarados.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoMembroEnum, "membro-enum", "Membros de enum", GrupoCategoria.MembrosEVariaveis, "Itens declarados dentro de um enum.");
-        Registrar(ElementoSintaticoCSharp.AcessoMembro, "acesso-membro", "Acesso a membros", GrupoCategoria.MembrosEVariaveis, "Propriedades ou campos acessados após ponto (objeto.Membro).");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoParametro, "parametro", "Parâmetros", GrupoCategoria.MembrosEVariaveis, "Parâmetros de métodos, construtores e lambdas.");
-        Registrar(ElementoSintaticoCSharp.DeclaracaoVariavelLocal, "variavel-local", "Variáveis locais", GrupoCategoria.MembrosEVariaveis, "Variáveis declaradas dentro de métodos e blocos.");
-        Registrar(ElementoSintaticoCSharp.IdentificadorComum, "identificador-comum", "Identificadores comuns", GrupoCategoria.MembrosEVariaveis, "Demais identificadores no código.", prioridade: 5);
+        Registrar(ElementoSintaticoCSharp.DeclaracaoMetodo, "declaracao-metodo", "Declaração de método / function", GrupoCategoria.MembrosEVariaveis, "Nome de métodos e funções locais declaradas.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoConstrutor, "declaracao-construtor", "Construtor (ctor)", GrupoCategoria.MembrosEVariaveis, "Nome de construtores e destrutores.");
+        Registrar(ElementoSintaticoCSharp.InvocacaoMetodo, "invocacao-metodo", "Chamada de método — Metodo()", GrupoCategoria.MembrosEVariaveis, "Invocações de métodos e funções.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoPropriedade, "declaracao-propriedade", "Propriedade (get / set)", GrupoCategoria.MembrosEVariaveis, "Nome de propriedades declaradas.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoCampo, "declaracao-campo", "Campo / const de classe", GrupoCategoria.MembrosEVariaveis, "Nome de campos e constantes de classe.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoEvento, "declaracao-evento", "event", GrupoCategoria.MembrosEVariaveis, "Nome de eventos declarados.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoMembroEnum, "membro-enum", "Item de enum", GrupoCategoria.MembrosEVariaveis, "Itens declarados dentro de um enum.");
+        Registrar(ElementoSintaticoCSharp.AcessoMembro, "acesso-membro", "Acesso a membro (objeto.Propriedade)", GrupoCategoria.MembrosEVariaveis, "Propriedades ou campos acessados após ponto.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoParametro, "parametro", "Parâmetro", GrupoCategoria.MembrosEVariaveis, "Parâmetros de métodos, construtores e lambdas.");
+        Registrar(ElementoSintaticoCSharp.DeclaracaoVariavelLocal, "variavel-local", "Variável local", GrupoCategoria.MembrosEVariaveis, "Variáveis declaradas dentro de métodos e blocos.");
+        Registrar(ElementoSintaticoCSharp.IdentificadorComum, "identificador-comum", "Identificador comum", GrupoCategoria.MembrosEVariaveis, "Demais identificadores no código.", prioridade: 5);
 
         // Atributos e pré-processador
-        Registrar(ElementoSintaticoCSharp.Atributo, "atributo-csharp", "Atributos C#", GrupoCategoria.AtributosEDiretivas, "Atributos entre colchetes como [Obsolete], [HttpGet], [Required].");
-        Registrar(ElementoSintaticoCSharp.DiretivaPreprocessador, "diretiva-preprocessador", "Diretivas de pré-processador", GrupoCategoria.AtributosEDiretivas, "Diretivas #if, #region, #nullable, #pragma, etc.");
-        Registrar(ElementoSintaticoCSharp.CodigoDesativadoPreprocessador, "codigo-desativado", "Código desativado (#if)", GrupoCategoria.AtributosEDiretivas, "Trechos inativos por diretivas condicionais de compilação.");
+        Registrar(ElementoSintaticoCSharp.Atributo, "atributo-csharp", "Atributo ([Obsolete], [HttpGet])", GrupoCategoria.AtributosEDiretivas, "Atributos entre colchetes.");
+        Registrar(ElementoSintaticoCSharp.DiretivaPreprocessador, "diretiva-preprocessador", "Diretiva (#if, #region, #nullable)", GrupoCategoria.AtributosEDiretivas, "Diretivas de pré-processamento C#.");
+        Registrar(ElementoSintaticoCSharp.CodigoDesativadoPreprocessador, "codigo-desativado", "Código desativado (#if falso)", GrupoCategoria.AtributosEDiretivas, "Trechos inativos por diretivas condicionais.");
 
         // Literais
-        Registrar(ElementoSintaticoCSharp.StringLiteral, "string-literal", "Strings", GrupoCategoria.Literais, "Strings normais, verbatim (@\"...\") e raw (\"\"\"...\"\"\").");
-        Registrar(ElementoSintaticoCSharp.StringInterpolada, "string-interpolada", "Strings interpoladas", GrupoCategoria.Literais, "Partes textuais e delimitadores de strings interpoladas ($\"...\").");
-        Registrar(ElementoSintaticoCSharp.CaractereLiteral, "caractere-literal", "Caracteres", GrupoCategoria.Literais, "Literais de caractere ('a').");
-        Registrar(ElementoSintaticoCSharp.NumeroLiteral, "numero-literal", "Números", GrupoCategoria.Literais, "Literais numéricos inteiros, decimais, hexadecimais e binários.");
+        Registrar(ElementoSintaticoCSharp.StringLiteral, "string-literal", "string (\"...\", @\"...\", \"\"\"...\"\"\")", GrupoCategoria.Literais, "Strings normais, verbatim e raw multilinha.");
+        Registrar(ElementoSintaticoCSharp.StringInterpolada, "string-interpolada", "string interpolada ($\"...\")", GrupoCategoria.Literais, "Partes textuais e delimitadores de strings interpoladas.");
+        Registrar(ElementoSintaticoCSharp.CaractereLiteral, "caractere-literal", "char ('a')", GrupoCategoria.Literais, "Literais de caractere.");
+        Registrar(ElementoSintaticoCSharp.NumeroLiteral, "numero-literal", "Números", GrupoCategoria.Literais, "Inteiros, decimais, hexadecimais e binários.");
 
         // Comentários
-        Registrar(ElementoSintaticoCSharp.ComentarioLinha, "comentario-linha", "Comentários de linha", GrupoCategoria.Comentarios, "Comentários iniciados por //.");
-        Registrar(ElementoSintaticoCSharp.ComentarioBloco, "comentario-bloco", "Comentários de bloco", GrupoCategoria.Comentarios, "Comentários multilinha /* ... */.");
-        Registrar(ElementoSintaticoCSharp.ComentarioDocumentacaoXml, "comentario-xml", "Comentários de documentação XML", GrupoCategoria.Comentarios, "Comentários /// e /** ... */.");
+        Registrar(ElementoSintaticoCSharp.ComentarioLinha, "comentario-linha", "Comentário de linha (//)", GrupoCategoria.Comentarios, "Comentários de uma linha iniciados por //.");
+        Registrar(ElementoSintaticoCSharp.ComentarioBloco, "comentario-bloco", "Comentário de bloco (/* ... */)", GrupoCategoria.Comentarios, "Comentários multilinha /* ... */.");
+        Registrar(ElementoSintaticoCSharp.ComentarioDocumentacaoXml, "comentario-xml", "Comentário XML (///)", GrupoCategoria.Comentarios, "Comentários de documentação /// e /** ... */.");
 
         // Operadores e pontuação
-        Registrar(ElementoSintaticoCSharp.Operador, "operador", "Operadores", GrupoCategoria.OperadoresEPontuacao, "Operadores aritméticos, lógicos, relacionais, lambda (=>) e atribuição.");
-        Registrar(ElementoSintaticoCSharp.Pontuacao, "pontuacao", "Pontuação e delimitadores", GrupoCategoria.OperadoresEPontuacao, "Chaves, parênteses, colchetes, ponto e vírgula, vírgulas.");
+        Registrar(ElementoSintaticoCSharp.Operador, "operador", "Operadores (+, =, =>, ??, ==)", GrupoCategoria.OperadoresEPontuacao, "Operadores aritméticos, lógicos, relacionais, lambda e atribuição.");
+        Registrar(ElementoSintaticoCSharp.Pontuacao, "pontuacao", "Pontuação ({ }, ( ), [ ], ; , .)", GrupoCategoria.OperadoresEPontuacao, "Chaves, parênteses, colchetes, ponto e vírgula e vírgulas.");
 
         if (incluirExemplosRegrasManuais)
         {
@@ -135,7 +136,7 @@ public static class FabricaPerfilTipografia
                 "marcador-todo",
                 "Marcadores TODO / FIXME / HACK",
                 GrupoCategoria.RegraManual,
-                EstiloTipografico.Vazio,
+                TemaPadraoVisualStudioRoslyn.EstiloMarcadorTodo,
                 "Destaca marcadores de tarefa exclusivamente dentro de comentários reais.",
                 prioridade: 100,
                 ativa: true,
@@ -166,11 +167,15 @@ public static class FabricaPerfilTipografia
 
         void RegistrarGrupo(string id, string nomeExibicao, GrupoCategoria grupo, ElementoSintaticoCSharp[] elementos)
         {
+            var estiloPadrao = elementos.Length > 0
+                ? TemaPadraoVisualStudioRoslyn.ObterEstiloParaElemento(elementos[0])
+                : EstiloTipografico.Vazio;
+
             perfil.AdicionarOuAtualizarCategoria(new DefinicaoCategoria(
                 id,
                 nomeExibicao,
                 grupo,
-                EstiloTipografico.Vazio,
+                estiloPadrao,
                 string.Empty,
                 prioridade: 10,
                 ativa: true,

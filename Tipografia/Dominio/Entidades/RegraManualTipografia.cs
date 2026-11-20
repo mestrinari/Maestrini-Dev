@@ -21,6 +21,8 @@ public sealed class RegraManualTipografia
     public int Prioridade { get; }
     public bool IgnorarMaiusculas { get; }
     public bool Ativa { get; private set; }
+    public int MargemCaracteresAntes { get; }
+    public int MargemCaracteresDepois { get; }
 
     public RegraManualTipografia(
         string id,
@@ -31,7 +33,9 @@ public sealed class RegraManualTipografia
         string? grupoCaptura = null,
         int prioridade = 50,
         bool ignorarMaiusculas = false,
-        bool ativa = true)
+        bool ativa = true,
+        int margemCaracteresAntes = 0,
+        int margemCaracteresDepois = 0)
     {
         if (string.IsNullOrWhiteSpace(id))
             throw new ArgumentException("O identificador da regra manual não pode ser vazio.", nameof(id));
@@ -51,6 +55,8 @@ public sealed class RegraManualTipografia
         Prioridade = prioridade;
         IgnorarMaiusculas = ignorarMaiusculas;
         Ativa = ativa;
+        MargemCaracteresAntes = Math.Max(0, margemCaracteresAntes);
+        MargemCaracteresDepois = Math.Max(0, margemCaracteresDepois);
     }
 
     public bool AplicaSeALinguagem(string linguagem)
@@ -72,6 +78,8 @@ public sealed class RegraManualTipografia
         GrupoCaptura,
         Prioridade,
         IgnorarMaiusculas,
-        Ativa);
+        Ativa,
+        MargemCaracteresAntes,
+        MargemCaracteresDepois);
 }
 

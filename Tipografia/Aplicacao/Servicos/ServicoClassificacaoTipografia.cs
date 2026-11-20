@@ -48,7 +48,8 @@ public sealed class ServicoClassificacaoTipografia
         {
             foreach (var classificador in _classificadores)
             {
-                cancelamento.ThrowIfCancellationRequested();
+                if (cancelamento.IsCancellationRequested)
+                    return ResultadoClassificacao.Vazio;
 
                 if (!classificador.SuportaLinguagem(documento.Linguagem))
                     continue;
@@ -58,6 +59,9 @@ public sealed class ServicoClassificacaoTipografia
                     documento.Linguagem,
                     perfil,
                     cancelamento);
+
+                if (cancelamento.IsCancellationRequested)
+                    return ResultadoClassificacao.Vazio;
 
                 if (resultadoClassificador.Trechos.Count > 0)
                     trechos.AddRange(resultadoClassificador.Trechos);
@@ -69,7 +73,8 @@ public sealed class ServicoClassificacaoTipografia
             }
         }
 
-        cancelamento.ThrowIfCancellationRequested();
+        if (cancelamento.IsCancellationRequested)
+            return ResultadoClassificacao.Vazio;
 
         var trechosManuais = _motorRegrasManuais.Aplicar(
             documento.Texto,

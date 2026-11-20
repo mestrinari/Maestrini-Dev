@@ -45,7 +45,8 @@ public sealed class ClassificadorSintaticoRoslyn : IClassificadorCodigo
 
         foreach (var item in saida.Elementos)
         {
-            cancelamento.ThrowIfCancellationRequested();
+            if (cancelamento.IsCancellationRequested)
+                return ([], []);
 
             var categoriaId = perfil.ResolverCategoriaParaElemento(item.Elemento);
             if (!categoriaId.HasValue)

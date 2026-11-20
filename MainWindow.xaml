@@ -112,68 +112,9 @@
                         </Transform3DGroup>
                     </ModelVisual3D.Transform>
                     <ModelVisual3D.Children>
-                        <Viewport2DVisual3D>
-                            <Viewport2DVisual3D.Geometry>
-                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
-                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
-                            </Viewport2DVisual3D.Geometry>
-                            <Viewport2DVisual3D.Material>
-                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
-                            </Viewport2DVisual3D.Material>
-                            <Viewport2DVisual3D.Transform>
-                                <Transform3DGroup>
-                                    <RotateTransform3D>
-                                        <RotateTransform3D.Rotation>
-                                            <AxisAngleRotation3D Axis="0,1,0" Angle="0"/>
-                                        </RotateTransform3D.Rotation>
-                                    </RotateTransform3D>
-                                    <TranslateTransform3D OffsetZ="0.65"/>
-                                </Transform3DGroup>
-                            </Viewport2DVisual3D.Transform>
-                            <Viewport2DVisual3D.Visual>
-                                <Border Width="140" Height="140" Background="#102238"
-                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click" ToolTip="Cliente de API HTTP">
-                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
-                                            <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
-                                                       FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </Button>
-                                </Border>
-                            </Viewport2DVisual3D.Visual>
-                        </Viewport2DVisual3D>
-                        <Viewport2DVisual3D>
-                            <Viewport2DVisual3D.Geometry>
-                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
-                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
-                            </Viewport2DVisual3D.Geometry>
-                            <Viewport2DVisual3D.Material>
-                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
-                            </Viewport2DVisual3D.Material>
-                            <Viewport2DVisual3D.Transform>
-                                <Transform3DGroup>
-                                    <RotateTransform3D>
-                                        <RotateTransform3D.Rotation>
-                                            <AxisAngleRotation3D Axis="0,1,0" Angle="90"/>
-                                        </RotateTransform3D.Rotation>
-                                    </RotateTransform3D>
-                                    <TranslateTransform3D OffsetX="0.65"/>
-                                </Transform3DGroup>
-                            </Viewport2DVisual3D.Transform>
-                            <Viewport2DVisual3D.Visual>
-                                <Border Width="160" Height="160" Background="#102238"
-                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
-                                    <Button Style="{StaticResource FaceButton}" Tag="workflows" Click="Module_Click" ToolTip="Flow · Network (Conexões, Proxy e Pacotes)">
-                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock Text="▷" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
-                                            <TextBlock Text="FLOW" HorizontalAlignment="Center" Foreground="#EAF8FF"
-                                                       FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </Button>
-                                </Border>
-                            </Viewport2DVisual3D.Visual>
-                        </Viewport2DVisual3D>
+                    
+                        
+                        
                         <Viewport2DVisual3D>
                             <Viewport2DVisual3D.Geometry>
                                 <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
@@ -205,6 +146,72 @@
                                 </Border>
                             </Viewport2DVisual3D.Visual>
                         </Viewport2DVisual3D>
+
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                            TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="0"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetZ="0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="140" Height="140" Background="#102238"
+                    BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click" ToolTip="Cliente de API HTTP">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
+                                            <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                   FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="90"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetX="0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="160" Height="160" Background="#102238"
+                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="workflows" Click="Module_Click" ToolTip="Flow · Network (Conexões, Proxy e Pacotes)">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="▷" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="30"/>
+                                            <TextBlock Text="FLOW" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                                       FontWeight="SemiBold" FontSize="14" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+                        
+                        
                         <Viewport2DVisual3D>
                             <Viewport2DVisual3D.Geometry>
                                 <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"

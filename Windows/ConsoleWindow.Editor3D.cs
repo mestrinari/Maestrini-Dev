@@ -258,6 +258,7 @@ public partial class ConsoleWindow
         AddMenuItem(typography.Items, "Tamanho da fonte...", () => OpenTypographyDialog("size"));
         AddMenuItem(typography.Items, "Cor da fonte [por tipo]...", () => OpenTypographyDialog("color"));
         AddMenuItem(typography.Items, "Editar todos os atributos...", () => OpenTypographyDialog("all"));
+        AddMenuItem(typography.Items, "Configurar tipografia Roslyn (nova tela)...", () => new MaestriniDev.Tipografia.Apresentacao.Janelas.JanelaConfiguracaoTipografia { Owner = this }.Show());
         AddMenuItem(typography.Items, "Limpar estilos da seleção", ClearSelectionStyle);
         AddMenuItem(typography.Items, "Restaurar cores e tamanhos por tipo", ResetTypeStyles);
         items.Add(typography);

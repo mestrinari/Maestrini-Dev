@@ -33,9 +33,9 @@ public partial class MainWindow : Window
 
         var windowType = module switch
         {
+            "collections" => "CollectionsWindow",
             "http-client" => "ApiWindow",
             "workflows" => "WorkflowsWindow",
-            "collections" => "CollectionsWindow",
             "console" => "ConsoleWindow",
             _ => null
         };
