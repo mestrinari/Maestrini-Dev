@@ -26,6 +26,8 @@ public static class NoteFormatter
                 if (error != null) throw new InvalidOperationException(error.ToString());
                 return tree.GetRoot(cancellation).NormalizeWhitespace(new string(' ', indent), Environment.NewLine).ToFullString();
             }, cancellation);
+        if (language == "C#LogTOJSON")
+            return await Task.Run(() => CSharpLogFormatter.FormatToCSharp(text), cancellation);
 
         var script = Path.Combine(AppContext.BaseDirectory, "Tools", "Formatter", "format.mjs");
         if (!File.Exists(script)) throw new FileNotFoundException("Formatador não encontrado. Recompile o aplicativo.");

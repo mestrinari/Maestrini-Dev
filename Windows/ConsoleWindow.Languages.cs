@@ -32,7 +32,10 @@ public partial class ConsoleWindow
         var apply = new Button { Content = "Usar linguagem", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         var format = new Button { Content = "Formatar documento", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         var validate = new Button { Content = "Validar sintaxe", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
+        var formatLogCs = new Button { Content = "⚡ Formatar Log em C# (Object Initializers)", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
+        var formatTxtJson = new Button { Content = "{ } Formatar TXT em JSON", Padding = new Thickness(10), Margin = new Thickness(0, 0, 8, 8) };
         actions.Children.Add(apply); actions.Children.Add(format); actions.Children.Add(validate);
+        actions.Children.Add(formatLogCs); actions.Children.Add(formatTxtJson);
         panel.Children.Add(actions);
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Foreground = Brushes.LightSkyBlue };
         panel.Children.Add(feedback);
@@ -58,6 +61,26 @@ public partial class ConsoleWindow
             ChooseLanguage(chosen.Id);
             await FormatDocumentAsync();
             if (dialog.IsLoaded) UpdateLanguage();
+        };
+        formatLogCs.Click += (_, _) =>
+        {
+            FormatLogToCSharp();
+            picker.SelectedItem = NoteLanguages.Get("C#LogTOJSON");
+            if (dialog.IsLoaded)
+            {
+                UpdateLanguage();
+                feedback.Text = "Log formatado em blocos C# (Object Initializers) conforme as regras de C#LogTOJSON.";
+            }
+        };
+        formatTxtJson.Click += (_, _) =>
+        {
+            FormatTxtToJson();
+            picker.SelectedItem = NoteLanguages.Get("C#LogTOJSON");
+            if (dialog.IsLoaded)
+            {
+                UpdateLanguage();
+                feedback.Text = "Texto/log convertido e formatado em JSON estruturado (.json).";
+            }
         };
         validate.Click += async (_, _) =>
         {

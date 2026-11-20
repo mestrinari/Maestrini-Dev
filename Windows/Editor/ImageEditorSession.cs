@@ -8,6 +8,7 @@ internal sealed class ImageEditorSession
     public ImageDocument Document { get; set; } = new();
     public ImageHistory History { get; } = new();
     public string? SelectedId { get; set; }
+    public string? ActiveStepId { get; set; }
     public string FontFamily { get; set; } = "Segoe UI";
     public double EraserWidth { get; set; } = 20;
     public double EraserDensity { get; set; } = 1;
@@ -52,6 +53,8 @@ internal sealed class ImageEditorSession
     public void Commit()
     {
         ImageFiles.PruneAssets(Document);
+        if (ActiveStepId != null && !Document.Steps.Any(s => s.Id == ActiveStepId))
+            ActiveStepId = null;
         Document.Revision = Guid.NewGuid().ToString("N");
         History.Push(Document);
     }

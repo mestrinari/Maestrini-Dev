@@ -126,6 +126,8 @@ public partial class TaskNoteWindow : Window
         ToolbarComponent.BindSession(_session);
         ChecklistComponent.BindSession(_session);
         AnnotationsComponent.BindSession(_session);
+        ImagesComponent.FocusedStepIdProvider = () => ChecklistComponent.SelectedItemId;
+        ImagesComponent.BindSession(_session);
         ExecutionLogComponent.BindSession(_session);
 
         if (applySavedPreferences)
@@ -233,6 +235,8 @@ public partial class TaskNoteWindow : Window
             ChecklistSplitter.Visibility = Visibility.Collapsed;
             AnnotationsComponent.Visibility = Visibility.Collapsed;
             AnnotationsSplitter.Visibility = Visibility.Collapsed;
+            ImagesComponent.Visibility = Visibility.Collapsed;
+            ImagesSplitter.Visibility = Visibility.Collapsed;
             ExecutionLogComponent.Visibility = Visibility.Collapsed;
 
             ChecklistRowDefinition.Height = new GridLength(1, GridUnitType.Star);
@@ -241,6 +245,9 @@ public partial class TaskNoteWindow : Window
             AnnotationsRowDefinition.Height = new GridLength(0);
             AnnotationsRowDefinition.MinHeight = 0;
             Splitter2RowDefinition.Height = new GridLength(0);
+            ImagesRowDefinition.Height = new GridLength(0);
+            ImagesRowDefinition.MinHeight = 0;
+            Splitter3RowDefinition.Height = new GridLength(0);
             ExecutionLogRowDefinition.Height = new GridLength(0);
             ExecutionLogRowDefinition.MinHeight = 0;
 
@@ -263,16 +270,21 @@ public partial class TaskNoteWindow : Window
             ChecklistSplitter.Visibility = Visibility.Visible;
             AnnotationsComponent.Visibility = Visibility.Visible;
             AnnotationsSplitter.Visibility = Visibility.Visible;
+            ImagesComponent.Visibility = Visibility.Visible;
+            ImagesSplitter.Visibility = Visibility.Visible;
             ExecutionLogComponent.Visibility = Visibility.Visible;
 
-            ChecklistRowDefinition.Height = new GridLength(210);
-            ChecklistRowDefinition.MinHeight = 110;
+            ChecklistRowDefinition.Height = new GridLength(1.35, GridUnitType.Star);
+            ChecklistRowDefinition.MinHeight = 120;
             Splitter1RowDefinition.Height = new GridLength(8);
-            AnnotationsRowDefinition.Height = new GridLength(1, GridUnitType.Star);
-            AnnotationsRowDefinition.MinHeight = 120;
+            AnnotationsRowDefinition.Height = new GridLength(0.95, GridUnitType.Star);
+            AnnotationsRowDefinition.MinHeight = 95;
             Splitter2RowDefinition.Height = new GridLength(8);
-            ExecutionLogRowDefinition.Height = new GridLength(155);
-            ExecutionLogRowDefinition.MinHeight = 95;
+            ImagesRowDefinition.Height = new GridLength(0.9, GridUnitType.Star);
+            ImagesRowDefinition.MinHeight = 95;
+            Splitter3RowDefinition.Height = new GridLength(8);
+            ExecutionLogRowDefinition.Height = new GridLength(0.75, GridUnitType.Star);
+            ExecutionLogRowDefinition.MinHeight = 80;
 
             if (resizeWindow)
             {
@@ -525,6 +537,31 @@ public partial class TaskNoteWindow : Window
             case "save": SaveNow(); break;
             case "save-as": SaveAsDialog(); break;
             case "export-markdown": ExportMarkdownDialog(); break;
+            case "open-image-editor":
+                try
+                {
+                    var imgId = _session.Document.Images.FirstOrDefault()?.Id;
+                    TaskNoteImageBridge.OpenInImageEditor(_session, imgId, focusedStepId: ChecklistComponent.SelectedItemId);
+                }
+                catch (Exception error)
+                {
+                    MessageBox.Show(this, error.Message, "Editor de Imagem", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                break;
+            case "open-floating-canvas":
+                try
+                {
+                    var imgId = _session.Document.Images.FirstOrDefault()?.Id;
+                    TaskNoteImageBridge.OpenInFloatingCanvas(_session, imgId, focusedStepId: ChecklistComponent.SelectedItemId);
+                }
+                catch (Exception error)
+                {
+                    MessageBox.Show(this, error.Message, "Canvas Flutuante", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                break;
+            case "link-image":
+                ImagesComponent.LinkExistingImageDialog();
+                break;
             case "undo": _session.Undo(this); break;
             case "redo": _session.Redo(this); break;
             case "status:todo": _session.SetStatus(TaskNoteStatus.Todo, this); break;
@@ -587,6 +624,7 @@ public partial class TaskNoteWindow : Window
         ToolbarComponent.UnbindSession();
         ChecklistComponent.UnbindSession();
         AnnotationsComponent.UnbindSession();
+        ImagesComponent.UnbindSession();
         ExecutionLogComponent.UnbindSession();
         _session.DetachView(this);
     }

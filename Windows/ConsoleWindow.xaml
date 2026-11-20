@@ -7,17 +7,37 @@
         WindowStyle="None" AllowsTransparency="True" ResizeMode="CanResize"
         Background="Transparent" Foreground="#F1F6FF" ShowInTaskbar="True">
     <Window.Resources>
-        <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
+        <ResourceDictionary Source="../Resources/NativeTheme.xaml"/>
     </Window.Resources>
     <Border x:Name="EditorSurfaceBorder" Background="#80123729" BorderBrush="#6476A3CC" BorderThickness="1" CornerRadius="5">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="24"/>
+                <RowDefinition Height="28"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="EditorTitle_MouseLeftButtonDown" ToolTip="Arraste para mover · Clique direito para ferramentas">
-                <TextBlock x:Name="CompactTitle" Text="Editor de texto · clique direito para ferramentas" Foreground="#C3E2FF" FontSize="10" Margin="10,4" Opacity="0.8"/>
-            </Grid>
+            <DockPanel Grid.Row="0" Background="Transparent" MouseLeftButtonDown="EditorTitle_MouseLeftButtonDown" ToolTip="Arraste para mover · Clique direito para ferramentas">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,2,8,2">
+                    <Button x:Name="FormatLogCSharpButton"
+                            Content="⚡ Log → C#"
+                            Click="FormatLogToCSharp_Click"
+                            Padding="7,2" Margin="0,0,4,0"
+                            FontSize="10.5" FontWeight="SemiBold"
+                            Background="#243F5E" Foreground="#D7EEFF"
+                            BorderBrush="#569CD6" BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="Formatar log linear de objetos/entidades em Object Initializers C# (C#LogTOJSON)"/>
+                    <Button x:Name="FormatTxtToJsonButton"
+                            Content="{}{ } Formatar TXT em JSON"
+                            Click="FormatTxtToJson_Click"
+                            Padding="7,2"
+                            FontSize="10.5" FontWeight="SemiBold"
+                            Background="#1E4B38" Foreground="#D4FCE6"
+                            BorderBrush="#4EC9B0" BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="Converter texto/log sem formatação em JSON estruturado (.json)"/>
+                </StackPanel>
+                <TextBlock x:Name="CompactTitle" Text="Editor de texto · clique direito para ferramentas" Foreground="#C3E2FF" FontSize="10" Margin="10,4" VerticalAlignment="Center" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
             <avalon:TextEditor x:Name="EditorTextBox" Grid.Row="1" Margin="5,0,5,5"
                 Background="Transparent" Foreground="#F2F6FF"
                 FontFamily="Consolas" FontSize="15"

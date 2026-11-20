@@ -76,7 +76,7 @@
 
         <Grid Grid.Row="3" Margin="12,10">
             <Grid.RowDefinitions>
-                <RowDefinition Height="220" MinHeight="100"/>
+                <RowDefinition Height="290" MinHeight="140"/>
                 <RowDefinition Height="8"/>
                 <RowDefinition Height="*" MinHeight="180"/>
             </Grid.RowDefinitions>

@@ -509,19 +509,46 @@ public sealed class TaskNoteSession : IDisposable
 
     public void CompleteNote(object? source = null) => SetStatus(TaskNoteStatus.Completed, source);
 
-    public TaskNoteChecklistItem AddChecklistItem(string text, object? source = null)
+    public TaskNoteChecklistItem AddChecklistItem(string text, object? source = null) =>
+        AddChecklistItem(text, code: "", description: "", color: "#0EA5E9", explicitId: null, source: source);
+
+    public TaskNoteChecklistItem AddChecklistItem(
+        string text,
+        string code,
+        string description,
+        string color = "#0EA5E9",
+        Guid? explicitId = null,
+        object? source = null)
     {
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("O texto do item do checklist não pode ficar vazio.", nameof(text));
-        var normalized = text.Trim();
-        if (normalized.Length > 20_000)
+        var normalizedText = text.Trim();
+        if (normalizedText.Length > 20_000)
             throw new InvalidDataException("Texto da tarefa inválido: limite de 20.000 caracteres.");
+
+        var normalizedCode = (code ?? "").Trim();
+        if (normalizedCode.Length > 32)
+            throw new InvalidDataException("Código da etapa inválido: limite de 32 caracteres.");
+
+        var normalizedDescription = description ?? "";
+        if (normalizedDescription.Length > 20_000)
+            throw new InvalidDataException("Descrição da etapa inválida: limite de 20.000 caracteres.");
+
+        var normalizedColor = string.IsNullOrWhiteSpace(color) ? "#0EA5E9" : color.Trim();
+        if (normalizedColor.Length > 32)
+            throw new InvalidDataException("Cor da etapa inválida: limite de 32 caracteres.");
+
+        if (explicitId is { } id && id == Guid.Empty)
+            throw new ArgumentException("Identificador da etapa inválido.", nameof(explicitId));
 
         var newItem = new TaskNoteChecklistItem
         {
-            Id = Guid.NewGuid(),
-            Text = normalized,
-            Done = false
+            Id = explicitId ?? Guid.NewGuid(),
+            Text = normalizedText,
+            Done = false,
+            Code = normalizedCode,
+            Description = normalizedDescription,
+            Color = normalizedColor
         };
 
         ApplyMutation(doc =>
@@ -566,6 +593,141 @@ public sealed class TaskNoteSession : IDisposable
         }, source);
 
         return updated;
+    }
+
+    public bool UpdateChecklistItemDetails(
+        Guid itemId,
+        string text,
+        string code,
+        string description,
+        string color,
+        object? source = null)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("O texto do item do checklist não pode ficar vazio.", nameof(text));
+        var normalizedText = text.Trim();
+        if (normalizedText.Length > 20_000)
+            throw new InvalidDataException("Texto da tarefa inválido: limite de 20.000 caracteres.");
+
+        var normalizedCode = (code ?? "").Trim();
+        if (normalizedCode.Length > 32)
+            throw new InvalidDataException("Código da etapa inválido: limite de 32 caracteres.");
+
+        var normalizedDescription = description ?? "";
+        if (normalizedDescription.Length > 20_000)
+            throw new InvalidDataException("Descrição da etapa inválida: limite de 20.000 caracteres.");
+
+        var normalizedColor = string.IsNullOrWhiteSpace(color) ? "#0EA5E9" : color.Trim();
+        if (normalizedColor.Length > 32)
+            throw new InvalidDataException("Cor da etapa inválida: limite de 32 caracteres.");
+
+        var updated = false;
+        ApplyMutation(doc =>
+        {
+            var list = doc.Checklist.ToList();
+            var index = list.FindIndex(x => x.Id == itemId);
+            if (index < 0)
+                return doc;
+
+            var current = list[index];
+            if (string.Equals(current.Text, normalizedText, StringComparison.Ordinal) &&
+                string.Equals(current.Code ?? "", normalizedCode, StringComparison.Ordinal) &&
+                string.Equals(current.Description ?? "", normalizedDescription, StringComparison.Ordinal) &&
+                string.Equals(current.Color ?? "#0EA5E9", normalizedColor, StringComparison.Ordinal))
+            {
+                return doc;
+            }
+
+            list[index] = current with
+            {
+                Text = normalizedText,
+                Code = normalizedCode,
+                Description = normalizedDescription,
+                Color = normalizedColor
+            };
+            updated = true;
+            return doc with
+            {
+                Checklist = list.ToArray(),
+                UpdatedAt = NextTimestamp(doc)
+            };
+        }, source);
+
+        return updated;
+    }
+
+    public TaskNoteImageLink AddOrUpdateImageLink(TaskNoteImageLink link, object? source = null)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        if (link.Id == Guid.Empty)
+            throw new ArgumentException("A imagem vinculada precisa de um identificador válido.", nameof(link));
+
+        var normalizedTitle = link.Title?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(normalizedTitle) || normalizedTitle.Length > 300)
+            throw new InvalidDataException("Título da imagem inválido: limite de 300 caracteres.");
+
+        var normalizedPath = link.FilePath?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(normalizedPath) || normalizedPath.Length > 2048)
+            throw new InvalidDataException("Caminho da imagem inválido: limite de 2.048 caracteres.");
+
+        if (link.Width is < 1 or > 8192 || link.Height is < 1 or > 8192 || link.LayerCount < 0)
+            throw new InvalidDataException("Dimensões ou quantidade de camadas da imagem vinculada inválidas.");
+
+        var normalizedLink = link with
+        {
+            Title = normalizedTitle,
+            FilePath = normalizedPath,
+            UpdatedAt = link.UpdatedAt == default ? DateTimeOffset.UtcNow : link.UpdatedAt
+        };
+
+        ApplyMutation(doc =>
+        {
+            var list = (doc.Images ?? []).ToList();
+            var index = list.FindIndex(x => x.Id == normalizedLink.Id);
+            if (index >= 0)
+            {
+                if (list[index].Equals(normalizedLink))
+                    return doc;
+                list[index] = normalizedLink;
+            }
+            else
+            {
+                if (list.Count >= 1_000)
+                    throw new InvalidDataException("Lista de imagens vinculadas atingiu o limite máximo de 1.000 imagens.");
+                list.Add(normalizedLink);
+            }
+
+            return doc with
+            {
+                Images = list.ToArray(),
+                UpdatedAt = NextTimestamp(doc)
+            };
+        }, source);
+
+        return normalizedLink;
+    }
+
+    public bool RemoveImageLink(Guid imageId, object? source = null)
+    {
+        if (imageId == Guid.Empty) return false;
+
+        var removed = false;
+        ApplyMutation(doc =>
+        {
+            var list = (doc.Images ?? []).ToList();
+            var index = list.FindIndex(x => x.Id == imageId);
+            if (index < 0) return doc;
+
+            list.RemoveAt(index);
+            removed = true;
+            return doc with
+            {
+                Images = list.ToArray(),
+                UpdatedAt = NextTimestamp(doc)
+            };
+        }, source);
+
+        return removed;
     }
 
     /// <summary>

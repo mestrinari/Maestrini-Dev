@@ -4,7 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:components="clr-namespace:MaestriniDev.Windows.TaskNotes.Components"
         Title="Maestrini Dev — Nota de Tarefa"
-        Width="520" Height="680" MinWidth="320" MinHeight="220"
+        Width="560" Height="760" MinWidth="340" MinHeight="240"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanResizeWithGrip" ShowInTaskbar="True" Topmost="True"
         SnapsToDevicePixels="True" UseLayoutRounding="True"
@@ -50,11 +50,13 @@
             <!-- 2: Conteúdo Principal -->
             <Grid x:Name="BodyGrid" Grid.Row="2" Margin="8,8,8,4">
                 <Grid.RowDefinitions>
-                    <RowDefinition x:Name="ChecklistRowDefinition" Height="220" MinHeight="120"/>
+                    <RowDefinition x:Name="ChecklistRowDefinition" Height="1.35*" MinHeight="120"/>
                     <RowDefinition x:Name="Splitter1RowDefinition" Height="8"/>
-                    <RowDefinition x:Name="AnnotationsRowDefinition" Height="*" MinHeight="120"/>
+                    <RowDefinition x:Name="AnnotationsRowDefinition" Height="0.95*" MinHeight="95"/>
                     <RowDefinition x:Name="Splitter2RowDefinition" Height="8"/>
-                    <RowDefinition x:Name="ExecutionLogRowDefinition" Height="155" MinHeight="95"/>
+                    <RowDefinition x:Name="ImagesRowDefinition" Height="0.9*" MinHeight="95"/>
+                    <RowDefinition x:Name="Splitter3RowDefinition" Height="8"/>
+                    <RowDefinition x:Name="ExecutionLogRowDefinition" Height="0.75*" MinHeight="80"/>
                 </Grid.RowDefinitions>
 
                 <!-- Checklist (visível tanto no modo compacto quanto no expandido) -->
@@ -81,8 +83,20 @@
                               Background="#1E293B"
                               ShowsPreview="False"/>
 
+                <!-- Galeria de Imagens Vinculadas (.maimage) (apenas modo expandido) -->
+                <components:TaskNoteImages x:Name="ImagesComponent" Grid.Row="4"/>
+
+                <!-- Divisor 3 (apenas modo expandido) -->
+                <GridSplitter x:Name="ImagesSplitter"
+                              Grid.Row="5"
+                              Height="4"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="#1E293B"
+                              ShowsPreview="False"/>
+
                 <!-- Registros Datados de Execução (apenas modo expandido) -->
-                <components:TaskNoteExecutionLog x:Name="ExecutionLogComponent" Grid.Row="4"/>
+                <components:TaskNoteExecutionLog x:Name="ExecutionLogComponent" Grid.Row="6"/>
             </Grid>
 
             <!-- 3: Rodapé -->

@@ -59,7 +59,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private Button RedoButton => FooterSection.RedoButtonControl;
     private TextBlock ZoomText => FooterSection.ZoomTextControl;
     private TextBlock StatusText => FooterSection.StatusTextControl;
-    internal ImageEditorSession Session { get; } = new();
+    internal ImageEditorSession Session { get; private set; } = new();
     private ImageDocument _document { get => Session.Document; set => Session.Document = value; }
     private ImageHistory _history => Session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
@@ -68,7 +68,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private string? _path { get => Session.Path; set => Session.Path = value; }
     private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
     private string? _savedRevision { get => Session.SavedRevision; set => Session.SavedRevision = value; }
-    private string? _activeStep;
+    private string? _activeStep { get => Session.ActiveStepId; set => Session.ActiveStepId = value; }
     private string _tool { get => Session.Tool; set => Session.Tool = value; }
     private string _gesture = "";
     private Point _start, _panelStart;
@@ -98,6 +98,25 @@ public partial class Page1Window : Window, IImageEditorHost
     public void OpenLocalProject(string path) => LoadProject(path, false);
     public void AddLocalImage(string path) => ImportFile(path);
 
+    internal void AttachSession(ImageEditorSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (ReferenceEquals(Session, session))
+        {
+            Refresh();
+            Fit();
+            return;
+        }
+        Session.Changed -= Session_Changed;
+        Session = session;
+        Session.Changed += Session_Changed;
+        _bitmaps.Clear();
+        _crop = null;
+        LoadProperties();
+        Refresh();
+        Fit();
+    }
+
     public Page1Window()
     {
         InitializeComponent();
@@ -123,6 +142,11 @@ public partial class Page1Window : Window, IImageEditorHost
 
     private void Session_Changed(object? sender, EventArgs e)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => Session_Changed(sender, e));
+            return;
+        }
         if (ReferenceEquals(sender, this) || !_ready || _closed) return;
         foreach (var button in ToolsPanel.Children.OfType<ToggleButton>())
             button.IsChecked = button.Tag?.ToString() == _tool;
@@ -218,8 +242,20 @@ public partial class Page1Window : Window, IImageEditorHost
             {
                 CanvasW.Text = _document.Width.ToString(); CanvasH.Text = _document.Height.ToString();
                 ItemsList.ItemsSource = _document.Items.AsEnumerable().Reverse().ToList(); ItemsList.SelectedItem = Selected;
-                StepsList.ItemsSource = _document.Steps.Select(s => new Choice(s.Id, $"{s.Code} · {s.Name}  ({_document.Items.Count(i => i.StepId == s.Id && i.Kind != "Eraser")})")).ToList();
+                StepsList.ItemsSource = _document.Steps.Select(s =>
+                {
+                    var count = _document.Items.Count(i => i.StepId == s.Id && i.Kind != "Eraser");
+                    var desc = string.IsNullOrWhiteSpace(s.Description) ? "Sem descrição" : s.Description;
+                    return new Choice(s.Id, $"{s.Code} · {s.Name} — {desc}  ({count})");
+                }).ToList();
                 StepsList.SelectedItem = StepsList.Items.Cast<Choice>().FirstOrDefault(s => s.Id == _activeStep);
+                if (ActiveStep is { } currentStep && !StepCode.IsKeyboardFocused && !StepName.IsKeyboardFocused && !StepDescription.IsKeyboardFocused && !StepColor.IsKeyboardFocused)
+                {
+                    StepCode.Text = currentStep.Code;
+                    StepName.Text = currentStep.Name;
+                    StepDescription.Text = currentStep.Description;
+                    StepColor.Text = currentStep.Color;
+                }
                 ItemStep.ItemsSource = new[] { new Choice("", "Sem rastreamento") }.Concat(_document.Steps.Select(s => new Choice(s.Id, s.Label))).ToList();
                 ItemStep.SelectedValue = Selected?.StepId ?? ""; IncludeOverlay.IsChecked = _document.IncludeOverlay;
             }
@@ -258,7 +294,7 @@ public partial class Page1Window : Window, IImageEditorHost
         ImageFiles.CheckDimensions(image.PixelWidth, image.PixelHeight);
         if (_document.Items.Count == 0 && _document.BaseAsset == null && !_history.CanUndo) { _document.Width = image.PixelWidth; _document.Height = image.PixelHeight; }
         double scale = Math.Min(1, Math.Min((double)_document.Width / image.PixelWidth, (double)_document.Height / image.PixelHeight));
-        var item = new ImageItem { Kind = "Image", Name = name, Asset = AddAsset(image), Width = image.PixelWidth * scale, Height = image.PixelHeight * scale };
+        var item = new ImageItem { Kind = "Image", Name = name, Asset = AddAsset(image), Width = image.PixelWidth * scale, Height = image.PixelHeight * scale, StepId = _activeStep };
         item.X = (_document.Width - item.Width) / 2; item.Y = (_document.Height - item.Height) / 2;
         _document.Items.Add(item); _selected = item.Id; SetTool("Select"); Commit(); LoadProperties(); Fit();
     }
@@ -525,6 +561,14 @@ public partial class Page1Window : Window, IImageEditorHost
         if (Selected is not { } item) return;
         ColorInput.Text = item.Color; FillInput.Text = item.Fill; StrokeSlider.Value = item.StrokeWidth; OpacitySlider.Value = item.Opacity; ObjectOpacitySlider.Value = item.ObjectOpacity; BorderOpacitySlider.Value = item.BorderOpacity; TextColorInput.Text = item.TextColor ?? item.Color;
         TextEditorInput.Text = item.Text; FontSlider.Value = item.FontSize; BoldInput.IsChecked = item.Bold; RotationInput.Text = item.Rotation.ToString("0.##", CultureInfo.InvariantCulture);
+        if (!string.IsNullOrEmpty(item.StepId) && _document.Steps.FirstOrDefault(s => s.Id == item.StepId) is { } linkedStep)
+        {
+            _activeStep = linkedStep.Id;
+            StepCode.Text = linkedStep.Code;
+            StepName.Text = linkedStep.Name;
+            StepDescription.Text = linkedStep.Description;
+            StepColor.Text = linkedStep.Color;
+        }
     }
     private void ApplyProperties()
     {

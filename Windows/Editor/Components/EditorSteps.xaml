@@ -56,8 +56,8 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="Lista de passos" Style="{StaticResource EditorLabelStyle}"/>
-                            <ListBox x:Name="StepsList" Height="80" SelectionChanged="Steps_SelectionChanged" DisplayMemberPath="Label" Style="{StaticResource EditorListStyle}"/>
+                            <TextBlock Text="Lista de passos e tarefas" Style="{StaticResource EditorLabelStyle}"/>
+                            <ListBox x:Name="StepsList" Height="96" SelectionChanged="Steps_SelectionChanged" DisplayMemberPath="Label" Style="{StaticResource EditorListStyle}" ToolTip="Selecione uma tarefa para visualizar e editar código, nome, cor e descrição"/>
                             <WrapPanel Margin="0,4,0,0">
                                 <Button Content="⟳  Atualizar ativo" Tag="stepUpdate" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
                                 <Button Content="✎  Edição livre" Tag="stepOff" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
@@ -65,8 +65,8 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="Descrição do passo" Style="{StaticResource EditorLabelStyle}"/>
-                            <TextBox x:Name="StepDescription" Height="110" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="240" Style="{StaticResource EditorTextBoxStyle}" ToolTip="Descreva o objetivo do passo"/>
+                            <TextBlock Text="Descrição completa da tarefa selecionada" Style="{StaticResource EditorLabelStyle}"/>
+                            <TextBox x:Name="StepDescription" Height="96" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="240" Style="{StaticResource EditorTextBoxStyle}" ToolTip="Descreva o objetivo do passo"/>
                             <CheckBox x:Name="IncludeOverlay" Content="Legenda no PNG" IsChecked="True" Click="Overlay_Click" Style="{StaticResource EditorCheckBoxStyle}" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Grid>

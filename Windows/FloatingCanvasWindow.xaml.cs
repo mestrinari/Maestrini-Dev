@@ -48,8 +48,13 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private ImageItem? _original;
     private Rect? _crop;
     private int _handle;
-    private bool _ready, _capturing, _closed;
+    private bool _ready, _capturing, _closed, _syncingSteps;
     private double _zoom = 0.5;
+    private sealed record StepChoice(string? Id, string Label, string Color)
+    {
+        public override string ToString() => Label;
+    }
+    private ImageStep? ActiveStep => _document.Steps.FirstOrDefault(s => s.Id == _session.ActiveStepId);
 
     // Propriedades padrão de estilo para novos itens ou modificações
     private string _currentColor = "#0EA5E9";
@@ -117,6 +122,30 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Refresh();
     }
 
+    internal void AttachSession(ImageEditorSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (ReferenceEquals(_session, session))
+        {
+            Refresh();
+            Fit();
+            return;
+        }
+        if (_linkedEditor != null)
+        {
+            _linkedEditor.Closed -= LinkedEditor_Closed;
+            _linkedEditor = null;
+        }
+        _session.Changed -= Session_Changed;
+        _session = session;
+        _session.Changed += Session_Changed;
+        _bitmaps.Clear();
+        _crop = null;
+        UpdateSyncStatus();
+        Refresh();
+        Fit();
+    }
+
     private void LinkedEditor_Closed(object? sender, EventArgs e)
     {
         if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
@@ -127,6 +156,11 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private void Session_Changed(object? sender, EventArgs e)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => Session_Changed(sender, e));
+            return;
+        }
         if (!ReferenceEquals(sender, this) && _ready && !_closed) Refresh();
     }
 
@@ -741,22 +775,24 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private ImageItem NewItem(string kind, Point p)
     {
         if (_linkedEditor != null) return _linkedEditor.NewItem(kind, p);
+        var step = ActiveStep;
         return new ImageItem
         {
             Kind = kind,
             X = p.X,
             Y = p.Y,
-            Color = _currentColor,
+            Color = step?.Color ?? _currentColor,
             Fill = _currentFill,
             Opacity = _currentFillOpacity,
             ObjectOpacity = 1.0,
             BorderOpacity = 1.0,
-            TextColor = _currentTextColor,
+            TextColor = _currentTextColor ?? step?.Color,
             StrokeWidth = kind == "Eraser" ? _session.EraserWidth : _currentStrokeWidth,
             FontFamily = _session.FontFamily, EraserDensity = _session.EraserDensity,
             FontSize = _currentFontSize,
             Bold = _currentBold,
-            Text = _currentText
+            Text = _currentText,
+            StepId = kind == "Eraser" ? null : step?.Id
         };
     }
 
@@ -781,6 +817,10 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             });
             Outline(crop, "#60A5FA");
         }
+
+        if (ActiveStep is { } active)
+            foreach (var item in _document.Items.Where(i => i.StepId == active.Id && i.Kind != "Eraser"))
+                Outline(ImageGeometry.Bounds(item), active.Color, item.Rotation);
 
         if (_tool != "Select" || Selected is not { } selected) return;
         Outline(ImageGeometry.Bounds(selected), selected.Locked ? "#94A3B8" : "#F43F5E", selected.Rotation);
@@ -828,8 +868,43 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
         StatusInfoText.Text = $"{_document.Width} × {_document.Height} px · {_document.Items.Count} camada(s) · Ferramenta: {_tool}";
         ZoomPercentText.Text = $"{_zoom:P0}";
+        SyncStepSelector();
         DrawAdorners();
         _session.NotifyChanged(this);
+    }
+
+    private void SyncStepSelector()
+    {
+        if (ActiveStepCombo == null) return;
+        _syncingSteps = true;
+        try
+        {
+            var choices = new List<StepChoice> { new(null, "✎ Edição livre (sem etapa)", "#64748B") };
+            choices.AddRange(_document.Steps.Select(s => new StepChoice(s.Id, $"{s.Code} · {s.Name}", s.Color)));
+            ActiveStepCombo.ItemsSource = choices;
+            var current = choices.FirstOrDefault(c => c.Id == _session.ActiveStepId) ?? choices[0];
+            if (current.Id == null && _session.ActiveStepId != null)
+                _session.ActiveStepId = null;
+            ActiveStepCombo.SelectedItem = current;
+            if (ActiveStepColorDot != null)
+                ActiveStepColorDot.Background = ImageRenderer.Brush(current.Color);
+        }
+        finally
+        {
+            _syncingSteps = false;
+        }
+    }
+
+    private void ActiveStepCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSteps || !_ready) return;
+        var selected = ActiveStepCombo.SelectedItem as StepChoice;
+        _session.ActiveStepId = selected?.Id;
+        if (ActiveStep is { } step)
+            _currentColor = step.Color;
+        if (ActiveStepColorDot != null)
+            ActiveStepColorDot.Background = ImageRenderer.Brush(selected?.Color ?? "#64748B");
+        Refresh(false);
     }
 
     private void Commit()
@@ -900,9 +975,15 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             _document.Height = image.PixelHeight;
         }
         double scale = Math.Min(1, Math.Min((double)_document.Width / image.PixelWidth, (double)_document.Height / image.PixelHeight));
-        var item = new ImageItem { Kind = "Image", Name = name, Asset = AddAsset(image), Width = image.PixelWidth * scale, Height = image.PixelHeight * scale };
+        var item = NewItem("Image", new Point(0, 0));
+        item.Name = name;
+        item.Asset = AddAsset(image);
+        item.Width = image.PixelWidth * scale;
+        item.Height = image.PixelHeight * scale;
         item.X = (_document.Width - item.Width) / 2;
         item.Y = (_document.Height - item.Height) / 2;
+        if (ActiveStep is { } step)
+            item.StepId = step.Id;
         _document.Items.Add(item);
         _selected = item.Id;
         SetTool("Select");

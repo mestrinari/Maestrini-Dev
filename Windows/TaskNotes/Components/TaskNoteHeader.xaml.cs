@@ -93,6 +93,14 @@ public partial class TaskNoteHeader : UserControl
                 TitleTextBox.CaretIndex = Math.Min(caret, TitleTextBox.Text.Length);
             }
 
+            if (HeaderDescriptionTextBox != null && !string.Equals(HeaderDescriptionTextBox.Text, doc.Description, StringComparison.Ordinal))
+            {
+                var caret = HeaderDescriptionTextBox.CaretIndex;
+                HeaderDescriptionTextBox.Text = doc.Description;
+                if (HeaderDescriptionTextBox.IsKeyboardFocused)
+                    HeaderDescriptionTextBox.CaretIndex = Math.Min(caret, HeaderDescriptionTextBox.Text.Length);
+            }
+
             ApplyStatusVisual(doc.Status);
         }
         finally
@@ -161,6 +169,17 @@ public partial class TaskNoteHeader : UserControl
         if (!string.Equals(candidate, _session.Document.Title, StringComparison.Ordinal))
         {
             _session.SetTitle(candidate, this);
+        }
+    }
+
+    private void HeaderDescriptionTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_syncing || _session == null) return;
+        var text = HeaderDescriptionTextBox.Text;
+        if (text.Length > 1_000_000) return;
+        if (!string.Equals(text, _session.Document.Description, StringComparison.Ordinal))
+        {
+            _session.SetDescription(text, this);
         }
     }
 
@@ -251,6 +270,10 @@ public partial class TaskNoteHeader : UserControl
         AddOption(menu.Items, "Salvar agora", "save", "Ctrl+S");
         AddOption(menu.Items, "Salvar como arquivo .manote…", "save-as", "Ctrl+Shift+S");
         AddOption(menu.Items, "Exportar Markdown (.md)…", "export-markdown", "Ctrl+M");
+        menu.Items.Add(new Separator());
+        AddOption(menu.Items, "Abrir no Editor de Imagem", "open-image-editor");
+        AddOption(menu.Items, "Abrir no Canvas Flutuante", "open-floating-canvas");
+        AddOption(menu.Items, "Vincular imagem (.maimage)…", "link-image");
         menu.Items.Add(new Separator());
         AddOption(menu.Items, "Desfazer", "undo", "Ctrl+Z");
         AddOption(menu.Items, "Refazer", "redo", "Ctrl+Y");

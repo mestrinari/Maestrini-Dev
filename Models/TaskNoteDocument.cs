@@ -23,6 +23,7 @@ public sealed record TaskNoteDocument
     [JsonRequired] public IReadOnlyList<TaskNoteChecklistItem> Checklist { get; init; } = [];
     [JsonRequired] public string Notes { get; init; } = "";
     [JsonRequired] public IReadOnlyList<TaskNoteExecutionEntry> ExecutionLog { get; init; } = [];
+    public IReadOnlyList<TaskNoteImageLink> Images { get; init; } = [];
     [JsonRequired] public DateTimeOffset CreatedAt { get; init; }
     [JsonRequired] public DateTimeOffset UpdatedAt { get; init; }
     [JsonRequired] public DateTimeOffset? CompletedAt { get; init; }
@@ -80,7 +81,8 @@ public sealed record TaskNoteDocument
     public TaskNoteDocument DeepCopy() => this with
     {
         Checklist = Checklist?.Select(item => item with { }).ToArray() ?? [],
-        ExecutionLog = ExecutionLog?.Select(entry => entry with { }).ToArray() ?? []
+        ExecutionLog = ExecutionLog?.Select(entry => entry with { }).ToArray() ?? [],
+        Images = Images?.Select(img => img with { }).ToArray() ?? []
     };
 
     public bool Equals(TaskNoteDocument? other)
@@ -97,7 +99,8 @@ public sealed record TaskNoteDocument
             && UpdatedAt == other.UpdatedAt
             && CompletedAt == other.CompletedAt
             && (Checklist ?? []).SequenceEqual(other.Checklist ?? [])
-            && (ExecutionLog ?? []).SequenceEqual(other.ExecutionLog ?? []);
+            && (ExecutionLog ?? []).SequenceEqual(other.ExecutionLog ?? [])
+            && (Images ?? []).SequenceEqual(other.Images ?? []);
     }
 
     public override int GetHashCode()
@@ -116,6 +119,8 @@ public sealed record TaskNoteDocument
             foreach (var item in Checklist) hash.Add(item);
         if (ExecutionLog != null)
             foreach (var entry in ExecutionLog) hash.Add(entry);
+        if (Images != null)
+            foreach (var img in Images) hash.Add(img);
         return hash.ToHashCode();
     }
 }
@@ -125,6 +130,21 @@ public sealed record TaskNoteChecklistItem
     [JsonRequired] public Guid Id { get; init; }
     [JsonRequired] public string Text { get; init; } = "";
     [JsonRequired] public bool Done { get; init; }
+    public string Code { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string Color { get; init; } = "#0EA5E9";
+}
+
+public sealed record TaskNoteImageLink
+{
+    [JsonRequired] public Guid Id { get; init; }
+    [JsonRequired] public string Title { get; init; } = "";
+    [JsonRequired] public string FilePath { get; init; } = "";
+    public Guid? FocusedStepId { get; init; }
+    public int Width { get; init; } = 1200;
+    public int Height { get; init; } = 800;
+    public int LayerCount { get; init; }
+    [JsonRequired] public DateTimeOffset UpdatedAt { get; init; }
 }
 
 public sealed record TaskNoteExecutionEntry
