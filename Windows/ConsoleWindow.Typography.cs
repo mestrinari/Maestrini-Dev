@@ -102,12 +102,14 @@ public partial class ConsoleWindow
         }
     }
 
-    private static readonly string[] TypographyTypes =
+    private static string[] TypographyTypes =>
     [
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
         "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
         "Atributos JSX", "Cabeçalhos Markdown", "Links Markdown", "Código Markdown",
-    "Marcadores TODO", "Lista Tarefas", "Titulo Tarefas"
+        .. ManualTypographyRules
+            .Select(rule => rule.Category)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
     ];
 
     internal void InitializeAdvancedTypography()
@@ -432,22 +434,6 @@ public partial class ConsoleWindow
         private static readonly Regex MemberTokens = new(@"\b[a-zA-Z_][\w]*(?=\s*\()|(?<=\.)[a-zA-Z_][\w]*", RegexOptions.Compiled);
         private static readonly Regex JsxTokens = new(@"(?<Tags></?[A-Za-z][\w.:-]*)|(?<Atributos>\b[a-zA-Z][\w-]*(?=\s*=))", RegexOptions.Compiled);
 
-        private static readonly Regex TodoTokens = new(
-            @"\b(?:TODO|FIXME|HACK)\b",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase
-        );
-        private static readonly Regex TarefasTokens = new(
-     @"^[ \t]*-[ \t]+[^\r\n]*?\.",
-     RegexOptions.Compiled | RegexOptions.Multiline
- );
-        //    private static readonly Regex TituloTokens = new(
-        //@"^[ \t]*-[ \t]+[^\r\n]*?[,:;](?=[ \t]|$)",
-        //RegexOptions.Compiled | RegexOptions.Multiline
-        //);
-        private static readonly Regex TituloTokens = new(
-    @"^[ \t]+[^\r\n]*?[,:;](?=[ \t]|$)",
-    RegexOptions.Compiled | RegexOptions.Multiline
-            );
         protected override void ColorizeLine(DocumentLine line)
         {
             if (line.Length == 0) return;
@@ -468,43 +454,6 @@ public partial class ConsoleWindow
                         match.Groups["Tipos"].Success ? "Tipos e classes" : "Operadores";
                     if (editor._tokenStyles.TryGetValue(category, out var custom))
                         ApplyRange(line.Offset + match.Index, line.Offset + match.Index + match.Length, custom);
-                }
-                if (editor._tokenStyles.TryGetValue(
-                        "Marcadores TODO",
-                        out var todoStyle))
-                    {
-                        foreach (Match token in CodeTokens.Matches(text))
-                        {
-                            if (!token.Groups["Comentários"].Success)
-                                continue;
-
-                            foreach (Match marker in TodoTokens.Matches(token.Value))
-                            {
-                                var start = line.Offset + token.Index + marker.Index;
-
-                                ApplyRange(
-                                    start - 2,
-                                    start + marker.Length,
-                                    todoStyle
-                                );
-                        }
-                    }
-                }
-
-                if (editor._tokenStyles.TryGetValue(
-     "Lista de Tarefas",
-     out var tarefasStyle))
-                {
-                    foreach (Match marker in TarefasTokens.Matches(text))
-                    {
-                        var start = line.Offset + marker.Index;
-
-                        ApplyRange(
-                            start,
-                            start + marker.Length,
-                            tarefasStyle
-                        );
-                    }
                 }
                 if (editor._tokenStyles.TryGetValue("Propriedades e métodos", out var members))
                     foreach (Match match in MemberTokens.Matches(text))
@@ -539,42 +488,84 @@ public partial class ConsoleWindow
                     }
                 }
 
-                if (editor._tokenStyles.TryGetValue(
-                    "Lista Tarefas",
-                    out var tarefasStyle))
-                {
-                    foreach (Match marker in TarefasTokens.Matches(text))
-                    {
-                        var start = line.Offset + marker.Index;
-
-                        ApplyRange(
-                            start,
-                            start + marker.Length,
-                            tarefasStyle
-                        );
-                    }
-                }
-                if (editor._tokenStyles.TryGetValue(
-                    "Titulo Tarefas",
-                    out var tituloStyle))
-                {
-                    foreach (Match marker in TituloTokens.Matches(text))
-                    {
-                        var start = line.Offset + marker.Index;
-
-                        ApplyRange(
-                            start,
-                            start + marker.Length,
-                            tituloStyle
-                        );
-                    }
-                }
             }
+            ApplyManualTypographyRules(line, text, language);
+
             foreach (var span in editor._selectionStyles)
             {
                 var start = Math.Max(line.Offset, span.Start);
                 var end = Math.Min(line.EndOffset, span.End);
                 if (start < end) ApplyRange(start, end, span.Settings);
+            }
+        }
+
+        private void ApplyManualTypographyRules(DocumentLine line, string text, string language)
+        {
+            var activeRules = ManualTypographyRules
+                .Where(rule => rule.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
+                .Where(rule => editor._tokenStyles.ContainsKey(rule.Category))
+                .OrderBy(rule => rule.Priority)
+                .ToArray();
+
+            if (activeRules.Length == 0)
+                return;
+
+            var regions = CodeTokens.Matches(text)
+                .Cast<Match>()
+                .Where(token => token.Groups["Comentários"].Success || token.Groups["Strings"].Success)
+                .Select(token => (
+                    Start: token.Index,
+                    End: token.Index + token.Length,
+                    IsComment: token.Groups["Comentários"].Success,
+                    IsString: token.Groups["Strings"].Success
+                ))
+                .ToArray();
+
+            foreach (var rule in activeRules)
+            {
+                var settings = editor._tokenStyles[rule.Category];
+
+                try
+                {
+                    foreach (Match match in rule.Expression.Matches(text))
+                    {
+                        var start = match.Index;
+                        var end = match.Index + match.Length;
+
+                        if (rule.CaptureGroup != null)
+                        {
+                            var group = match.Groups[rule.CaptureGroup];
+                            if (!group.Success)
+                                continue;
+
+                            start = group.Index;
+                            end = group.Index + group.Length;
+                        }
+
+                        if (start >= end)
+                            continue;
+
+                        var allowed = rule.Region switch
+                        {
+                            TypographyRegion.Any => true,
+                            TypographyRegion.Comment => regions.Any(region =>
+                                region.IsComment && start >= region.Start && end <= region.End),
+                            TypographyRegion.String => regions.Any(region =>
+                                region.IsString && start >= region.Start && end <= region.End),
+                            TypographyRegion.Code => !regions.Any(region =>
+                                start < region.End && end > region.Start),
+                            _ => false
+                        };
+
+                        if (allowed)
+                            ApplyRange(line.Offset + start, line.Offset + end, settings);
+                    }
+                }
+                catch (RegexMatchTimeoutException exception)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[TypographyRule] {rule.Category}: {exception.Message}");
+                }
             }
         }
 
