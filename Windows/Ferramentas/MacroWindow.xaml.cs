@@ -1,5 +1,6 @@
 
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -78,7 +79,8 @@ public partial class MacroWindow : Window
         object sender,
         MouseButtonEventArgs e)
     {
-        if (IsCloseButton(e.OriginalSource as DependencyObject))
+        var source = e.OriginalSource as DependencyObject;
+        if (IsCloseButton(source) || IsCacheButton(source))
             return;
 
         _isMovementLocked = !_isMovementLocked;
@@ -94,7 +96,8 @@ public partial class MacroWindow : Window
     {
         _wasDragged = false;
 
-        if (_isMovementLocked || IsCloseButton(e.OriginalSource as DependencyObject))
+        var source = e.OriginalSource as DependencyObject;
+        if (_isMovementLocked || IsCloseButton(source) || IsCacheButton(source))
         {
             _dragStartScreen = null;
             return;
@@ -140,16 +143,38 @@ public partial class MacroWindow : Window
     }
 
     private bool IsCloseButton(DependencyObject? source)
+        => IsControl(source, CloseButton);
+
+    private bool IsCacheButton(DependencyObject? source)
+        => IsControl(source, CacheButton);
+
+    private static bool IsControl(DependencyObject? source, DependencyObject target)
     {
         while (source is not null)
         {
-            if (ReferenceEquals(source, CloseButton))
+            if (ReferenceEquals(source, target))
                 return true;
 
             source = VisualTreeHelper.GetParent(source);
         }
 
         return false;
+    }
+
+    private void Cache_Click(object sender, RoutedEventArgs e)
+    {
+        var existente = Application.Current.Windows.OfType<ClipboardCacheWindow>().FirstOrDefault();
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Activate();
+            return;
+        }
+
+        var janela = new ClipboardCacheWindow();
+        janela.Show();
+        janela.Activate();
     }
 
     private async void Action_Click(object sender, RoutedEventArgs e)

@@ -1,0 +1,412 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using MaestriniDev.Services;
+using Microsoft.Win32;
+
+namespace MaestriniDev.Windows;
+
+public partial class ClipboardCacheWindow : Window
+{
+    private readonly ClipboardCacheService _service = ClipboardCacheService.Instance;
+    private readonly HashSet<string> _idsSelecionados = new();
+    private List<CacheItemVm> _itensVisiveis = new();
+    private string? _editandoSaveId;
+
+    public ClipboardCacheWindow()
+    {
+        InitializeComponent();
+
+        _service.IniciarMonitoramento();
+        _service.CacheAlterado += OnCacheAlterado;
+        _service.SavesAlterados += OnSavesAlterados;
+        Closed += OnWindowClosed;
+
+        AtualizarListaCache();
+        AtualizarListaSaves();
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _service.CacheAlterado -= OnCacheAlterado;
+        _service.SavesAlterados -= OnSavesAlterados;
+    }
+
+    private void OnCacheAlterado()
+    {
+        Dispatcher.BeginInvoke(AtualizarListaCache);
+    }
+
+    private void OnSavesAlterados()
+    {
+        Dispatcher.BeginInvoke(AtualizarListaSaves);
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed)
+            DragMove();
+    }
+
+    private void Fechar_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void AtualizarListaCache()
+    {
+        var todos = _service.ObterItens();
+        var filtro = FiltroTextBox.Text?.Trim() ?? string.Empty;
+
+        var filtrados = string.IsNullOrEmpty(filtro)
+            ? todos
+            : todos.Where(i =>
+                i.Texto.Contains(filtro, StringComparison.CurrentCultureIgnoreCase) ||
+                i.Origem.Contains(filtro, StringComparison.CurrentCultureIgnoreCase)).ToList();
+
+        // Remove da seleção IDs que não existem mais
+        var idsValidos = new HashSet<string>(todos.Select(t => t.Id));
+        _idsSelecionados.RemoveWhere(id => !idsValidos.Contains(id));
+
+        _itensVisiveis = filtrados.Select((item, index) => new CacheItemVm(item, index + 1, _idsSelecionados.Contains(item.Id))).ToList();
+        CacheItemsControl.ItemsSource = _itensVisiveis;
+
+        ContadorCacheText.Text = $"Cache Atual ({todos.Count} {(todos.Count == 1 ? "item" : "itens")})";
+        CacheVazioText.Visibility = _itensVisiveis.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AtualizarResumoSelecao();
+    }
+
+    private void AtualizarListaSaves()
+    {
+        var saves = _service.ObterSaves();
+        var vms = saves.Select(s => new SavePackVm(s)).ToList();
+        SavesItemsControl.ItemsSource = vms;
+        ContadorSavesText.Text = $"Saves Montados ({saves.Count})";
+        SavesVazioText.Visibility = saves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void AtualizarResumoSelecao()
+    {
+        var qtd = _idsSelecionados.Count;
+        if (qtd > 0)
+        {
+            SelecionadosInfoText.Text = $"{qtd} {(qtd == 1 ? "item marcado" : "itens marcados")} para o save";
+            SalvarPacoteButton.Content = _editandoSaveId is null
+                ? $"💾 Salvar Pacote ({qtd} selecionados)"
+                : $"💾 Atualizar Save ({qtd} selecionados)";
+        }
+        else
+        {
+            SelecionadosInfoText.Text = "0 selecionados (salva todo o cache na ordem atual)";
+            SalvarPacoteButton.Content = _editandoSaveId is null
+                ? "💾 Salvar Pacote (Cache Atual)"
+                : "💾 Atualizar Save (Cache Atual)";
+        }
+    }
+
+    private void FiltroTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        AtualizarListaCache();
+    }
+
+    private void AdicionarManual_Click(object sender, RoutedEventArgs e)
+    {
+        var texto = NovoItemTextBox.Text;
+        if (string.IsNullOrWhiteSpace(texto))
+            return;
+
+        _service.AdicionarOuPromover(texto, "Manual");
+        NovoItemTextBox.Clear();
+        DefinirStatus("Item adicionado manualmente ao cache.");
+    }
+
+    private void OrdenarRecentes_Click(object sender, RoutedEventArgs e)
+    {
+        _service.OrdenarPorRecentes();
+        DefinirStatus("Cache ordenado por mais recentes (fixados mantidos no topo).");
+    }
+
+    private void OrdenarAZ_Click(object sender, RoutedEventArgs e)
+    {
+        _service.OrdenarPorTextoAZ();
+        DefinirStatus("Cache ordenado de A–Z (fixados mantidos no topo).");
+    }
+
+    private void OrdenarOrigem_Click(object sender, RoutedEventArgs e)
+    {
+        _service.OrdenarPorOrigem();
+        DefinirStatus("Cache agrupado por origem (Copiar / Cortar / Manual).");
+    }
+
+    private void LimparCache_Click(object sender, RoutedEventArgs e)
+    {
+        _service.LimparNaoFixados();
+        DefinirStatus("Itens não fixados removidos do cache.");
+    }
+
+    private void SelecaoItem_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: CacheItemVm vm })
+            return;
+
+        if (vm.Selecionado)
+            _idsSelecionados.Add(vm.Id);
+        else
+            _idsSelecionados.Remove(vm.Id);
+
+        AtualizarResumoSelecao();
+    }
+
+    private void MarcarTodos_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var vm in _itensVisiveis)
+            _idsSelecionados.Add(vm.Id);
+
+        AtualizarListaCache();
+    }
+
+    private void DesmarcarTodos_Click(object sender, RoutedEventArgs e)
+    {
+        _idsSelecionados.Clear();
+        AtualizarListaCache();
+    }
+
+    private void CopiarItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        if (_service.CopiarParaAreaTransferencia(vm.Id))
+            DefinirStatus($"Copiado para área de transferência: {vm.Preview}");
+    }
+
+    private void FixarItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        _service.AlternarFixado(vm.Id);
+    }
+
+    private void MoverCima_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        _service.MoverParaCima(vm.Id);
+    }
+
+    private void MoverBaixo_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        _service.MoverParaBaixo(vm.Id);
+    }
+
+    private void RemoverItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        _idsSelecionados.Remove(vm.Id);
+        _service.RemoverItem(vm.Id);
+    }
+
+    private void SalvarPacote_Click(object sender, RoutedEventArgs e)
+    {
+        var todos = _service.ObterItens();
+        var selecionados = _idsSelecionados.Count > 0
+            ? todos.Where(i => _idsSelecionados.Contains(i.Id)).ToList()
+            : todos.ToList();
+
+        if (selecionados.Count == 0)
+        {
+            DefinirStatus("Não há itens no cache para montar o save.");
+            return;
+        }
+
+        var salvo = _service.CriarOuAtualizarSave(
+            NomeSaveTextBox.Text,
+            DescricaoSaveTextBox.Text,
+            selecionados,
+            _editandoSaveId);
+
+        DefinirStatus(_editandoSaveId is null
+            ? $"Save '{salvo.Nome}' criado com {salvo.Itens.Count} itens."
+            : $"Save '{salvo.Nome}' atualizado com {salvo.Itens.Count} itens.");
+
+        ResetarMontador();
+    }
+
+    private void CarregarSaveSubstituir_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        if (_service.CarregarSaveNoCache(vm.Id, substituirCache: true))
+            DefinirStatus($"Save '{vm.Nome}' carregado (cache substituído).");
+    }
+
+    private void CarregarSaveMesclar_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        if (_service.CarregarSaveNoCache(vm.Id, substituirCache: false))
+            DefinirStatus($"Itens de '{vm.Nome}' mesclados no topo do cache.");
+    }
+
+    private void EditarSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        _editandoSaveId = vm.Id;
+        NomeSaveTextBox.Text = vm.Nome;
+        DescricaoSaveTextBox.Text = vm.Modelo.Descricao;
+        TituloMontadorText.Text = $"EDITANDO SAVE: {vm.Nome.ToUpperInvariant()}";
+        CancelarEdicaoSaveBtn.Visibility = Visibility.Visible;
+
+        _service.CarregarSaveNoCache(vm.Id, substituirCache: true);
+        _idsSelecionados.Clear();
+        AtualizarListaCache();
+        DefinirStatus($"Editando '{vm.Nome}': reordene/ajuste os itens à esquerda e clique em Atualizar Save.");
+    }
+
+    private void CancelarEdicaoSave_Click(object sender, RoutedEventArgs e)
+    {
+        ResetarMontador();
+        DefinirStatus("Edição cancelada.");
+    }
+
+    private void ResetarMontador()
+    {
+        _editandoSaveId = null;
+        NomeSaveTextBox.Clear();
+        DescricaoSaveTextBox.Clear();
+        TituloMontadorText.Text = "MONTAR NOVO SAVE";
+        CancelarEdicaoSaveBtn.Visibility = Visibility.Collapsed;
+        _idsSelecionados.Clear();
+        AtualizarListaCache();
+    }
+
+    private void ExportarSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Exportar Save de Clipboard",
+            Filter = "Arquivo JSON (*.json)|*.json",
+            FileName = $"{SanitizarNomeArquivo(vm.Nome)}.json"
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            if (_service.ExportarSaveParaArquivo(vm.Id, dialog.FileName))
+                DefinirStatus($"Save '{vm.Nome}' exportado para {dialog.FileName}");
+        }
+    }
+
+    private void ImportarSave_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Importar Save de Clipboard",
+            Filter = "Arquivo JSON (*.json)|*.json"
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            try
+            {
+                var importado = _service.ImportarSaveDeArquivo(dialog.FileName);
+                if (importado is not null)
+                    DefinirStatus($"Save '{importado.Nome}' importado com {importado.Itens.Count} itens.");
+            }
+            catch (Exception ex)
+            {
+                DefinirStatus($"Erro ao importar save: {ex.Message}");
+            }
+        }
+    }
+
+    private void ExcluirSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        if (_editandoSaveId == vm.Id)
+            ResetarMontador();
+
+        _service.RemoverSave(vm.Id);
+        DefinirStatus($"Save '{vm.Nome}' removido.");
+    }
+
+    private void DefinirStatus(string mensagem)
+    {
+        StatusFooterText.Text = $"{DateTime.Now:HH:mm:ss} · {mensagem}";
+    }
+
+    private static string SanitizarNomeArquivo(string nome)
+    {
+        var invalidos = System.IO.Path.GetInvalidFileNameChars();
+        var limpo = new string(nome.Select(c => invalidos.Contains(c) ? '_' : c).ToArray());
+        return string.IsNullOrWhiteSpace(limpo) ? "clipboard-save" : limpo;
+    }
+
+    private sealed class CacheItemVm
+    {
+        public ClipboardCacheItem Modelo { get; }
+        public string Id => Modelo.Id;
+        public bool Selecionado { get; set; }
+        public string IndiceTexto { get; }
+        public string Preview => Modelo.PreviewTexto;
+        public string TextoCompleto => Modelo.Texto;
+        public string Origem => Modelo.Origem;
+        public string HorarioTexto => Modelo.CapturadoEm.ToString("dd/MM HH:mm:ss");
+
+        public Brush CorBorda => Modelo.Fixado
+            ? new SolidColorBrush(Color.FromRgb(217, 119, 6))
+            : new SolidColorBrush(Color.FromRgb(36, 59, 85));
+
+        public Brush CorBotaoFixar => Modelo.Fixado
+            ? new SolidColorBrush(Color.FromRgb(180, 83, 9))
+            : new SolidColorBrush(Color.FromRgb(19, 38, 61));
+
+        public Brush CorOrigem => Modelo.Origem switch
+        {
+            "Cortar" => new SolidColorBrush(Color.FromRgb(153, 27, 27)),
+            "Manual" => new SolidColorBrush(Color.FromRgb(109, 40, 217)),
+            _ => new SolidColorBrush(Color.FromRgb(15, 76, 129))
+        };
+
+        public CacheItemVm(ClipboardCacheItem modelo, int indice, bool selecionado)
+        {
+            Modelo = modelo;
+            IndiceTexto = $"#{indice}";
+            Selecionado = selecionado;
+        }
+    }
+
+    private sealed class SavePackVm
+    {
+        public ClipboardSavePack Modelo { get; }
+        public string Id => Modelo.Id;
+        public string Nome => Modelo.Nome;
+        public string QuantidadeTexto => $"{Modelo.Itens.Count} {(Modelo.Itens.Count == 1 ? "item" : "itens")}";
+        public string DescricaoOuResumo => string.IsNullOrWhiteSpace(Modelo.Descricao)
+            ? Modelo.ResumoItens
+            : $"{Modelo.Descricao} · {Modelo.ResumoItens}";
+        public string ResumoCompleto => string.Join("\n", Modelo.Itens.Select((i, idx) => $"{idx + 1}. {i.PreviewTexto}"));
+
+        public SavePackVm(ClipboardSavePack modelo)
+        {
+            Modelo = modelo;
+        }
+    }
+}
+

@@ -58,6 +58,7 @@ public partial class MainWindow : Window, ICubeHost
             "page-1" => "ColarWindow",
             "page-2" => "MacroWindow",
             "macro-config" => "MacroConfiguravelWindow",
+            "clipboard-cache" => "ClipboardCacheWindow",
             "floating-canvas" => "FloatingCanvasWindow",
             _ => null
         };
