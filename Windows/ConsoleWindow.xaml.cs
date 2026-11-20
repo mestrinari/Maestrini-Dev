@@ -390,6 +390,8 @@ public partial class ConsoleWindow : Window
     private async void Format_Click(object sender, RoutedEventArgs e) => await FormatDocumentAsync();
     private void FormatLogToCSharp_Click(object sender, RoutedEventArgs e) => FormatLogToCSharp();
     private void FormatTxtToJson_Click(object sender, RoutedEventArgs e) => FormatTxtToJson();
+    private void FormatTxtToMarkdown_Click(object sender, RoutedEventArgs e) => FormatTxtToMarkdown();
+    public int FoldingCount => _folding?.AllFoldings.Count() ?? 0;
 
     public string FormatLogToCSharp()
     {
@@ -444,6 +446,33 @@ public partial class ConsoleWindow : Window
         }
     }
 
+    public string FormatTxtToMarkdown()
+    {
+        try
+        {
+            var original = EditorTextBox.Text;
+            var formatted = TxtToMarkdownFormatter.FormatToMarkdown(original);
+            ChooseLanguage("TXTToMarkdown");
+            ChooseIndent(2);
+            var caret = EditorTextBox.CaretOffset;
+            using (EditorTextBox.Document.RunUpdate())
+            {
+                EditorTextBox.Document.Replace(0, EditorTextBox.Document.TextLength, formatted);
+            }
+            EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("MarkDown");
+            EnsureTypographyTransformerLast();
+            EditorTextBox.CaretOffset = Math.Min(caret, formatted.Length);
+            UpdateFoldings();
+            UpdateStatus();
+            return formatted;
+        }
+        catch (Exception error)
+        {
+            ShowError("converter o texto em Markdown", error);
+            return EditorTextBox.Text;
+        }
+    }
+
     private async Task FormatDocumentAsync()
     {
         if (_formatting) return;
@@ -468,26 +497,164 @@ public partial class ConsoleWindow : Window
     private void UpdateFoldings()
     {
         if (_folding == null) return;
-        // Indentation-based folds work for nested JSX, braces and plain text outlines.
         var document = EditorTextBox.Document;
         var folds = new List<NewFolding>();
-        var stack = new Stack<(int Indent, int Start)>();
-        int previousIndent = -1, previousEnd = 0, lastEnd = 0;
+
+        if (SelectedLanguage is "Markdown" or "TXTToMarkdown")
+        {
+            BuildMarkdownFoldings(document, folds);
+        }
+        else
+        {
+            // Indentation-based folds work for nested JSX, braces and plain text outlines.
+            var stack = new Stack<(int Indent, int Start)>();
+            int previousIndent = -1, previousEnd = 0, lastEnd = 0;
+            foreach (var line in document.Lines)
+            {
+                var text = document.GetText(line);
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                var indent = text.TakeWhile(char.IsWhiteSpace).Sum(c => c == '\t' ? IndentSize : 1);
+                while (stack.Count > 0 && indent <= stack.Peek().Indent)
+                {
+                    var block = stack.Pop();
+                    if (lastEnd > block.Start) folds.Add(new NewFolding(block.Start, lastEnd) { Name = " … " });
+                }
+                if (previousIndent >= 0 && indent > previousIndent) stack.Push((previousIndent, previousEnd));
+                previousIndent = indent; previousEnd = line.EndOffset; lastEnd = line.EndOffset;
+            }
+            while (stack.Count > 0) { var block = stack.Pop(); if (lastEnd > block.Start) folds.Add(new NewFolding(block.Start, lastEnd) { Name = " … " }); }
+        }
+
+        _folding.UpdateFoldings(folds.OrderBy(f => f.StartOffset).ThenByDescending(f => f.EndOffset), -1);
+    }
+
+    private static void BuildMarkdownFoldings(ICSharpCode.AvalonEdit.Document.TextDocument document, List<NewFolding> folds)
+    {
+        int? h1Start = null;
+        int? h2Start = null;
+        int? h3Start = null;
+        int? codeFenceStart = null;
+        int? tableStart = null;
+        int tableRowCount = 0;
+        int lastContentLineEnd = 0;
+
+        void CloseTable(int endOffset)
+        {
+            if (tableStart.HasValue && tableRowCount >= 2 && endOffset > tableStart.Value)
+                folds.Add(new NewFolding(tableStart.Value, endOffset) { Name = " ⊞ tabela … " });
+            tableStart = null;
+            tableRowCount = 0;
+        }
+
+        void CloseH3(int endOffset)
+        {
+            CloseTable(endOffset);
+            if (h3Start.HasValue && endOffset > h3Start.Value)
+                folds.Add(new NewFolding(h3Start.Value, endOffset) { Name = " ▾ subseção … " });
+            h3Start = null;
+        }
+
+        void CloseH2(int endOffset)
+        {
+            CloseH3(endOffset);
+            if (h2Start.HasValue && endOffset > h2Start.Value)
+                folds.Add(new NewFolding(h2Start.Value, endOffset) { Name = " ▾ seção … " });
+            h2Start = null;
+        }
+
+        void CloseH1Header(int endOffset)
+        {
+            if (h1Start.HasValue && endOffset > h1Start.Value)
+                folds.Add(new NewFolding(h1Start.Value, endOffset) { Name = " ▾ cabeçalho … " });
+            h1Start = null;
+        }
+
         foreach (var line in document.Lines)
         {
-            var text = document.GetText(line);
-            if (string.IsNullOrWhiteSpace(text)) continue;
-            var indent = text.TakeWhile(char.IsWhiteSpace).Sum(c => c == '\t' ? IndentSize : 1);
-            while (stack.Count > 0 && indent <= stack.Peek().Indent)
+            var rawText = document.GetText(line);
+            var trimmed = rawText.Trim();
+
+            // Inside fenced code block
+            if (codeFenceStart.HasValue)
             {
-                var block = stack.Pop();
-                if (lastEnd > block.Start) folds.Add(new NewFolding(block.Start, lastEnd) { Name = " … " });
+                if (trimmed.StartsWith("```", StringComparison.Ordinal))
+                {
+                    if (line.EndOffset > codeFenceStart.Value)
+                        folds.Add(new NewFolding(codeFenceStart.Value, line.EndOffset) { Name = " ⌨ código … " });
+                    codeFenceStart = null;
+                }
+                lastContentLineEnd = line.EndOffset;
+                continue;
             }
-            if (previousIndent >= 0 && indent > previousIndent) stack.Push((previousIndent, previousEnd));
-            previousIndent = indent; previousEnd = line.EndOffset; lastEnd = line.EndOffset;
+
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                CloseTable(lastContentLineEnd);
+                continue;
+            }
+
+            if (trimmed == "---")
+            {
+                CloseTable(lastContentLineEnd);
+                CloseH1Header(lastContentLineEnd);
+                CloseH2(lastContentLineEnd);
+                continue;
+            }
+
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                CloseTable(lastContentLineEnd);
+                codeFenceStart = line.EndOffset;
+                lastContentLineEnd = line.EndOffset;
+                continue;
+            }
+
+            if (trimmed.StartsWith("# ", StringComparison.Ordinal))
+            {
+                CloseH1Header(lastContentLineEnd);
+                CloseH2(lastContentLineEnd);
+                h1Start = line.EndOffset;
+                lastContentLineEnd = line.EndOffset;
+                continue;
+            }
+
+            if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+            {
+                CloseH1Header(lastContentLineEnd);
+                CloseH2(lastContentLineEnd);
+                h2Start = line.EndOffset;
+                lastContentLineEnd = line.EndOffset;
+                continue;
+            }
+
+            if (trimmed.StartsWith("### ", StringComparison.Ordinal))
+            {
+                CloseH3(lastContentLineEnd);
+                h3Start = line.EndOffset;
+                lastContentLineEnd = line.EndOffset;
+                continue;
+            }
+
+            if (trimmed.StartsWith('|') && trimmed.EndsWith('|'))
+            {
+                if (!tableStart.HasValue)
+                    tableStart = line.EndOffset;
+                tableRowCount++;
+                lastContentLineEnd = line.EndOffset;
+                continue;
+            }
+            else
+            {
+                CloseTable(lastContentLineEnd);
+            }
+
+            lastContentLineEnd = line.EndOffset;
         }
-        while (stack.Count > 0) { var block = stack.Pop(); if (lastEnd > block.Start) folds.Add(new NewFolding(block.Start, lastEnd) { Name = " … " }); }
-        _folding.UpdateFoldings(folds.OrderBy(f => f.StartOffset), -1);
+
+        if (codeFenceStart.HasValue && lastContentLineEnd > codeFenceStart.Value)
+            folds.Add(new NewFolding(codeFenceStart.Value, lastContentLineEnd) { Name = " ⌨ código … " });
+        CloseH1Header(lastContentLineEnd);
+        CloseH2(lastContentLineEnd);
     }
     private void Fold_Click(object sender, RoutedEventArgs e) { UpdateFoldings(); if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = true; }
     private void Unfold_Click(object sender, RoutedEventArgs e) { if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = false; }

@@ -33,7 +33,7 @@ public partial class MainWindow : Window, ICubeHost
     public MainWindow()
     {
         InitializeComponent();
-        _cubeController = new CubeController(this, initialMode: "rotate");
+        _cubeController = new CubeController(this, initialMode: "move");
     }
 
     private void Module_Click(object sender, RoutedEventArgs e)

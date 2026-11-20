@@ -80,7 +80,7 @@ public class CubeController
 
     public CubeController(
         ICubeHost host,
-        string initialMode = "rotate",
+        string initialMode = "move",
         Action<string>? onModeChanged = null,
         Action<string>? onStatusUpdated = null)
     {

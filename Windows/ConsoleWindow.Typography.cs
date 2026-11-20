@@ -106,7 +106,8 @@ public partial class ConsoleWindow
     [
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
         "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
-        "Atributos JSX", "Cabeçalhos Markdown", "Links Markdown", "Código Markdown"
+        "Atributos JSX", "Cabeçalhos Markdown", "Links Markdown", "Código Markdown",
+    "Marcadores TODO", "Lista Tarefas", "Titulo Tarefas"
     ];
 
     internal void InitializeAdvancedTypography()
@@ -431,12 +432,28 @@ public partial class ConsoleWindow
         private static readonly Regex MemberTokens = new(@"\b[a-zA-Z_][\w]*(?=\s*\()|(?<=\.)[a-zA-Z_][\w]*", RegexOptions.Compiled);
         private static readonly Regex JsxTokens = new(@"(?<Tags></?[A-Za-z][\w.:-]*)|(?<Atributos>\b[a-zA-Z][\w-]*(?=\s*=))", RegexOptions.Compiled);
 
+        private static readonly Regex TodoTokens = new(
+            @"\b(?:TODO|FIXME|HACK)\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase
+        );
+        private static readonly Regex TarefasTokens = new(
+     @"^[ \t]*-[ \t]+[^\r\n]*?\.",
+     RegexOptions.Compiled | RegexOptions.Multiline
+ );
+        //    private static readonly Regex TituloTokens = new(
+        //@"^[ \t]*-[ \t]+[^\r\n]*?[,:;](?=[ \t]|$)",
+        //RegexOptions.Compiled | RegexOptions.Multiline
+        //);
+        private static readonly Regex TituloTokens = new(
+    @"^[ \t]+[^\r\n]*?[,:;](?=[ \t]|$)",
+    RegexOptions.Compiled | RegexOptions.Multiline
+            );
         protected override void ColorizeLine(DocumentLine line)
         {
             if (line.Length == 0) return;
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var isMarkdown = language is "Markdown" or ".md";
+            var isMarkdown = language is "Markdown" or "TXTToMarkdown" or ".md";
             var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
@@ -451,6 +468,43 @@ public partial class ConsoleWindow
                         match.Groups["Tipos"].Success ? "Tipos e classes" : "Operadores";
                     if (editor._tokenStyles.TryGetValue(category, out var custom))
                         ApplyRange(line.Offset + match.Index, line.Offset + match.Index + match.Length, custom);
+                }
+                if (editor._tokenStyles.TryGetValue(
+                        "Marcadores TODO",
+                        out var todoStyle))
+                    {
+                        foreach (Match token in CodeTokens.Matches(text))
+                        {
+                            if (!token.Groups["Comentários"].Success)
+                                continue;
+
+                            foreach (Match marker in TodoTokens.Matches(token.Value))
+                            {
+                                var start = line.Offset + token.Index + marker.Index;
+
+                                ApplyRange(
+                                    start - 2,
+                                    start + marker.Length,
+                                    todoStyle
+                                );
+                        }
+                    }
+                }
+
+                if (editor._tokenStyles.TryGetValue(
+     "Lista de Tarefas",
+     out var tarefasStyle))
+                {
+                    foreach (Match marker in TarefasTokens.Matches(text))
+                    {
+                        var start = line.Offset + marker.Index;
+
+                        ApplyRange(
+                            start,
+                            start + marker.Length,
+                            tarefasStyle
+                        );
+                    }
                 }
                 if (editor._tokenStyles.TryGetValue("Propriedades e métodos", out var members))
                     foreach (Match match in MemberTokens.Matches(text))
@@ -469,10 +523,51 @@ public partial class ConsoleWindow
             {
                 foreach (Match match in MarkdownTokens.Matches(text))
                 {
-                    var category = match.Groups["Cabeçalhos"].Success ? "Cabeçalhos Markdown" :
-                        match.Groups["Links"].Success ? "Links Markdown" : "Código Markdown";
+                    var category = match.Groups["Cabeçalhos"].Success
+                        ? "Cabeçalhos Markdown"
+                        : match.Groups["Links"].Success
+                            ? "Links Markdown"
+                            : "Código Markdown";
+
                     if (editor._tokenStyles.TryGetValue(category, out var custom))
-                        ApplyRange(line.Offset + match.Index, line.Offset + match.Index + match.Length, custom);
+                    {
+                        ApplyRange(
+                            line.Offset + match.Index,
+                            line.Offset + match.Index + match.Length,
+                            custom
+                        );
+                    }
+                }
+
+                if (editor._tokenStyles.TryGetValue(
+                    "Lista Tarefas",
+                    out var tarefasStyle))
+                {
+                    foreach (Match marker in TarefasTokens.Matches(text))
+                    {
+                        var start = line.Offset + marker.Index;
+
+                        ApplyRange(
+                            start,
+                            start + marker.Length,
+                            tarefasStyle
+                        );
+                    }
+                }
+                if (editor._tokenStyles.TryGetValue(
+                    "Titulo Tarefas",
+                    out var tituloStyle))
+                {
+                    foreach (Match marker in TituloTokens.Matches(text))
+                    {
+                        var start = line.Offset + marker.Index;
+
+                        ApplyRange(
+                            start,
+                            start + marker.Length,
+                            tituloStyle
+                        );
+                    }
                 }
             }
             foreach (var span in editor._selectionStyles)

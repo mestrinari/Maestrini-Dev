@@ -40,6 +40,7 @@ internal static class Program
             Test17_ComplementaryFeaturesAndEditorConversion();
             Test18_ImageIntegrationAndBidirectionalStepSync();
             Test19_CSharpLogToJsonAndObjectInitializers();
+            Test20_TxtToMarkdownTechnicalReportAndFolding();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -863,6 +864,154 @@ internal static class Program
               console.DocumentText == jsonResult &&
               console.CurrentLanguage == "C#LogTOJSON",
               "ConsoleWindow.FormatTxtToJson formats editor text into valid indented JSON and selects C#LogTOJSON");
+        console.Close();
+    }
+
+    private static void Test20_TxtToMarkdownTechnicalReportAndFolding()
+    {
+        var lang = NoteLanguages.Get("TXTToMarkdown");
+        Check(lang.Id == "TXTToMarkdown" && lang.Extension == "md" && lang.Highlighting == "MarkDown" && lang.CanValidate,
+              "TXTToMarkdown language is registered with .md extension and MarkDown syntax highlighting");
+
+        var referenceReportTxt = """
+            Relatório Técnico — Regra de Exibição de Variações em Contratos Encerrados
+            Endpoint: GET /gestaoenergia/api/longo-prazo/listar?listarContrato=1
+            Data: 2025-11-19
+            Objetivo: Documentar o comportamento atual do backend para abertura de chamado de alinhamento de regra de negócio.
+
+            1. Parâmetro listarContrato
+            Definido pelo enum PeriodoVigenciaContratoEnum:
+
+            Valor  Nome  Descrição
+            1  Passado  Contratos encerrados
+            2  Presente  Contratos vigentes
+            3  Futuro  Contratos futuros
+            2. Filtro aplicado pelo backend para listarContrato=1 (Passado)
+            Arquivo: Api/Controllers/ContratoLongoPrazoController.cs
+
+            _ => contratos.Contratos
+                .Where(x => x.FimVigencia < DateTimeBrasilia.Now)
+                .ToList()
+
+            Copy
+            csharp
+            Observação crítica: o caso Passado (default _) não aplica o filtro x.Caracteristicas != null && x.Caracteristicas.Id > 0, ao contrário dos casos Presente e Futuro:
+
+            PeriodoVigenciaContratoEnum.Presente => contratos.Contratos
+                .Where(x => x.Caracteristicas != null && x.Caracteristicas.Id > 0)  // ← tem filtro
+                ...
+            PeriodoVigenciaContratoEnum.Futuro => contratos.Contratos
+                .Where(x => x.Caracteristicas != null && x.Caracteristicas.Id > 0)  // ← tem filtro
+                ...
+            _ => contratos.Contratos
+                .Where(x => x.FimVigencia < DateTimeBrasilia.Now)                   // ← sem filtro de características
+                .ToList()
+
+            Copy
+            3. Regra de população de variacoes[]
+            Arquivo: Domain/Services/Contratos/ContratoService.cs
+
+            O campo variacoes de cada contrato é populado manualmente no service após o mapeamento AutoMapper. A lógica é:
+
+            contratoRef.Variacoes é sempre inicializado como lista vazia
+
+            O bloco de população só executa se contratoRef.Caracteristicas != null
+
+            Dentro do bloco, variacaoListContrato é montado conforme o tipo do contrato:
+
+            TipoContratoDGPrecoFixoId  IsAnual  Registros selecionados
+            1 (DescontoGarantido)  true  Mes == 0 (masters anuais)
+            1 (DescontoGarantido)  false / null  Mes != 0 (mensais)
+            2 (PrecoFixo)  qualquer  1 registro por ano (maior Id)
+            outro  qualquer  nenhum — lista fica vazia
+            Para cada ano distinto em variacaoListContrato, um item é adicionado a contratoRef.Variacoes
+
+            4. Estado atual do banco
+            Resultado da query:
+
+            SELECT c.Id, c.InicioVigencia, c.FimVigencia, COUNT(v.Id) as QtdVariacoes
+            FROM ContratoNew c
+            LEFT JOIN VariacoesContrato v ON v.ContratoId = c.Id
+            WHERE c.FimVigencia < GETDATE()
+            GROUP BY c.Id, c.InicioVigencia, c.FimVigencia
+            HAVING COUNT(v.Id) > 0
+
+            Copy
+            sql
+            Resultado: 0 linhas — nenhum contrato com FimVigencia < hoje possui variações cadastradas.
+
+            O único contrato com variações (Id 5499) tem FimVigencia = 2026-02-28, portanto é classificado como Futuro, não Passado.
+
+            5. Comportamento observado
+            listarContrato=1 retorna contratos com variacoes: [] — correto dado o estado do banco
+
+            O frontend exibe a coluna/campo de variações na tabela de contratos encerrados
+
+            Não há dados históricos de variações para contratos já encerrados no banco
+
+            6. Questões para alinhamento
+            A exibição do campo variacoes na tabela de contratos encerrados é intencional? Se sim, qual é a regra esperada — exibir as variações que existiam na época da vigência?
+
+            Contratos encerrados deveriam ter suas variações preservadas no banco? Atualmente não há nenhum registro de VariacoesContrato para contratos com FimVigencia < hoje.
+
+            O filtro de Caracteristicas.Id > 0 deve ser aplicado também para Passado? Atualmente Presente e Futuro filtram contratos sem características, mas Passado não.
+
+            Se a regra for "exibir variações de contratos encerrados", será necessário verificar se os dados históricos existem ou se precisam ser migrados/preservados.
+
+            7. Arquivos envolvidos
+            Arquivo  Responsabilidade
+            Api/Controllers/ContratoLongoPrazoController.cs  Filtro por período e montagem da resposta
+            Domain/Services/Contratos/ContratoService.cs  População de variacoes[] por tipo de contrato
+            Domain/Extensions/Enums/PeriodoVigenciaContratoEnum.cs  Definição dos valores do enum de período
+            Infra.CrossCutting/AutoMapper/Profiles/EntityToViewModel.cs  Mapeamento ContratoNew → ListarContratosInternoViewModel com Variacoes ignorado
+            """;
+
+        var md = TxtToMarkdownFormatter.FormatToMarkdown(referenceReportTxt);
+
+        Check(md.StartsWith("# Relatório Técnico — Regra de Exibição de Variações em Contratos Encerrados", StringComparison.Ordinal),
+              "formats main document title as H1 (#)");
+        Check(md.Contains("> - **Endpoint:** `GET /gestaoenergia/api/longo-prazo/listar?listarContrato=1`", StringComparison.Ordinal) &&
+              md.Contains("> - **Data:** `2025-11-19`", StringComparison.Ordinal) &&
+              md.Contains("> - **Objetivo:** Documentar o comportamento atual do backend", StringComparison.Ordinal),
+              "formats top header metadata block with bold keys and inline code");
+
+        Check(md.Contains("## 1. Parâmetro `listarContrato`", StringComparison.Ordinal) &&
+              md.Contains("## 2. Filtro aplicado pelo backend para `listarContrato=1` (Passado)", StringComparison.Ordinal) &&
+              md.Contains("## 3. Regra de população de `variacoes[]`", StringComparison.Ordinal) &&
+              md.Contains("## 4. Estado atual do banco", StringComparison.Ordinal) &&
+              md.Contains("## 5. Comportamento observado", StringComparison.Ordinal) &&
+              md.Contains("## 6. Questões para alinhamento", StringComparison.Ordinal) &&
+              md.Contains("## 7. Arquivos envolvidos", StringComparison.Ordinal),
+              "formats all 7 numbered sections as H2 (##) with inline technical backticks");
+
+        Check(md.Contains("  ```csharp", StringComparison.Ordinal) &&
+              md.Contains("  ```sql", StringComparison.Ordinal) &&
+              !md.Contains("\nCopy\n", StringComparison.Ordinal) &&
+              !md.Contains("\r\nCopy\r\n", StringComparison.Ordinal),
+              "wraps C# and SQL blocks in indented code fences and strips Copy/language noise lines");
+
+        Check(md.Contains("| Valor | Nome     | Descrição            |", StringComparison.Ordinal) &&
+              md.Contains("| TipoContratoDGPrecoFixoId | IsAnual      | Registros selecionados        |", StringComparison.Ordinal) &&
+              md.Contains("| `Api/Controllers/ContratoLongoPrazoController.cs`", StringComparison.Ordinal),
+              "converts space-separated tables into padded, vertically aligned Markdown tables");
+
+        Check(md.Contains("  > **⚠️ Observação crítica:**", StringComparison.Ordinal) &&
+              md.Contains("  > **📌 Resultado:**", StringComparison.Ordinal),
+              "converts 'Observação crítica:' and 'Resultado:' into highlighted callout blockquotes");
+
+        Check(md.Contains("  - `contratoRef.Variacoes` é sempre inicializado como lista vazia", StringComparison.Ordinal) &&
+              md.Contains("  - `listarContrato=1` retorna contratos com `variacoes: []`", StringComparison.Ordinal) &&
+              md.Contains("  1. A exibição do campo", StringComparison.Ordinal) &&
+              md.Contains("  4. Se a regra for", StringComparison.Ordinal),
+              "formats observations as indented bullet lists and alignment questions as indented numbered lists");
+
+        var console = new ConsoleWindow();
+        console.DocumentText = referenceReportTxt;
+        var editorMd = console.FormatTxtToMarkdown();
+        Check(editorMd == md &&
+              console.CurrentLanguage == "TXTToMarkdown" &&
+              console.FoldingCount >= 11,
+              "ConsoleWindow.FormatTxtToMarkdown formats text, selects TXTToMarkdown and creates collapsible fold regions for header, 7 sections, 3 tables and 3 code blocks");
         console.Close();
     }
 }
