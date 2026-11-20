@@ -65,6 +65,15 @@ public readonly record struct RegexPeca(string Padrao)
 
     public RegexPeca ProibirAtras() => new($"(?<!{Padrao})");
 
+    public RegexPeca GrupoAtomico() => new($"(?>{Padrao})");
+
+    public RegexPeca IgnorandoMaiusculas() => new($"(?i:{Padrao})");
+
+    public RegexPeca DiferenciandoMaiusculas() => new($"(?-i:{Padrao})");
+
+    public RegexPeca EntreDelimitadores(RegexPeca abertura, RegexPeca fechamento) =>
+        abertura + this + fechamento;
+
     public Regex CriarRegex(
         RegexOptions opcoes = RegexOptions.None,
         TimeSpan? tempoLimite = null) =>
@@ -81,6 +90,70 @@ public static class Rx
     public static RegexPeca Literal(string texto) => new(Regex.Escape(texto));
 
     public static RegexPeca Padrao(string expressao) => new(expressao);
+
+    public static RegexPeca Sequencia(params RegexPeca[] pecas)
+    {
+        ArgumentNullException.ThrowIfNull(pecas);
+        return new(string.Concat(pecas.Select(p => p.Padrao)));
+    }
+
+    public static RegexPeca QualquerDe(params RegexPeca[] opcoes)
+    {
+        ArgumentNullException.ThrowIfNull(opcoes);
+        if (opcoes.Length == 0)
+            throw new ArgumentException("Informe ao menos uma opção.", nameof(opcoes));
+        if (opcoes.Length == 1)
+            return opcoes[0];
+
+        return new($"(?:{string.Join("|", opcoes.Select(o => o.Padrao))})");
+    }
+
+    public static RegexPeca Palavras(params string[] palavras)
+    {
+        ArgumentNullException.ThrowIfNull(palavras);
+        var validas = palavras
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Regex.Escape(p.Trim()))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (validas.Length == 0)
+            throw new ArgumentException("Informe ao menos uma palavra.", nameof(palavras));
+
+        return new($@"\b(?:{string.Join("|", validas)})\b");
+    }
+
+    public static RegexPeca Intervalo(char inicio, char fim)
+    {
+        if (fim < inicio)
+            throw new ArgumentOutOfRangeException(nameof(fim), "O caractere final deve ser maior ou igual ao inicial.");
+
+        return new($"[{EscaparClasse(inicio)}-{EscaparClasse(fim)}]");
+    }
+
+    public static RegexPeca ExcetoIntervalo(char inicio, char fim)
+    {
+        if (fim < inicio)
+            throw new ArgumentOutOfRangeException(nameof(fim), "O caractere final deve ser maior ou igual ao inicial.");
+
+        return new($"[^{EscaparClasse(inicio)}-{EscaparClasse(fim)}]");
+    }
+
+    public static RegexPeca ReferenciaGrupo(int numero)
+    {
+        if (numero < 1)
+            throw new ArgumentOutOfRangeException(nameof(numero), "O número do grupo deve ser >= 1.");
+
+        return new($@"\{numero}");
+    }
+
+    public static RegexPeca ReferenciaGrupo(string nome)
+    {
+        if (string.IsNullOrWhiteSpace(nome) || !Regex.IsMatch(nome, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+            throw new ArgumentException("Nome de grupo inválido.", nameof(nome));
+
+        return new($@"\k<{nome}>");
+    }
 
     public static RegexPeca Classe(params char[] caracteres) => MontarClasse(false, caracteres);
 
@@ -127,6 +200,13 @@ public static class Rx
         public static readonly RegexPeca DigitoAscii = new(@"[0-9]");
         public static readonly RegexPeca LetraOuDigitoAscii = new(@"[A-Za-z0-9]");
         public static readonly RegexPeca Hexadecimal = new(@"[0-9A-Fa-f]");
+        public static readonly RegexPeca Binario = new(@"[01]");
+        public static readonly RegexPeca Octal = new(@"[0-7]");
+        public static readonly RegexPeca LetraOuSublinhadoAscii = new(@"[A-Za-z_]");
+        public static readonly RegexPeca CaractereIdentificadorAscii = new(@"[A-Za-z0-9_]");
+        public static readonly RegexPeca NaoLetraAscii = new(@"[^A-Za-z]");
+        public static readonly RegexPeca AsciiImprimivel = new(@"[\x20-\x7E]");
+        public static readonly RegexPeca CaractereNulo = new(@"\0");
         public static readonly RegexPeca Palavra = new(@"\w");
         public static readonly RegexPeca NaoPalavra = new(@"\W");
         public static readonly RegexPeca MarcaUnicode = new(@"\p{M}");
@@ -202,6 +282,29 @@ public static class Rx
         public static readonly RegexPeca Crase = new("`");
         public static readonly RegexPeca AspasDuplasAbertura = new("“");
         public static readonly RegexPeca AspasDuplasFechamento = new("”");
+        public static readonly RegexPeca AspasSimplesAbertura = new("‘");
+        public static readonly RegexPeca AspasSimplesFechamento = new("’");
+        public static readonly RegexPeca AspasAngularesAbertura = new("«");
+        public static readonly RegexPeca AspasAngularesFechamento = new("»");
+    }
+
+    public static class Operadores
+    {
+        public static readonly RegexPeca SetaLambda = new("=>");
+        public static readonly RegexPeca SetaPonteiro = new("->");
+        public static readonly RegexPeca CoalescenciaNula = new(@"\?\?");
+        public static readonly RegexPeca AcessoCondicional = new(@"\?\.");
+        public static readonly RegexPeca Igualdade = new("==");
+        public static readonly RegexPeca Diferenca = new("!=");
+        public static readonly RegexPeca MenorOuIgual = new("<=");
+        public static readonly RegexPeca MaiorOuIgual = new(">=");
+        public static readonly RegexPeca ELogico = new("&&");
+        public static readonly RegexPeca OuLogico = new(@"\|\|");
+        public static readonly RegexPeca Incremento = new(@"\+\+");
+        public static readonly RegexPeca Decremento = new("--");
+        public static readonly RegexPeca ComentarioLinhaInicio = new("//");
+        public static readonly RegexPeca ComentarioBlocoInicio = new(@"/\*");
+        public static readonly RegexPeca ComentarioBlocoFim = new(@"\*/");
     }
 
     public static class Posicoes
@@ -209,9 +312,34 @@ public static class Rx
         public static readonly RegexPeca InicioLinha = new("^");
         public static readonly RegexPeca FimLinha = new("$");
         public static readonly RegexPeca InicioTexto = new(@"\A");
+        public static readonly RegexPeca FimTextoAntesQuebraFinal = new(@"\Z");
         public static readonly RegexPeca FimTexto = new(@"\z");
         public static readonly RegexPeca LimitePalavra = new(@"\b");
         public static readonly RegexPeca ForaLimitePalavra = new(@"\B");
         public static readonly RegexPeca InicioDoProximoMatch = new(@"\G");
+    }
+
+    public static class PadroesProntos
+    {
+        public static readonly RegexPeca Identificador = new(@"[A-Za-z_][A-Za-z0-9_]*");
+        public static readonly RegexPeca IdentificadorUnicode = new(@"[\p{L}_][\p{L}\p{N}_]*");
+        public static readonly RegexPeca ConstanteMaiuscula = new(@"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b");
+        public static readonly RegexPeca NumeroInteiro = new(@"\b\d+\b");
+        public static readonly RegexPeca NumeroDecimal = new(@"\b\d+(?:\.\d+)?\b");
+        public static readonly RegexPeca NumeroComSinal = new(@"[+-]?\d+(?:\.\d+)?");
+        public static readonly RegexPeca NumeroHexadecimal = new(@"\b0[xX][0-9A-Fa-f]+\b");
+        public static readonly RegexPeca CorHexadecimal = new(@"#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b");
+        public static readonly RegexPeca DataIso = new(@"\b\d{4}-\d{2}-\d{2}\b");
+        public static readonly RegexPeca Hora24h = new(@"\b\d{2}:\d{2}(?::\d{2})?\b");
+        public static readonly RegexPeca Guid = new(@"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b");
+        public static readonly RegexPeca UrlHttp = new(@"https?://[^\s""'<>]+");
+        public static readonly RegexPeca Email = new(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}");
+        public static readonly RegexPeca StringAspasDuplas = new(@"""(?:\\.|[^""\\])*""");
+        public static readonly RegexPeca StringAspasSimples = new(@"'(?:\\.|[^'\\])*'");
+        public static readonly RegexPeca StringCrase = new(@"`(?:\\.|[^`\\])*`");
+        public static readonly RegexPeca VariavelCss = new(@"--[A-Za-z_][\w-]*");
+        public static readonly RegexPeca Decorator = new(@"@[A-Za-z_]\w*");
+        public static readonly RegexPeca RestoDaLinha = new(@"[^\r\n]*");
+        public static readonly RegexPeca RestoDaLinhaNaoVazio = new(@"[^\r\n]+");
     }
 }

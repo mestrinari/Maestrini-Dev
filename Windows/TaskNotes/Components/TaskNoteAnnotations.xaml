@@ -49,7 +49,7 @@
                            FontWeight="Bold"
                            Foreground="#69CDF5"
                            VerticalAlignment="Center"
-                           Margin="0"/>
+                           Margin="0,0,10,0"/>
                 <TextBlock x:Name="NotesCharCountText"
                            Grid.Column="1"
                            Text="0 caracteres"

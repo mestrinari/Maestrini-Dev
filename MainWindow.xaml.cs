@@ -43,9 +43,9 @@ public partial class MainWindow : Window, ICubeHost
 
         var windowType = module switch
         {
+            "collections" => "ConsoleWindow",
             "http-client" => "ApiWindow",
             "workflows" => "WorkflowsWindow",
-            "collections" => "ConsoleWindow",
             "console" => "ConsoleWindow",
             "page-1" => "Page1Window",
             "page-2" => "Page2Window",

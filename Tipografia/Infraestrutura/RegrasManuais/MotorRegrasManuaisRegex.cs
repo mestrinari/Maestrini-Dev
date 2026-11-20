@@ -47,7 +47,8 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
 
         foreach (var regra in regrasAtivas)
         {
-            cancelamento.ThrowIfCancellationRequested();
+            if (cancelamento.IsCancellationRequested)
+                return [];
 
             Regex expressao;
             try
@@ -64,7 +65,8 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             {
                 foreach (Match correspondencia in expressao.Matches(texto))
                 {
-                    cancelamento.ThrowIfCancellationRequested();
+                    if (cancelamento.IsCancellationRequested)
+                        return [];
 
                     var inicio = correspondencia.Index;
                     var comprimento = correspondencia.Length;
@@ -85,6 +87,13 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                     var intervalo = new IntervaloTexto(inicio, comprimento);
                     if (!PermitidoNaRegiao(regra.Regiao, intervalo, regioes))
                         continue;
+
+                    if (regra.MargemCaracteresAntes > 0 || regra.MargemCaracteresDepois > 0)
+                    {
+                        var inicioExpandido = Math.Max(0, intervalo.Inicio - regra.MargemCaracteresAntes);
+                        var fimExpandido = Math.Min(texto.Length, intervalo.Fim + regra.MargemCaracteresDepois);
+                        intervalo = IntervaloTexto.PorLimites(inicioExpandido, fimExpandido);
+                    }
 
                     trechos.Add(new TrechoClassificado(
                         regra.CategoriaId,

@@ -96,7 +96,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
                     regra.GrupoCaptura,
                     regra.Prioridade,
                     regra.IgnorarMaiusculas,
-                    regra.Ativa));
+                    regra.Ativa,
+                    regra.MargemCaracteresAntes,
+                    regra.MargemCaracteresDepois));
             }
         }
 
@@ -156,7 +158,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
                 GrupoCaptura = r.GrupoCaptura,
                 Prioridade = r.Prioridade,
                 IgnorarMaiusculas = r.IgnorarMaiusculas,
-                Ativa = r.Ativa
+                Ativa = r.Ativa,
+                MargemCaracteresAntes = r.MargemCaracteresAntes,
+                MargemCaracteresDepois = r.MargemCaracteresDepois
             }).ToList(),
             EstilosPersonalizados = perfil.EstilosPersonalizados.ToDictionary(
                 par => par.Key.Valor,
@@ -228,6 +232,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         public int Prioridade { get; set; } = 50;
         public bool IgnorarMaiusculas { get; set; }
         public bool Ativa { get; set; } = true;
+        public int MargemCaracteresAntes { get; set; }
+        public int MargemCaracteresDepois { get; set; }
     }
 
     private sealed class EstiloJson

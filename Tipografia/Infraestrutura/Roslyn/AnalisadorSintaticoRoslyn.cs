@@ -71,32 +71,42 @@ public sealed class AnalisadorSintaticoRoslyn : IAnalisadorSintatico
         string linguagem,
         CancellationToken cancelamento = default)
     {
-        if (string.IsNullOrEmpty(texto) || !SuportaLinguagem(linguagem))
+        if (string.IsNullOrEmpty(texto) || !SuportaLinguagem(linguagem) || cancelamento.IsCancellationRequested)
             return SaidaAnaliseSintatica.Vazia;
 
-        var arvore = CSharpSyntaxTree.ParseText(texto, OpcoesAnalise, cancellationToken: cancelamento);
-        var raiz = arvore.GetRoot(cancelamento);
+        var arvore = CSharpSyntaxTree.ParseText(texto, OpcoesAnalise);
+        if (cancelamento.IsCancellationRequested)
+            return SaidaAnaliseSintatica.Vazia;
+
+        var raiz = arvore.GetRoot();
 
         var elementos = new List<ElementoEncontrado>(Math.Max(32, texto.Length / 8));
         var regioes = new List<RegiaoSintatica>();
 
-        ExtrairTrivia(raiz, elementos, regioes, cancelamento);
+        ExtrairTrivia(raiz, texto, elementos, regioes, cancelamento);
+        if (cancelamento.IsCancellationRequested)
+            return SaidaAnaliseSintatica.Vazia;
+
         ExtrairTokens(raiz, elementos, regioes, cancelamento);
+        if (cancelamento.IsCancellationRequested)
+            return SaidaAnaliseSintatica.Vazia;
 
         return new SaidaAnaliseSintatica(elementos, regioes);
     }
 
     private static void ExtrairTrivia(
         SyntaxNode raiz,
+        string texto,
         List<ElementoEncontrado> elementos,
         List<RegiaoSintatica> regioes,
         CancellationToken cancelamento)
     {
         foreach (var trivia in raiz.DescendantTrivia(descendIntoTrivia: false))
         {
-            cancelamento.ThrowIfCancellationRequested();
+            if (cancelamento.IsCancellationRequested)
+                return;
 
-            if (trivia.Span.Length == 0)
+            if (trivia.FullSpan.Length == 0)
                 continue;
 
             var intervalo = new IntervaloTexto(trivia.Span.Start, trivia.Span.Length);
@@ -114,8 +124,20 @@ public sealed class AnalisadorSintaticoRoslyn : IAnalisadorSintatico
             }
             else if (tipo is SyntaxKind.SingleLineDocumentationCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
             {
-                elementos.Add(new ElementoEncontrado(ElementoSintaticoCSharp.ComentarioDocumentacaoXml, intervalo));
-                regioes.Add(new RegiaoSintatica(intervalo, RegiaoCodigo.Comentario));
+                // Em comentários XML (/// e /**), o prefixo inicial '///' fica no FullSpan (antes do Span).
+                var spanCompleto = trivia.FullSpan;
+                var inicioXml = spanCompleto.Start;
+                var fimXml = spanCompleto.End;
+
+                while (fimXml > inicioXml && (texto[fimXml - 1] == '\r' || texto[fimXml - 1] == '\n'))
+                    fimXml--;
+
+                if (fimXml > inicioXml)
+                {
+                    var intervaloXml = IntervaloTexto.PorLimites(inicioXml, fimXml);
+                    elementos.Add(new ElementoEncontrado(ElementoSintaticoCSharp.ComentarioDocumentacaoXml, intervaloXml));
+                    regioes.Add(new RegiaoSintatica(intervaloXml, RegiaoCodigo.Comentario));
+                }
             }
             else if (tipo == SyntaxKind.DisabledTextTrivia)
             {
@@ -136,7 +158,8 @@ public sealed class AnalisadorSintaticoRoslyn : IAnalisadorSintatico
     {
         foreach (var token in raiz.DescendantTokens(descendIntoTrivia: false))
         {
-            cancelamento.ThrowIfCancellationRequested();
+            if (cancelamento.IsCancellationRequested)
+                return;
 
             if (token.Span.Length == 0)
                 continue;
