@@ -35,85 +35,117 @@
     </UserControl.Resources>
 
     <Border CornerRadius="15,15,0,0" Background="#141D30" BorderBrush="#2D3B55" BorderThickness="0,0,0,1" Padding="10,6">
-        <Grid x:Name="DragSurface" Background="Transparent" PreviewMouseLeftButtonDown="DragSurface_PreviewMouseLeftButtonDown">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+        <StackPanel>
+            <Grid x:Name="DragSurface" Background="Transparent" PreviewMouseLeftButtonDown="DragSurface_PreviewMouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-            <!-- Ícone da Nota -->
-            <Border Grid.Column="0" Width="26" Height="26" CornerRadius="7" Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" Margin="0,0,8,0" VerticalAlignment="Center">
-                <TextBlock Text="☑" FontSize="13" Foreground="#38BDF8" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0"/>
-            </Border>
+                <!-- Ícone da Nota -->
+                <Border Grid.Column="0" Width="26" Height="26" CornerRadius="7" Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="☑" FontSize="13" Foreground="#38BDF8" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0"/>
+                </Border>
 
-            <!-- Título Editável -->
-            <TextBox x:Name="TitleTextBox"
-                     Grid.Column="1"
-                     Text="Nova nota de tarefa"
-                     FontFamily="Segoe UI"
-                     FontSize="13"
-                     FontWeight="SemiBold"
-                     Foreground="#F1F5F9"
-                     CaretBrush="#38BDF8"
-                     Background="#101827"
-                     BorderBrush="#293548"
-                     BorderThickness="1"
-                     Padding="8,4"
-                     Margin="0,0,8,0"
-                     VerticalContentAlignment="Center"
-                     ToolTip="Título da nota de tarefa (clique para editar)"
-                     TextChanged="TitleTextBox_TextChanged"
-                     LostFocus="TitleTextBox_LostFocus"
-                     PreviewKeyDown="TitleTextBox_PreviewKeyDown"/>
+                <!-- Título Editável -->
+                <TextBox x:Name="TitleTextBox"
+                         Grid.Column="1"
+                         Text="Nova nota de tarefa"
+                         FontFamily="Segoe UI"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="#F1F5F9"
+                         CaretBrush="#38BDF8"
+                         Background="#101827"
+                         BorderBrush="#293548"
+                         BorderThickness="1"
+                         Padding="8,4"
+                         Margin="0,0,8,0"
+                         VerticalContentAlignment="Center"
+                         ToolTip="Título da nota de tarefa (clique para editar)"
+                         TextChanged="TitleTextBox_TextChanged"
+                         LostFocus="TitleTextBox_LostFocus"
+                         PreviewKeyDown="TitleTextBox_PreviewKeyDown"/>
 
-            <!-- Indicador e Seletor Explícito de Status -->
-            <Border x:Name="StatusBadge"
-                    Grid.Column="2"
-                    CornerRadius="8"
-                    Background="#172A3A"
-                    BorderBrush="#38BDF8"
-                    BorderThickness="1"
-                    Padding="8,3"
-                    Margin="0,0,8,0"
-                    VerticalAlignment="Center"
-                    Cursor="Hand"
-                    ToolTip="Clique para alterar explicitamente o status da nota"
-                    MouseLeftButtonDown="StatusBadge_MouseLeftButtonDown">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <TextBlock x:Name="StatusLabel" Text="A fazer" FontSize="11" FontWeight="SemiBold" Foreground="#E0F2FE" VerticalAlignment="Center" Margin="0"/>
-                    <TextBlock Text=" ▾" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                <!-- Indicador e Seletor Explícito de Status -->
+                <Border x:Name="StatusBadge"
+                        Grid.Column="2"
+                        CornerRadius="8"
+                        Background="#172A3A"
+                        BorderBrush="#38BDF8"
+                        BorderThickness="1"
+                        Padding="8,3"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        ToolTip="Clique para alterar explicitamente o status da nota"
+                        MouseLeftButtonDown="StatusBadge_MouseLeftButtonDown">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="StatusLabel" Text="A fazer" FontSize="11" FontWeight="SemiBold" Foreground="#E0F2FE" VerticalAlignment="Center" Margin="0"/>
+                        <TextBlock Text=" ▾" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Controles da Janela Flutuante -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PinButton"
+                            Style="{StaticResource HeaderMiniBtn}"
+                            Content="📌"
+                            ToolTip="Fixar janela sempre à frente (Topmost)"
+                            Click="PinButton_Click"/>
+                    <Button x:Name="CompactToggleButton"
+                            Style="{StaticResource HeaderMiniBtn}"
+                            Content="⤡"
+                            ToolTip="Alternar entre modo compacto e modo expandido"
+                            Click="CompactToggleButton_Click"/>
+                    <Button x:Name="OptionsButton"
+                            Style="{StaticResource HeaderMiniBtn}"
+                            Content="⋯"
+                            ToolTip="Menu de opções da nota"
+                            Click="OptionsButton_Click"/>
+                    <Button x:Name="CloseButton"
+                            Style="{StaticResource HeaderMiniBtn}"
+                            Content="×"
+                            Foreground="#FF8080"
+                            FontWeight="Bold"
+                            ToolTip="Fechar janela da nota"
+                            Click="CloseButton_Click"/>
                 </StackPanel>
-            </Border>
+            </Grid>
 
-            <!-- Controles da Janela Flutuante -->
-            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="PinButton"
-                        Style="{StaticResource HeaderMiniBtn}"
-                        Content="📌"
-                        ToolTip="Fixar janela sempre à frente (Topmost)"
-                        Click="PinButton_Click"/>
-                <Button x:Name="CompactToggleButton"
-                        Style="{StaticResource HeaderMiniBtn}"
-                        Content="⤡"
-                        ToolTip="Alternar entre modo compacto e modo expandido"
-                        Click="CompactToggleButton_Click"/>
-                <Button x:Name="OptionsButton"
-                        Style="{StaticResource HeaderMiniBtn}"
-                        Content="⋯"
-                        ToolTip="Menu de opções da nota"
-                        Click="OptionsButton_Click"/>
-                <Button x:Name="CloseButton"
-                        Style="{StaticResource HeaderMiniBtn}"
-                        Content="×"
-                        Foreground="#FF8080"
-                        FontWeight="Bold"
-                        ToolTip="Fechar janela da nota"
-                        Click="CloseButton_Click"/>
-            </StackPanel>
-        </Grid>
+            <!-- Descrição da Tarefa sempre visível no cabeçalho (inclusive no modo compacto) -->
+            <Grid Margin="34,5,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Descrição:"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="#69CDF5"
+                           VerticalAlignment="Center"
+                           Margin="0,0,6,0"/>
+                <TextBox x:Name="HeaderDescriptionTextBox"
+                         Grid.Column="1"
+                         FontFamily="Segoe UI"
+                         FontSize="11.5"
+                         Foreground="#CBD5E1"
+                         CaretBrush="#38BDF8"
+                         Background="#0D1525"
+                         BorderBrush="#24324A"
+                         BorderThickness="1"
+                         Padding="7,3"
+                         Margin="0"
+                         TextWrapping="Wrap"
+                         MaxHeight="48"
+                         VerticalScrollBarVisibility="Auto"
+                         ToolTip="Descrição da tarefa (sempre visível; edite aqui ou na seção de descrição)"
+                         TextChanged="HeaderDescriptionTextBox_TextChanged"/>
+            </Grid>
+        </StackPanel>
     </Border>
 </UserControl>
-

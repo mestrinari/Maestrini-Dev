@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
+using MaestriniDev.Windows;
 using MaestriniDev.Windows.TaskNotes;
 
 internal static class Program
@@ -37,6 +38,8 @@ internal static class Program
             Test15_OpenInvalidFilesWithoutDestroyingThem();
             Test16_ValidateFormatCompatibility();
             Test17_ComplementaryFeaturesAndEditorConversion();
+            Test18_ImageIntegrationAndBidirectionalStepSync();
+            Test19_CSharpLogToJsonAndObjectInitializers();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -636,6 +639,231 @@ internal static class Program
 
         var bySearch = TaskNotesListWindow.FilterEntries(allNotes, searchQuery: "PostgreSQL", statusFilter: null);
         Check(bySearch.Count == 1 && bySearch[0].Document.Id == noteTodo.Id, "search query matches note content");
+
+        // 5. Verify selecting a created task in TaskNotesListWindow displays all of its details (Title, Description, Status, Checklist, Notes, ExecutionLog).
+        var listWindow = new TaskNotesListWindow(store, prefsStore);
+        listWindow.RefreshNotes();
+        listWindow.SelectNoteById(session.Document.Id);
+        Check(listWindow.DetailTitleText.Text == session.Document.Title &&
+              listWindow.DetailDescriptionText.Text.Length > 0 &&
+              listWindow.DetailChecklistPanel.Children.Count == 2 &&
+              listWindow.DetailNotesText.Text.Contains("Observação adicional.", StringComparison.Ordinal) &&
+              listWindow.DetailExecutionLogPanel.Children.Count == 1,
+              "selecting a task in TaskNotesListWindow shows all of its details (title, description, checklist, notes and execution log)");
+        listWindow.Close();
+    }
+
+    private static void Test18_ImageIntegrationAndBidirectionalStepSync()
+    {
+        var dir = NewTestDir("t18");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        using var noteSession = TaskNoteSession.CreateNew(store, "Fluxo de Autenticação Visual", "Documentar telas e etapas do login.");
+        var step1 = noteSession.AddChecklistItem(
+            text: "Validar campos do formulário de login",
+            code: "LOGIN-01",
+            description: "Conferir máscara de e-mail e bloqueio de botão",
+            color: "#22C55E");
+
+        // Long text (> 80 chars) and long description (> 240 chars) to test safe normalization in ImageFiles.Validate while preserving full text in .manote.
+        var longTitle = new string('A', 95) + " — Etapa longa";
+        var longDesc = new string('B', 260) + " — Descrição extensa";
+        var step2 = noteSession.AddChecklistItem(
+            text: longTitle,
+            code: "",
+            description: longDesc,
+            color: "#0EA5E9");
+
+        // 1. Open in Image Editor (Page1Window) focused on step1.
+        var editorWindow = TaskNoteImageBridge.OpenInImageEditor(noteSession, focusedStepId: step1.Id);
+        var imageSession = editorWindow.Session;
+
+        Check(noteSession.Document.Images.Count == 1, "opening in Image Editor creates and registers a TaskNoteImageLink");
+        var imageLink = noteSession.Document.Images[0];
+        Check(File.Exists(imageLink.FilePath), "linked .maimage file is persisted on disk");
+
+        Check(imageSession.Document.Steps.Count == 2, "both checklist items are projected as ImageSteps in the ImageDocument");
+        Check(imageSession.Document.Steps[0].Id == step1.Id.ToString("N") &&
+              imageSession.Document.Steps[0].Code == "LOGIN-01" &&
+              imageSession.Document.Steps[0].Description == "Conferir máscara de e-mail e bloqueio de botão" &&
+              imageSession.Document.Steps[0].Color == "#22C55E",
+              "step 1 preserves 1:1 Id, Code, Description and Color");
+        Check(imageSession.Document.Steps[1].Id == step2.Id.ToString("N") &&
+              imageSession.Document.Steps[1].Code == "PASSO-02" &&
+              imageSession.Document.Steps[1].Name.Length <= 80 &&
+              imageSession.Document.Steps[1].Description.Length <= 240,
+              "step 2 auto-generates unique code and truncates Name/Description to ImageFiles limits");
+        Check(imageSession.ActiveStepId == step1.Id.ToString("N"), "focusedStepId is set as ActiveStepId in ImageEditorSession");
+
+        // 2. Open the same linked image in FloatingCanvasWindow and verify shared session and step selector.
+        var canvasWindow = TaskNoteImageBridge.OpenInFloatingCanvas(noteSession, imageLink.Id, focusedStepId: step2.Id);
+        Check(ReferenceEquals(canvasWindow.Session, editorWindow.Session),
+              "Page1Window and FloatingCanvasWindow share the exact same ImageEditorSession for the linked task image");
+        Check(canvasWindow.Session.ActiveStepId == step2.Id.ToString("N"),
+              "opening in FloatingCanvasWindow updates the shared ActiveStepId");
+        Check(canvasWindow.ActiveStepCombo.Items.Count == 3,
+              "FloatingCanvasWindow step selector contains free-edit option plus the 2 synced task steps");
+
+        // 3. Bidirectional sync (Image -> TaskNote): create a new step and draw a tracked layer in the Image Editor.
+        var newImageStep = new ImageStep
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Code = "API-03",
+            Name = "Inspecionar token JWT",
+            Description = "Destacar header Authorization no payload",
+            Color = "#A855F7"
+        };
+        imageSession.Document.Steps.Add(newImageStep);
+        imageSession.Document.Items.Add(new ImageItem
+        {
+            Kind = "Rectangle",
+            X = 40,
+            Y = 40,
+            Width = 240,
+            Height = 120,
+            Color = newImageStep.Color,
+            Fill = newImageStep.Color,
+            Opacity = 0.2,
+            StepId = newImageStep.Id
+        });
+        imageSession.Commit();
+        imageSession.NotifyChanged(editorWindow);
+
+        Check(noteSession.Document.Checklist.Count == 3,
+              "creating a step in Image Editor automatically adds a corresponding item to TaskNoteSession.Checklist");
+        var syncedStep3 = noteSession.Document.Checklist[2];
+        Check(syncedStep3.Id == Guid.Parse(newImageStep.Id) &&
+              syncedStep3.Code == "API-03" &&
+              syncedStep3.Text == "Inspecionar token JWT" &&
+              syncedStep3.Description == "Destacar header Authorization no payload" &&
+              syncedStep3.Color == "#A855F7",
+              "synced checklist item in TaskNote matches Code, Name, Description, Color and Id from ImageStep");
+        Check(noteSession.Document.Checklist[1].Text == longTitle &&
+              noteSession.Document.Checklist[1].Description == longDesc,
+              "long title (>80) and long description (>240) in TaskNote are NOT truncated back when syncing from Image Editor");
+        Check(noteSession.Document.Images[0].LayerCount == 1,
+              "TaskNoteImageLink metadata updates LayerCount when layers are drawn in the image editor");
+
+        // 4. Bidirectional sync (TaskNote -> Image Editor & Floating Canvas): add a 4th item in TaskNoteSession.
+        var step4 = noteSession.AddChecklistItem(
+            text: "Registrar log de auditoria",
+            code: "AUDIT-04",
+            description: "Confirmar gravação do evento de login",
+            color: "#F59E0B");
+
+        Check(imageSession.Document.Steps.Count == 4 &&
+              imageSession.Document.Steps[3].Id == step4.Id.ToString("N") &&
+              imageSession.Document.Steps[3].Code == "AUDIT-04" &&
+              imageSession.Document.Steps[3].Description == "Confirmar gravação do evento de login",
+              "adding a checklist item in TaskNoteSession immediately updates ImageDocument.Steps");
+
+        // 5. Render thumbnail, save .manote, and verify TaskNotesListWindow displays linked images and step descriptions.
+        var thumb = TaskNoteImageBridge.RenderThumbnail(noteSession.Document.Images[0]);
+        Check(thumb != null && thumb.PixelWidth > 0 && thumb.PixelHeight > 0,
+              "RenderThumbnail renders a valid BitmapSource preview of the linked .maimage with step tracking");
+
+        var savedNotePath = noteSession.Save();
+        var reloadedNote = store.Load(savedNotePath);
+        Check(reloadedNote.Images.Count == 1 &&
+              reloadedNote.Checklist.Count == 4 &&
+              reloadedNote.Checklist[2].Code == "API-03" &&
+              reloadedNote.Checklist[2].Description == "Destacar header Authorization no payload",
+              "reloaded .manote preserves Images collection and enriched Checklist step fields");
+
+        var noteWindow = new TaskNoteWindow(noteSession, prefsStore) { AutosaveEnabled = false };
+        Check(noteWindow.ImagesComponent.ImagesHostPanel.Children.Count == 1,
+              "TaskNoteWindow ImagesComponent renders the linked image card");
+
+        var listWindow = new TaskNotesListWindow(store, prefsStore);
+        listWindow.RefreshNotes();
+        listWindow.SelectNoteById(noteSession.Document.Id);
+        Check(listWindow.DetailImagesPanel.Children.Count == 1 &&
+              listWindow.DetailChecklistPanel.Children.Count == 4,
+              "TaskNotesListWindow details panel displays linked images and all 4 synced steps");
+
+        listWindow.Close();
+        noteWindow.Close();
+        canvasWindow.Close();
+        editorWindow.Close();
+    }
+
+    private static void Test19_CSharpLogToJsonAndObjectInitializers()
+    {
+        // 1. Validate NoteLanguages registration for C#LogTOJSON.
+        var lang = NoteLanguages.Get("C#LogTOJSON");
+        Check(lang.Id == "C#LogTOJSON" && lang.Extension == "json" && lang.Highlighting == "C#" && lang.CanValidate,
+              "C#LogTOJSON language is registered with .json extension and C# syntax highlighting");
+
+        // 2. Test linear C#/ORM entity log conversion to C# Object Initializers following all strict rules.
+        var rawLog = """
+            [2026-11-19 14:32:10] [INF] Pedido { Id = 1042, Codigo = "PED-2026-009", DataCriacao = 19/11/2026 14:30:00, Ativo = True, Observacao = null, ValorTotal = 350.75, ClienteNav = Castle.Proxies.ClienteProxy, UsuarioAuditoria = System.Data.Entity.DynamicProxies.Usuario_5F3A1B2C3D4E }
+            EnderecoEntrega { Id = 88, Logradouro = "Av. Paulista", Numero = 1000, Complemento = , Padrao = False }
+            List<ItemPedido> itens = [ { Id = 1, Nome = "Exemplo", Quantidade = 2, Preco = 150.00 }, { Id = 2, Nome = "Cabo HDMI", Quantidade = 1, Preco = 50.75 } ]
+            """;
+
+        var formattedCSharp = CSharpLogFormatter.FormatToCSharp(rawLog);
+
+        Check(formattedCSharp.Contains("Pedido pedido = new Pedido\r\n{\r\n", StringComparison.Ordinal) ||
+              formattedCSharp.Contains("Pedido pedido = new Pedido\n{\n", StringComparison.Ordinal),
+              "formats entity header using 'NomeDaClasse objeto = new NomeDaClasse'");
+        Check(formattedCSharp.Contains("    Id = 1042,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Codigo = \"PED-2026-009\",", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    DataCriacao = DateTime.Parse(\"19/11/2026 14:30:00\"),", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Ativo = true,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Observacao = null,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    ValorTotal = 350.75,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    ClienteNav = \"Castle.Proxies.ClienteProxy\",", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    UsuarioAuditoria = \"System.Data.Entity.DynamicProxies.Usuario_5F3A1B2C3D4E\"", StringComparison.Ordinal),
+              "preserves all properties with 4-space indentation, DateTime.Parse, booleans, null, numbers, strings and descriptive proxies");
+
+        Check(formattedCSharp.Contains("EnderecoEntrega enderecoEntrega = new EnderecoEntrega", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Complemento = null,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Padrao = false", StringComparison.Ordinal),
+              "separates second entity into its own independent C# block and represents empty value as null");
+
+        Check(formattedCSharp.Contains("List<ItemPedido> itens = new()", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    new() { Id = 1, Nome = \"Exemplo\", Quantidade = 2, Preco = 150.00 },", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    new() { Id = 2, Nome = \"Cabo HDMI\", Quantidade = 1, Preco = 50.75 }", StringComparison.Ordinal),
+              "formats entity lists using 'List<T> nome = new()' with one 'new() { ... }' record per line");
+
+        // 3. Test NoteFormatter.FormatAsync with C#LogTOJSON.
+        var asyncFormatted = NoteFormatter.FormatAsync(rawLog, "C#LogTOJSON", 4, CancellationToken.None).GetAwaiter().GetResult();
+        Check(asyncFormatted == formattedCSharp, "NoteFormatter.FormatAsync routes C#LogTOJSON to CSharpLogFormatter");
+
+        // 4. Test conversion of the same unformatted log text to valid structured JSON.
+        var formattedJson = CSharpLogFormatter.FormatToJson(rawLog);
+        using var parsedDoc = JsonDocument.Parse(formattedJson);
+        Check(parsedDoc.RootElement.ValueKind == JsonValueKind.Array && parsedDoc.RootElement.GetArrayLength() == 3,
+              "FormatToJson converts multi-entity linear log into valid indented JSON array");
+
+        var firstEntityJson = parsedDoc.RootElement[0];
+        Check(firstEntityJson.GetProperty("$type").GetString() == "Pedido" &&
+              firstEntityJson.GetProperty("Id").GetInt64() == 1042 &&
+              firstEntityJson.GetProperty("Codigo").GetString() == "PED-2026-009" &&
+              firstEntityJson.GetProperty("DataCriacao").GetString() == "19/11/2026 14:30:00" &&
+              firstEntityJson.GetProperty("Ativo").GetBoolean() &&
+              firstEntityJson.GetProperty("Observacao").ValueKind == JsonValueKind.Null &&
+              firstEntityJson.GetProperty("ClienteNav").GetString() == "Castle.Proxies.ClienteProxy",
+              "JSON output preserves all original property names, IDs, dates, booleans, nulls and proxy strings");
+
+        // 5. Test ConsoleWindow button actions (FormatLogToCSharp and FormatTxtToJson).
+        var console = new ConsoleWindow();
+        console.DocumentText = rawLog;
+        var csResult = console.FormatLogToCSharp();
+        Check(csResult.Contains("Pedido pedido = new Pedido", StringComparison.Ordinal) &&
+              console.DocumentText == csResult &&
+              console.CurrentLanguage == "C#LogTOJSON",
+              "ConsoleWindow.FormatLogToCSharp formats editor text into C# Object Initializers and selects C#LogTOJSON");
+
+        console.DocumentText = rawLog;
+        var jsonResult = console.FormatTxtToJson();
+        using var consoleJsonDoc = JsonDocument.Parse(jsonResult);
+        Check(consoleJsonDoc.RootElement.ValueKind == JsonValueKind.Array &&
+              console.DocumentText == jsonResult &&
+              console.CurrentLanguage == "C#LogTOJSON",
+              "ConsoleWindow.FormatTxtToJson formats editor text into valid indented JSON and selects C#LogTOJSON");
+        console.Close();
     }
 }
 

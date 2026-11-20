@@ -437,7 +437,7 @@ public partial class ConsoleWindow
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
             var isMarkdown = language is "Markdown" or ".md";
-            var isCode = language is "CS" or "C#" or ".cs" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
+            var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
             if (isCode)

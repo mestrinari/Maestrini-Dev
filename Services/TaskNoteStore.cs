@@ -26,6 +26,14 @@ public sealed class TaskNoteStore(string? directory = null)
 
     public string RecoveryDirectoryPath => Path.Combine(DirectoryPath, "recovery");
 
+    public string ImagesDirectoryPath => Path.Combine(DirectoryPath, "images");
+
+    public string GetImageProjectPath(Guid imageId)
+    {
+        if (imageId == Guid.Empty) throw new ArgumentException("A imagem precisa de um identificador válido.", nameof(imageId));
+        return Path.Combine(ImagesDirectoryPath, imageId.ToString("N") + ".maimage");
+    }
+
     /// <summary>
     /// Optional writer hook used by tests to simulate I/O latency or write failures before replacing the target file.
     /// </summary>
@@ -351,7 +359,12 @@ public sealed class TaskNoteStore(string? directory = null)
             foreach (var item in document.Checklist)
             {
                 var checkbox = item.Done ? "- [x] " : "- [ ] ";
-                sb.Append(checkbox).AppendLine(item.Text);
+                sb.Append(checkbox).Append(item.Text);
+                if (!string.IsNullOrWhiteSpace(item.Code))
+                    sb.Append(" (").Append(item.Code).Append(')');
+                if (!string.IsNullOrWhiteSpace(item.Description))
+                    sb.Append(" — ").Append(item.Description);
+                sb.AppendLine();
             }
         }
 
@@ -362,6 +375,20 @@ public sealed class TaskNoteStore(string? directory = null)
             sb.AppendLine("_Sem anotações._");
         else
             sb.AppendLine(document.Notes.TrimEnd());
+
+        if (document.Images is { Count: > 0 })
+        {
+            sb.AppendLine();
+            sb.AppendLine("## Imagens Vinculadas");
+            sb.AppendLine();
+            foreach (var img in document.Images)
+            {
+                sb.Append("- **").Append(img.Title).Append("** (")
+                  .Append(img.Width).Append('×').Append(img.Height).Append(" px, ")
+                  .Append(img.LayerCount).Append(" camada(s)) — `")
+                  .Append(img.FilePath).AppendLine("`");
+            }
+        }
 
         if (document.ExecutionLog.Count > 0)
         {
@@ -414,6 +441,9 @@ public sealed class TaskNoteStore(string? directory = null)
             if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id))
                 throw new InvalidDataException("Item de checklist vazio ou com identificador duplicado/inválido.");
             CheckText(item.Text, "Texto da tarefa", 20_000, required: true);
+            CheckText(item.Code ?? "", "Código da etapa", 32, required: false);
+            CheckText(item.Description ?? "", "Descrição da etapa", 20_000, required: false);
+            CheckText(item.Color ?? "", "Cor da etapa", 32, required: false);
         }
         foreach (var entry in document.ExecutionLog)
         {
@@ -422,6 +452,18 @@ public sealed class TaskNoteStore(string? directory = null)
             CheckText(entry.Text, "Registro de execução", 1_000_000, required: true);
             if (entry.CreatedAt < document.CreatedAt || entry.CreatedAt > document.UpdatedAt)
                 throw new InvalidDataException("Data do registro de execução fora do período da nota.");
+        }
+        if (document.Images == null || document.Images.Count > 1_000)
+            throw new InvalidDataException("Lista de imagens vinculadas inválida (máximo de 1.000 imagens).");
+        var imageIds = new HashSet<Guid>();
+        foreach (var img in document.Images)
+        {
+            if (img == null || img.Id == Guid.Empty || !imageIds.Add(img.Id))
+                throw new InvalidDataException("Imagem vinculada vazia ou com identificador duplicado/inválido.");
+            CheckText(img.Title, "Título da imagem", 300, required: true);
+            CheckText(img.FilePath, "Caminho da imagem", 2048, required: true);
+            if (img.Width is < 1 or > 8192 || img.Height is < 1 or > 8192 || img.LayerCount < 0)
+                throw new InvalidDataException("Dimensões ou quantidade de camadas da imagem vinculada inválidas.");
         }
     }
 

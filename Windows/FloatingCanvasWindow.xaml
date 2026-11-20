@@ -5,7 +5,7 @@
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
         xmlns:editor="clr-namespace:MaestriniDev.Windows.Editor.Components"
         Title="Maestrini Dev — Canvas Flutuante"
-        Width="960" Height="700" MinWidth="480" MinHeight="380"
+        Width="1180" Height="700" MinWidth="480" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanResizeWithGrip" ShowInTaskbar="True" Topmost="True"
         WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True" UseLayoutRounding="True"
@@ -14,8 +14,8 @@
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
-                <ResourceDictionary Source="/Resources/ImageEditorTheme.xaml"/>
+                <ResourceDictionary Source="../Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="../Resources/ImageEditorTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
             <sys:Double x:Key="HeaderButtonSize">24</sys:Double>
@@ -179,6 +179,24 @@
                         <ToggleButton x:Name="ToolTriangle" Style="{StaticResource ToolBtn}" Content="△ Triângulo" Tag="Triangle" Click="Tool_Click" ToolTip="Criar triângulo"/>
                         <ToggleButton x:Name="ToolText" Style="{StaticResource ToolBtn}" Content="T Texto" Tag="Text" Click="Tool_Click" ToolTip="Adicionar texto"/>
                         <ToggleButton x:Name="ToolCrop" Style="{StaticResource ToolBtn}" Content="◫ Cortar" Tag="Crop" Click="Tool_Click" ToolTip="Recortar canvas"/>
+                    </StackPanel>
+
+                    <!-- Seletor Compacto de Passo/Etapa Ativa -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,0">
+                        <Border x:Name="ActiveStepColorDot" Width="10" Height="10" CornerRadius="5" Background="#64748B" BorderBrush="#E2E8F0" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="ActiveStepCombo"
+                                  MinWidth="165"
+                                  MaxWidth="260"
+                                  Height="24"
+                                  MinHeight="24"
+                                  FontSize="11"
+                                  Padding="6,2"
+                                  Margin="0"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="Id"
+                                  VerticalContentAlignment="Center"
+                                  ToolTip="Selecionar passo/etapa ativa da tarefa para vincular os próximos desenhos"
+                                  SelectionChanged="ActiveStepCombo_SelectionChanged"/>
                     </StackPanel>
 
                     <!-- Ações de arquivo e edição rápida -->

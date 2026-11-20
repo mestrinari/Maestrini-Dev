@@ -20,6 +20,12 @@ public partial class ConsoleWindow : Window
     private readonly DispatcherTimer _foldTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly CancellationTokenSource _lifetime = new();
     private bool _formatting;
+    public string DocumentText
+    {
+        get => EditorTextBox.Text;
+        set => EditorTextBox.Text = value;
+    }
+    public string CurrentLanguage => SelectedLanguage;
     private string SelectedLanguage => (LanguageBox?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "TXT";
     private int IndentSize => _customIndentSize;
     private int _customIndentSize = 2;
@@ -382,6 +388,62 @@ public partial class ConsoleWindow : Window
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
     }
     private async void Format_Click(object sender, RoutedEventArgs e) => await FormatDocumentAsync();
+    private void FormatLogToCSharp_Click(object sender, RoutedEventArgs e) => FormatLogToCSharp();
+    private void FormatTxtToJson_Click(object sender, RoutedEventArgs e) => FormatTxtToJson();
+
+    public string FormatLogToCSharp()
+    {
+        try
+        {
+            var original = EditorTextBox.Text;
+            var formatted = CSharpLogFormatter.FormatToCSharp(original);
+            ChooseLanguage("C#LogTOJSON");
+            ChooseIndent(4);
+            var caret = EditorTextBox.CaretOffset;
+            using (EditorTextBox.Document.RunUpdate())
+            {
+                EditorTextBox.Document.Replace(0, EditorTextBox.Document.TextLength, formatted);
+            }
+            EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("C#");
+            EnsureTypographyTransformerLast();
+            EditorTextBox.CaretOffset = Math.Min(caret, formatted.Length);
+            UpdateFoldings();
+            UpdateStatus();
+            return formatted;
+        }
+        catch (Exception error)
+        {
+            ShowError("formatar o log em C#", error);
+            return EditorTextBox.Text;
+        }
+    }
+
+    public string FormatTxtToJson()
+    {
+        try
+        {
+            var original = EditorTextBox.Text;
+            var formatted = CSharpLogFormatter.FormatToJson(original);
+            ChooseLanguage("C#LogTOJSON");
+            var caret = EditorTextBox.CaretOffset;
+            using (EditorTextBox.Document.RunUpdate())
+            {
+                EditorTextBox.Document.Replace(0, EditorTextBox.Document.TextLength, formatted);
+            }
+            EditorTextBox.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("JavaScript");
+            EnsureTypographyTransformerLast();
+            EditorTextBox.CaretOffset = Math.Min(caret, formatted.Length);
+            UpdateFoldings();
+            UpdateStatus();
+            return formatted;
+        }
+        catch (Exception error)
+        {
+            ShowError("converter o texto/log em JSON", error);
+            return EditorTextBox.Text;
+        }
+    }
+
     private async Task FormatDocumentAsync()
     {
         if (_formatting) return;
