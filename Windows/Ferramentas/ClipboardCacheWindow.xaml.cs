@@ -172,6 +172,30 @@ public partial class ClipboardCacheWindow : Window
         AtualizarListaCache();
     }
 
+    private void CriarBotaoCacheItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CacheItemVm vm })
+            return;
+
+        BotaoColarCacheWindow.CriarEmTela(vm.TextoCompleto, vm.Modelo.Apelido);
+        DefinirStatus($"Botão flutuante criado em tela para: {vm.Preview}");
+    }
+
+    private void CriarBotoesSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SavePackVm vm })
+            return;
+
+        var limite = Math.Min(vm.Modelo.Itens.Count, 12);
+        for (var i = 0; i < limite; i++)
+        {
+            var item = vm.Modelo.Itens[i];
+            BotaoColarCacheWindow.CriarEmTela(item.Texto, item.Apelido);
+        }
+
+        DefinirStatus($"{limite} {(limite == 1 ? "botão criado" : "botões criados")} em tela do save '{vm.Nome}'.");
+    }
+
     private void CopiarItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: CacheItemVm vm })

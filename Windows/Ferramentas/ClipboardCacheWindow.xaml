@@ -203,7 +203,7 @@
                         <Grid Grid.Row="3">
                             <TextBlock x:Name="CacheVazioText"
                                        Text="Nenhum item no cache ainda.&#x0a;Use Ctrl+C ou Ctrl+X em qualquer janela — tudo fica salvo aqui automaticamente."
-                                       Foreground="#475569"
+                                       Foreground="#94A3B8"
                                        FontSize="11"
                                        TextAlignment="Center"
                                        HorizontalAlignment="Center"
@@ -259,7 +259,7 @@
                                                                            FontWeight="SemiBold"/>
                                                             </Border>
                                                             <TextBlock Text="{Binding HorarioTexto}"
-                                                                       Foreground="#64748B"
+                                                                       Foreground="#94A3B8"
                                                                        FontFamily="Consolas"
                                                                        FontSize="9.5"
                                                                        VerticalAlignment="Center"/>
@@ -267,6 +267,14 @@
                                                     </StackPanel>
 
                                                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="+"
+                                                                ToolTip="Montar botão flutuante em tela (clicar nele cola este item)"
+                                                                Tag="{Binding}"
+                                                                Background="#1D4ED8"
+                                                                BorderBrush="#60A5FA"
+                                                                FontWeight="Bold"
+                                                                Style="{StaticResource MiniIconBtn}"
+                                                                Click="CriarBotaoCacheItem_Click"/>
                                                         <Button Content="📋"
                                                                 ToolTip="Copiar para área de transferência"
                                                                 Tag="{Binding}"
@@ -403,7 +411,7 @@
                         <Grid Grid.Row="2">
                             <TextBlock x:Name="SavesVazioText"
                                        Text="Nenhum save montado ainda.&#x0a;Marque os itens desejados à esquerda e clique em Salvar Pacote."
-                                       Foreground="#475569"
+                                       Foreground="#94A3B8"
                                        FontSize="11"
                                        TextAlignment="Center"
                                        HorizontalAlignment="Center"
@@ -457,6 +465,15 @@
                                                                 Padding="7,3"
                                                                 Style="{StaticResource DarkBtn}"
                                                                 Click="CarregarSaveMesclar_Click"/>
+                                                        <Button Content="+ Botões"
+                                                                ToolTip="Gerar botões flutuantes em tela para colar cada item deste save"
+                                                                Tag="{Binding}"
+                                                                Background="#1D4ED8"
+                                                                BorderBrush="#60A5FA"
+                                                                Margin="0,0,4,2"
+                                                                Padding="7,3"
+                                                                Style="{StaticResource DarkBtn}"
+                                                                Click="CriarBotoesSave_Click"/>
                                                         <Button Content="✏"
                                                                 ToolTip="Editar nome/itens deste save"
                                                                 Tag="{Binding}"
@@ -493,7 +510,7 @@
             <TextBlock x:Name="StatusFooterText"
                        Grid.Row="2"
                        Text="Pronto · Cache salvo automaticamente em %LocalAppData%\MaestriniDev"
-                       Foreground="#64748B"
+                       Foreground="#94A3B8"
                        FontSize="10.5"
                        Margin="0,10,0,0"/>
         </Grid>

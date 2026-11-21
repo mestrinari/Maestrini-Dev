@@ -35,6 +35,61 @@ public partial class MainWindow : Window, ICubeHost
     {
         InitializeComponent();
         _cubeController = new CubeController(this, initialMode: "move");
+        _cubeController.BuildContextMenu(AdicionarOpcoesMenuPrincipal);
+    }
+
+    private void AdicionarOpcoesMenuPrincipal(ContextMenu menu)
+    {
+        var itemCacheModal = new MenuItem { Header = "📋 Caches Rápidos (Colar / Botões)" };
+        itemCacheModal.Click += (_, _) => AbrirClipboardCacheModal();
+
+        var itemCacheSaves = new MenuItem { Header = "💾 Gerenciar Cache & Saves" };
+        itemCacheSaves.Click += (_, _) => AbrirClipboardCacheGerenciador();
+
+        var itemNovoMacro = new MenuItem { Header = "⌨ Novo Botão Macro" };
+        itemNovoMacro.Click += (_, _) => CriarNovoBotaoMacro();
+
+        menu.Items.Insert(0, new Separator());
+        menu.Items.Insert(0, itemNovoMacro);
+        menu.Items.Insert(0, itemCacheSaves);
+        menu.Items.Insert(0, itemCacheModal);
+    }
+
+    private static void AbrirClipboardCacheModal()
+    {
+        var existente = Application.Current.Windows
+            .OfType<MaestriniDev.Windows.ClipboardCacheModalWindow>()
+            .FirstOrDefault();
+
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Topmost = true;
+            return;
+        }
+
+        var janela = new MaestriniDev.Windows.ClipboardCacheModalWindow();
+        janela.Show();
+    }
+
+    private static void AbrirClipboardCacheGerenciador()
+    {
+        var existente = Application.Current.Windows
+            .OfType<MaestriniDev.Windows.ClipboardCacheWindow>()
+            .FirstOrDefault();
+
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Activate();
+            return;
+        }
+
+        var janela = new MaestriniDev.Windows.ClipboardCacheWindow();
+        janela.Show();
+        janela.Activate();
     }
 
 
@@ -55,10 +110,11 @@ public partial class MainWindow : Window, ICubeHost
             "http-client" => "ApiWindow",
             "workflows" => "WorkflowsWindow",
             "console" => "ConsoleWindow",
-            "page-1" => "ColarWindow",
+            "page-1" => "Page1Window",
             "page-2" => "MacroWindow",
             "macro-config" => "MacroConfiguravelWindow",
             "clipboard-cache" => "ClipboardCacheWindow",
+            "clipboard-modal" => "ClipboardCacheModalWindow",
             "floating-canvas" => "FloatingCanvasWindow",
             _ => null
         };

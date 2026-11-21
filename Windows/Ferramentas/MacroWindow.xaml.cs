@@ -163,18 +163,17 @@ public partial class MacroWindow : Window
 
     private void Cache_Click(object sender, RoutedEventArgs e)
     {
-        var existente = Application.Current.Windows.OfType<ClipboardCacheWindow>().FirstOrDefault();
+        var existente = Application.Current.Windows.OfType<ClipboardCacheModalWindow>().FirstOrDefault();
         if (existente is not null)
         {
             if (existente.WindowState == WindowState.Minimized)
                 existente.WindowState = WindowState.Normal;
-            existente.Activate();
+            existente.Topmost = true;
             return;
         }
 
-        var janela = new ClipboardCacheWindow();
+        var janela = new ClipboardCacheModalWindow();
         janela.Show();
-        janela.Activate();
     }
 
     private async void Action_Click(object sender, RoutedEventArgs e)

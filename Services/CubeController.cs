@@ -191,7 +191,7 @@ public class CubeController
 
         _contextMenu.Items.Add(new Separator());
         _contextMenu.Items.Add(CreateMenuItem("Minimizar janela", () => _host.Window.WindowState = WindowState.Minimized));
-        _contextMenu.Items.Add(CreateMenuItem("Fechar aplicação", () => _host.Window.Close()));
+        _contextMenu.Items.Add(CreateMenuItem("Fechar cubo", () => _host.Window.Close()));
 
         _host.InteractionSurface.ContextMenu = _contextMenu;
         if (_host.Window.Content is FrameworkElement rootElement)

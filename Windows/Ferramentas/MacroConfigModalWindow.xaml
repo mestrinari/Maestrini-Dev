@@ -191,11 +191,15 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="64"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="64"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Nome no botão:"
+                    <TextBlock Text="Nome:"
                                Foreground="#CBD5E1"
                                VerticalAlignment="Center"
-                               Margin="0,0,10,0"
+                               Margin="0,0,8,0"
                                FontSize="12"/>
                     <TextBox x:Name="NomeBotaoTextBox"
                              Grid.Column="1"
@@ -206,6 +210,48 @@
                              BorderThickness="1"
                              Padding="8,5"
                              FontSize="12"/>
+
+                    <TextBlock Grid.Column="2"
+                               Text="W:"
+                               ToolTip="Largura do botão (px)"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"
+                               Margin="10,0,4,0"
+                               FontSize="12"/>
+                    <TextBox x:Name="LarguraBotaoTextBox"
+                             Grid.Column="3"
+                             Text="116"
+                             ToolTip="Largura do botão (60 a 600 px)"
+                             Background="#102238"
+                             Foreground="White"
+                             CaretBrush="#51D8FF"
+                             BorderBrush="#2D4A68"
+                             BorderThickness="1"
+                             Padding="6,5"
+                             HorizontalContentAlignment="Center"
+                             FontSize="12"
+                             PreviewTextInput="Numero_PreviewTextInput"/>
+
+                    <TextBlock Grid.Column="4"
+                               Text="H:"
+                               ToolTip="Altura do botão (px)"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"
+                               Margin="8,0,4,0"
+                               FontSize="12"/>
+                    <TextBox x:Name="AlturaBotaoTextBox"
+                             Grid.Column="5"
+                             Text="58"
+                             ToolTip="Altura do botão (36 a 300 px)"
+                             Background="#102238"
+                             Foreground="White"
+                             CaretBrush="#51D8FF"
+                             BorderBrush="#2D4A68"
+                             BorderThickness="1"
+                             Padding="6,5"
+                             HorizontalContentAlignment="Center"
+                             FontSize="12"
+                             PreviewTextInput="Numero_PreviewTextInput"/>
                 </Grid>
             </StackPanel>
 
@@ -243,7 +289,7 @@
                                    TextWrapping="Wrap"/>
                         <TextBlock x:Name="PreviewTeclaText"
                                    Text="Ex: Ctrl + C → Tab → Ctrl + V → Enter"
-                                   Foreground="#64748B"
+                                   Foreground="#94A3B8"
                                    FontFamily="Consolas"
                                    FontSize="11"
                                    Margin="0,2,0,0"
@@ -308,7 +354,7 @@
                                      HorizontalContentAlignment="Center"
                                      FontSize="11"/>
                             <TextBlock Text="ms"
-                                       Foreground="#64748B"
+                                       Foreground="#94A3B8"
                                        FontSize="11"
                                        VerticalAlignment="Center"
                                        Margin="3,0,0,0"/>
@@ -355,7 +401,7 @@
                     <Grid>
                         <TextBlock x:Name="ListaVaziaText"
                                    Text="Nenhum passo adicionado ainda.&#x0a;Use 'Gravar Teclas' ou selecione uma tecla acima."
-                                   Foreground="#475569"
+                                   Foreground="#94A3B8"
                                    FontSize="12"
                                    TextAlignment="Center"
                                    HorizontalAlignment="Center"
@@ -393,7 +439,7 @@
                                                                FontWeight="SemiBold"
                                                                FontSize="12"/>
                                                     <TextBlock Text="{Binding ConstantesTexto}"
-                                                               Foreground="#64748B"
+                                                               Foreground="#94A3B8"
                                                                FontFamily="Consolas"
                                                                FontSize="10"
                                                                TextTrimming="CharacterEllipsis"/>
@@ -409,7 +455,7 @@
                                                              FontSize="11"
                                                              Padding="2"/>
                                                     <TextBlock Text="ms"
-                                                               Foreground="#64748B"
+                                                               Foreground="#94A3B8"
                                                                FontSize="10"
                                                                VerticalAlignment="Center"
                                                                Margin="3,0,0,0"/>
@@ -447,7 +493,7 @@
             <!-- Rodapé -->
             <Grid Grid.Row="5">
                 <TextBlock Text="Dica: botão direito no widget trava/destrava a posição em tela"
-                           Foreground="#64748B"
+                           Foreground="#94A3B8"
                            FontSize="11"
                            VerticalAlignment="Center"/>
 

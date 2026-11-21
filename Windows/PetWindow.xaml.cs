@@ -1,0 +1,676 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Maestrini_Dev;
+using MaestriniDev.Models;
+using MaestriniDev.Services;
+
+namespace MaestriniDev.Windows;
+
+public partial class PetWindow : Window
+{
+    private const int SheetColumns = 8;
+    private const int SheetRows = 11;
+    private const double BaseWidth = 192.0;
+    private const double BaseHeight = 208.0;
+
+    private enum PetState
+    {
+        Idle,
+        WalkRight,
+        WalkLeft,
+        Wave,
+        Jump,
+        Grumpy,
+        Wait,
+        Review,
+        Glasses
+    }
+
+    private sealed record AnimationDef(int Row, int FrameCount, int Fps, bool Loop);
+
+    private static readonly Dictionary<PetState, AnimationDef> Animations = new()
+    {
+        [PetState.Idle] = new(0, 7, 7, true),
+        [PetState.WalkRight] = new(1, 8, 10, true),
+        [PetState.WalkLeft] = new(2, 8, 10, true),
+        [PetState.Wave] = new(3, 4, 8, false),
+        [PetState.Jump] = new(4, 5, 10, false),
+        [PetState.Grumpy] = new(5, 8, 8, false),
+        [PetState.Wait] = new(6, 6, 7, false),
+        [PetState.Review] = new(7, 6, 7, false),
+        [PetState.Glasses] = new(8, 6, 8, false)
+    };
+
+    private readonly Random _random = new();
+    private readonly IReadOnlyList<PetDefinition> _pets;
+    private readonly PetPreferences _preferences;
+    private PetDefinition? _currentPet;
+
+    private readonly Dictionary<int, BitmapSource[]> _framesByRow = new();
+    private readonly DispatcherTimer _animTimer = new();
+    private readonly DispatcherTimer _behaviorTimer = new();
+
+    private PetState _state = PetState.Idle;
+    private int _frameIndex;
+    private double _walkSpeedPxPerTick = 4.5;
+    private int _walkTicksRemaining;
+    private bool _didDrag;
+
+    private MenuItem? _pinTopmostItem;
+    private MenuItem? _lockPositionItem;
+    private MenuItem? _walkItem;
+    private readonly Dictionary<string, MenuItem> _petMenuItems = new();
+
+    public PetWindow()
+    {
+        InitializeComponent();
+
+        _pets = PetCatalogService.DiscoverPets();
+        _preferences = PetCatalogService.LoadPreferences();
+
+        ApplyPreferences();
+        BuildContextMenu();
+        SelectInitialPet();
+
+        _animTimer.Tick += OnAnimationTick;
+        _behaviorTimer.Tick += OnBehaviorTick;
+        _behaviorTimer.Interval = TimeSpan.FromSeconds(5);
+
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        PositionWindowOnLoad();
+        SetState(PetState.Wave);
+        _animTimer.Start();
+        _behaviorTimer.Start();
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _animTimer.Stop();
+        _behaviorTimer.Stop();
+        _preferences.Left = Left;
+        _preferences.Top = Top;
+        PetCatalogService.SavePreferences(_preferences);
+    }
+
+    private void ApplyPreferences()
+    {
+        Topmost = _preferences.Topmost;
+        Opacity = _preferences.Opacity;
+        Width = Math.Round(BaseWidth * _preferences.Scale);
+        Height = Math.Round(BaseHeight * _preferences.Scale);
+        UpdateCursor();
+    }
+
+    private void PositionWindowOnLoad()
+    {
+        var workArea = SystemParameters.WorkArea;
+        if (_preferences.Left.HasValue && _preferences.Top.HasValue)
+        {
+            Left = Math.Clamp(_preferences.Left.Value, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
+            Top = Math.Clamp(_preferences.Top.Value, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+        }
+        else
+        {
+            MoveToBottomRight();
+        }
+    }
+
+    private void MoveToBottomRight()
+    {
+        var workArea = SystemParameters.WorkArea;
+        Left = workArea.Right - Width - 28;
+        Top = workArea.Bottom - Height - 12;
+    }
+
+    private void CenterOnScreen()
+    {
+        var workArea = SystemParameters.WorkArea;
+        Left = workArea.Left + (workArea.Width - Width) / 2;
+        Top = workArea.Top + (workArea.Height - Height) / 2;
+    }
+
+    private void SelectInitialPet()
+    {
+        if (_pets.Count == 0)
+            return;
+
+        PetDefinition chosen;
+        if (!string.IsNullOrWhiteSpace(_preferences.SelectedPetId))
+        {
+            chosen = _pets.FirstOrDefault(p => p.Id.Equals(_preferences.SelectedPetId, StringComparison.OrdinalIgnoreCase))
+                     ?? _pets[_random.Next(_pets.Count)];
+        }
+        else
+        {
+            chosen = _pets[_random.Next(_pets.Count)];
+        }
+
+        LoadPet(chosen, savePreference: false);
+    }
+
+    private static BitmapSource LoadTransparentSpritesheet(string path)
+    {
+        var uri = new Uri(path, UriKind.Absolute);
+        var decoder = BitmapDecoder.Create(
+            uri,
+            BitmapCreateOptions.PreservePixelFormat,
+            BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0];
+
+        if (frame.Format == PixelFormats.Bgra32 || frame.Format == PixelFormats.Pbgra32)
+        {
+            frame.Freeze();
+            return frame;
+        }
+
+        if (frame.Format == PixelFormats.Default)
+        {
+            // O decodificador WIC WebP do Windows expõe WebP com transparência como 32bpp RGBA (Format = Default).
+            // Convertemos RGBA -> BGRA preservando integralmente o canal alpha.
+            var width = frame.PixelWidth;
+            var height = frame.PixelHeight;
+            var stride = width * 4;
+            var pixels = new byte[stride * height];
+            frame.CopyPixels(pixels, stride, 0);
+
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+            }
+
+            var bgra = BitmapSource.Create(
+                width,
+                height,
+                frame.DpiX > 0 ? frame.DpiX : 96,
+                frame.DpiY > 0 ? frame.DpiY : 96,
+                PixelFormats.Bgra32,
+                null,
+                pixels,
+                stride);
+            bgra.Freeze();
+            return bgra;
+        }
+
+        var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        converted.Freeze();
+        return converted;
+    }
+
+    private void LoadPet(PetDefinition pet, bool savePreference = true)
+    {
+        try
+        {
+            var bitmap = LoadTransparentSpritesheet(pet.SpritesheetFullPath);
+
+            var cellWidth = bitmap.PixelWidth / SheetColumns;
+            var cellHeight = bitmap.PixelHeight / SheetRows;
+
+            _framesByRow.Clear();
+            foreach (var anim in Animations.Values)
+            {
+                if (_framesByRow.ContainsKey(anim.Row))
+                    continue;
+
+                var frames = new BitmapSource[anim.FrameCount];
+                for (var col = 0; col < anim.FrameCount; col++)
+                {
+                    var rect = new Int32Rect(col * cellWidth, anim.Row * cellHeight, cellWidth, cellHeight);
+                    var cropped = new CroppedBitmap(bitmap, rect);
+                    cropped.Freeze();
+                    frames[col] = cropped;
+                }
+                _framesByRow[anim.Row] = frames;
+            }
+
+            _currentPet = pet;
+            Title = $"{pet.DisplayName} — Maestrini Dev";
+            PetImage.ToolTip = $"{pet.DisplayName}\nClique direito: menu · Duplo clique: Cubo Principal";
+
+            foreach (var (id, item) in _petMenuItems)
+                item.IsChecked = id.Equals(pet.Id, StringComparison.OrdinalIgnoreCase);
+
+            if (savePreference)
+            {
+                _preferences.SelectedPetId = pet.Id;
+                PetCatalogService.SavePreferences(_preferences);
+            }
+
+            SetState(PetState.Wave);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Não foi possível carregar o pet {pet.DisplayName}: {ex.Message}", "Maestrini Dev — Pet");
+        }
+    }
+
+    private void SetState(PetState nextState)
+    {
+        _state = nextState;
+        _frameIndex = 0;
+
+        var def = Animations[nextState];
+        _animTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(50, 1000.0 / def.Fps));
+        RenderCurrentFrame();
+    }
+
+    private void OnAnimationTick(object? sender, EventArgs e)
+    {
+        if (_framesByRow.Count == 0)
+            return;
+
+        var def = Animations[_state];
+
+        if (_state is PetState.WalkLeft or PetState.WalkRight)
+        {
+            if (_preferences.PositionLocked || !_preferences.AutonomousWalk)
+            {
+                SetState(PetState.Idle);
+                return;
+            }
+
+            var workArea = SystemParameters.WorkArea;
+            var step = _state == PetState.WalkRight ? _walkSpeedPxPerTick : -_walkSpeedPxPerTick;
+            var nextLeft = Left + step;
+
+            if (nextLeft < workArea.Left + 8)
+            {
+                Left = workArea.Left + 8;
+                _state = PetState.WalkRight;
+            }
+            else if (nextLeft > workArea.Right - Width - 8)
+            {
+                Left = workArea.Right - Width - 8;
+                _state = PetState.WalkLeft;
+            }
+            else
+            {
+                Left = nextLeft;
+            }
+
+            _walkTicksRemaining--;
+            if (_walkTicksRemaining <= 0)
+            {
+                SetState(PetState.Idle);
+                return;
+            }
+        }
+
+        _frameIndex++;
+        if (_frameIndex >= def.FrameCount)
+        {
+            if (def.Loop)
+            {
+                _frameIndex = 0;
+            }
+            else
+            {
+                SetState(PetState.Idle);
+                return;
+            }
+        }
+
+        RenderCurrentFrame();
+    }
+
+    private void RenderCurrentFrame()
+    {
+        var def = Animations[_state];
+        if (!_framesByRow.TryGetValue(def.Row, out var frames) || frames.Length == 0)
+            return;
+
+        var idx = Math.Clamp(_frameIndex, 0, frames.Length - 1);
+        PetImage.Source = frames[idx];
+    }
+
+    private void OnBehaviorTick(object? sender, EventArgs e)
+    {
+        _behaviorTimer.Interval = TimeSpan.FromSeconds(_random.Next(4, 10));
+
+        if (_state != PetState.Idle)
+            return;
+
+        var roll = _random.Next(100);
+        if (!_preferences.PositionLocked && _preferences.AutonomousWalk && roll < 38)
+        {
+            _walkTicksRemaining = _random.Next(22, 55);
+            SetState(_random.Next(2) == 0 ? PetState.WalkLeft : PetState.WalkRight);
+        }
+        else if (roll < 55)
+        {
+            SetState(PetState.Wait);
+        }
+        else if (roll < 70)
+        {
+            SetState(PetState.Review);
+        }
+        else if (roll < 84)
+        {
+            SetState(PetState.Glasses);
+        }
+        else if (roll < 93)
+        {
+            SetState(PetState.Wave);
+        }
+        else
+        {
+            SetState(PetState.Jump);
+        }
+    }
+
+    private void PetImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            AbrirCuboPrincipal();
+            e.Handled = true;
+            return;
+        }
+
+        _didDrag = false;
+        if (_preferences.PositionLocked)
+            return;
+
+        var startLeft = Left;
+        var startTop = Top;
+
+        try
+        {
+            DragMove();
+        }
+        catch
+        {
+            // Ignora se o botão foi solto antes do DragMove iniciar
+        }
+
+        if (Math.Abs(Left - startLeft) > 3 || Math.Abs(Top - startTop) > 3)
+        {
+            _didDrag = true;
+            _preferences.Left = Left;
+            _preferences.Top = Top;
+            PetCatalogService.SavePreferences(_preferences);
+        }
+    }
+
+    private void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_didDrag)
+        {
+            _didDrag = false;
+            return;
+        }
+
+        PetState[] reactions = [PetState.Wave, PetState.Jump, PetState.Glasses, PetState.Review, PetState.Grumpy];
+        SetState(reactions[_random.Next(reactions.Length)]);
+    }
+
+    private void UpdateCursor()
+    {
+        PetImage.Cursor = _preferences.PositionLocked ? Cursors.Arrow : Cursors.Hand;
+    }
+
+    private void BuildContextMenu()
+    {
+        var menu = new ContextMenu();
+        _petMenuItems.Clear();
+
+        // === CUBOS 3D (acesso direto em 1 clique) ===
+        menu.Items.Add(CreateMenuItem("🧊 Abrir Cubo Principal (Módulos)", AbrirCuboPrincipal));
+        menu.Items.Add(CreateMenuItem("📝 Abrir Cubo do Editor de Texto (3D)", AbrirCuboEditorTexto));
+        menu.Items.Add(CreateMenuItem("🎨 Abrir Cubo do Editor de Imagem (3D)", AbrirCuboEditorImagem));
+        menu.Items.Add(new Separator());
+
+        // === FERRAMENTAS RÁPIDAS ===
+        var ferramentasMenu = new MenuItem { Header = "⚡ Ferramentas Rápidas" };
+        ferramentasMenu.Items.Add(CreateMenuItem("📋 Caches Rápidos (Colar / Botões)", AbrirClipboardCacheModal));
+        ferramentasMenu.Items.Add(CreateMenuItem("💾 Gerenciar Cache & Saves", AbrirClipboardCacheGerenciador));
+        ferramentasMenu.Items.Add(CreateMenuItem("📝 Abrir Editor de Texto", () => AbrirOuFocarJanela<ConsoleWindow>()));
+        ferramentasMenu.Items.Add(CreateMenuItem("🖼️ Abrir Editor de Imagem", () => AbrirOuFocarJanela<Page1Window>()));
+        menu.Items.Add(ferramentasMenu);
+        menu.Items.Add(new Separator());
+
+        // === TROCAR PET ===
+        var petsMenu = new MenuItem { Header = "🐼 Trocar Pet" };
+        petsMenu.Items.Add(CreateMenuItem("🎲 Pet Aleatório", EscolherPetAleatorio));
+        petsMenu.Items.Add(new Separator());
+        foreach (var pet in _pets)
+        {
+            var capturedPet = pet;
+            var petItem = new MenuItem
+            {
+                Header = capturedPet.DisplayName,
+                ToolTip = capturedPet.Description,
+                IsCheckable = true,
+                IsChecked = _currentPet?.Id.Equals(capturedPet.Id, StringComparison.OrdinalIgnoreCase) == true
+            };
+            petItem.Click += (_, _) => LoadPet(capturedPet);
+            _petMenuItems[capturedPet.Id] = petItem;
+            petsMenu.Items.Add(petItem);
+        }
+        menu.Items.Add(petsMenu);
+
+        // === AÇÕES DO PET ===
+        var acoesMenu = new MenuItem { Header = "🎭 Ações do Pet" };
+        acoesMenu.Items.Add(CreateMenuItem("🤘 Acenar / Rock", () => SetState(PetState.Wave)));
+        acoesMenu.Items.Add(CreateMenuItem("🦘 Pular", () => SetState(PetState.Jump)));
+        acoesMenu.Items.Add(CreateMenuItem("🕶️ Ajeitar Óculos", () => SetState(PetState.Glasses)));
+        acoesMenu.Items.Add(CreateMenuItem("🤔 Pensar / Revisar", () => SetState(PetState.Review)));
+        acoesMenu.Items.Add(CreateMenuItem("😤 Reagir", () => SetState(PetState.Grumpy)));
+        acoesMenu.Items.Add(CreateMenuItem("🚶 Passear agora", () =>
+        {
+            if (_preferences.PositionLocked) return;
+            _walkTicksRemaining = 40;
+            SetState(_random.Next(2) == 0 ? PetState.WalkLeft : PetState.WalkRight);
+        }));
+        menu.Items.Add(acoesMenu);
+        menu.Items.Add(new Separator());
+
+        // === FIXAÇÃO E COMPORTAMENTO ===
+        _pinTopmostItem = new MenuItem
+        {
+            Header = "📌 Fixar Pet no Topo",
+            IsCheckable = true,
+            IsChecked = _preferences.Topmost
+        };
+        _pinTopmostItem.Click += (_, _) =>
+        {
+            _preferences.Topmost = !Topmost;
+            Topmost = _preferences.Topmost;
+            _pinTopmostItem.IsChecked = Topmost;
+            PetCatalogService.SavePreferences(_preferences);
+        };
+        menu.Items.Add(_pinTopmostItem);
+
+        _lockPositionItem = new MenuItem
+        {
+            Header = "🔒 Fixar Posição do Pet",
+            IsCheckable = true,
+            IsChecked = _preferences.PositionLocked
+        };
+        _lockPositionItem.Click += (_, _) =>
+        {
+            _preferences.PositionLocked = !_preferences.PositionLocked;
+            _lockPositionItem.IsChecked = _preferences.PositionLocked;
+            if (_preferences.PositionLocked && _state is PetState.WalkLeft or PetState.WalkRight)
+                SetState(PetState.Idle);
+            UpdateCursor();
+            PetCatalogService.SavePreferences(_preferences);
+        };
+        menu.Items.Add(_lockPositionItem);
+
+        _walkItem = new MenuItem
+        {
+            Header = "🚶 Passear pela Tela",
+            IsCheckable = true,
+            IsChecked = _preferences.AutonomousWalk
+        };
+        _walkItem.Click += (_, _) =>
+        {
+            _preferences.AutonomousWalk = !_preferences.AutonomousWalk;
+            _walkItem.IsChecked = _preferences.AutonomousWalk;
+            if (!_preferences.AutonomousWalk && _state is PetState.WalkLeft or PetState.WalkRight)
+                SetState(PetState.Idle);
+            PetCatalogService.SavePreferences(_preferences);
+        };
+        menu.Items.Add(_walkItem);
+
+        // === TAMANHO ===
+        var sizeMenu = new MenuItem { Header = "🔍 Tamanho do Pet" };
+        foreach (var pct in new[] { 50, 70, 85, 100, 125, 150 })
+        {
+            var factor = pct / 100.0;
+            sizeMenu.Items.Add(CreateMenuItem($"{pct}%", () => SetPetScale(factor)));
+        }
+        menu.Items.Add(sizeMenu);
+
+        // === OPACIDADE ===
+        var opacityMenu = new MenuItem { Header = "👁️ Opacidade" };
+        foreach (var pct in new[] { 100, 90, 80, 70, 60, 50, 40, 30 })
+        {
+            var alpha = pct / 100.0;
+            opacityMenu.Items.Add(CreateMenuItem($"{pct}%", () =>
+            {
+                _preferences.Opacity = alpha;
+                Opacity = alpha;
+                PetCatalogService.SavePreferences(_preferences);
+            }));
+        }
+        menu.Items.Add(opacityMenu);
+
+        // === POSIÇÃO ===
+        var posMenu = new MenuItem { Header = "📍 Posição" };
+        posMenu.Items.Add(CreateMenuItem("Canto Inferior Direito", () =>
+        {
+            MoveToBottomRight();
+            _preferences.Left = Left;
+            _preferences.Top = Top;
+            PetCatalogService.SavePreferences(_preferences);
+        }));
+        posMenu.Items.Add(CreateMenuItem("Centralizar na Tela", () =>
+        {
+            CenterOnScreen();
+            _preferences.Left = Left;
+            _preferences.Top = Top;
+            PetCatalogService.SavePreferences(_preferences);
+        }));
+        menu.Items.Add(posMenu);
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CreateMenuItem("➖ Minimizar Pet", () => WindowState = WindowState.Minimized));
+        menu.Items.Add(CreateMenuItem("❌ Fechar Aplicação", () => Application.Current.Shutdown()));
+
+        RootGrid.ContextMenu = menu;
+        PetImage.ContextMenu = menu;
+    }
+
+    private void SetPetScale(double scale)
+    {
+        var bottom = Top + Height;
+        var centerX = Left + Width / 2;
+
+        _preferences.Scale = Math.Clamp(scale, 0.4, 2.0);
+        Width = Math.Round(BaseWidth * _preferences.Scale);
+        Height = Math.Round(BaseHeight * _preferences.Scale);
+
+        var workArea = SystemParameters.WorkArea;
+        Left = Math.Clamp(centerX - Width / 2, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
+        Top = Math.Clamp(bottom - Height, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+
+        _preferences.Left = Left;
+        _preferences.Top = Top;
+        PetCatalogService.SavePreferences(_preferences);
+    }
+
+    private void EscolherPetAleatorio()
+    {
+        if (_pets.Count == 0)
+            return;
+
+        if (_pets.Count == 1)
+        {
+            LoadPet(_pets[0]);
+            return;
+        }
+
+        var candidatos = _pets.Where(p => !p.Id.Equals(_currentPet?.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+        LoadPet(candidatos[_random.Next(candidatos.Count)]);
+    }
+
+    private static void AbrirCuboPrincipal() => AbrirOuFocarJanela<MainWindow>();
+
+    private static void AbrirCuboEditorTexto()
+    {
+        var cuboExistente = Application.Current.Windows.OfType<EditorCubeWindow>().FirstOrDefault();
+        if (cuboExistente is not null)
+        {
+            if (cuboExistente.WindowState == WindowState.Minimized)
+                cuboExistente.WindowState = WindowState.Normal;
+            cuboExistente.Activate();
+            return;
+        }
+
+        var editor = ConsoleWindow.AvailableEditors.FirstOrDefault()
+                     ?? Application.Current.Windows.OfType<ConsoleWindow>().FirstOrDefault();
+
+        if (editor is null)
+        {
+            editor = new ConsoleWindow();
+            editor.Show();
+        }
+
+        editor.ExecuteEditorCommand("cube");
+    }
+
+    private static void AbrirCuboEditorImagem() => AbrirOuFocarJanela<Page2Window>();
+
+    private static void AbrirClipboardCacheModal()
+    {
+        var existente = Application.Current.Windows.OfType<ClipboardCacheModalWindow>().FirstOrDefault();
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Topmost = true;
+            return;
+        }
+
+        var janela = new ClipboardCacheModalWindow();
+        janela.Show();
+    }
+
+    private static void AbrirClipboardCacheGerenciador() => AbrirOuFocarJanela<ClipboardCacheWindow>();
+
+    private static void AbrirOuFocarJanela<TWindow>() where TWindow : Window, new()
+    {
+        var existente = Application.Current.Windows.OfType<TWindow>().FirstOrDefault();
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Activate();
+            return;
+        }
+
+        var janela = new TWindow();
+        janela.Show();
+        janela.Activate();
+    }
+
+    private static MenuItem CreateMenuItem(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+}
