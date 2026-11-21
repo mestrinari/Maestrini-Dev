@@ -27,6 +27,8 @@ public partial class MacroConfigModalWindow : Window
 
         ResultadoConfig = configInicial?.Clonar() ?? new MacroTecladoConfig();
         NomeBotaoTextBox.Text = ResultadoConfig.NomeBotao;
+        LarguraBotaoTextBox.Text = ((int)Math.Round(ResultadoConfig.LarguraBotao > 0 ? ResultadoConfig.LarguraBotao : 116)).ToString();
+        AlturaBotaoTextBox.Text = ((int)Math.Round(ResultadoConfig.AlturaBotao > 0 ? ResultadoConfig.AlturaBotao : 58)).ToString();
 
         TeclaComboBox.ItemsSource = CatalogoTeclasVirtuais.TodasTeclasTeclado;
         if (CatalogoTeclasVirtuais.TodasTeclasTeclado.Count > 0)
@@ -57,6 +59,8 @@ public partial class MacroConfigModalWindow : Window
 
         ResultadoConfig = selecionado.Clonar();
         NomeBotaoTextBox.Text = ResultadoConfig.NomeBotao;
+        LarguraBotaoTextBox.Text = ((int)Math.Round(ResultadoConfig.LarguraBotao > 0 ? ResultadoConfig.LarguraBotao : 116)).ToString();
+        AlturaBotaoTextBox.Text = ((int)Math.Round(ResultadoConfig.AlturaBotao > 0 ? ResultadoConfig.AlturaBotao : 58)).ToString();
 
         _passos.Clear();
         foreach (var passo in ResultadoConfig.Passos)
@@ -295,6 +299,19 @@ public partial class MacroConfigModalWindow : Window
         ListaVaziaText.Visibility = _passos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void Numero_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        e.Handled = !e.Text.All(char.IsDigit);
+    }
+
+    private double ObterDimensao(TextBox box, double padrao, double min, double max)
+    {
+        if (double.TryParse(box.Text?.Trim(), out var valor))
+            return Math.Clamp(valor, min, max);
+
+        return padrao;
+    }
+
     private void Salvar_Click(object sender, RoutedEventArgs e)
     {
         if (_gravando)
@@ -306,6 +323,8 @@ public partial class MacroConfigModalWindow : Window
                 ? Guid.NewGuid().ToString("N")
                 : ResultadoConfig.Id,
             NomeBotao = NomeBotaoTextBox.Text?.Trim() ?? string.Empty,
+            LarguraBotao = ObterDimensao(LarguraBotaoTextBox, 116, 60, 600),
+            AlturaBotao = ObterDimensao(AlturaBotaoTextBox, 58, 36, 300),
             Passos = _passos.Select(p => p.ParaModelo()).ToList()
         };
 

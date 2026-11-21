@@ -7,8 +7,8 @@
             <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="⌗" Margin="0,0,8,0"/>
-                        <TextBlock Text="Área editável" FontWeight="SemiBold"/>
+                        <TextBlock Text="⌗" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Área editável" Foreground="White" FontWeight="SemiBold"/>
                     </StackPanel>
                 </Expander.Header>
                 <local:EditorArea x:Name="AreaSection"/>
@@ -17,34 +17,70 @@
             <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="◫" Margin="0,0,8,0"/>
-                        <TextBlock Text="Camadas" FontWeight="SemiBold"/>
+                        <TextBlock Text="◫" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Camadas" Foreground="White" FontWeight="SemiBold"/>
                     </StackPanel>
                 </Expander.Header>
                 <local:EditorLayers x:Name="LayersSection"/>
             </Expander>
 
             <Button Content="Aplicar propriedades" Tag="properties" Click="Action_Click" Style="{StaticResource EditorPrimaryButtonStyle}" Margin="0,0,0,10"/>
-            <Expander Header="Aparência" Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
-                <local:EditorAppearance x:Name="AppearanceSection"/>
-            </Expander>
-            <Expander Header="Borda" Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
-                <local:EditorBorderProperties x:Name="BorderSection"/>
-            </Expander>
-            <Expander Header="Preenchimento" Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
-                <local:EditorFillProperties x:Name="FillSection"/>
-            </Expander>
-            <Expander Header="Texto" Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
-                <local:EditorTextProperties x:Name="TextSection"/>
-            </Expander>
-            <Expander Header="Transformação" Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
-                <local:EditorTransform x:Name="TransformSection"/>
-            </Expander>
+
             <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="◉" Margin="0,0,8,0"/>
-                        <TextBlock Text="Prévia de rastreamento" FontWeight="SemiBold"/>
+                        <TextBlock Text="◔" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Aparência" Foreground="White" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander.Header>
+                <local:EditorAppearance x:Name="AppearanceSection"/>
+            </Expander>
+
+            <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⬚" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Borda" Foreground="White" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander.Header>
+                <local:EditorBorderProperties x:Name="BorderSection"/>
+            </Expander>
+
+            <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="◈" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Preenchimento" Foreground="White" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander.Header>
+                <local:EditorFillProperties x:Name="FillSection"/>
+            </Expander>
+
+            <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="T" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Texto" Foreground="White" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander.Header>
+                <local:EditorTextProperties x:Name="TextSection"/>
+            </Expander>
+
+            <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="↻" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Transformação" Foreground="White" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander.Header>
+                <local:EditorTransform x:Name="TransformSection"/>
+            </Expander>
+
+            <Expander Style="{StaticResource EditorExpanderStyle}" PreviewMouseLeftButtonDown="Panel_Down" PreviewMouseMove="Panel_Move" AllowDrop="True" Drop="Panel_Drop">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="◉" Foreground="White" Margin="0,0,8,0"/>
+                        <TextBlock Text="Prévia de rastreamento" Foreground="White" FontWeight="SemiBold"/>
                     </StackPanel>
                 </Expander.Header>
                 <local:EditorTracking x:Name="TrackingSection"/>

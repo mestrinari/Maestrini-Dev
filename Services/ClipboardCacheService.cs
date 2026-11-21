@@ -379,6 +379,14 @@ public sealed class ClipboardCacheService : IDisposable
         if (texto is null)
             return false;
 
+        return DefinirTextoNoClipboardSemCapturar(texto);
+    }
+
+    public bool DefinirTextoNoClipboardSemCapturar(string texto)
+    {
+        if (string.IsNullOrEmpty(texto))
+            return false;
+
         try
         {
             _ignorandoProximoClipboard = true;

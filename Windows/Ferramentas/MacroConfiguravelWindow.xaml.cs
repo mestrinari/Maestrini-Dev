@@ -61,6 +61,8 @@ public partial class MacroConfiguravelWindow : Window
 
     private void AtualizarVisualBotao()
     {
+        Width = Math.Clamp(_config.LarguraBotao > 0 ? _config.LarguraBotao : 116, 60, 600);
+        Height = Math.Clamp(_config.AlturaBotao > 0 ? _config.AlturaBotao : 58, 36, 300);
         ActionButton.Content = _config.ObterRotuloBotao();
         ActionButton.ToolTip = _config.ObterResumoCompleto();
     }

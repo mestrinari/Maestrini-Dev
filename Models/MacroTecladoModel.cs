@@ -40,6 +40,8 @@ public sealed class MacroTecladoConfig
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string NomeBotao { get; set; } = "Macro";
+    public double LarguraBotao { get; set; } = 116;
+    public double AlturaBotao { get; set; } = 58;
     public List<PassoMacroTeclado> Passos { get; set; } = new();
 
     public string DescricaoLista => $"{ObterRotuloBotao()} — {ObterResumoCompleto()}";
@@ -70,6 +72,8 @@ public sealed class MacroTecladoConfig
     {
         Id = Id,
         NomeBotao = NomeBotao,
+        LarguraBotao = LarguraBotao,
+        AlturaBotao = AlturaBotao,
         Passos = Passos.Select(p => p.Clonar()).ToList()
     };
 
