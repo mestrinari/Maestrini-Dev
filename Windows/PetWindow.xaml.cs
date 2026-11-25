@@ -424,6 +424,8 @@ public partial class PetWindow : Window
     {
         var menu = new ContextMenu();
         _petMenuItems.Clear();
+        menu.Items.Add(CreateMenuItem("Pet AI · Voz e transcrição", () => AbrirOuFocarJanela<PetVoiceWindow>()));
+        menu.Items.Add(new Separator());
 
         // === CUBOS 3D (acesso direto em 1 clique) ===
         menu.Items.Add(CreateMenuItem("🧊 Abrir Cubo Principal (Módulos)", AbrirCuboPrincipal));
