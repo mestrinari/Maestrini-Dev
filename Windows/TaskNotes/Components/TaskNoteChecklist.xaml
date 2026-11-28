@@ -1,0 +1,235 @@
+<UserControl x:Class="MaestriniDev.Windows.TaskNotes.Components.TaskNoteChecklist"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border CornerRadius="12" Background="#11192C" BorderBrush="#26334D" BorderThickness="1" Padding="10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Cabeçalho do Checklist e Progresso -->
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="CHECKLIST DE TAREFAS"
+                           FontSize="11"
+                           FontWeight="Bold"
+                           Foreground="#69CDF5"
+                           VerticalAlignment="Center"
+                           Margin="0"/>
+                <Border Grid.Column="1" CornerRadius="6" Background="#18243C" BorderBrush="#2E4268" BorderThickness="1" Padding="7,2">
+                    <TextBlock x:Name="ChecklistProgressBadge"
+                               Text="0 de 0 itens concluídos"
+                               FontSize="11"
+                               Foreground="#BAE6FD"
+                               Margin="0"/>
+                </Border>
+            </Grid>
+
+            <!-- Campo para Adicionar Novo Item -->
+            <Grid Grid.Row="1" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="NewItemTextBox"
+                         Grid.Column="0"
+                         FontFamily="Segoe UI"
+                         FontSize="12"
+                         Foreground="#F1F5F9"
+                         CaretBrush="#38BDF8"
+                         Background="#0B1120"
+                         BorderBrush="#334155"
+                         BorderThickness="1"
+                         Padding="8,5"
+                         Margin="0,0,6,0"
+                         VerticalContentAlignment="Center"
+                         ToolTip="Digite o título da nova etapa/tarefa e pressione Enter"
+                         PreviewKeyDown="NewItemTextBox_PreviewKeyDown"/>
+                <Button x:Name="AddItemButton"
+                        Grid.Column="1"
+                        Content="+ Adicionar"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Foreground="#FFFFFF"
+                        Background="#0284C7"
+                        BorderBrush="#38BDF8"
+                        BorderThickness="1"
+                        Padding="10,5"
+                        Margin="0"
+                        Cursor="Hand"
+                        ToolTip="Adicionar item ao checklist"
+                        Click="AddItemButton_Click"/>
+            </Grid>
+
+            <!-- Lista de Itens do Checklist -->
+            <Grid Grid.Row="2">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ItemsHostPanel"/>
+                </ScrollViewer>
+                <TextBlock x:Name="EmptyStateText"
+                           Text="Nenhum item no checklist. Adicione etapas acima para acompanhar a tarefa."
+                           FontSize="11"
+                           Foreground="#64748B"
+                           TextWrapping="Wrap"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="12"
+                           IsHitTestVisible="False"/>
+            </Grid>
+
+            <!-- Detalhes Completos e Integração com Passos de Imagem da Etapa Selecionada -->
+            <Border x:Name="SelectedItemDetailBorder"
+                    Grid.Row="3"
+                    Visibility="Collapsed"
+                    CornerRadius="8"
+                    Background="#0B1120"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="1"
+                    Padding="9,7"
+                    Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SelectedItemMetaText"
+                                   Grid.Column="0"
+                                   Text="ETAPA SELECIONADA"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="#69CDF5"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,6,0"/>
+                        <TextBlock x:Name="SelectedItemStatusBadgeText"
+                                   Grid.Column="1"
+                                   Text="Pendente"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FBBF24"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="OpenStepInEditorButton"
+                                    Content="🖼 Editor"
+                                    Height="21"
+                                    Padding="7,0"
+                                    Margin="0,0,4,0"
+                                    FontSize="10.5"
+                                    FontWeight="SemiBold"
+                                    Background="#0284C7"
+                                    BorderBrush="#38BDF8"
+                                    Foreground="#FFFFFF"
+                                    Cursor="Hand"
+                                    ToolTip="Abrir esta etapa no Editor de Imagem"
+                                    Click="OpenStepInEditorButton_Click"/>
+                            <Button x:Name="OpenStepInCanvasButton"
+                                    Content="◫ Canvas"
+                                    Height="21"
+                                    Padding="7,0"
+                                    Margin="0"
+                                    FontSize="10.5"
+                                    FontWeight="SemiBold"
+                                    Background="#1E3A5F"
+                                    BorderBrush="#38BDF8"
+                                    Foreground="#E0F2FE"
+                                    Cursor="Hand"
+                                    ToolTip="Abrir esta etapa no Canvas Flutuante"
+                                    Click="OpenStepInCanvasButton_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock x:Name="SelectedItemFullText"
+                               Text=""
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#F1F5F9"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,6"/>
+
+                    <!-- Código e Cor da Etapa (sincronizados com ImageStep) -->
+                    <Grid Margin="0,0,0,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="125"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="22"/>
+                            <ColumnDefinition Width="95"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Código:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBox x:Name="SelectedStepCodeTextBox"
+                                 Grid.Column="1"
+                                 MaxLength="32"
+                                 FontFamily="Consolas"
+                                 FontSize="11"
+                                 Foreground="#F1F5F9"
+                                 CaretBrush="#38BDF8"
+                                 Background="#11192C"
+                                 BorderBrush="#334155"
+                                 BorderThickness="1"
+                                 Padding="6,2"
+                                 Margin="0,0,10,0"
+                                 VerticalContentAlignment="Center"
+                                 ToolTip="Código do passo na imagem (ex.: PASSO-01)"
+                                 TextChanged="SelectedStepField_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Cor:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <Border x:Name="SelectedStepColorSwatch"
+                                Grid.Column="3"
+                                Width="18"
+                                Height="18"
+                                CornerRadius="4"
+                                Background="#0EA5E9"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                VerticalAlignment="Center"
+                                Margin="0,0,4,0"/>
+                        <TextBox x:Name="SelectedStepColorTextBox"
+                                 Grid.Column="4"
+                                 MaxLength="32"
+                                 FontFamily="Consolas"
+                                 FontSize="11"
+                                 Foreground="#F1F5F9"
+                                 CaretBrush="#38BDF8"
+                                 Background="#11192C"
+                                 BorderBrush="#334155"
+                                 BorderThickness="1"
+                                 Padding="6,2"
+                                 Margin="0"
+                                 VerticalContentAlignment="Center"
+                                 ToolTip="Cor hexadecimal do passo (#RRGGBB)"
+                                 TextChanged="SelectedStepField_TextChanged"
+                                 LostFocus="SelectedStepColorTextBox_LostFocus"/>
+                    </Grid>
+
+                    <!-- Descrição da Etapa (sincronizada com StepDescription) -->
+                    <TextBlock Text="Descrição da etapa / passo:" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                    <TextBox x:Name="SelectedStepDescriptionTextBox"
+                             FontFamily="Segoe UI"
+                             FontSize="11.5"
+                             Foreground="#E2E8F0"
+                             CaretBrush="#38BDF8"
+                             Background="#11192C"
+                             BorderBrush="#334155"
+                             BorderThickness="1"
+                             Padding="6,4"
+                             Margin="0"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MaxHeight="56"
+                             VerticalScrollBarVisibility="Auto"
+                             ToolTip="Descrição detalhada da etapa (sincronizada com a legenda da imagem)"
+                             TextChanged="SelectedStepField_TextChanged"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

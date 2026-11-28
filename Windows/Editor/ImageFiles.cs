@@ -1,0 +1,94 @@
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows.Media.Imaging;
+
+namespace MaestriniDev.Windows;
+
+internal static class ImageFiles
+{
+    public const long MaxArchiveBytes = 256L * 1024 * 1024;
+    public static void CheckDimensions(int width, int height) { if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long)width * height > 16777216) throw new InvalidOperationException("Use dimensões de 1 a 8192 px e até 16 megapixels. Reduza imagens maiores antes de importar."); }
+    public static BitmapSource Decode(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0]; CheckDimensions(frame.PixelWidth, frame.PixelHeight); frame.Freeze(); return frame;
+    }
+    public static byte[] Png(BitmapSource image) { var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); using var stream = new MemoryStream(); encoder.Save(stream); return stream.ToArray(); }
+    public static void AtomicWrite(string path, Action<Stream> write)
+    {
+        string full = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); string temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write)) { write(stream); stream.Flush(true); } File.Move(temporary, full, true); }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+    public static void Save(string path, ImageDocument document)
+    {
+        Validate(document);
+        AtomicWrite(path, output => WriteProject(output, document));
+    }
+    public static byte[] ProjectBytes(ImageDocument document)
+    {
+        Validate(document);
+        using var output = new MemoryStream(); WriteProject(output, document); return output.ToArray();
+    }
+    private static void WriteProject(Stream output, ImageDocument document)
+    {
+            using var archive = new ZipArchive(output, ZipArchiveMode.Create, true);
+            using (var stream = archive.CreateEntry("manifest.json").Open()) JsonSerializer.Serialize(stream, document);
+            foreach (string key in ReferencedAssets(document)) { using var stream = archive.CreateEntry($"assets/{key}.png", CompressionLevel.Fastest).Open(); stream.Write(document.Assets[key]); }
+    }
+    public static void PruneAssets(ImageDocument document)
+    { var used = ReferencedAssets(document).ToHashSet(); foreach (string key in document.Assets.Keys.Where(key => !used.Contains(key)).ToArray()) document.Assets.Remove(key); }
+    private static IEnumerable<string> ReferencedAssets(ImageDocument document) => document.Items.Where(i => i.Asset != null).Select(i => i.Asset!).Concat(document.BaseAsset == null ? [] : new[] { document.BaseAsset }).Distinct();
+    public static ImageDocument Load(string path)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        if (archive.Entries.Count > 10002 || archive.Entries.Sum(e => e.Length) > MaxArchiveBytes) throw new InvalidDataException("Projeto excede o limite de 256 MiB descompactados.");
+        var manifest = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("Manifesto não encontrado.");
+        if (manifest.Length > 32 * 1024 * 1024) throw new InvalidDataException("Manifesto muito grande.");
+        ImageDocument document; using (var stream = manifest.Open()) document = JsonSerializer.Deserialize<ImageDocument>(stream) ?? throw new InvalidDataException("Projeto vazio.");
+        if (document.Items == null || document.Steps == null || document.Items.Any(i => i == null)) throw new InvalidDataException("Coleções inválidas.");
+        foreach (string key in ReferencedAssets(document))
+        {
+            if (key.Length != 64 || !key.All(Uri.IsHexDigit)) throw new InvalidDataException("Identificador de imagem inválido.");
+            var entry = archive.GetEntry($"assets/{key}.png") ?? throw new InvalidDataException("Imagem do projeto ausente.");
+            using var stream = entry.Open(); using var bytes = new MemoryStream(); stream.CopyTo(bytes); var data = bytes.ToArray();
+            if (Convert.ToHexString(SHA256.HashData(data)) != key) throw new InvalidDataException("Imagem do projeto está corrompida.");
+            _ = Decode(data); document.Assets[key] = data;
+        }
+        Validate(document); return document;
+    }
+    public static void Validate(ImageDocument document)
+    {
+        if (document.Version != 1) throw new InvalidDataException("Versão do projeto não suportada.");
+        if (!Guid.TryParseExact(document.Id, "N", out _)) throw new InvalidDataException("Identidade do documento inválida.");
+        CheckDimensions(document.Width, document.Height);
+        if (document.Items == null || document.Steps == null || document.Items.Count > 10000 || document.Steps.Count > 1000) throw new InvalidDataException("Quantidade de objetos ou passos inválida.");
+        if (document.Items.Any(i => i == null) || document.Steps.Any(s => s == null)) throw new InvalidDataException("Objeto vazio no projeto.");
+        if (document.Items.Select(i => i.Id).Distinct().Count() != document.Items.Count || document.Steps.Select(s => s.Id).Distinct().Count() != document.Steps.Count) throw new InvalidDataException("IDs duplicados no projeto.");
+        if (document.Steps.Select(s => s.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() != document.Steps.Count) throw new InvalidDataException("Códigos de passo duplicados.");
+        foreach (var step in document.Steps)
+        {
+            if (string.IsNullOrWhiteSpace(step.Id) || string.IsNullOrWhiteSpace(step.Code) || step.Code.Length > 32 || string.IsNullOrWhiteSpace(step.Name) || step.Name.Length > 80 || step.Description == null || step.Description.Length > 240) throw new InvalidDataException("Passo inválido.");
+            _ = ImageRenderer.Brush(step.Color);
+        }
+        long points = 0;
+        foreach (var item in document.Items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("Pen" or "Eraser" or "Rectangle" or "Line" or "Circle" or "Triangle" or "Text" or "Image") || item.Points == null || item.Text == null || item.Text.Length > 100000) throw new InvalidDataException("Objeto inválido.");
+            double[] numbers = [item.X, item.Y, item.Width, item.Height, item.Rotation, item.StrokeWidth, item.FontSize, item.Opacity, item.ObjectOpacity, item.BorderOpacity, item.EraserDensity];
+            if (numbers.Any(v => !double.IsFinite(v) || Math.Abs(v) > 1000000) || item.Width < 0 || item.Height < 0 || item.StrokeWidth < 1 || item.StrokeWidth > (item.Kind == "Eraser" ? 300 : 120) || item.FontSize < 10 || item.FontSize > 200 || item.Opacity < 0 || item.Opacity > 1 || item.ObjectOpacity < 0 || item.ObjectOpacity > 1 || item.BorderOpacity < 0 || item.BorderOpacity > 1) throw new InvalidDataException("Geometria inválida.");
+            if (item.EraserDensity < 0 || item.EraserDensity > 1 || string.IsNullOrWhiteSpace(item.FontFamily) || item.FontFamily.Length > 256) throw new InvalidDataException("Fonte ou densidade inválida.");
+            points += item.Points.Count;
+            if (points > 1000000 || item.Points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 1000000 || Math.Abs(p.Y) > 1000000)) throw new InvalidDataException("Traço inválido ou muito grande.");
+            if (item.StepId != null && !document.Steps.Any(s => s.Id == item.StepId)) throw new InvalidDataException("Vínculo de passo inválido.");
+            if (item.Kind == "Image" && item.Asset == null) throw new InvalidDataException("Camada sem imagem.");
+            _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill); if (item.TextColor != null) _ = ImageRenderer.Brush(item.TextColor);
+        }
+        foreach (var asset in ReferencedAssets(document)) if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
+        if (ReferencedAssets(document).Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");
+    }
+}
+

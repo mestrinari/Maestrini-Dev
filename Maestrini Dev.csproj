@@ -1,5 +1,4 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -7,10 +6,40 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>assets\icon2.ico</ApplicationIcon>
   </PropertyGroup>
-
+  <!-- Legacy integration retained as source only for the experimental branch. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <Compile Remove="Tests\**\*.cs" />
+    <Compile Remove="ReactWindow.cs;NativeHttpBridge.cs;Contracts\DesktopContracts.cs" />
+    <!-- Preserve the alternate cube prototype without generating a second MainWindow. -->
+    <Page Remove="Windows\MainWindow.Cubo3D.xaml" />
+    <Compile Remove="Windows\MainWindow.Cubo3D.xaml.cs" />
+    <None Include="Windows\MainWindow.Cubo3D.xaml;Windows\MainWindow.Cubo3D.xaml.cs" />
   </ItemGroup>
-
+  <ItemGroup>
+    <None Update="Windows\MainWindow.Cubo3D.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Whisper.net" Version="1.7.4" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.7.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Tools\Formatter\format.mjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="assets\Panda\colecao-metal-panda\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="assets\Panda\super-panda\*.png" />
+  </ItemGroup>
+  <Target Name="RestoreNoteFormatter" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and !Exists('Tools\Formatter\node_modules\prettier\index.mjs')">
+    <Exec WorkingDirectory="Tools\Formatter" Command="npm ci --ignore-scripts" />
+  </Target>
+  <Target Name="IncludeNoteFormatter" BeforeTargets="AssignTargetPaths" DependsOnTargets="RestoreNoteFormatter">
+    <ItemGroup><Content Include="Tools\Formatter\node_modules\prettier\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
 </Project>

@@ -1,0 +1,641 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Interop;
+
+namespace MaestriniDev.Services;
+
+public sealed class ClipboardCacheService : IDisposable
+{
+    private const int WM_CLIPBOARDUPDATE = 0x031D;
+    private const int LimiteItensNaoFixados = 60;
+
+    private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService());
+    public static ClipboardCacheService Instance => _instance.Value;
+
+    private readonly List<ClipboardCacheItem> _itens = new();
+    private readonly List<ClipboardSavePack> _saves = new();
+    private readonly object _sync = new();
+
+    private HwndSource? _hwndSource;
+    private bool _iniciado;
+    private bool _ignorandoProximoClipboard;
+    private string? _ultimoTextoIgnorado;
+
+    public event Action? CacheAlterado;
+    public event Action? SavesAlterados;
+
+    private ClipboardCacheService()
+    {
+        CarregarDoDisco();
+    }
+
+    public IReadOnlyList<ClipboardCacheItem> ObterItens()
+    {
+        lock (_sync)
+            return _itens.Select(i => i.Clonar()).ToList();
+    }
+
+    public IReadOnlyList<ClipboardSavePack> ObterSaves()
+    {
+        lock (_sync)
+            return _saves.Select(s => s.Clonar()).ToList();
+    }
+
+    public void IniciarMonitoramento()
+    {
+        if (_iniciado)
+            return;
+
+        _iniciado = true;
+
+        var parametros = new HwndSourceParameters("MaestriniDevClipboardMonitor")
+        {
+            Width = 0,
+            Height = 0,
+            PositionX = 0,
+            PositionY = 0,
+            WindowStyle = 0,
+            ParentWindow = new IntPtr(-3) // HWND_MESSAGE
+        };
+
+        _hwndSource = new HwndSource(parametros);
+        _hwndSource.AddHook(WndProc);
+        AddClipboardFormatListener(_hwndSource.Handle);
+    }
+
+    public void PararMonitoramento()
+    {
+        if (!_iniciado)
+            return;
+
+        _iniciado = false;
+
+        if (_hwndSource is not null)
+        {
+            try
+            {
+                RemoveClipboardFormatListener(_hwndSource.Handle);
+                _hwndSource.RemoveHook(WndProc);
+                _hwndSource.Dispose();
+            }
+            catch
+            {
+                // Ignora erros ao encerrar
+            }
+            finally
+            {
+                _hwndSource = null;
+            }
+        }
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_CLIPBOARDUPDATE)
+        {
+            CapturarClipboardAtual();
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void CapturarClipboardAtual()
+    {
+        try
+        {
+            if (!Clipboard.ContainsText())
+                return;
+
+            var texto = Clipboard.GetText();
+            if (string.IsNullOrWhiteSpace(texto))
+                return;
+
+            if (_ignorandoProximoClipboard && string.Equals(texto, _ultimoTextoIgnorado, StringComparison.Ordinal))
+            {
+                _ignorandoProximoClipboard = false;
+                _ultimoTextoIgnorado = null;
+                return;
+            }
+
+            _ignorandoProximoClipboard = false;
+            _ultimoTextoIgnorado = null;
+
+            var origem = DetectarOrigemCorte() ? "Cortar" : "Copiar";
+            AdicionarOuPromover(texto, origem);
+        }
+        catch
+        {
+            // Clipboard pode estar temporariamente travado por outro processo
+        }
+    }
+
+    private static bool DetectarOrigemCorte()
+    {
+        try
+        {
+            // Verifica se Ctrl+X está pressionado no momento da captura ou se há DropEffect Move
+            const short keyDownMask = unchecked((short)0x8000);
+            var ctrlDown = (GetAsyncKeyState(TeclasVirtuais.TECLA_CTRL) & keyDownMask) != 0;
+            var xDown = (GetAsyncKeyState(TeclasVirtuais.TECLA_X) & keyDownMask) != 0;
+            if (ctrlDown && xDown)
+                return true;
+
+            if (Clipboard.ContainsData("Preferred DropEffect") &&
+                Clipboard.GetData("Preferred DropEffect") is MemoryStream ms &&
+                ms.Length >= 4)
+            {
+                var bytes = ms.ToArray();
+                var effect = BitConverter.ToInt32(bytes, 0);
+                if (effect == 2) // DROPEFFECT_MOVE
+                    return true;
+            }
+        }
+        catch
+        {
+            // Ignora falhas de leitura auxiliar
+        }
+
+        return false;
+    }
+
+    public void AdicionarOuPromover(string texto, string origem = "Copiar", string? apelido = null)
+    {
+        if (string.IsNullOrWhiteSpace(texto))
+            return;
+
+        lock (_sync)
+        {
+            var existente = _itens.FirstOrDefault(i => string.Equals(i.Texto, texto, StringComparison.Ordinal));
+            if (existente is not null)
+            {
+                existente.CapturadoEm = DateTime.Now;
+                existente.Origem = origem;
+                if (!string.IsNullOrWhiteSpace(apelido))
+                    existente.Apelido = apelido;
+
+                if (!existente.Fixado)
+                {
+                    _itens.Remove(existente);
+                    var posInsercao = _itens.TakeWhile(i => i.Fixado).Count();
+                    _itens.Insert(posInsercao, existente);
+                }
+            }
+            else
+            {
+                var novo = new ClipboardCacheItem
+                {
+                    Texto = texto,
+                    Apelido = apelido,
+                    Origem = origem,
+                    Fixado = false,
+                    CapturadoEm = DateTime.Now
+                };
+
+                var posInsercao = _itens.TakeWhile(i => i.Fixado).Count();
+                _itens.Insert(posInsercao, novo);
+
+                var naoFixados = _itens.Where(i => !i.Fixado).ToList();
+                if (naoFixados.Count > LimiteItensNaoFixados)
+                {
+                    foreach (var excedente in naoFixados.Skip(LimiteItensNaoFixados))
+                        _itens.Remove(excedente);
+                }
+            }
+
+            ReindexarOrdemLocked();
+            PersistirCacheLocked();
+        }
+
+        CacheAlterado?.Invoke();
+    }
+
+    public void MoverParaCima(string id)
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            var idx = _itens.FindIndex(i => i.Id == id);
+            if (idx > 0 && _itens[idx].Fixado == _itens[idx - 1].Fixado)
+            {
+                (_itens[idx - 1], _itens[idx]) = (_itens[idx], _itens[idx - 1]);
+                ReindexarOrdemLocked();
+                PersistirCacheLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            CacheAlterado?.Invoke();
+    }
+
+    public void MoverParaBaixo(string id)
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            var idx = _itens.FindIndex(i => i.Id == id);
+            if (idx >= 0 && idx < _itens.Count - 1 && _itens[idx].Fixado == _itens[idx + 1].Fixado)
+            {
+                (_itens[idx + 1], _itens[idx]) = (_itens[idx], _itens[idx + 1]);
+                ReindexarOrdemLocked();
+                PersistirCacheLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            CacheAlterado?.Invoke();
+    }
+
+    public void AlternarFixado(string id)
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            var item = _itens.FirstOrDefault(i => i.Id == id);
+            if (item is not null)
+            {
+                item.Fixado = !item.Fixado;
+                _itens.Remove(item);
+
+                if (item.Fixado)
+                {
+                    var posFixados = _itens.TakeWhile(i => i.Fixado).Count();
+                    _itens.Insert(posFixados, item);
+                }
+                else
+                {
+                    var posNaoFixados = _itens.TakeWhile(i => i.Fixado).Count();
+                    _itens.Insert(posNaoFixados, item);
+                }
+
+                ReindexarOrdemLocked();
+                PersistirCacheLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            CacheAlterado?.Invoke();
+    }
+
+    public void OrdenarPorRecentes()
+    {
+        lock (_sync)
+        {
+            var ordenados = _itens
+                .OrderByDescending(i => i.Fixado)
+                .ThenByDescending(i => i.CapturadoEm)
+                .ToList();
+            _itens.Clear();
+            _itens.AddRange(ordenados);
+            ReindexarOrdemLocked();
+            PersistirCacheLocked();
+        }
+
+        CacheAlterado?.Invoke();
+    }
+
+    public void OrdenarPorTextoAZ()
+    {
+        lock (_sync)
+        {
+            var ordenados = _itens
+                .OrderByDescending(i => i.Fixado)
+                .ThenBy(i => i.Texto, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            _itens.Clear();
+            _itens.AddRange(ordenados);
+            ReindexarOrdemLocked();
+            PersistirCacheLocked();
+        }
+
+        CacheAlterado?.Invoke();
+    }
+
+    public void OrdenarPorOrigem()
+    {
+        lock (_sync)
+        {
+            var ordenados = _itens
+                .OrderByDescending(i => i.Fixado)
+                .ThenBy(i => i.Origem, StringComparer.CurrentCultureIgnoreCase)
+                .ThenByDescending(i => i.CapturadoEm)
+                .ToList();
+            _itens.Clear();
+            _itens.AddRange(ordenados);
+            ReindexarOrdemLocked();
+            PersistirCacheLocked();
+        }
+
+        CacheAlterado?.Invoke();
+    }
+
+    public void RemoverItem(string id)
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            if (_itens.RemoveAll(i => i.Id == id) > 0)
+            {
+                ReindexarOrdemLocked();
+                PersistirCacheLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            CacheAlterado?.Invoke();
+    }
+
+    public void LimparNaoFixados()
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            if (_itens.RemoveAll(i => !i.Fixado) > 0)
+            {
+                ReindexarOrdemLocked();
+                PersistirCacheLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            CacheAlterado?.Invoke();
+    }
+
+    public bool CopiarParaAreaTransferencia(string id)
+    {
+        string? texto;
+        lock (_sync)
+            texto = _itens.FirstOrDefault(i => i.Id == id)?.Texto;
+
+        if (texto is null)
+            return false;
+
+        return DefinirTextoNoClipboardSemCapturar(texto);
+    }
+
+    public bool DefinirTextoNoClipboardSemCapturar(string texto)
+    {
+        if (string.IsNullOrEmpty(texto))
+            return false;
+
+        try
+        {
+            _ignorandoProximoClipboard = true;
+            _ultimoTextoIgnorado = texto;
+            Clipboard.SetText(texto);
+            return true;
+        }
+        catch
+        {
+            _ignorandoProximoClipboard = false;
+            _ultimoTextoIgnorado = null;
+            return false;
+        }
+    }
+
+    public ClipboardSavePack CriarOuAtualizarSave(
+        string nome,
+        string descricao,
+        IEnumerable<ClipboardCacheItem> itensSelecionados,
+        string? idExistente = null)
+    {
+        var nomeLimpo = string.IsNullOrWhiteSpace(nome)
+            ? $"Save {DateTime.Now:dd/MM HH:mm}"
+            : nome.Trim();
+
+        var itensClonados = itensSelecionados
+            .Select((item, idx) =>
+            {
+                var clone = item.Clonar();
+                clone.Ordem = idx;
+                return clone;
+            })
+            .ToList();
+
+        ClipboardSavePack resultado;
+        lock (_sync)
+        {
+            var existente = string.IsNullOrWhiteSpace(idExistente)
+                ? null
+                : _saves.FirstOrDefault(s => s.Id == idExistente);
+
+            if (existente is not null)
+            {
+                existente.Nome = nomeLimpo;
+                existente.Descricao = descricao?.Trim() ?? string.Empty;
+                existente.AtualizadoEm = DateTime.Now;
+                existente.Itens = itensClonados;
+                resultado = existente.Clonar();
+            }
+            else
+            {
+                var novo = new ClipboardSavePack
+                {
+                    Nome = nomeLimpo,
+                    Descricao = descricao?.Trim() ?? string.Empty,
+                    CriadoEm = DateTime.Now,
+                    AtualizadoEm = DateTime.Now,
+                    Itens = itensClonados
+                };
+                _saves.Insert(0, novo);
+                resultado = novo.Clonar();
+            }
+
+            PersistirSavesLocked();
+        }
+
+        SavesAlterados?.Invoke();
+        return resultado;
+    }
+
+    public bool CarregarSaveNoCache(string saveId, bool substituirCache)
+    {
+        lock (_sync)
+        {
+            var save = _saves.FirstOrDefault(s => s.Id == saveId);
+            if (save is null)
+                return false;
+
+            if (substituirCache)
+            {
+                _itens.Clear();
+                foreach (var item in save.Itens.OrderBy(i => i.Ordem))
+                {
+                    var clone = item.Clonar();
+                    clone.Id = Guid.NewGuid().ToString("N");
+                    _itens.Add(clone);
+                }
+            }
+            else
+            {
+                foreach (var item in save.Itens.OrderByDescending(i => i.Ordem))
+                {
+                    _itens.RemoveAll(x => string.Equals(x.Texto, item.Texto, StringComparison.Ordinal));
+                    var clone = item.Clonar();
+                    clone.Id = Guid.NewGuid().ToString("N");
+                    var pos = clone.Fixado ? 0 : _itens.TakeWhile(i => i.Fixado).Count();
+                    _itens.Insert(pos, clone);
+                }
+            }
+
+            ReindexarOrdemLocked();
+            PersistirCacheLocked();
+        }
+
+        CacheAlterado?.Invoke();
+        return true;
+    }
+
+    public void RemoverSave(string saveId)
+    {
+        var mudou = false;
+        lock (_sync)
+        {
+            if (_saves.RemoveAll(s => s.Id == saveId) > 0)
+            {
+                PersistirSavesLocked();
+                mudou = true;
+            }
+        }
+
+        if (mudou)
+            SavesAlterados?.Invoke();
+    }
+
+    public bool ExportarSaveParaArquivo(string saveId, string caminhoArquivo)
+    {
+        ClipboardSavePack? save;
+        lock (_sync)
+            save = _saves.FirstOrDefault(s => s.Id == saveId)?.Clonar();
+
+        if (save is null)
+            return false;
+
+        var json = JsonSerializer.Serialize(save, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(caminhoArquivo, json);
+        return true;
+    }
+
+    public ClipboardSavePack? ImportarSaveDeArquivo(string caminhoArquivo)
+    {
+        var json = File.ReadAllText(caminhoArquivo);
+        var importado = JsonSerializer.Deserialize<ClipboardSavePack>(json);
+        if (importado is null)
+            return null;
+
+        importado.Id = Guid.NewGuid().ToString("N");
+        importado.Itens ??= new List<ClipboardCacheItem>();
+        if (string.IsNullOrWhiteSpace(importado.Nome))
+            importado.Nome = Path.GetFileNameWithoutExtension(caminhoArquivo);
+
+        lock (_sync)
+        {
+            _saves.Insert(0, importado);
+            PersistirSavesLocked();
+        }
+
+        SavesAlterados?.Invoke();
+        return importado.Clonar();
+    }
+
+    private void ReindexarOrdemLocked()
+    {
+        for (var i = 0; i < _itens.Count; i++)
+            _itens[i].Ordem = i;
+    }
+
+    private static string ObterPastaDados()
+    {
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private void CarregarDoDisco()
+    {
+        try
+        {
+            var pasta = ObterPastaDados();
+
+            var cachePath = Path.Combine(pasta, "clipboard-cache.json");
+            if (File.Exists(cachePath))
+            {
+                var itens = JsonSerializer.Deserialize<List<ClipboardCacheItem>>(File.ReadAllText(cachePath));
+                if (itens is not null)
+                {
+                    _itens.Clear();
+                    _itens.AddRange(itens.OrderByDescending(i => i.Fixado).ThenBy(i => i.Ordem));
+                    ReindexarOrdemLocked();
+                }
+            }
+
+            var savesPath = Path.Combine(pasta, "clipboard-saves.json");
+            if (File.Exists(savesPath))
+            {
+                var saves = JsonSerializer.Deserialize<List<ClipboardSavePack>>(File.ReadAllText(savesPath));
+                if (saves is not null)
+                {
+                    _saves.Clear();
+                    _saves.AddRange(saves);
+                }
+            }
+        }
+        catch
+        {
+            // Ignora erro de leitura inicial
+        }
+    }
+
+    private void PersistirCacheLocked()
+    {
+        try
+        {
+            var path = Path.Combine(ObterPastaDados(), "clipboard-cache.json");
+            var json = JsonSerializer.Serialize(_itens, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(path, json);
+        }
+        catch
+        {
+            // Ignora falha de gravação
+        }
+    }
+
+    private void PersistirSavesLocked()
+    {
+        try
+        {
+            var path = Path.Combine(ObterPastaDados(), "clipboard-saves.json");
+            var json = JsonSerializer.Serialize(_saves, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(path, json);
+        }
+        catch
+        {
+            // Ignora falha de gravação
+        }
+    }
+
+    public void Dispose() => PararMonitoramento();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+}
+

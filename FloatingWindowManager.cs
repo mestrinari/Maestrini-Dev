@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 
-namespace Painel3DDesktop;
+namespace Maestrini_Dev;
 
 public sealed class FloatingWindowManager
 {

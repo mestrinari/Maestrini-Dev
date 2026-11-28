@@ -1,0 +1,254 @@
+<Window x:Class="Maestrini_Dev.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Maestrini Dev" Width="540" Height="490" MinWidth="460" MinHeight="430"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanResize" ShowInTaskbar="True" Topmost="True"
+        WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <Window.Resources>
+        <SolidColorBrush x:Key="CyanBrush" Color="#51D8FF"/>
+        <SolidColorBrush x:Key="PurpleBrush" Color="#B071FF"/>
+        <Style x:Key="MiniButton" TargetType="Button">
+            <Setter Property="Width" Value="27"/>
+            <Setter Property="Height" Value="27"/>
+            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="#E0F2FF"/>
+            <Setter Property="FontFamily" Value="Segoe UI Symbol"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Background" Value="#13263D"/>
+            <Setter Property="BorderBrush" Value="#577D9B"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="6" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#274B6B"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FaceButton" TargetType="Button">
+            <Setter Property="Width" Value="100"/>
+            <Setter Property="Height" Value="100"/>
+            <Setter Property="Background" Value="#102238"/>
+            <Setter Property="Foreground" Value="#EAF8FF"/>
+            <Setter Property="BorderBrush" Value="#51D8FF"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="15" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#1B3854"/>
+                                <Setter TargetName="B" Property="BorderBrush" Value="#B5EFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="Root" Background="Transparent" PreviewMouseRightButtonDown="Root_PreviewMouseRightButtonDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="22"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Margin="8,6,8,0" CornerRadius="11" Background="#EF0B1829"
+                BorderBrush="#5275A0" BorderThickness="1">
+            <Grid x:Name="DragBar" PreviewMouseLeftButtonDown="DragBar_PreviewMouseLeftButtonDown" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="56"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="MD" FontSize="12" FontWeight="Bold" FontFamily="Consolas"
+                           Foreground="#51D8FF" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
+                    <Button x:Name="ModeMoveButton" Style="{StaticResource MiniButton}" Content="✥" ToolTip="Mover janela" Click="ModeMove_Click"/>
+                    <Button x:Name="ModeRotateButton" Style="{StaticResource MiniButton}" Content="⟳" ToolTip="Girar o cubo" Click="ModeRotate_Click"/>
+                    <Button x:Name="ModeZButton" Style="{StaticResource MiniButton}" Content="↻" ToolTip="Rotação Z" Click="ModeZ_Click"/>
+                    <Button x:Name="ModeDepthButton" Style="{StaticResource MiniButton}" Content="↕" ToolTip="Profundidade" Click="ModeDepth_Click"/>
+                    <Button Style="{StaticResource MiniButton}" Content="↺" ToolTip="Restaurar" Click="Reset_Click"/>
+                    <Button x:Name="PinButton" Style="{StaticResource MiniButton}" Content="●" ToolTip="Fixar" Click="ToggleTopmost_Click"/>
+                    <Button x:Name="BorderButton" Style="{StaticResource MiniButton}" Content="▣" ToolTip="Mostrar/ocultar borda" Click="ToggleBorder_Click"/>
+                    <Button Style="{StaticResource MiniButton}" Content="−" ToolTip="Minimizar" Click="Minimize_Click"/>
+                    <Button Style="{StaticResource MiniButton}" Content="×" Foreground="#FF7777" ToolTip="Fechar" Click="Close_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Grid Grid.Row="1" Background="Transparent">
+            <Viewport3D x:Name="Viewport" Margin="22,12,22,12" ClipToBounds="False"
+                        MouseLeftButtonDown="Viewport_MouseLeftButtonDown"
+                        MouseMove="Viewport_MouseMove"
+                        MouseLeftButtonUp="Viewport_MouseLeftButtonUp"
+                        LostMouseCapture="Viewport_LostMouseCapture"
+                        MouseWheel="Viewport_MouseWheel">
+                <Viewport3D.Camera>
+                    <PerspectiveCamera x:Name="Camera" Position="0,0,4.6" LookDirection="0,0,-4.6"
+                                       UpDirection="0,1,0" FieldOfView="45"/>
+                </Viewport3D.Camera>
+                <ModelVisual3D>
+                    <ModelVisual3D.Content>
+                        <Model3DGroup>
+                            <AmbientLight Color="#FFFFFF"/>
+                            <DirectionalLight Color="#FFFFFF" Direction="-0.3,-0.5,-1"/>
+                        </Model3DGroup>
+                    </ModelVisual3D.Content>
+                </ModelVisual3D>
+                <ModelVisual3D x:Name="CubeRoot">
+                    <ModelVisual3D.Transform>
+                        <Transform3DGroup>
+                            <ScaleTransform3D x:Name="PanelScale3D" ScaleX="1" ScaleY="1" ScaleZ="1"/>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation><AxisAngleRotation3D x:Name="RotationX3D" Axis="1,0,0" Angle="0"/></RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation><AxisAngleRotation3D x:Name="RotationY3D" Axis="0,1,0" Angle="0"/></RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation><AxisAngleRotation3D x:Name="RotationZ3D" Axis="0,0,1" Angle="0"/></RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <TranslateTransform3D x:Name="PanelTranslate3D"/>
+                        </Transform3DGroup>
+                    </ModelVisual3D.Transform>
+                    <ModelVisual3D.Children>
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.83,-0.83,0 0.83,-0.83,0 0.83,0.83,0 -0.83,0.83,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation><AxisAngleRotation3D Axis="0,1,0" Angle="0"/></RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetZ="0.83"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="200" Height="200" Background="#102238"
+                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
+                                            <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                                       FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.83,-0.83,0 0.83,-0.83,0 0.83,0.83,0 -0.83,0.83,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation><AxisAngleRotation3D Axis="0,1,0" Angle="90"/></RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetX="0.83"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="220" Height="220" Background="#102238"
+                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="workflows" Click="Module_Click">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="▷" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
+                                            <TextBlock Text="FLOW" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                                       FontWeight="SemiBold" FontSize="19" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.83,-0.83,0 0.83,-0.83,0 0.83,0.83,0 -0.83,0.83,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation><AxisAngleRotation3D Axis="0,1,0" Angle="180"/></RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetZ="-0.83"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="220" Height="220" Background="#102238"
+                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="collections" Click="Module_Click">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="≡" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
+                                            <TextBlock Text="COL" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                                       FontWeight="SemiBold" FontSize="19" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.83,-0.83,0 0.83,-0.83,0 0.83,0.83,0 -0.83,0.83,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation><AxisAngleRotation3D Axis="0,1,0" Angle="-90"/></RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetX="-0.83"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Width="220" Height="220" Background="#102238"
+                                        BorderBrush="#51D8FF" BorderThickness="1" CornerRadius="18">
+                                    <Button Style="{StaticResource FaceButton}" Tag="console" Click="Module_Click">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="◫" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
+                                            <TextBlock Text="LOG" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                                       FontWeight="SemiBold" FontSize="19" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+                    </ModelVisual3D.Children>
+                </ModelVisual3D>
+            </Viewport3D>
+        </Grid>
+        <Grid Grid.Row="2" Margin="10,0,10,3">
+            <TextBlock x:Name="StatusText" Text="Gire com a roda do mouse" Foreground="#9AB3C9"
+                       HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="10"/>
+            <TextBlock x:Name="TransformText" Text="Y 0°" Foreground="#9AB3C9"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas" FontSize="10"/>
+        </Grid>
+    </Grid>
+</Window>
