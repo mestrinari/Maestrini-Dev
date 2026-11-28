@@ -1,0 +1,42 @@
+<Window x:Class="MaestriniDev.Windows.PetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Metal Panda — Maestrini Dev"
+        Style="{x:Null}"
+        Width="170" Height="185"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        BorderThickness="0"
+        ResizeMode="NoResize"
+        ShowInTaskbar="True"
+        Topmost="True"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True">
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Image x:Name="PetImage"
+               Stretch="Uniform"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Bottom"
+               RenderTransformOrigin="0.5,1"
+               RenderOptions.BitmapScalingMode="LowQuality"
+               Cursor="Hand"
+               MouseLeftButtonDown="PetImage_MouseLeftButtonDown"
+               MouseLeftButtonUp="PetImage_MouseLeftButtonUp"
+               MouseMove="PetImage_MouseMove"
+               LostMouseCapture="PetImage_LostMouseCapture">
+            <Image.RenderTransform>
+                <ScaleTransform x:Name="SpeechScale" ScaleX="1" ScaleY="1" />
+            </Image.RenderTransform>
+        </Image>
+        <Image x:Name="TransformationImage" IsHitTestVisible="False" Visibility="Collapsed"
+               Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+               RenderOptions.BitmapScalingMode="HighQuality" />
+        <Border x:Name="RecordingBadge" Visibility="Collapsed" IsHitTestVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                Background="#C32736" CornerRadius="8" Padding="8,4">
+            <TextBlock Text="Gravando" Foreground="White" FontWeight="SemiBold" />
+        </Border>
+    </Grid>
+</Window>
+

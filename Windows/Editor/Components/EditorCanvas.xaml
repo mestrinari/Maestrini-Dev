@@ -1,0 +1,27 @@
+<local:EditorControl x:Class="MaestriniDev.Windows.Editor.Components.EditorCanvas" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows.Editor.Components"
+ Background="Transparent" Foreground="#F7F4FF">
+    <Border Background="#091121" CornerRadius="18" BorderBrush="{StaticResource EditorStroke}" BorderThickness="1" Padding="6">
+        <Grid AllowDrop="True" DragOver="Surface_DragOver" Drop="Surface_Drop">
+            <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="16" SizeChanged="Viewport_SizeChanged">
+                <Grid x:Name="Surface" Width="1200" Height="800" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{StaticResource Checker}" MouseLeftButtonDown="Surface_Down" MouseMove="Surface_Move" MouseLeftButtonUp="Surface_Up" LostMouseCapture="Surface_LostCapture">
+                    <Grid.LayoutTransform>
+                        <ScaleTransform x:Name="ZoomTransform" ScaleX="0.5" ScaleY="0.5"/>
+                    </Grid.LayoutTransform>
+                    <Image x:Name="PreviewImage" Stretch="Fill" IsHitTestVisible="False"/>
+                    <Canvas x:Name="Adorners" IsHitTestVisible="False" ClipToBounds="False"/>
+                </Grid>
+            </ScrollViewer>
+            <Border x:Name="EmptyHint" Background="#D92E324F" BorderBrush="#686F9B" BorderThickness="1" CornerRadius="18" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                <StackPanel>
+                    <TextBlock Text="🖼" FontSize="34" Foreground="{StaticResource EditorAccent}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Seu espaço de edição" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,10,0,6"/>
+                    <TextBlock Text="Cole, adicione ou arraste uma imagem.&#10;Você também pode desenhar nesta área vazia." TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource EditorTextSecondary}"/>
+                </StackPanel>
+            </Border>
+            <StackPanel x:Name="CropActions" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
+                <Button Content="Aplicar recorte" Tag="crop" Click="Action_Click" Style="{StaticResource EditorPrimaryButtonStyle}"/>
+                <Button Content="Cancelar" Tag="cancel" Click="Action_Click" Style="{StaticResource EditorButtonStyle}"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</local:EditorControl>

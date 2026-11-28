@@ -1,0 +1,1144 @@
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Media;
+using MaestriniDev.Models;
+using MaestriniDev.Services;
+using MaestriniDev.Windows;
+using MaestriniDev.Windows.TaskNotes;
+
+internal static class Program
+{
+    private static int _checks;
+    private static string _tempRoot = "";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "MaestriniDev_TaskNotesTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempRoot);
+        var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+
+        try
+        {
+            Test1_CreateAndSaveNote();
+            Test2_CloseAndReopenWithoutDataLoss();
+            Test3_CheckAndUncheckItems();
+            Test4_UndoAndRedoCheckmarks();
+            Test5_UndoAndRedoDeletions();
+            Test6_ReorderChecklistItems();
+            Test7_ExplicitNoteCompletion();
+            Test8_FullChecklistDoesNotAutoCompleteNote();
+            Test9_CloseWindowDuringWrite();
+            Test10_SimulateWriteFailure();
+            Test11_RecoverPendingChanges();
+            Test12_OpenSameNoteInMultipleWindows();
+            Test13_PreventSilentOverwrite();
+            Test14_RestorePositionAfterResolutionChange();
+            Test15_OpenInvalidFilesWithoutDestroyingThem();
+            Test16_ValidateFormatCompatibility();
+            Test17_ComplementaryFeaturesAndEditorConversion();
+            Test18_ImageIntegrationAndBidirectionalStepSync();
+            Test19_CSharpLogToJsonAndObjectInitializers();
+            Test20_TxtToMarkdownTechnicalReportAndFolding();
+            Test21_DefaultRichPasteAcrossTextEditors();
+
+            Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+        finally
+        {
+            try { app.Shutdown(); } catch { }
+            try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static string NewTestDir(string name)
+    {
+        var dir = Path.Combine(_tempRoot, name + "_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition)
+            throw new Exception("FAIL: " + name);
+        _checks++;
+        Console.WriteLine("PASS: " + name);
+        Console.Out.Flush();
+    }
+
+    private static void Test1_CreateAndSaveNote()
+    {
+        var store = new TaskNoteStore(NewTestDir("t1"));
+        using var session = TaskNoteSession.CreateNew(store, "Implementar autenticação", "Preparar o acesso à aplicação.", "Validar também o comportamento sem conexão.");
+        Check(session.IsDirty && session.SaveState == TaskNoteSaveState.Unsaved, "new note starts dirty and unsaved");
+
+        var item1 = session.AddChecklistItem("Criar formulário de login");
+        var item2 = session.AddChecklistItem("Tratar erros de autenticação");
+        session.SetChecklistItemDone(item1.Id, true);
+        session.SetStatus(TaskNoteStatus.InProgress);
+
+        var savedPath = session.Save();
+        Check(File.Exists(savedPath), "saved .manote file exists on disk");
+        Check(!session.IsDirty && session.SaveState == TaskNoteSaveState.Saved && session.SaveStateText == "Salvo", "session marks Saved state only after disk confirmation");
+    }
+
+    private static void Test2_CloseAndReopenWithoutDataLoss()
+    {
+        var store = new TaskNoteStore(NewTestDir("t2"));
+        Guid noteId;
+        Guid item1Id, item2Id, logId;
+        string savedPath;
+
+        using (var session = TaskNoteSession.CreateNew(store, "Refatorar módulo de rede", "Isolar captura HTTP", "Linhas de anotação\nSegunda linha"))
+        {
+            noteId = session.Document.Id;
+            item1Id = session.AddChecklistItem("Extrair interface").Id;
+            item2Id = session.AddChecklistItem("Criar testes").Id;
+            session.SetChecklistItemDone(item1Id, true);
+            logId = session.AddExecutionLogEntry("Iniciada análise dos pacotes").Id;
+            session.SetStatus(TaskNoteStatus.InProgress);
+            savedPath = session.Save();
+        }
+
+        using var reopened = TaskNoteSession.OpenShared(savedPath, store);
+        var doc = reopened.Document;
+        Check(doc.Id == noteId, "reopened note preserves Id");
+        Check(doc.Title == "Refatorar módulo de rede", "reopened note preserves Title");
+        Check(doc.Description == "Isolar captura HTTP", "reopened note preserves Description");
+        Check(doc.Notes == "Linhas de anotação\nSegunda linha", "reopened note preserves Notes");
+        Check(doc.Status == TaskNoteStatus.InProgress && doc.CompletedAt == null, "reopened note preserves Status");
+        Check(doc.Checklist.Count == 2 && doc.Checklist[0].Id == item1Id && doc.Checklist[0].Done && doc.Checklist[1].Id == item2Id && !doc.Checklist[1].Done, "reopened note preserves Checklist items and states");
+        Check(doc.ExecutionLog.Count == 1 && doc.ExecutionLog[0].Id == logId && doc.ExecutionLog[0].Text == "Iniciada análise dos pacotes", "reopened note preserves ExecutionLog");
+        Check(!reopened.IsDirty && reopened.SaveState == TaskNoteSaveState.Saved, "reopened note starts clean and Saved");
+    }
+
+    private static void Test3_CheckAndUncheckItems()
+    {
+        var store = new TaskNoteStore(NewTestDir("t3"));
+        using var session = TaskNoteSession.CreateNew(store, "Checklist interativo");
+        var a = session.AddChecklistItem("Item 1");
+        var b = session.AddChecklistItem("Item 2");
+        var c = session.AddChecklistItem("Item 3");
+
+        Check(session.CompletedChecklistCount == 0 && session.TotalChecklistCount == 3, "initial progress 0 of 3");
+        Check(session.ProgressSummary == "0 de 3 itens concluídos", "initial progress text formatted");
+
+        session.SetChecklistItemDone(a.Id, true);
+        session.ToggleChecklistItem(c.Id);
+        Check(session.CompletedChecklistCount == 2 && session.ProgressSummary == "2 de 3 itens concluídos", "checking items updates progress count");
+
+        session.SetChecklistItemDone(a.Id, false);
+        Check(session.CompletedChecklistCount == 1 && !session.Document.Checklist[0].Done, "unchecking item updates state and progress");
+    }
+
+    private static void Test4_UndoAndRedoCheckmarks()
+    {
+        var store = new TaskNoteStore(NewTestDir("t4"));
+        using var session = TaskNoteSession.CreateNew(store, "Undo de marcações");
+        var item = session.AddChecklistItem("Configurar CI");
+        Check(!session.Document.Checklist[0].Done, "item initially unchecked");
+
+        session.SetChecklistItemDone(item.Id, true);
+        Check(session.Document.Checklist[0].Done, "item checked");
+
+        Check(session.Undo(), "undo checkmark succeeds");
+        Check(!session.Document.Checklist[0].Done, "undo restores unchecked state");
+
+        Check(session.Redo(), "redo checkmark succeeds");
+        Check(session.Document.Checklist[0].Done, "redo restores checked state");
+    }
+
+    private static void Test5_UndoAndRedoDeletions()
+    {
+        var store = new TaskNoteStore(NewTestDir("t5"));
+        using var session = TaskNoteSession.CreateNew(store, "Undo de exclusões");
+        var first = session.AddChecklistItem("Passo A");
+        var second = session.AddChecklistItem("Passo B");
+        var third = session.AddChecklistItem("Passo C");
+        session.SetChecklistItemDone(second.Id, true);
+
+        Check(session.RemoveChecklistItem(second.Id), "remove middle item");
+        Check(session.Document.Checklist.Count == 2 && session.Document.Checklist.All(x => x.Id != second.Id), "item removed from checklist");
+
+        Check(session.Undo(), "undo deletion succeeds");
+        Check(session.Document.Checklist.Count == 3 &&
+              session.Document.Checklist[1].Id == second.Id &&
+              session.Document.Checklist[1].Text == "Passo B" &&
+              session.Document.Checklist[1].Done,
+              "undo restores deleted item at original index with original Id, Text and Done state");
+
+        Check(session.Redo(), "redo deletion succeeds");
+        Check(session.Document.Checklist.Count == 2, "redo removes item again");
+    }
+
+    private static void Test6_ReorderChecklistItems()
+    {
+        var store = new TaskNoteStore(NewTestDir("t6"));
+        using var session = TaskNoteSession.CreateNew(store, "Reordenação");
+        var i1 = session.AddChecklistItem("Primeiro");
+        var i2 = session.AddChecklistItem("Segundo");
+        var i3 = session.AddChecklistItem("Terceiro");
+
+        Check(session.MoveChecklistItemDown(i1.Id), "move first item down");
+        Check(session.Document.Checklist[0].Id == i2.Id && session.Document.Checklist[1].Id == i1.Id, "order after MoveDown is [i2, i1, i3]");
+
+        Check(session.MoveChecklistItemUp(i3.Id), "move third item up");
+        Check(session.Document.Checklist[1].Id == i3.Id && session.Document.Checklist[2].Id == i1.Id, "order after MoveUp is [i2, i3, i1]");
+
+        Check(session.MoveChecklistItem(i1.Id, 0), "move i1 back to index 0");
+        Check(session.Document.Checklist[0].Id == i1.Id, "i1 at index 0");
+
+        Check(session.Undo(), "undo reorder restores previous order");
+        Check(session.Document.Checklist[2].Id == i1.Id, "i1 returned to index 2 after undo");
+    }
+
+    private static void Test7_ExplicitNoteCompletion()
+    {
+        var store = new TaskNoteStore(NewTestDir("t7"));
+        using var session = TaskNoteSession.CreateNew(store, "Conclusão explícita");
+        session.AddChecklistItem("Item pendente");
+
+        Check(session.Document.Status == TaskNoteStatus.Todo && session.Document.CompletedAt == null, "initial status is Todo without CompletedAt");
+
+        session.CompleteNote();
+        Check(session.Document.Status == TaskNoteStatus.Completed && session.Document.CompletedAt != null, "explicit CompleteNote sets Status=Completed and CompletedAt");
+
+        var path = session.Save();
+        var loaded = store.Load(path);
+        Check(loaded.Status == TaskNoteStatus.Completed && loaded.CompletedAt == session.Document.CompletedAt, "persisted completed note retains CompletedAt");
+
+        session.SetStatus(TaskNoteStatus.InProgress);
+        Check(session.Document.Status == TaskNoteStatus.InProgress && session.Document.CompletedAt == null, "changing status back to InProgress clears CompletedAt");
+    }
+
+    private static void Test8_FullChecklistDoesNotAutoCompleteNote()
+    {
+        var store = new TaskNoteStore(NewTestDir("t8"));
+        using var session = TaskNoteSession.CreateNew(store, "Checklist 100% não conclui nota");
+        session.SetStatus(TaskNoteStatus.InProgress);
+        var i1 = session.AddChecklistItem("Etapa 1");
+        var i2 = session.AddChecklistItem("Etapa 2");
+
+        session.SetChecklistItemDone(i1.Id, true);
+        session.SetChecklistItemDone(i2.Id, true);
+
+        Check(session.CompletedChecklistCount == 2 && session.TotalChecklistCount == 2 && session.ProgressRatio == 1.0, "all checklist items are done (100%)");
+        Check(session.Document.Status == TaskNoteStatus.InProgress && session.Document.CompletedAt == null, "CRITICAL: completing all checklist items does NOT auto-complete the note");
+    }
+
+    private static void Test9_CloseWindowDuringWrite()
+    {
+        var dir = NewTestDir("t9");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var session = TaskNoteSession.CreateNew(store, "Fechar durante gravação");
+        session.AddChecklistItem("Gravação em andamento");
+
+        using var writeStarted = new ManualResetEventSlim(false);
+        using var allowFinishWrite = new ManualResetEventSlim(false);
+
+        store.WriteInterceptor = (_, _) =>
+        {
+            writeStarted.Set();
+            allowFinishWrite.Wait(TimeSpan.FromSeconds(5));
+        };
+
+        var window = new TaskNoteWindow(session, prefsStore) { AutosaveEnabled = false };
+        var saveTask = session.SaveAsync();
+        Check(writeStarted.Wait(TimeSpan.FromSeconds(3)), "async save entered disk write stage");
+        Check(session.SaveState == TaskNoteSaveState.Saving && session.SaveStateText == "Salvando", "SaveState is Saving while write is in flight");
+
+        // Release the write slightly after Close initiates FlushOnClose on the window.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(80);
+            allowFinishWrite.Set();
+        });
+
+        window.Close();
+        var completedOk = saveTask.GetAwaiter().GetResult();
+        store.WriteInterceptor = null;
+
+        Check(completedOk, "in-flight save completed cleanly during window close");
+        var savedOnDisk = store.Load(session.FilePath!);
+        Check(savedOnDisk.Title == "Fechar durante gravação" && savedOnDisk.Checklist.Count == 1, "file on disk is valid and complete after closing during write");
+    }
+
+    private static void Test10_SimulateWriteFailure()
+    {
+        var store = new TaskNoteStore(NewTestDir("t10"));
+        using var session = TaskNoteSession.CreateNew(store, "Versão inicial estável");
+        session.AddChecklistItem("Item salvo antes da falha");
+        var path = session.Save();
+
+        // Mutate the session and simulate an I/O failure during save.
+        session.SetTitle("Título editado pendente");
+        session.SetNotes("Anotação importante que não pode ser perdida");
+        store.WriteInterceptor = (_, _) => throw new IOException("Disco cheio simulado");
+
+        var saved = session.TrySave(out var error);
+        store.WriteInterceptor = null;
+
+        Check(!saved && error != null && error.Contains("Disco cheio simulado"), "TrySave reports simulated write failure");
+        Check(session.SaveState == TaskNoteSaveState.Failed && session.SaveStateText == "Falha ao salvar", "SaveState transitions to Failed");
+        Check(session.IsDirty, "session remains dirty when save fails");
+        Check(session.Document.Title == "Título editado pendente" && session.Document.Notes == "Anotação importante que não pode ser perdida", "pending changes are preserved in memory");
+
+        var diskDoc = store.Load(path);
+        Check(diskDoc.Title == "Versão inicial estável" && string.IsNullOrEmpty(diskDoc.Notes), "original file on disk was NOT corrupted or truncated by failed write");
+    }
+
+    private static void Test11_RecoverPendingChanges()
+    {
+        var store = new TaskNoteStore(NewTestDir("t11"));
+        Guid noteId;
+        string path;
+
+        using (var session = TaskNoteSession.CreateNew(store, "Nota original"))
+        {
+            noteId = session.Document.Id;
+            path = session.Save();
+
+            // User makes edits, then save fails and session is disposed (simulating unexpected close after failure).
+            session.SetTitle("Nota com alterações pendentes para recuperação");
+            session.AddChecklistItem("Item recuperado após falha");
+            session.SetNotes("Conteúdo recuperado com sucesso");
+
+            store.WriteInterceptor = (_, _) => throw new IOException("Falha de escrita antes de encerrar");
+            session.TrySave(out _);
+            store.WriteInterceptor = null;
+        }
+
+        // Reopen the note from disk: disk still has "Nota original", but recovery snapshot has the pending changes.
+        using var reopened = TaskNoteSession.OpenShared(path, store);
+        Check(reopened.Document.Title == "Nota original", "disk document loaded initially");
+        Check(reopened.HasPendingRecovery && reopened.PendingRecoveryDocument != null, "reopened session detects pending recovery snapshot");
+        Check(reopened.PendingRecoveryDocument!.Title == "Nota com alterações pendentes para recuperação", "recovery snapshot holds the exact unsaved edits");
+
+        Check(reopened.RecoverPendingChanges(), "RecoverPendingChanges applies recovery snapshot");
+        Check(!reopened.HasPendingRecovery && reopened.IsDirty, "recovered state is active and marked dirty");
+        Check(reopened.Document.Title == "Nota com alterações pendentes para recuperação" &&
+              reopened.Document.Checklist.Count == 1 &&
+              reopened.Document.Notes == "Conteúdo recuperado com sucesso",
+              "all pending changes restored into session");
+
+        reopened.Save();
+        Check(!reopened.IsDirty && reopened.SaveState == TaskNoteSaveState.Saved, "recovered changes saved to disk");
+        Check(store.TryLoadRecovery(noteId) == null, "recovery snapshot cleaned up after successful save");
+    }
+
+    private static void Test12_OpenSameNoteInMultipleWindows()
+    {
+        var dir = NewTestDir("t12");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        using var baseSession = TaskNoteSession.CreateNew(store, "Nota compartilhada entre janelas");
+        var path = baseSession.Save();
+
+        var session1 = TaskNoteSession.OpenShared(path, store);
+        var session2 = TaskNoteSession.OpenShared(path, store);
+        Check(ReferenceEquals(session1, session2), "OpenShared returns the exact same TaskNoteSession instance for the same note");
+
+        var window1 = new TaskNoteWindow(session1, prefsStore) { AutosaveEnabled = false };
+        var window2 = new TaskNoteWindow(session2, prefsStore) { AutosaveEnabled = false };
+
+        Check(session1.AttachedViewCount == 2, "session tracks both attached windows");
+
+        var added = session1.AddChecklistItem("Adicionado na Janela 1");
+        session1.SetNotes("Editado na Janela 1");
+
+        Check(window2.Session.Document.Checklist.Count == 1 &&
+              window2.Session.Document.Checklist[0].Id == added.Id &&
+              window2.Session.Document.Notes == "Editado na Janela 1",
+              "Window 2 sees edits made in Window 1 immediately without conflict");
+
+        window1.Close();
+        window2.Close();
+    }
+
+    private static void Test13_PreventSilentOverwrite()
+    {
+        var store = new TaskNoteStore(NewTestDir("t13"));
+        using var initial = TaskNoteSession.CreateNew(store, "Concorrência de arquivos");
+        var path = initial.Save();
+
+        // Simulate two independent sessions opened on the same file.
+        using var sessionA = TaskNoteSession.LoadIsolated(path, store);
+        using var sessionB = TaskNoteSession.LoadIsolated(path, store);
+
+        sessionA.SetNotes("Alteração salva pela Sessão A");
+        sessionA.Save();
+
+        sessionB.SetNotes("Alteração concorrente da Sessão B");
+        var threwConcurrency = false;
+        try
+        {
+            sessionB.Save();
+        }
+        catch (TaskNoteConcurrencyException)
+        {
+            threwConcurrency = true;
+        }
+
+        Check(threwConcurrency, "saving stale isolated session throws TaskNoteConcurrencyException instead of silently overwriting");
+        Check(sessionB.HasExternalConflict && sessionB.SaveState == TaskNoteSaveState.Failed, "sessionB flags HasExternalConflict and Failed state");
+
+        var onDisk = store.Load(path);
+        Check(onDisk.Notes == "Alteração salva pela Sessão A", "Session A's saved changes on disk were NOT silently overwritten");
+
+        // Verify Session B can reload from disk while keeping its previous attempt in Undo history.
+        sessionB.ReloadFromDisk();
+        Check(!sessionB.HasExternalConflict && sessionB.Document.Notes == "Alteração salva pela Sessão A", "ReloadFromDisk synchronizes with disk version");
+        Check(sessionB.CanUndo, "Session B's pre-reload edits remain available in undo stack");
+    }
+
+    private static void Test14_RestorePositionAfterResolutionChange()
+    {
+        var dir = NewTestDir("t14");
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        var noteId = Guid.NewGuid();
+
+        // Saved when user had a second 4K monitor to the right (X=2800, Y=1100, Size=600x750).
+        prefsStore.Save(new TaskNoteWindowPreferences
+        {
+            NoteId = noteId,
+            Left = 2800,
+            Top = 1100,
+            Width = 600,
+            Height = 750,
+            ExpandedWidth = 600,
+            ExpandedHeight = 750,
+            Opacity = 0.85,
+            IsTopmost = true,
+            IsCompact = false
+        });
+
+        var loadedPrefs = prefsStore.Load(noteId);
+
+        // Now monitor 2 is disconnected and resolution decreased to 1366x768.
+        var smallerScreen = new Rect(0, 0, 1366, 768);
+        var smallerWorkArea = new Rect(0, 0, 1366, 728);
+        var restored = TaskNotePreferencesStore.RestoreBoundsWithinScreen(loadedPrefs, smallerScreen, smallerWorkArea);
+
+        Check(restored.Left >= smallerScreen.Left &&
+              restored.Top >= smallerScreen.Top &&
+              restored.Right <= smallerScreen.Right &&
+              restored.Bottom <= smallerScreen.Bottom,
+              "restored window bounds fit completely inside the new smaller 1366x768 resolution");
+
+        // Also test negative off-screen coordinates and oversized window dimensions.
+        var offscreenPrefs = loadedPrefs with
+        {
+            Left = -1500,
+            Top = -900,
+            ExpandedWidth = 3000,
+            ExpandedHeight = 2000
+        };
+        var clampedOffscreen = TaskNotePreferencesStore.RestoreBoundsWithinScreen(offscreenPrefs, smallerScreen, smallerWorkArea);
+        Check(clampedOffscreen.Left == 0 && clampedOffscreen.Top == 0 &&
+              clampedOffscreen.Width == 1366 && clampedOffscreen.Height == 768,
+              "offscreen negative coordinates and oversized dimensions are clamped to visible screen");
+    }
+
+    private static void Test15_OpenInvalidFilesWithoutDestroyingThem()
+    {
+        var dir = NewTestDir("t15");
+        var store = new TaskNoteStore(dir);
+
+        var corruptedPath = Path.Combine(dir, "corrompido.manote");
+        var rawCorruptedContent = "{ \"schemaVersion\": 1, \"title\": \"JSON truncado...";
+        File.WriteAllText(corruptedPath, rawCorruptedContent, Encoding.UTF8);
+
+        var unknownFieldPath = Path.Combine(dir, "campo_desconhecido.manote");
+        var rawUnknownField = """
+        {
+          "schemaVersion": 1,
+          "id": "6c4e9f52-55a4-4f21-9b30-2a1d7c499111",
+          "title": "Nota com campo extra",
+          "status": "todo",
+          "description": "",
+          "checklist": [],
+          "notes": "",
+          "executionLog": [],
+          "createdAt": "2026-11-19T14:00:00Z",
+          "updatedAt": "2026-11-19T14:00:00Z",
+          "completedAt": null,
+          "unexpectedField": true
+        }
+        """;
+        File.WriteAllText(unknownFieldPath, rawUnknownField, Encoding.UTF8);
+
+        var rejectedCorrupted = false;
+        try { store.Load(corruptedPath); }
+        catch (InvalidDataException) { rejectedCorrupted = true; }
+        Check(rejectedCorrupted, "corrupted JSON is rejected with InvalidDataException");
+        Check(File.Exists(corruptedPath) && File.ReadAllText(corruptedPath, Encoding.UTF8) == rawCorruptedContent,
+              "corrupted .manote file is preserved intact without deletion or modification");
+
+        var rejectedUnknown = false;
+        try { store.Load(unknownFieldPath); }
+        catch (InvalidDataException) { rejectedUnknown = true; }
+        Check(rejectedUnknown, "unmapped JSON field is rejected with InvalidDataException");
+        Check(File.Exists(unknownFieldPath) && File.ReadAllText(unknownFieldPath, Encoding.UTF8) == rawUnknownField,
+              "invalid .manote file with unknown field is preserved intact");
+
+        // Verify LoadAll isolates invalid files while loading valid ones.
+        var validNote = TaskNoteDocument.Create("Nota válida na mesma pasta");
+        store.Save(validNote);
+        var (notes, unreadable) = store.LoadAll();
+        Check(notes.Count == 1 && notes[0].Document.Id == validNote.Id && unreadable.Count == 2,
+              "LoadAll returns valid notes and reports unreadable files without deleting them");
+
+        // Verify TaskNoteSession refuses to automatically overwrite an invalid file on disk.
+        using var session = TaskNoteSession.CreateNew(store, "Tentativa sobre arquivo inválido");
+        var overwriteSaved = session.TrySave(out _, path: corruptedPath, forceOverwrite: false);
+        Check(!overwriteSaved && File.ReadAllText(corruptedPath, Encoding.UTF8) == rawCorruptedContent,
+              "session refuses to overwrite an existing invalid .manote file automatically");
+    }
+
+    private static void Test16_ValidateFormatCompatibility()
+    {
+        var dir = NewTestDir("t16");
+        var store = new TaskNoteStore(dir);
+
+        // Validate exact schema structure from specification Section 3.
+        var sampleJson = """
+        {
+          "schemaVersion": 1,
+          "id": "2c5f4e88-9b34-4c1a-8e33-91b7c5432101",
+          "title": "Implementar autenticação",
+          "status": "in_progress",
+          "description": "Preparar o acesso à aplicação.",
+          "checklist": [
+            { "id": "a1111111-1111-1111-1111-111111111111", "text": "Criar formulário de login", "done": true },
+            { "id": "b2222222-2222-2222-2222-222222222222", "text": "Tratar erros de autenticação", "done": false }
+          ],
+          "notes": "Validar também o comportamento sem conexão.",
+          "executionLog": [],
+          "createdAt": "2026-11-19T14:00:00Z",
+          "updatedAt": "2026-11-19T15:30:00Z",
+          "completedAt": null
+        }
+        """;
+
+        var samplePath = Path.Combine(dir, "spec_sample.manote");
+        File.WriteAllText(samplePath, sampleJson, Encoding.UTF8);
+
+        var loaded = store.Load(samplePath);
+        Check(loaded.SchemaVersion == 1 &&
+              loaded.Title == "Implementar autenticação" &&
+              loaded.Status == TaskNoteStatus.InProgress &&
+              loaded.Checklist.Count == 2 &&
+              loaded.Checklist[0].Done &&
+              !loaded.Checklist[1].Done &&
+              loaded.Notes == "Validar também o comportamento sem conexão." &&
+              loaded.CompletedAt == null,
+              "specification JSON schema deserializes accurately");
+
+        var reserialized = TaskNoteStore.Serialize(loaded);
+        using var jsonDoc = JsonDocument.Parse(reserialized);
+        var root = jsonDoc.RootElement;
+        Check(root.GetProperty("schemaVersion").GetInt32() == 1 &&
+              root.GetProperty("status").GetString() == "in_progress" &&
+              !root.TryGetProperty("progressText", out _) &&
+              !root.TryGetProperty("completedChecklistCount", out _),
+              "serialized .manote uses snake_case status and excludes computed UI properties");
+
+        // Unsupported future version is rejected and preserved untouched.
+        var futureJson = sampleJson.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 99");
+        var futurePath = Path.Combine(dir, "future_v99.manote");
+        File.WriteAllText(futurePath, futureJson, Encoding.UTF8);
+
+        var rejectedFuture = false;
+        try { store.Load(futurePath); }
+        catch (InvalidDataException) { rejectedFuture = true; }
+        Check(rejectedFuture && File.ReadAllText(futurePath, Encoding.UTF8) == futureJson,
+              "unsupported schemaVersion 99 is rejected and preserved without modification");
+    }
+
+    private static void Test17_ComplementaryFeaturesAndEditorConversion()
+    {
+        var dir = NewTestDir("t17");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        // 1. Text conversion rule: 100% of text preserved in Notes, 0 items auto-created in Checklist.
+        var originalCodeAndText = "Linha 1: Revisar contrato HTTP.\n- [ ] Isso parece item mas é texto original\n    if (x > 0) {\n        return true;\n    }";
+        var convertedDoc = TaskNoteDocument.FromTextContent("Contrato HTTP", originalCodeAndText);
+        Check(convertedDoc.Notes == originalCodeAndText && convertedDoc.Checklist.Count == 0,
+              "converting text document preserves 100% of original text in Notes and does not create checklist items");
+
+        // 2. Compact vs Expanded mode and Topmost on the same TaskNoteWindow.
+        using var session = new TaskNoteSession(store, convertedDoc);
+        var item1 = session.AddChecklistItem("Validar cabeçalhos");
+        var item2 = session.AddChecklistItem("Testar timeout");
+        session.SetChecklistItemDone(item1.Id, true);
+        var logEntry = session.AddExecutionLogEntry("Teste de carga concluído com sucesso");
+
+        // Verify normal editing does not modify ExecutionLog retroactively.
+        session.SetNotes(originalCodeAndText + "\nObservação adicional.");
+        Check(session.Document.ExecutionLog.Count == 1 &&
+              session.Document.ExecutionLog[0].Id == logEntry.Id &&
+              session.Document.ExecutionLog[0].Text == "Teste de carga concluído com sucesso",
+              "editing notes does not alter existing ExecutionLog entries");
+
+        var window = new TaskNoteWindow(session, prefsStore) { AutosaveEnabled = false };
+        Check(!window.IsCompactMode && window.AnnotationsComponent.Visibility == Visibility.Visible,
+              "window starts in Expanded mode with Annotations visible");
+
+        window.SetCompactMode(true);
+        Check(window.IsCompactMode &&
+              window.ChecklistComponent.Visibility == Visibility.Visible &&
+              window.AnnotationsComponent.Visibility == Visibility.Collapsed &&
+              window.ExecutionLogComponent.Visibility == Visibility.Collapsed,
+              "Compact mode hides Annotations and ExecutionLog while keeping Checklist in the same window");
+
+        window.SetCompactMode(false);
+        Check(!window.IsCompactMode &&
+              window.AnnotationsComponent.Visibility == Visibility.Visible &&
+              window.ExecutionLogComponent.Visibility == Visibility.Visible,
+              "Expanded mode restores Annotations and ExecutionLog in the same window");
+
+        window.SetWindowTopmost(false);
+        Check(!window.Topmost && !prefsStore.Load(session.Document.Id).IsTopmost, "Topmost toggle updates window and local preferences");
+        window.SetWindowTopmost(true);
+        Check(window.Topmost && prefsStore.Load(session.Document.Id).IsTopmost, "Topmost re-enabled and persisted locally");
+        window.Close();
+
+        // 3. Markdown export (- [ ] and - [x], annotations and execution log).
+        var markdown = TaskNoteStore.ExportMarkdown(session.Document);
+        Check(markdown.Contains("- [x] Validar cabeçalhos", StringComparison.Ordinal) &&
+              markdown.Contains("- [ ] Testar timeout", StringComparison.Ordinal) &&
+              markdown.Contains("Observação adicional.", StringComparison.Ordinal) &&
+              markdown.Contains("Teste de carga concluído com sucesso", StringComparison.Ordinal),
+              "Markdown export includes - [x], - [ ], annotations and execution log entries");
+
+        // 4. Search and Status Filters in TaskNotesListWindow.
+        var noteTodo = TaskNoteDocument.Create("Migrar banco de dados", "PostgreSQL", "Ajustar índices");
+        var noteInProgress = session.Document with { Status = TaskNoteStatus.InProgress, UpdatedAt = DateTimeOffset.UtcNow };
+        var noteCompleted = TaskNoteDocument.Create("Publicar release", "Versão 1.2", "Build assinado") with
+        {
+            Status = TaskNoteStatus.Completed,
+            CompletedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        store.Save(noteTodo);
+        store.Save(noteInProgress);
+        store.Save(noteCompleted);
+
+        var (allNotes, _) = store.LoadAll();
+        Check(allNotes.Count == 3, "store loads all 3 saved notes");
+        var onlyCompleted = TaskNotesListWindow.FilterEntries(allNotes, searchQuery: null, statusFilter: TaskNoteStatus.Completed);
+        Check(onlyCompleted.Count == 1 && onlyCompleted[0].Document.Id == noteCompleted.Id, "status filter isolates Completed notes");
+
+        var bySearch = TaskNotesListWindow.FilterEntries(allNotes, searchQuery: "PostgreSQL", statusFilter: null);
+        Check(bySearch.Count == 1 && bySearch[0].Document.Id == noteTodo.Id, "search query matches note content");
+
+        // 5. Verify selecting a created task in TaskNotesListWindow displays all of its details (Title, Description, Status, Checklist, Notes, ExecutionLog).
+        var listWindow = new TaskNotesListWindow(store, prefsStore);
+        listWindow.RefreshNotes();
+        listWindow.SelectNoteById(session.Document.Id);
+        Check(listWindow.DetailTitleText.Text == session.Document.Title &&
+              listWindow.DetailDescriptionText.Text.Length > 0 &&
+              listWindow.DetailChecklistPanel.Children.Count == 2 &&
+              listWindow.DetailNotesText.Text.Contains("Observação adicional.", StringComparison.Ordinal) &&
+              listWindow.DetailExecutionLogPanel.Children.Count == 1,
+              "selecting a task in TaskNotesListWindow shows all of its details (title, description, checklist, notes and execution log)");
+        listWindow.Close();
+    }
+
+    private static void Test18_ImageIntegrationAndBidirectionalStepSync()
+    {
+        var dir = NewTestDir("t18");
+        var store = new TaskNoteStore(dir);
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+
+        using var noteSession = TaskNoteSession.CreateNew(store, "Fluxo de Autenticação Visual", "Documentar telas e etapas do login.");
+        var step1 = noteSession.AddChecklistItem(
+            text: "Validar campos do formulário de login",
+            code: "LOGIN-01",
+            description: "Conferir máscara de e-mail e bloqueio de botão",
+            color: "#22C55E");
+
+        // Long text (> 80 chars) and long description (> 240 chars) to test safe normalization in ImageFiles.Validate while preserving full text in .manote.
+        var longTitle = new string('A', 95) + " — Etapa longa";
+        var longDesc = new string('B', 260) + " — Descrição extensa";
+        var step2 = noteSession.AddChecklistItem(
+            text: longTitle,
+            code: "",
+            description: longDesc,
+            color: "#0EA5E9");
+
+        // 1. Open in Image Editor (Page1Window) focused on step1.
+        var editorWindow = TaskNoteImageBridge.OpenInImageEditor(noteSession, focusedStepId: step1.Id);
+        var imageSession = editorWindow.Session;
+
+        Check(noteSession.Document.Images.Count == 1, "opening in Image Editor creates and registers a TaskNoteImageLink");
+        var imageLink = noteSession.Document.Images[0];
+        Check(File.Exists(imageLink.FilePath), "linked .maimage file is persisted on disk");
+
+        Check(imageSession.Document.Steps.Count == 2, "both checklist items are projected as ImageSteps in the ImageDocument");
+        Check(imageSession.Document.Steps[0].Id == step1.Id.ToString("N") &&
+              imageSession.Document.Steps[0].Code == "LOGIN-01" &&
+              imageSession.Document.Steps[0].Description == "Conferir máscara de e-mail e bloqueio de botão" &&
+              imageSession.Document.Steps[0].Color == "#22C55E",
+              "step 1 preserves 1:1 Id, Code, Description and Color");
+        Check(imageSession.Document.Steps[1].Id == step2.Id.ToString("N") &&
+              imageSession.Document.Steps[1].Code == "PASSO-02" &&
+              imageSession.Document.Steps[1].Name.Length <= 80 &&
+              imageSession.Document.Steps[1].Description.Length <= 240,
+              "step 2 auto-generates unique code and truncates Name/Description to ImageFiles limits");
+        Check(imageSession.ActiveStepId == step1.Id.ToString("N"), "focusedStepId is set as ActiveStepId in ImageEditorSession");
+
+        // 2. Open the same linked image in FloatingCanvasWindow and verify shared session and step selector.
+        var canvasWindow = TaskNoteImageBridge.OpenInFloatingCanvas(noteSession, imageLink.Id, focusedStepId: step2.Id);
+        Check(ReferenceEquals(canvasWindow.Session, editorWindow.Session),
+              "Page1Window and FloatingCanvasWindow share the exact same ImageEditorSession for the linked task image");
+        Check(canvasWindow.Session.ActiveStepId == step2.Id.ToString("N"),
+              "opening in FloatingCanvasWindow updates the shared ActiveStepId");
+        Check(canvasWindow.ActiveStepCombo.Items.Count == 3,
+              "FloatingCanvasWindow step selector contains free-edit option plus the 2 synced task steps");
+
+        // 3. Bidirectional sync (Image -> TaskNote): create a new step and draw a tracked layer in the Image Editor.
+        var newImageStep = new ImageStep
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Code = "API-03",
+            Name = "Inspecionar token JWT",
+            Description = "Destacar header Authorization no payload",
+            Color = "#A855F7"
+        };
+        imageSession.Document.Steps.Add(newImageStep);
+        imageSession.Document.Items.Add(new ImageItem
+        {
+            Kind = "Rectangle",
+            X = 40,
+            Y = 40,
+            Width = 240,
+            Height = 120,
+            Color = newImageStep.Color,
+            Fill = newImageStep.Color,
+            Opacity = 0.2,
+            StepId = newImageStep.Id
+        });
+        imageSession.Commit();
+        imageSession.NotifyChanged(editorWindow);
+
+        Check(noteSession.Document.Checklist.Count == 3,
+              "creating a step in Image Editor automatically adds a corresponding item to TaskNoteSession.Checklist");
+        var syncedStep3 = noteSession.Document.Checklist[2];
+        Check(syncedStep3.Id == Guid.Parse(newImageStep.Id) &&
+              syncedStep3.Code == "API-03" &&
+              syncedStep3.Text == "Inspecionar token JWT" &&
+              syncedStep3.Description == "Destacar header Authorization no payload" &&
+              syncedStep3.Color == "#A855F7",
+              "synced checklist item in TaskNote matches Code, Name, Description, Color and Id from ImageStep");
+        Check(noteSession.Document.Checklist[1].Text == longTitle &&
+              noteSession.Document.Checklist[1].Description == longDesc,
+              "long title (>80) and long description (>240) in TaskNote are NOT truncated back when syncing from Image Editor");
+        Check(noteSession.Document.Images[0].LayerCount == 1,
+              "TaskNoteImageLink metadata updates LayerCount when layers are drawn in the image editor");
+
+        // 4. Bidirectional sync (TaskNote -> Image Editor & Floating Canvas): add a 4th item in TaskNoteSession.
+        var step4 = noteSession.AddChecklistItem(
+            text: "Registrar log de auditoria",
+            code: "AUDIT-04",
+            description: "Confirmar gravação do evento de login",
+            color: "#F59E0B");
+
+        Check(imageSession.Document.Steps.Count == 4 &&
+              imageSession.Document.Steps[3].Id == step4.Id.ToString("N") &&
+              imageSession.Document.Steps[3].Code == "AUDIT-04" &&
+              imageSession.Document.Steps[3].Description == "Confirmar gravação do evento de login",
+              "adding a checklist item in TaskNoteSession immediately updates ImageDocument.Steps");
+
+        // 5. Render thumbnail, save .manote, and verify TaskNotesListWindow displays linked images and step descriptions.
+        var thumb = TaskNoteImageBridge.RenderThumbnail(noteSession.Document.Images[0]);
+        Check(thumb != null && thumb.PixelWidth > 0 && thumb.PixelHeight > 0,
+              "RenderThumbnail renders a valid BitmapSource preview of the linked .maimage with step tracking");
+
+        var savedNotePath = noteSession.Save();
+        var reloadedNote = store.Load(savedNotePath);
+        Check(reloadedNote.Images.Count == 1 &&
+              reloadedNote.Checklist.Count == 4 &&
+              reloadedNote.Checklist[2].Code == "API-03" &&
+              reloadedNote.Checklist[2].Description == "Destacar header Authorization no payload",
+              "reloaded .manote preserves Images collection and enriched Checklist step fields");
+
+        var noteWindow = new TaskNoteWindow(noteSession, prefsStore) { AutosaveEnabled = false };
+        Check(noteWindow.ImagesComponent.ImagesHostPanel.Children.Count == 1,
+              "TaskNoteWindow ImagesComponent renders the linked image card");
+
+        var listWindow = new TaskNotesListWindow(store, prefsStore);
+        listWindow.RefreshNotes();
+        listWindow.SelectNoteById(noteSession.Document.Id);
+        Check(listWindow.DetailImagesPanel.Children.Count == 1 &&
+              listWindow.DetailChecklistPanel.Children.Count == 4,
+              "TaskNotesListWindow details panel displays linked images and all 4 synced steps");
+
+        listWindow.Close();
+        noteWindow.Close();
+        canvasWindow.Close();
+        editorWindow.Close();
+    }
+
+    private static void Test19_CSharpLogToJsonAndObjectInitializers()
+    {
+        // 1. Validate NoteLanguages registration for C#LogTOJSON.
+        var lang = NoteLanguages.Get("C#LogTOJSON");
+        Check(lang.Id == "C#LogTOJSON" && lang.Extension == "json" && lang.Highlighting == "C#" && lang.CanValidate,
+              "C#LogTOJSON language is registered with .json extension and C# syntax highlighting");
+
+        // 2. Test linear C#/ORM entity log conversion to C# Object Initializers following all strict rules.
+        var rawLog = """
+            [2026-11-19 14:32:10] [INF] Pedido { Id = 1042, Codigo = "PED-2026-009", DataCriacao = 19/11/2026 14:30:00, Ativo = True, Observacao = null, ValorTotal = 350.75, ClienteNav = Castle.Proxies.ClienteProxy, UsuarioAuditoria = System.Data.Entity.DynamicProxies.Usuario_5F3A1B2C3D4E }
+            EnderecoEntrega { Id = 88, Logradouro = "Av. Paulista", Numero = 1000, Complemento = , Padrao = False }
+            List<ItemPedido> itens = [ { Id = 1, Nome = "Exemplo", Quantidade = 2, Preco = 150.00 }, { Id = 2, Nome = "Cabo HDMI", Quantidade = 1, Preco = 50.75 } ]
+            """;
+
+        var formattedCSharp = CSharpLogFormatter.FormatToCSharp(rawLog);
+
+        Check(formattedCSharp.Contains("Pedido pedido = new Pedido\r\n{\r\n", StringComparison.Ordinal) ||
+              formattedCSharp.Contains("Pedido pedido = new Pedido\n{\n", StringComparison.Ordinal),
+              "formats entity header using 'NomeDaClasse objeto = new NomeDaClasse'");
+        Check(formattedCSharp.Contains("    Id = 1042,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Codigo = \"PED-2026-009\",", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    DataCriacao = DateTime.Parse(\"19/11/2026 14:30:00\"),", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Ativo = true,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Observacao = null,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    ValorTotal = 350.75,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    ClienteNav = \"Castle.Proxies.ClienteProxy\",", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    UsuarioAuditoria = \"System.Data.Entity.DynamicProxies.Usuario_5F3A1B2C3D4E\"", StringComparison.Ordinal),
+              "preserves all properties with 4-space indentation, DateTime.Parse, booleans, null, numbers, strings and descriptive proxies");
+
+        Check(formattedCSharp.Contains("EnderecoEntrega enderecoEntrega = new EnderecoEntrega", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Complemento = null,", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    Padrao = false", StringComparison.Ordinal),
+              "separates second entity into its own independent C# block and represents empty value as null");
+
+        Check(formattedCSharp.Contains("List<ItemPedido> itens = new()", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    new() { Id = 1, Nome = \"Exemplo\", Quantidade = 2, Preco = 150.00 },", StringComparison.Ordinal) &&
+              formattedCSharp.Contains("    new() { Id = 2, Nome = \"Cabo HDMI\", Quantidade = 1, Preco = 50.75 }", StringComparison.Ordinal),
+              "formats entity lists using 'List<T> nome = new()' with one 'new() { ... }' record per line");
+
+        // 3. Test NoteFormatter.FormatAsync with C#LogTOJSON.
+        var asyncFormatted = NoteFormatter.FormatAsync(rawLog, "C#LogTOJSON", 4, CancellationToken.None).GetAwaiter().GetResult();
+        Check(asyncFormatted == formattedCSharp, "NoteFormatter.FormatAsync routes C#LogTOJSON to CSharpLogFormatter");
+
+        // 4. Test conversion of the same unformatted log text to valid structured JSON.
+        var formattedJson = CSharpLogFormatter.FormatToJson(rawLog);
+        using var parsedDoc = JsonDocument.Parse(formattedJson);
+        Check(parsedDoc.RootElement.ValueKind == JsonValueKind.Array && parsedDoc.RootElement.GetArrayLength() == 3,
+              "FormatToJson converts multi-entity linear log into valid indented JSON array");
+
+        var firstEntityJson = parsedDoc.RootElement[0];
+        Check(firstEntityJson.GetProperty("$type").GetString() == "Pedido" &&
+              firstEntityJson.GetProperty("Id").GetInt64() == 1042 &&
+              firstEntityJson.GetProperty("Codigo").GetString() == "PED-2026-009" &&
+              firstEntityJson.GetProperty("DataCriacao").GetString() == "19/11/2026 14:30:00" &&
+              firstEntityJson.GetProperty("Ativo").GetBoolean() &&
+              firstEntityJson.GetProperty("Observacao").ValueKind == JsonValueKind.Null &&
+              firstEntityJson.GetProperty("ClienteNav").GetString() == "Castle.Proxies.ClienteProxy",
+              "JSON output preserves all original property names, IDs, dates, booleans, nulls and proxy strings");
+
+        // 5. Test ConsoleWindow button actions (FormatLogToCSharp and FormatTxtToJson).
+        var console = new ConsoleWindow();
+        console.DocumentText = rawLog;
+        var csResult = console.FormatLogToCSharp();
+        Check(csResult.Contains("Pedido pedido = new Pedido", StringComparison.Ordinal) &&
+              console.DocumentText == csResult &&
+              console.CurrentLanguage == "C#LogTOJSON",
+              "ConsoleWindow.FormatLogToCSharp formats editor text into C# Object Initializers and selects C#LogTOJSON");
+
+        console.DocumentText = rawLog;
+        var jsonResult = console.FormatTxtToJson();
+        using var consoleJsonDoc = JsonDocument.Parse(jsonResult);
+        Check(consoleJsonDoc.RootElement.ValueKind == JsonValueKind.Array &&
+              console.DocumentText == jsonResult &&
+              console.CurrentLanguage == "C#LogTOJSON",
+              "ConsoleWindow.FormatTxtToJson formats editor text into valid indented JSON and selects C#LogTOJSON");
+        console.Close();
+    }
+
+    private static void Test20_TxtToMarkdownTechnicalReportAndFolding()
+    {
+        var lang = NoteLanguages.Get("TXTToMarkdown");
+        Check(lang.Id == "TXTToMarkdown" && lang.Extension == "md" && lang.Highlighting == "MarkDown" && lang.CanValidate,
+              "TXTToMarkdown language is registered with .md extension and MarkDown syntax highlighting");
+
+        var referenceReportTxt = """
+            Relatório Técnico — Regra de Exibição de Variações em Contratos Encerrados
+            Endpoint: GET /gestaoenergia/api/longo-prazo/listar?listarContrato=1
+            Data: 2025-11-19
+            Objetivo: Documentar o comportamento atual do backend para abertura de chamado de alinhamento de regra de negócio.
+
+            1. Parâmetro listarContrato
+            Definido pelo enum PeriodoVigenciaContratoEnum:
+
+            Valor  Nome  Descrição
+            1  Passado  Contratos encerrados
+            2  Presente  Contratos vigentes
+            3  Futuro  Contratos futuros
+            2. Filtro aplicado pelo backend para listarContrato=1 (Passado)
+            Arquivo: Api/Controllers/ContratoLongoPrazoController.cs
+
+            _ => contratos.Contratos
+                .Where(x => x.FimVigencia < DateTimeBrasilia.Now)
+                .ToList()
+
+            Copy
+            csharp
+            Observação crítica: o caso Passado (default _) não aplica o filtro x.Caracteristicas != null && x.Caracteristicas.Id > 0, ao contrário dos casos Presente e Futuro:
+
+            PeriodoVigenciaContratoEnum.Presente => contratos.Contratos
+                .Where(x => x.Caracteristicas != null && x.Caracteristicas.Id > 0)  // ← tem filtro
+                ...
+            PeriodoVigenciaContratoEnum.Futuro => contratos.Contratos
+                .Where(x => x.Caracteristicas != null && x.Caracteristicas.Id > 0)  // ← tem filtro
+                ...
+            _ => contratos.Contratos
+                .Where(x => x.FimVigencia < DateTimeBrasilia.Now)                   // ← sem filtro de características
+                .ToList()
+
+            Copy
+            3. Regra de população de variacoes[]
+            Arquivo: Domain/Services/Contratos/ContratoService.cs
+
+            O campo variacoes de cada contrato é populado manualmente no service após o mapeamento AutoMapper. A lógica é:
+
+            contratoRef.Variacoes é sempre inicializado como lista vazia
+
+            O bloco de população só executa se contratoRef.Caracteristicas != null
+
+            Dentro do bloco, variacaoListContrato é montado conforme o tipo do contrato:
+
+            TipoContratoDGPrecoFixoId  IsAnual  Registros selecionados
+            1 (DescontoGarantido)  true  Mes == 0 (masters anuais)
+            1 (DescontoGarantido)  false / null  Mes != 0 (mensais)
+            2 (PrecoFixo)  qualquer  1 registro por ano (maior Id)
+            outro  qualquer  nenhum — lista fica vazia
+            Para cada ano distinto em variacaoListContrato, um item é adicionado a contratoRef.Variacoes
+
+            4. Estado atual do banco
+            Resultado da query:
+
+            SELECT c.Id, c.InicioVigencia, c.FimVigencia, COUNT(v.Id) as QtdVariacoes
+            FROM ContratoNew c
+            LEFT JOIN VariacoesContrato v ON v.ContratoId = c.Id
+            WHERE c.FimVigencia < GETDATE()
+            GROUP BY c.Id, c.InicioVigencia, c.FimVigencia
+            HAVING COUNT(v.Id) > 0
+
+            Copy
+            sql
+            Resultado: 0 linhas — nenhum contrato com FimVigencia < hoje possui variações cadastradas.
+
+            O único contrato com variações (Id 5499) tem FimVigencia = 2026-02-28, portanto é classificado como Futuro, não Passado.
+
+            5. Comportamento observado
+            listarContrato=1 retorna contratos com variacoes: [] — correto dado o estado do banco
+
+            O frontend exibe a coluna/campo de variações na tabela de contratos encerrados
+
+            Não há dados históricos de variações para contratos já encerrados no banco
+
+            6. Questões para alinhamento
+            A exibição do campo variacoes na tabela de contratos encerrados é intencional? Se sim, qual é a regra esperada — exibir as variações que existiam na época da vigência?
+
+            Contratos encerrados deveriam ter suas variações preservadas no banco? Atualmente não há nenhum registro de VariacoesContrato para contratos com FimVigencia < hoje.
+
+            O filtro de Caracteristicas.Id > 0 deve ser aplicado também para Passado? Atualmente Presente e Futuro filtram contratos sem características, mas Passado não.
+
+            Se a regra for "exibir variações de contratos encerrados", será necessário verificar se os dados históricos existem ou se precisam ser migrados/preservados.
+
+            7. Arquivos envolvidos
+            Arquivo  Responsabilidade
+            Api/Controllers/ContratoLongoPrazoController.cs  Filtro por período e montagem da resposta
+            Domain/Services/Contratos/ContratoService.cs  População de variacoes[] por tipo de contrato
+            Domain/Extensions/Enums/PeriodoVigenciaContratoEnum.cs  Definição dos valores do enum de período
+            Infra.CrossCutting/AutoMapper/Profiles/EntityToViewModel.cs  Mapeamento ContratoNew → ListarContratosInternoViewModel com Variacoes ignorado
+            """;
+
+        var md = TxtToMarkdownFormatter.FormatToMarkdown(referenceReportTxt);
+
+        Check(md.StartsWith("# Relatório Técnico — Regra de Exibição de Variações em Contratos Encerrados", StringComparison.Ordinal),
+              "formats main document title as H1 (#)");
+        Check(md.Contains("> - **Endpoint:** `GET /gestaoenergia/api/longo-prazo/listar?listarContrato=1`", StringComparison.Ordinal) &&
+              md.Contains("> - **Data:** `2025-11-19`", StringComparison.Ordinal) &&
+              md.Contains("> - **Objetivo:** Documentar o comportamento atual do backend", StringComparison.Ordinal),
+              "formats top header metadata block with bold keys and inline code");
+
+        Check(md.Contains("## 1. Parâmetro `listarContrato`", StringComparison.Ordinal) &&
+              md.Contains("## 2. Filtro aplicado pelo backend para `listarContrato=1` (Passado)", StringComparison.Ordinal) &&
+              md.Contains("## 3. Regra de população de `variacoes[]`", StringComparison.Ordinal) &&
+              md.Contains("## 4. Estado atual do banco", StringComparison.Ordinal) &&
+              md.Contains("## 5. Comportamento observado", StringComparison.Ordinal) &&
+              md.Contains("## 6. Questões para alinhamento", StringComparison.Ordinal) &&
+              md.Contains("## 7. Arquivos envolvidos", StringComparison.Ordinal),
+              "formats all 7 numbered sections as H2 (##) with inline technical backticks");
+
+        Check(md.Contains("  ```csharp", StringComparison.Ordinal) &&
+              md.Contains("  ```sql", StringComparison.Ordinal) &&
+              !md.Contains("\nCopy\n", StringComparison.Ordinal) &&
+              !md.Contains("\r\nCopy\r\n", StringComparison.Ordinal),
+              "wraps C# and SQL blocks in indented code fences and strips Copy/language noise lines");
+
+        Check(md.Contains("| Valor | Nome     | Descrição            |", StringComparison.Ordinal) &&
+              md.Contains("| TipoContratoDGPrecoFixoId | IsAnual      | Registros selecionados        |", StringComparison.Ordinal) &&
+              md.Contains("| `Api/Controllers/ContratoLongoPrazoController.cs`", StringComparison.Ordinal),
+              "converts space-separated tables into padded, vertically aligned Markdown tables");
+
+        Check(md.Contains("  > **⚠️ Observação crítica:**", StringComparison.Ordinal) &&
+              md.Contains("  > **📌 Resultado:**", StringComparison.Ordinal),
+              "converts 'Observação crítica:' and 'Resultado:' into highlighted callout blockquotes");
+
+        Check(md.Contains("  - `contratoRef.Variacoes` é sempre inicializado como lista vazia", StringComparison.Ordinal) &&
+              md.Contains("  - `listarContrato=1` retorna contratos com `variacoes: []`", StringComparison.Ordinal) &&
+              md.Contains("  1. A exibição do campo", StringComparison.Ordinal) &&
+              md.Contains("  4. Se a regra for", StringComparison.Ordinal),
+              "formats observations as indented bullet lists and alignment questions as indented numbered lists");
+
+        var console = new ConsoleWindow();
+        console.DocumentText = referenceReportTxt;
+        var editorMd = console.FormatTxtToMarkdown();
+        Check(editorMd == md &&
+              console.CurrentLanguage == "TXTToMarkdown" &&
+              console.FoldingCount >= 11,
+              "ConsoleWindow.FormatTxtToMarkdown formats text, selects TXTToMarkdown and creates collapsible fold regions for header, 7 sections, 3 tables and 3 code blocks");
+        console.Close();
+    }
+
+    private static void Test21_DefaultRichPasteAcrossTextEditors()
+    {
+        // 1. ClipboardHtml.Render: nested blocks, white-space: pre, rgba, lists, and tables.
+        var nestedHtml = "<div><div><p>Primeiro parágrafo</p></div></div>";
+        var nestedDoc = ClipboardHtml.Render(nestedHtml);
+        var nestedPlain = RichClipboardPaste.ExtractPlainText(nestedDoc);
+        Check(nestedDoc.Blocks.Count == 1 && nestedPlain == "Primeiro parágrafo",
+              "ClipboardHtml.Render avoids phantom leading blank lines on nested wrapper blocks");
+
+        var codeHtml = "<div style=\"white-space: pre; color: rgba(86, 204, 242, 0.9)\">  if (x &gt; 0)\n    return x;</div>";
+        var codeDoc = ClipboardHtml.Render(codeHtml);
+        var codePlain = RichClipboardPaste.ExtractPlainText(codeDoc);
+        Check(codePlain.Contains("  if (x > 0)", StringComparison.Ordinal) &&
+              codePlain.Contains("    return x;", StringComparison.Ordinal),
+              "ClipboardHtml.Render preserves indentation inside CSS white-space: pre blocks");
+
+        var structuredHtml = """
+            <ul><li>Item A</li><li>Item B</li></ul>
+            <ol><li>Passo 1</li><li>Passo 2</li></ol>
+            <table><tr><th>Coluna</th><th>Valor</th></tr><tr><td>Ok</td><td>10</td></tr></table>
+            """;
+        var structuredDoc = ClipboardHtml.Render(structuredHtml);
+        var lists = structuredDoc.Blocks.OfType<List>().ToList();
+        var tables = structuredDoc.Blocks.OfType<Table>().ToList();
+        Check(lists.Count == 2 &&
+              lists[0].MarkerStyle == TextMarkerStyle.Disc &&
+              lists[1].MarkerStyle == TextMarkerStyle.Decimal &&
+              tables.Count == 1 &&
+              tables[0].RowGroups[0].Rows.Count == 2,
+              "ClipboardHtml.Render builds real WPF List (ul/ol) and Table blocks");
+
+        // 2. RichClipboardPaste.EnsureReadableContrast: dark-on-dark cleared, intentional colors & bg blocks kept.
+        var contrastDoc = new FlowDocument();
+        var p = new Paragraph();
+        var darkText = new Run("Escuro") { Foreground = Brushes.Black };
+        var cyanText = new Run("Ciano") { Foreground = new SolidColorBrush(Color.FromRgb(86, 204, 242)) };
+        var badgeText = new Run("Badge")
+        {
+            Foreground = Brushes.Black,
+            Background = Brushes.White
+        };
+        p.Inlines.Add(darkText);
+        p.Inlines.Add(cyanText);
+        p.Inlines.Add(badgeText);
+        contrastDoc.Blocks.Add(p);
+
+        RichClipboardPaste.EnsureReadableContrast(contrastDoc, Color.FromRgb(11, 17, 32));
+        Check(darkText.ReadLocalValue(TextElement.ForegroundProperty) == DependencyProperty.UnsetValue &&
+              cyanText.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue &&
+              badgeText.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue,
+              "EnsureReadableContrast clears low-contrast foreground on dark surface while preserving readable colors and explicit background blocks");
+
+        // 3. ConsoleWindow: default rich paste in TXT without auto-formatting, explicit opt-in switches back.
+        var console = new ConsoleWindow();
+        Check(console.CurrentLanguage == "TXT" && !console.IsRichTextMode,
+              "ConsoleWindow starts in plain TXT mode");
+
+        var htmlFragment = "<!--StartFragment--><p><b>Título</b> e <span style=\"color: rgba(255, 100, 100, 1)\">destaque</span></p><!--EndFragment-->";
+        var htmlData = new DataObject();
+        htmlData.SetData(DataFormats.Html, htmlFragment);
+        htmlData.SetData(DataFormats.UnicodeText, "Título e destaque");
+
+        var pastedInConsole = console.TryPasteDataObject(htmlData);
+        Check(pastedInConsole &&
+              console.IsRichTextMode &&
+              console.CurrentLanguage == "TXT" &&
+              console.DocumentText.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow automatically enters rich mode on HTML paste in TXT without applying external formatters");
+
+        var convertedSession = console.ConvertCurrentDocumentToTaskNoteSession();
+        Check(!string.IsNullOrWhiteSpace(convertedSession.Document.NotesRtf) &&
+              convertedSession.Document.Notes.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow.ConvertCurrentDocumentToTaskNoteSession preserves NotesRtf from rich mode");
+        convertedSession.Dispose();
+
+        // Explicitly choosing a formatter or code language exits rich mode and formats the text.
+        var mdOut = console.FormatTxtToMarkdown();
+        Check(!console.IsRichTextMode &&
+              console.CurrentLanguage == "TXTToMarkdown" &&
+              mdOut.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow.FormatTxtToMarkdown exits rich mode only when user explicitly invokes formatter");
+
+        // Re-enter rich paste and verify ChooseLanguage("CS") exits rich mode.
+        console.ChooseLanguage("TXT");
+        console.DocumentText = "";
+        Check(console.TryPasteDataObject(htmlData) && console.IsRichTextMode,
+              "ConsoleWindow re-enters rich mode on rich paste after returning to TXT");
+        console.ChooseLanguage("CS");
+        Check(!console.IsRichTextMode && console.CurrentLanguage == "CS",
+              "ConsoleWindow exits rich mode when user explicitly selects a code language");
+        console.Close();
+
+        // 4. TaskNoteAnnotations: inline rich paste by default + explicit ConvertToPlainText().
+        var store = new TaskNoteStore(NewTestDir("t21"));
+        using var noteSession = TaskNoteSession.CreateNew(store, "Nota com colagem rica");
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(store.DirectoryPath, "prefs.json"));
+        var noteWindow = new TaskNoteWindow(noteSession, prefsStore) { AutosaveEnabled = false };
+        var annotations = noteWindow.AnnotationsComponent;
+
+        Check(!annotations.IsRichMode && !annotations.RichNotesPreview.IsReadOnly,
+              "TaskNoteAnnotations RichNotesPreview is inline-editable");
+
+        var pastedInNotes = annotations.TryPasteDataObject(htmlData);
+        Check(pastedInNotes &&
+              annotations.IsRichMode &&
+              annotations.RichNotesPreview.Visibility == Visibility.Visible &&
+              !annotations.RichNotesPreview.IsReadOnly &&
+              !string.IsNullOrWhiteSpace(noteSession.Document.NotesRtf) &&
+              noteSession.Document.Notes.Contains("Título e destaque", StringComparison.Ordinal),
+              "TaskNoteAnnotations activates inline editable rich mode on rich paste and persists NotesRtf in session");
+
+        annotations.ConvertToPlainText();
+        Check(!annotations.IsRichMode &&
+              noteSession.Document.NotesRtf == null &&
+              annotations.NotesEditor.Visibility == Visibility.Visible &&
+              !annotations.NotesEditor.IsReadOnly &&
+              annotations.NotesEditor.Text.Contains("Título e destaque", StringComparison.Ordinal),
+              "TaskNoteAnnotations.ConvertToPlainText clears NotesRtf and restores editable plain NotesEditor");
+
+        noteWindow.Close();
+    }
+}
+

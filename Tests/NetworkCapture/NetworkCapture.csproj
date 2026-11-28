@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
+    <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />
+    <Compile Include="../../Services/SystemNetworkMonitor.cs" Link="SystemNetworkMonitor.cs" />
+    <Compile Include="../../Services/HttpCaptureService.cs" Link="HttpCaptureService.cs" />
+    <Compile Include="../../Services/SystemProxyLease.cs" Link="SystemProxyLease.cs" />
+    <Compile Include="../../Services/TemporaryRootTrust.cs" Link="TemporaryRootTrust.cs" />
+    <Compile Include="../../Models/ApiRequest.cs" Link="ApiRequest.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,523 @@
+﻿<Window xmlns:pip="clr-namespace:MaestriniDev.Services" pip:WindowPip.Enabled="True"
+        x:Class="MaestriniDev.Windows.Page2Window"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:editor="clr-namespace:MaestriniDev.Windows.Editor.Components"
+        Title="Maestrini Dev — Cubo de Ferramentas"
+        Width="560" Height="640" MinWidth="440" MinHeight="500"
+        WindowStyle="SingleBorderWindow" Background="#0B1322"
+        ResizeMode="CanResize" ShowInTaskbar="True" Topmost="True"
+        WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="/Resources/ImageEditorTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <sys:Double x:Key="HeaderButtonSize">16</sys:Double>
+
+            <Style x:Key="MiniButton" TargetType="Button">
+                <Setter Property="Width" Value="{StaticResource HeaderButtonSize}"/>
+                <Setter Property="Height" Value="{StaticResource HeaderButtonSize}"/>
+                <Setter Property="Margin" Value="2,0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Foreground" Value="#E0F2FF"/>
+                <Setter Property="FontFamily" Value="Segoe UI Symbol"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Background" Value="#13263D"/>
+                <Setter Property="BorderBrush" Value="#577D9B"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="B" CornerRadius="6" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="B" Property="Background" Value="DarkGreen"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Painel de cada face do cubo com proporções harmoniosas -->
+            <Style x:Key="FacePanelBorder" TargetType="Border">
+                <Setter Property="Width" Value="360"/>
+                <Setter Property="Height" Value="360"/>
+                <Setter Property="Background" Value="#12172C"/>
+                <Setter Property="BorderBrush" Value="{StaticResource EditorAccent}"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="Padding" Value="12,10"/>
+            </Style>
+
+            <!-- Botões Toggle com espaçamento ajustado e tamanho elegante -->
+            <Style x:Key="CubeToolToggle" TargetType="ToggleButton" BasedOn="{StaticResource EditorToggleStyle}">
+                <Setter Property="Margin" Value="0,2.5"/>
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            </Style>
+
+            <!-- Botões de Ação com espaçamento e tamanho elegante -->
+            <Style x:Key="CubeActionButton" TargetType="Button" BasedOn="{StaticResource EditorButtonStyle}">
+                <Setter Property="Margin" Value="0,2.5"/>
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            </Style>
+
+            <!-- Botões Primários -->
+            <Style x:Key="CubePrimaryButton" TargetType="Button" BasedOn="{StaticResource EditorPrimaryButtonStyle}">
+                <Setter Property="Margin" Value="0,2.5"/>
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            </Style>
+
+            <!-- Botões de Cores -->
+            <Style x:Key="CubeColorSwatch" TargetType="Button">
+                <Setter Property="Width" Value="26"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Margin" Value="2"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="SwatchBorder" Background="{TemplateBinding Background}" CornerRadius="6"
+                                    BorderBrush="#55FFFFFF" BorderThickness="1"/>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="SwatchBorder" Property="BorderBrush" Value="#FFFFFF"/>
+                                    <Setter TargetName="SwatchBorder" Property="BorderThickness" Value="2"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Caixa de entrada de texto e px manual -->
+            <Style x:Key="CubeTextBox" TargetType="TextBox">
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Padding" Value="4,2"/>
+                <Setter Property="Background" Value="#1A253A"/>
+                <Setter Property="Foreground" Value="#F0F6FC"/>
+                <Setter Property="BorderBrush" Value="#415570"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6">
+                                <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#69CDF5"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Slider compacto para o cubo -->
+            <Style x:Key="CubeSlider" TargetType="Slider">
+                <Setter Property="Height" Value="20"/>
+                <Setter Property="Margin" Value="0,1"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid x:Name="Root" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Viewport 3D do Cubo (Fundo 100% transparente) -->
+        <Grid x:Name="CubeInteractionSurface" Grid.Row="0" Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="44*"/>
+                <ColumnDefinition Width="51*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="137*"/>
+                <RowDefinition Height="243*"/>
+            </Grid.RowDefinitions>
+            <Viewport3D x:Name="Viewport" Margin="12" ClipToBounds="True" Grid.RowSpan="2" Grid.ColumnSpan="2">
+                <Viewport3D.Camera>
+                    <PerspectiveCamera x:Name="Camera" Position="0,0,4" LookDirection="0,0,-4"
+                                       UpDirection="0,1,0" FieldOfView="30"/>
+                </Viewport3D.Camera>
+                <ModelVisual3D>
+                    <ModelVisual3D.Content>
+                        <Model3DGroup>
+                            <AmbientLight Color="#FFFFFF"/>
+                            <DirectionalLight Color="#FFFFFF" Direction="-0.3,-0.5,-1"/>
+                        </Model3DGroup>
+                    </ModelVisual3D.Content>
+                </ModelVisual3D>
+                <ModelVisual3D x:Name="CubeRoot">
+                    <ModelVisual3D.Transform>
+                        <Transform3DGroup>
+                            <ScaleTransform3D x:Name="PanelScale3D" ScaleX="1.2" ScaleY="1.2" ScaleZ="1.2"/>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation>
+                                    <AxisAngleRotation3D x:Name="RotationX3D" Axis="1,0,0" Angle="0"/>
+                                </RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation>
+                                    <AxisAngleRotation3D x:Name="RotationY3D" Axis="0,1,0" Angle="0"/>
+                                </RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <RotateTransform3D>
+                                <RotateTransform3D.Rotation>
+                                    <AxisAngleRotation3D x:Name="RotationZ3D" Axis="0,0,1" Angle="0"/>
+                                </RotateTransform3D.Rotation>
+                            </RotateTransform3D>
+                            <TranslateTransform3D x:Name="PanelTranslate3D"/>
+                        </Transform3DGroup>
+                    </ModelVisual3D.Transform>
+                    <ModelVisual3D.Children>
+
+                        <!-- ============================================================== -->
+                        <!-- 1. FACE FRONTAL (Z = +0.65): LÁPIS & CONFIGURAÇÕES -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="0"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetZ="0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="✎  Lápis &amp; Traço" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,6" TextAlignment="Center"/>
+                                        <ToggleButton Content="✎  Selecionar Lápis" Tag="Pen" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+
+                                        <!-- Espessura manual em px -->
+                                        <TextBlock Text="Espessura manual (px):" Style="{StaticResource EditorLabelStyle}" Margin="0,4,0,2"/>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="PenStrokeInput" Grid.Column="0" Text="3" Style="{StaticResource CubeTextBox}"
+                                                     LostFocus="StrokeInput_LostFocus" KeyDown="StrokeInput_KeyDown"
+                                                     ToolTip="Digite a espessura em px (ex: 3) e pressione Enter"/>
+                                            <TextBlock Grid.Column="1" Text="px" Foreground="#8FA3BF" VerticalAlignment="Center" Margin="5,0,2,0" FontSize="11"/>
+                                        </Grid>
+
+                                        <!-- Cores do traço -->
+                                        <TextBlock Text="Cor da tinta:" Style="{StaticResource EditorLabelStyle}" Margin="0,2,0,2"/>
+                                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,4">
+                                            <Button Background="#EF4444" Tag="#EF4444" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Vermelho"/>
+                                            <Button Background="#0EA5E9" Tag="#0EA5E9" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Azul"/>
+                                            <Button Background="#22C55E" Tag="#22C55E" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Verde"/>
+                                            <Button Background="#E9EB71" Tag="#E9EB71" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Amarelo"/>
+                                            <Button Background="#FFFFFF" Tag="#FFFFFF" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Branco"/>
+                                            <Button Background="#101018" Tag="#101018" Click="ColorSwatch_Click" Style="{StaticResource CubeColorSwatch}" ToolTip="Preto"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <!-- ============================================================== -->
+                        <!-- 2. FACE DIREITA (X = +0.65): RETÂNGULO & CONFIGURAÇÕES -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="90"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetX="0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="▭  Retângulo &amp; Fundo" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,4" TextAlignment="Center"/>
+                                        <ToggleButton Content="▭  Selecionar Retângulo" Tag="Rectangle" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                        <WrapPanel>
+                                            <ToggleButton Content="Linha" Tag="Line" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                            <ToggleButton Content="Círculo" Tag="Circle" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                            <ToggleButton Content="Triângulo" Tag="Triangle" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="Largura da borda (1–120 px)" Style="{StaticResource EditorLabelStyle}"/>
+                                        <TextBox x:Name="ShapeStrokeInput" Text="3" LostFocus="StrokeInput_LostFocus" KeyDown="StrokeInput_KeyDown" Style="{StaticResource CubeTextBox}"/>
+                                        <TextBlock Text="Cor da borda" Style="{StaticResource EditorLabelStyle}"/>
+                                        <editor:ImageColorPicker x:Name="BorderColorPicker"/>
+                                        <TextBlock Text="Cor do preenchimento" Style="{StaticResource EditorLabelStyle}"/>
+                                        <editor:ImageColorPicker x:Name="FillColorPicker"/>
+
+
+                                        <!-- Transparência / Opacidade de preenchimento -->
+                                        <TextBlock Text="Opacidade / Transparência Fundo:" Style="{StaticResource EditorLabelStyle}" Margin="0,3,0,1"/>
+                                        <Grid Margin="0,0,0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="42"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Slider x:Name="FillOpacitySlider" Grid.Column="0" Minimum="0" Maximum="1" Value="0.15" SmallChange="0.05" LargeChange="0.1"
+                                                    ValueChanged="OpacitySlider_ValueChanged" Style="{StaticResource CubeSlider}"
+                                                    ToolTip="Ajuste a opacidade de 0% (transparente) a 100%"/>
+                                            <TextBox x:Name="FillOpacityInput" Grid.Column="1" Text="15%" Style="{StaticResource CubeTextBox}" Margin="4,0,0,0"
+                                                     HorizontalContentAlignment="Center" LostFocus="OpacityInput_LostFocus" KeyDown="OpacityInput_KeyDown"
+                                                     ToolTip="Digite a porcentagem (ex: 50% ou 0) e Enter"/>
+                                        </Grid>
+
+                                        <!-- Fundo Rápido -->
+                                        <TextBlock Text="Preenchimento rápido:" Style="{StaticResource EditorLabelStyle}" Margin="0,2,0,1"/>
+                                        <Grid Margin="0,0,0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="Transp" Tag="transparent" Click="FillSwatch_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
+                                            <Button Grid.Column="1" Content="Branco" Tag="#FFFFFF" Click="FillSwatch_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
+                                            <Button Grid.Column="2" Content="Azul" Tag="#0EA5E9" Click="FillSwatch_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <!-- ============================================================== -->
+                        <!-- 3. FACE TRASEIRA (Z = -0.65): IMAGENS, CAPTURAS & EXPORTAÇÃO -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="180"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetZ="-0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Imagens &amp; Camadas" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,6" TextAlignment="Center"/>
+                                        <Button Content="Copiar imagem completa (Ctrl+C)" Tag="copyImage" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" ToolTip="Copia a composição completa para colar com Ctrl+V"/>
+
+                                        <Button Content="⌗  Capturar tela / região" Tag="capture" Click="ToolAction_Click" Style="{StaticResource CubePrimaryButton}"/>
+                                        <Button Content="🖼  Adicionar imagem" Tag="import" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}"/>
+                                        <Button Content="📋  Colar imagem" Tag="paste" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}"/>
+                                        <Button Content="💾  Exportar PNG" Tag="export" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}"/>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <!-- ============================================================== -->
+                        <!-- 4. FACE ESQUERDA (X = -0.65): TEXTO & CONFIGURAÇÕES -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="0,1,0" Angle="-90"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetX="-0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="T  Texto &amp; Tipografia" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,4" TextAlignment="Center"/>
+                                        <ToggleButton Content="T  Selecionar Texto" Tag="Text" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                        <TextBlock Text="Família da fonte" Style="{StaticResource EditorLabelStyle}"/>
+                                        <ComboBox x:Name="ImageFontFamily" Height="32" Margin="0,4,0,8" SelectionChanged="ImageFontFamily_SelectionChanged"/>
+                                        <editor:ImageColorPicker x:Name="TextColorPicker"/>
+
+
+                                        <!-- Caixa para digitar o texto diretamente no cubo -->
+                                        <TextBlock Text="Texto a inserir/editar:" Style="{StaticResource EditorLabelStyle}" Margin="0,3,0,1"/>
+                                        <TextBox x:Name="CubeTextInput" Text="Digite seu texto..." Style="{StaticResource CubeTextBox}"
+                                                 TextChanged="CubeText_TextChanged" Margin="0,0,0,3"
+                                                 ToolTip="Digite o texto aqui e ele será replicado em tempo real no editor"/>
+
+                                        <!-- Tamanho da fonte manual em px e Negrito -->
+                                        <TextBlock Text="Tamanho manual (px) e Estilo:" Style="{StaticResource EditorLabelStyle}" Margin="0,2,0,1"/>
+                                        <Grid Margin="0,0,0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="38"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="CubeFontSizeInput" Grid.Column="0" Text="36" Style="{StaticResource CubeTextBox}"
+                                                     LostFocus="FontSizeInput_LostFocus" KeyDown="FontSizeInput_KeyDown"
+                                                     ToolTip="Digite o tamanho em px (ex: 28) e pressione Enter"/>
+                                            <TextBlock Grid.Column="1" Text="px" Foreground="#8FA3BF" VerticalAlignment="Center" Margin="4,0,4,0" FontSize="11"/>
+                                            <Button Grid.Column="2" Content="B" Tag="bold" Click="BoldToggle_Click" Style="{StaticResource CubePrimaryButton}" FontWeight="Bold" Margin="0" Height="26"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <!-- ============================================================== -->
+                        <!-- 5. FACE SUPERIOR (Y = +0.65): SELEÇÃO & NAVEGAÇÃO -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="1,0,0" Angle="-90"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetY="0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="⌖  Seleção &amp; Camadas" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,4" TextAlignment="Center"/>
+                                        <ToggleButton Content="⌖  Modo Selecionar" Tag="Select" Click="Tool_Click" IsChecked="True" Style="{StaticResource CubeToolToggle}"/>
+                                        <Button Content="🔒  Travar / Destravar" Tag="toggleLock" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" ToolTip="Impede ou permite arrastar a camada selecionada"/>
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="↑ Frente" Tag="front" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
+                                            <Button Grid.Column="1" Content="↓ Trás" Tag="back" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" Margin="1,0"/>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="🖼 Editor" Tag="openEditor" Click="ToolAction_Click" Style="{StaticResource CubePrimaryButton}" Margin="1,0"/>
+                                            <Button Grid.Column="1" Content="🗖 Canvas" Tag="openFloatingCanvas" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" Margin="1,0" ToolTip="Abrir Canvas Flutuante isolado"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                        <!-- ============================================================== -->
+                        <!-- 6. FACE INFERIOR (Y = -0.65): BORRACHA, RECORTE & LIMPEZA -->
+                        <!-- ============================================================== -->
+                        <Viewport2DVisual3D>
+                            <Viewport2DVisual3D.Geometry>
+                                <MeshGeometry3D Positions="-0.65,-0.65,0 0.65,-0.65,0 0.65,0.65,0 -0.65,0.65,0"
+                                                TextureCoordinates="0,1 1,1 1,0 0,0" TriangleIndices="0,1,2 0,2,3"/>
+                            </Viewport2DVisual3D.Geometry>
+                            <Viewport2DVisual3D.Material>
+                                <DiffuseMaterial Brush="White" Viewport2DVisual3D.IsVisualHostMaterial="True"/>
+                            </Viewport2DVisual3D.Material>
+                            <Viewport2DVisual3D.Transform>
+                                <Transform3DGroup>
+                                    <RotateTransform3D>
+                                        <RotateTransform3D.Rotation>
+                                            <AxisAngleRotation3D Axis="1,0,0" Angle="90"/>
+                                        </RotateTransform3D.Rotation>
+                                    </RotateTransform3D>
+                                    <TranslateTransform3D OffsetY="-0.65"/>
+                                </Transform3DGroup>
+                            </Viewport2DVisual3D.Transform>
+                            <Viewport2DVisual3D.Visual>
+                                <Border Style="{StaticResource FacePanelBorder}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="◫  Recorte &amp; Limpeza" Style="{StaticResource EditorSectionHeaderStyle}" FontSize="12" Margin="0,0,0,6" TextAlignment="Center"/>
+                                        <ToggleButton Content="◫  Recortar Tela" Tag="Crop" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                        <ToggleButton Content="⌫  Borracha" Tag="Eraser" Click="Tool_Click" Style="{StaticResource CubeToolToggle}"/>
+                                        <TextBlock Text="Largura da borracha (1–300 px)" Style="{StaticResource EditorLabelStyle}"/>
+                                        <Slider x:Name="EraserWidthSlider" Minimum="1" Maximum="300" Value="20" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="EraserWidth_Changed"/>
+                                        <TextBlock Text="{Binding ElementName=EraserWidthSlider, Path=Value, StringFormat={}{0:0} px}"/>
+                                        <TextBlock Text="Densidade / intensidade da borracha" Style="{StaticResource EditorLabelStyle}"/>
+                                        <Slider x:Name="EraserDensitySlider" Minimum="0" Maximum="1" Value="1" TickFrequency="0.01" ValueChanged="EraserDensity_Changed"/>
+                                        <TextBlock Text="{Binding ElementName=EraserDensitySlider, Path=Value, StringFormat={}{0:P0}}"/>
+                                        <Button Content="Excluir camadas não fixas" Tag="deleteUnlocked" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}" ToolTip="Preserva camadas bloqueadas. Pode ser desfeito."/>
+
+                                        <Button Content="🗑  Excluir Camada" Tag="delete" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}"/>
+                                        <Button Content="🧹  Limpar Tudo" Tag="clear" Click="ToolAction_Click" Style="{StaticResource CubeActionButton}"/>
+                                    </StackPanel>
+                                </Border>
+                            </Viewport2DVisual3D.Visual>
+                        </Viewport2DVisual3D>
+
+                    </ModelVisual3D.Children>
+                </ModelVisual3D>
+            </Viewport3D>
+        </Grid>
+
+        <Border Grid.Row="1" Background="#14243B" Padding="12,10" CornerRadius="8" Margin="8">
+            <StackPanel>
+                <TextBlock x:Name="StatusText" Text="Escolha um editor e uma ferramenta" Foreground="#D7E8F7" TextWrapping="Wrap" FontSize="12"/>
+                <TextBlock x:Name="TransformText" Text="X 0° · Y 0°" Foreground="#86CFF0" FontFamily="Consolas" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock Text="Arraste o espaço livre para girar · Roda: trocar face · Ctrl+roda: zoom" Foreground="#9AB3C9" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

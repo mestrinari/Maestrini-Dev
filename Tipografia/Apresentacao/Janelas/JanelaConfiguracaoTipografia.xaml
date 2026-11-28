@@ -1,0 +1,696 @@
+<Window x:Class="MaestriniDev.Tipografia.Apresentacao.Janelas.JanelaConfiguracaoTipografia"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
+        Title="Configuração de Tipografia (Roslyn · DDD) — Maestrini Dev"
+        Width="1120"
+        Height="820"
+        MinWidth="860"
+        MinHeight="640"
+        WindowStartupLocation="CenterOwner"
+        Background="#0B1220"
+        Foreground="#E8F0FA"
+        FontFamily="Segoe UI">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="1.35*" MinHeight="310"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="1*" MinHeight="190"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Barra superior: Perfil, modelos iniciais e persistência JSON -->
+        <Border Grid.Row="0" Background="#101B2B" BorderBrush="#354965" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="CaixaUsarRoslyn"
+                                  Content="Usar análise Roslyn (C#)"
+                                  Foreground="#E8F0FA"
+                                  VerticalAlignment="Center"
+                                  Margin="14,0,12,0"
+                                  Checked="AoAlterarOpcaoRoslyn"
+                                  Unchecked="AoAlterarOpcaoRoslyn"/>
+                        <Button Content="Salvar JSON" Click="AoSalvarPerfilJson" Background="#1E6B47" BorderBrush="#39996B" Margin="0,0,6,0"/>
+                        <Button Content="Importar JSON..." Click="AoImportarPerfilJson" Margin="0,0,6,0"/>
+                        <Button Content="Exportar JSON..." Click="AoExportarPerfilJson" Margin="0"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Perfil:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                        <TextBox x:Name="CampoNomePerfil"
+                                 Width="260"
+                                 Margin="0"
+                                 Padding="8,5"
+                                 TextChanged="AoAlterarNomePerfil"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <WrapPanel Grid.Row="1" Margin="0,10,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="Ponto de partida:" Foreground="#9BB0CA" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Button Content="Começar do Zero" Click="AoComecarDoZero" Padding="10,5" Margin="0,0,8,0"/>
+                    <Button Content="Padrão Roslyn Completo" Click="AoCarregarRoslynCompleto" Padding="10,5" Margin="0,0,8,0"/>
+                    <Button Content="Padrão Roslyn Agrupado" Click="AoCarregarRoslynAgrupado" Padding="10,5" Margin="0,0,8,0"/>
+                    <Button Content="Aplicar cores padrão VS (Roslyn)" Click="AoAplicarCoresPadraoVisualStudio" Background="#2B4E75" BorderBrush="#5282B8" Padding="10,5" Margin="0"/>
+                </WrapPanel>
+            </Grid>
+        </Border>
+
+        <!-- Área principal em abas -->
+        <TabControl x:Name="AbasConfiguracao" Grid.Row="1" Background="#101B2B" BorderBrush="#354965" Padding="10">
+
+            <!-- ABA 1: Categorias e Estilos -->
+            <TabItem Header="1. Categorias e Estilos">
+                <Grid Margin="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="310" MinWidth="230"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Lista de categorias (com seleção múltipla Ctrl/Shift) -->
+                    <DockPanel Grid.Column="0">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <WrapPanel>
+                                <Button Content="+ Nova" Click="AoCriarNovaCategoria" Padding="10,5" Margin="0,0,6,6"/>
+                                <Button Content="Remover selecionadas" Click="AoRemoverCategoria" Background="#682534" BorderBrush="#984759" Padding="10,5" Margin="0,0,0,6"/>
+                            </WrapPanel>
+                            <Button Content="Enviar para Regras Manuais →"
+                                    Click="AoEnviarCategoriaParaRegrasManuais"
+                                    Background="#1F5B78"
+                                    BorderBrush="#428EB3"
+                                    Padding="10,5"
+                                    Margin="0"/>
+                        </StackPanel>
+
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right" Text="Ctrl/Shift: múltiplas" FontSize="11" Foreground="#7E96B5" VerticalAlignment="Center" Margin="0"/>
+                            <TextBlock x:Name="TextoContagemCategorias"
+                                       Text="Categorias (0)"
+                                       FontWeight="SemiBold"
+                                       Foreground="#B7CBE4"
+                                       Margin="0"/>
+                        </DockPanel>
+
+                        <ComboBox DockPanel.Dock="Top"
+                                  x:Name="ComboOrdenacaoAba1"
+                                  MinHeight="28"
+                                  Margin="0,0,0,6"
+                                  SelectionChanged="AoAlterarOrdenacaoAba1"/>
+
+                        <ListBox x:Name="ListaCategorias"
+                                 SelectionMode="Extended"
+                                 SelectionChanged="AoSelecionarCategoria">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="2,3">
+                                        <Border Width="14" Height="14" CornerRadius="3"
+                                                Background="{Binding AmostraCor}"
+                                                BorderBrush="#6B829F" BorderThickness="1"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding NomeExibicao}" FontWeight="SemiBold" Margin="0"/>
+                                            <TextBlock Text="{Binding Subtitulo}" FontSize="11" Foreground="#94A8C2" Margin="0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <!-- Formulário de edição da categoria -->
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="4,0,8,0">
+                            <TextBlock Text="Definição da categoria" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,8"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Identificador único (ex.: declaracao-classe)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoCategoriaId"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Nome de exibição" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoCategoriaNome"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Grupo" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboCategoriaGrupo"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Prioridade" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoCategoriaPrioridade" Text="10"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="4"
+                                          x:Name="CaixaCategoriaAtiva"
+                                          Content="Ativa"
+                                          IsChecked="True"
+                                          Foreground="#E8F0FA"
+                                          VerticalAlignment="Center"
+                                          Margin="6,16,0,0"/>
+                            </Grid>
+
+                            <TextBlock Text="Descrição (opcional)" Foreground="#B7CBE4" Margin="0,2,0,3"/>
+                            <TextBox x:Name="CampoCategoriaDescricao"/>
+
+                            <Separator Background="#283B54" Margin="0,8,0,10"/>
+                            <TextBlock Text="Estilo tipográfico" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,8"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1.2*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Família da fonte" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboFamiliaFonte" IsEditable="True"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Tamanho (6–128)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboTamanhoFonte" IsEditable="True"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Peso" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboPesoFonte"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="46"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Cor hexadecimal (#RRGGBB)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoCorHex" MaxLength="9" TextChanged="AoAlterarCorHex"/>
+                                </StackPanel>
+                                <Border x:Name="AmostraCorAtual"
+                                        Grid.Column="1"
+                                        Width="34" Height="32"
+                                        Margin="8,21,0,6"
+                                        CornerRadius="4"
+                                        BorderBrush="#7F98B8"
+                                        BorderThickness="1"
+                                        Background="Transparent"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,16,0,0">
+                                    <CheckBox x:Name="CaixaItalico" Content="Itálico" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                    <CheckBox x:Name="CaixaSublinhado" Content="Sublinhado" Foreground="#E8F0FA"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Paleta rápida (clique para aplicar na cor)" Foreground="#9BB0CA" FontSize="12" Margin="0,2,0,4"/>
+                            <WrapPanel x:Name="PainelPaletaCores" Margin="0,0,0,10"/>
+
+                            <WrapPanel>
+                                <Button Content="Aplicar categoria" Click="AoAplicarCategoria" Background="#205B94" BorderBrush="#4987C4"/>
+                                <Button Content="Aplicar estilo nas selecionadas" Click="AoAplicarEstiloNasSelecionadas" Background="#1E6B47" BorderBrush="#39996B"/>
+                                <Button Content="Enviar para Regras Manuais →" Click="AoEnviarCategoriaParaRegrasManuais" Background="#1F5B78" BorderBrush="#428EB3"/>
+                                <Button Content="Limpar estilo" Click="AoLimparEstiloCategoria"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- ABA 2: Mapeamento Roslyn (com seleção múltipla para agrupar) -->
+            <TabItem Header="2. Mapeamento Roslyn (C#)">
+                <Grid Margin="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="430" MinWidth="300"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <DockPanel Grid.Column="0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right" Text="Ctrl/Shift: selecionar vários" FontSize="11" Foreground="#7E96B5" VerticalAlignment="Center" Margin="0"/>
+                            <TextBlock Text="Elementos sintáticos (C#)" FontWeight="SemiBold" Foreground="#B7CBE4" Margin="0"/>
+                        </DockPanel>
+                        <TextBox DockPanel.Dock="Top"
+                                 x:Name="CampoFiltroRoslyn"
+                                 ToolTip="Filtrar por nome (ex.: class, return, comentário, string...)"
+                                 TextChanged="AoFiltrarElementosRoslyn"
+                                 Margin="0,0,0,4"/>
+                        <ComboBox DockPanel.Dock="Top"
+                                  x:Name="ComboOrdenacaoAba2"
+                                  MinHeight="28"
+                                  Margin="0,0,0,6"
+                                  SelectionChanged="AoAlterarOrdenacaoAba2"/>
+                        <ListBox x:Name="ListaElementosRoslyn"
+                                 SelectionMode="Extended"
+                                 SelectionChanged="AoSelecionarElementoRoslyn">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="2,3" LastChildFill="True">
+                                        <Border DockPanel.Dock="Left"
+                                                Width="12" Height="12" CornerRadius="3"
+                                                Background="{Binding AmostraCor}"
+                                                BorderBrush="#6B829F" BorderThickness="1"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding CategoriaVinculada}"
+                                                   Foreground="{Binding CorStatus}"
+                                                   FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0,0,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding NomeAmigavel}" FontWeight="SemiBold" Margin="0"/>
+                                            <TextBlock Text="{Binding NomeTecnico}" FontSize="10" Foreground="#7E96B5" Margin="0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="6,0,4,0">
+                            <TextBlock Text="Agrupar e vincular elementos do Roslyn" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,8"/>
+                            <TextBlock Text="Seleção atual:" Foreground="#B7CBE4" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="TextoElementoSelecionado"
+                                       Text="(selecione 1 ou vários itens à esquerda com Ctrl/Shift)"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="#56CCF2"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,12"/>
+
+                            <TextBlock Text="Categoria de destino neste perfil:" Foreground="#B7CBE4" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="ComboCategoriaParaRoslyn" MaxWidth="440" HorizontalAlignment="Left" Width="400"/>
+
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Vincular selecionados à categoria" Click="AoVincularElementoRoslyn" Background="#205B94" BorderBrush="#4987C4"/>
+                                <Button Content="Desvincular selecionados" Click="AoDesvincularElementoRoslyn" Background="#682534" BorderBrush="#984759"/>
+                            </WrapPanel>
+
+                            <Separator Background="#283B54" Margin="0,10,0,10"/>
+
+                            <TextBlock Text="Agrupar seleção em uma nova categoria:" Foreground="#B7CBE4" Margin="0,0,0,4"/>
+                            <WrapPanel VerticalAlignment="Center" Margin="0,0,0,8">
+                                <TextBox x:Name="CampoNomeNovaCategoriaGrupo" Width="260" Margin="0,0,8,0" ToolTip="Ex.: Declarações de Tipos (class, interface, record)"/>
+                                <Button Content="+ Agrupar selecionados em nova categoria"
+                                        Click="AoCriarCategoriaParaElementoRoslyn"
+                                        Background="#1E6B47"
+                                        BorderBrush="#39996B"
+                                        Margin="0"/>
+                            </WrapPanel>
+
+                            <Button Content="Enviar referência para Regras Manuais →"
+                                    Click="AoEnviarRoslynParaRegrasManuais"
+                                    HorizontalAlignment="Left"
+                                    Background="#1F5B78"
+                                    BorderBrush="#428EB3"
+                                    Margin="0,4,0,0"/>
+
+                            <Border Background="#152238" BorderBrush="#2D4260" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,14,0,0">
+                                <TextBlock TextWrapping="Wrap" Foreground="#B7CBE4" Margin="0"
+                                           Text="Dica: use Ctrl+Clique ou Shift+Clique na lista à esquerda para selecionar vários elementos de uma vez (ex.: class, interface, struct, record e enum) e agrupá-los em uma única categoria ou enviar como referência para Regras Manuais."/>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- ABA 3: Regras Manuais (Quebra-Cabeça sem escrever Regex na mão) -->
+            <TabItem Header="3. Regras Manuais (Quebra-Cabeça)">
+                <Grid Margin="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="260" MinWidth="210"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <DockPanel Grid.Column="0">
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="+ Nova regra" Click="AoCriarNovaRegraManual" Padding="10,6" Margin="0,0,6,0"/>
+                            <Button Content="Remover" Click="AoRemoverRegraManual" Background="#682534" BorderBrush="#984759" Padding="10,6" Margin="0"/>
+                        </StackPanel>
+
+                        <TextBlock DockPanel.Dock="Top"
+                                   x:Name="TextoContagemRegras"
+                                   Text="Regras manuais (0)"
+                                   FontWeight="SemiBold"
+                                   Foreground="#B7CBE4"
+                                   Margin="0,0,0,4"/>
+
+                        <ComboBox DockPanel.Dock="Top"
+                                  x:Name="ComboOrdenacaoAba3"
+                                  MinHeight="28"
+                                  Margin="0,0,0,6"
+                                  SelectionChanged="AoAlterarOrdenacaoAba3"/>
+
+                        <ListBox x:Name="ListaRegrasManuais"
+                                 SelectionChanged="AoSelecionarRegraManual">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="2,3">
+                                        <Border Width="12" Height="12" CornerRadius="3"
+                                                Background="{Binding AmostraCor}"
+                                                BorderBrush="#6B829F" BorderThickness="1"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Id}" FontWeight="SemiBold" Margin="0"/>
+                                            <TextBlock Text="{Binding Resumo}" FontSize="11" Foreground="#94A8C2" Margin="0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="4,0,8,0">
+                            <TextBlock Text="Configuração da regra manual" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="TextoReferenciaRecebida"
+                                       Visibility="Collapsed"
+                                       Foreground="#FFCA7A"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,6"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="ID da regra (ex.: regra-todo)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoRegraId"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Categoria aplicada (escolha ou digite uma nova)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboRegraCategoria" IsEditable="True" SelectionChanged="AoAlterarCategoriaDaRegra"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Montador Visual de Quebra-Cabeça (Select de peças) -->
+                            <Border Background="#132033" BorderBrush="#355175" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,4,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="Montador de Expressão (Quebra-Cabeça — escolha as peças sem digitar Regex)"
+                                               FontWeight="SemiBold"
+                                               Foreground="#56CCF2"
+                                               Margin="0,0,0,6"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.1*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="1.9*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="1. Grupo da peça" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboGrupoPeca" SelectionChanged="AoAlterarGrupoPeca"/>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="2. Peça individual" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboPecaRegex" SelectionChanged="AoAlterarPecaSelecionada"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="TextoDescricaoPeca"
+                                               Foreground="#9BB0CA"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,6"/>
+
+                                    <StackPanel x:Name="PainelParametroPeca" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <TextBlock x:Name="RotuloParametroPeca" Text="Valor da peça" Foreground="#FFCA7A" FontSize="12" Margin="0,0,0,2"/>
+                                        <TextBox x:Name="CampoParametroPeca" Margin="0"/>
+                                    </StackPanel>
+
+                                    <Grid Margin="0,2,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.1*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="1.3*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="1.4*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Conectar com" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboOperadorPeca"/>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Repetição" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboQuantificadorPeca" SelectionChanged="AoAlterarQuantificadorPeca"/>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Mín / N" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="CampoQtdMin" Text="1" IsEnabled="False"/>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="6">
+                                            <TextBlock Text="Máx" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="CampoQtdMax" Text="2" IsEnabled="False"/>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="8">
+                                            <TextBlock Text="Envoltório / Condição" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboEnvoltorioPeca" SelectionChanged="AoAlterarEnvoltorioPeca"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <WrapPanel VerticalAlignment="Center" Margin="0,2,0,8">
+                                        <CheckBox x:Name="CaixaPecaPreguicosa"
+                                                  Content="Mínimo (preguiçoso)"
+                                                  Foreground="#E8F0FA"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,14,0"/>
+                                        <StackPanel x:Name="PainelNomeCapturaPeca" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,14,0">
+                                            <TextBlock Text="Nome da captura:" VerticalAlignment="Center" Foreground="#FFCA7A" Margin="0,0,6,0"/>
+                                            <TextBox x:Name="CampoNomeCapturaPeca" Width="130" Margin="0"/>
+                                        </StackPanel>
+                                        <Button Content="+ Encaixar peça no quebra-cabeça"
+                                                Click="AoEncaixarPecaQuebraCabeca"
+                                                Background="#1E6B47"
+                                                BorderBrush="#39996B"
+                                                Padding="12,5"
+                                                Margin="0"/>
+                                    </WrapPanel>
+
+                                    <TextBlock Text="Peças encaixadas (ordem de leitura):" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,4"/>
+                                    <ListBox x:Name="ListaBlocosQuebraCabeca" Height="110" Margin="0,0,0,6">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="2,2" LastChildFill="True">
+                                                    <TextBlock DockPanel.Dock="Right"
+                                                               Text="{Binding FragmentoRegex}"
+                                                               FontFamily="Consolas"
+                                                               Foreground="#FFCA7A"
+                                                               Margin="10,0,0,0"/>
+                                                    <TextBlock Text="{Binding Descricao}" Margin="0"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <WrapPanel>
+                                        <Button Content="↑ Subir" Click="AoSubirBlocoQuebraCabeca" Padding="10,4" Margin="0,0,6,0"/>
+                                        <Button Content="↓ Descer" Click="AoDescerBlocoQuebraCabeca" Padding="10,4" Margin="0,0,6,0"/>
+                                        <Button Content="Remover peça" Click="AoRemoverBlocoQuebraCabeca" Background="#682534" BorderBrush="#984759" Padding="10,4" Margin="0,0,6,0"/>
+                                        <Button Content="Limpar quebra-cabeça" Click="AoLimparQuebraCabeca" Padding="10,4" Margin="0"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Expressão gerada (preenchida automaticamente pelo quebra-cabeça — editável se quiser)" Foreground="#B7CBE4" Margin="0,2,0,3"/>
+                            <TextBox x:Name="CampoRegraRegex" FontFamily="Consolas"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.2*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1.5*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Região permitida" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="ComboRegraRegiao"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Linguagens (marque ou digite; vazio = todas)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoRegraLinguagens" Text="CS, C#, .cs" Margin="0,0,0,4"/>
+                                    <WrapPanel x:Name="PainelLinguagensRegra"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Grupo de captura (opcional)" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoRegraGrupoCaptura"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <WrapPanel VerticalAlignment="Center" Margin="0,4,0,8">
+                                <TextBlock Text="Prioridade:" VerticalAlignment="Center" Foreground="#B7CBE4" Margin="0,0,6,0"/>
+                                <TextBox x:Name="CampoRegraPrioridade" Width="64" Text="100" Margin="0,0,14,0"/>
+                                <TextBlock Text="Margem antes (+):" VerticalAlignment="Center" Foreground="#FFCA7A" Margin="0,0,6,0" ToolTip="Quantidade extra de caracteres estilizados ANTES do trecho encontrado."/>
+                                <TextBox x:Name="CampoRegraMargemAntes" Width="56" Text="0" Margin="0,0,14,0" ToolTip="Quantidade extra de caracteres estilizados ANTES do trecho encontrado."/>
+                                <TextBlock Text="Margem depois (+):" VerticalAlignment="Center" Foreground="#FFCA7A" Margin="0,0,6,0" ToolTip="Quantidade extra de caracteres estilizados DEPOIS do trecho encontrado."/>
+                                <TextBox x:Name="CampoRegraMargemDepois" Width="56" Text="0" Margin="0,0,16,0" ToolTip="Quantidade extra de caracteres estilizados DEPOIS do trecho encontrado."/>
+                                <CheckBox x:Name="CaixaRegraIgnorarMaiusculas" Content="Ignorar maiúsculas/minúsculas" Foreground="#E8F0FA" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                                <CheckBox x:Name="CaixaRegraAtiva" Content="Ativa" IsChecked="True" Foreground="#E8F0FA" VerticalAlignment="Center"/>
+                            </WrapPanel>
+
+                            <!-- Estilo visual direto na Aba 3 -->
+                            <Border Background="#132033" BorderBrush="#355175" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,2,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Aparência da regra (Cor, Fonte, Tamanho e Peso)"
+                                               FontWeight="SemiBold"
+                                               Foreground="#56CCF2"
+                                               Margin="0,0,0,6"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="2*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="1*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="1.2*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Família da fonte" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboRegraFamiliaFonte" IsEditable="True"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Tamanho (6–128)" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboRegraTamanhoFonte" IsEditable="True"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Peso" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <ComboBox x:Name="ComboRegraPesoFonte"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170"/>
+                                            <ColumnDefinition Width="46"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Cor hexadecimal (#RRGGBB)" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="CampoRegraCorHex" MaxLength="9" TextChanged="AoAlterarCorHexRegra"/>
+                                        </StackPanel>
+                                        <Border x:Name="AmostraCorRegra"
+                                                Grid.Column="1"
+                                                Width="34" Height="32"
+                                                Margin="8,20,0,6"
+                                                CornerRadius="4"
+                                                BorderBrush="#7F98B8"
+                                                BorderThickness="1"
+                                                Background="Transparent"/>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,16,0,0">
+                                            <CheckBox x:Name="CaixaRegraItalico" Content="Itálico" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                            <CheckBox x:Name="CaixaRegraSublinhado" Content="Sublinhado" Foreground="#E8F0FA"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="Paleta rápida (clique para escolher a cor)" Foreground="#9BB0CA" FontSize="11" Margin="0,2,0,4"/>
+                                    <WrapPanel x:Name="PainelPaletaCoresRegra"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Button Content="Aplicar regra manual e estilo no perfil"
+                                    Click="AoAplicarRegraManual"
+                                    HorizontalAlignment="Left"
+                                    Background="#205B94"
+                                    BorderBrush="#4987C4"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Divisor redimensionável -->
+        <GridSplitter Grid.Row="2"
+                      Height="6"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Center"
+                      Background="#243752"
+                      ResizeDirection="Rows"/>
+
+        <!-- Editor de texto ao vivo abaixo da edição para teste da inserção -->
+        <Border Grid.Row="3" Background="#101B2B" BorderBrush="#354965" BorderThickness="1" CornerRadius="6" Padding="10">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Linguagem:" Foreground="#B7CBE4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="ComboLinguagemTeste"
+                                  Width="92"
+                                  MinHeight="26"
+                                  Margin="0,0,10,0"
+                                  SelectionChanged="AoAlterarLinguagemTeste"/>
+                        <Button Content="Restaurar exemplo C#" Click="AoRestaurarExemploTeste" Padding="10,4" Margin="0,0,6,0"/>
+                        <Button Content="Limpar texto" Click="AoLimparTextoTeste" Padding="10,4" Margin="0"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Editor de Teste ao Vivo" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF" Margin="0,0,12,0"/>
+                        <TextBlock x:Name="TextoStatusAnalise"
+                                   Text="Aguardando classificação..."
+                                   Foreground="#8DE6A6"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   Margin="0"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <avalonEdit:TextEditor x:Name="EditorTeste"
+                                       Background="#0E1726"
+                                       Foreground="#EDF4FF"
+                                       FontFamily="Consolas"
+                                       FontSize="14"
+                                       ShowLineNumbers="True"
+                                       LineNumbersForeground="#6D84A3"
+                                       Padding="8"
+                                       HorizontalScrollBarVisibility="Auto"
+                                       VerticalScrollBarVisibility="Auto"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Rodapé -->
+        <DockPanel Grid.Row="4" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Fechar" Click="AoFecharJanela" Margin="10,0,0,0"/>
+            <TextBlock x:Name="TextoFeedback"
+                       Foreground="#8DE6A6"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap"
+                       Margin="0"/>
+        </DockPanel>
+    </Grid>
+</Window>
+
