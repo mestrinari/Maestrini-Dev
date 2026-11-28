@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -17,6 +21,7 @@ public partial class ClipboardCacheWindow : Window
     private List<CacheItemVm> _itensVisiveis = new();
     private string? _editandoSaveId;
     private string _statusBase = string.Empty;
+    private CancellationTokenSource? _transferencia;
 
     public ClipboardCacheWindow()
     {
@@ -38,6 +43,7 @@ public partial class ClipboardCacheWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        _transferencia?.Cancel();
         _service.CacheAlterado -= OnCacheAlterado;
         _service.SavesAlterados -= OnSavesAlterados;
         _service.AvisoPersistenciaAlterado -= OnAvisoPersistenciaAlterado;
@@ -364,9 +370,9 @@ public partial class ClipboardCacheWindow : Window
         AtualizarListaCache();
     }
 
-    private void ExportarSave_Click(object sender, RoutedEventArgs e)
+    private async void ExportarSave_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: SavePackVm vm })
+        if (_transferencia is not null || sender is not Button { Tag: SavePackVm vm })
             return;
 
         var dialog = new SaveFileDialog
@@ -376,43 +382,70 @@ public partial class ClipboardCacheWindow : Window
             FileName = $"{SanitizarNomeArquivo(vm.Nome)}.json"
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        await ExecutarTransferenciaAsync("exportar", "Exportando save…", async token =>
         {
-            try
-            {
-                if (_service.ExportarSaveParaArquivo(vm.Id, dialog.FileName))
-                    DefinirStatus($"Save '{vm.Nome}' exportado para {dialog.FileName}");
-            }
-            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                DefinirStatus($"Erro ao exportar save: {error.Message}");
-            }
-        }
+            var exportado = await _service.ExportarSaveParaArquivoAsync(vm.Id, dialog.FileName, token);
+            return exportado
+                ? $"Save '{vm.Nome}' exportado para {dialog.FileName}"
+                : "O save selecionado não está mais disponível.";
+        });
     }
 
-    private void ImportarSave_Click(object sender, RoutedEventArgs e)
+    private async void ImportarSave_Click(object sender, RoutedEventArgs e)
     {
+        if (_transferencia is not null)
+            return;
+
         var dialog = new OpenFileDialog
         {
             Title = "Importar Save de Clipboard",
             Filter = "Arquivo JSON (*.json)|*.json"
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        await ExecutarTransferenciaAsync("importar", "Importando save…", async token =>
         {
-            try
+            var importado = await _service.ImportarSaveDeArquivoAsync(dialog.FileName, token);
+            return $"Save '{importado.Nome}' importado com {importado.Itens.Count} itens.";
+        });
+    }
+
+    private async Task ExecutarTransferenciaAsync(
+        string acao, string progresso, Func<CancellationToken, Task<string>> executar)
+    {
+        using var transferencia = new CancellationTokenSource();
+        _transferencia = transferencia;
+        ImportarSaveButton.IsEnabled = SalvarPacoteButton.IsEnabled = SavesItemsControl.IsEnabled = false;
+        DefinirStatus(progresso);
+
+        try
+        {
+            var mensagem = await executar(transferencia.Token);
+            if (!transferencia.IsCancellationRequested)
+                DefinirStatus(mensagem);
+        }
+        catch (OperationCanceledException) when (transferencia.IsCancellationRequested)
+        {
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or IOException or
+                                     UnauthorizedAccessException or ArgumentException or ObjectDisposedException)
+        {
+            if (!transferencia.IsCancellationRequested)
             {
-                var importado = _service.ImportarSaveDeArquivo(dialog.FileName);
-                DefinirStatus($"Save '{importado.Nome}' importado com {importado.Itens.Count} itens.");
+                var detalhe = error is JsonException ? "JSON inválido para um conjunto do Clipboard." : error.Message;
+                DefinirStatus($"Erro ao {acao} save: {detalhe}");
             }
-            catch (System.Text.Json.JsonException)
-            {
-                DefinirStatus("Erro ao importar save: JSON inválido para um conjunto do Clipboard.");
-            }
-            catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.IOException or UnauthorizedAccessException)
-            {
-                DefinirStatus($"Erro ao importar save: {ex.Message}");
-            }
+        }
+        finally
+        {
+            _transferencia = null;
+            if (!transferencia.IsCancellationRequested)
+                ImportarSaveButton.IsEnabled = SalvarPacoteButton.IsEnabled = SavesItemsControl.IsEnabled = true;
         }
     }
 
