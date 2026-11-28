@@ -15,12 +15,14 @@ public sealed class ClipboardCacheService : IDisposable
 
     private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService());
     public static ClipboardCacheService Instance => _instance.Value;
+    internal static bool IsInstanceCreated => _instance.IsValueCreated;
 
     private readonly List<ClipboardCacheItem> _itens = new();
     private readonly List<ClipboardSavePack> _saves = new();
     private readonly object _sync = new();
     private readonly ClipboardJsonFile<List<ClipboardCacheItem>> _cacheFile;
     private readonly ClipboardJsonFile<List<ClipboardSavePack>> _savesFile;
+    private readonly ClipboardHistoryWriter _historyWriter;
 
     private HwndSource? _hwndSource;
     private bool _iniciado;
@@ -29,6 +31,7 @@ public sealed class ClipboardCacheService : IDisposable
 
     public event Action? CacheAlterado;
     public event Action? SavesAlterados;
+    public event Action? AvisoPersistenciaAlterado;
 
     private ClipboardCacheService()
     {
@@ -37,6 +40,7 @@ public sealed class ClipboardCacheService : IDisposable
         _savesFile = new(Path.Combine(folder, "clipboard-saves.json"), "conjuntos do Clipboard",
             saves => saves.All(ClipboardJsonStorage.ValidPack));
         CarregarDoDisco();
+        _historyWriter = new(_cacheFile, () => AvisoPersistenciaAlterado?.Invoke());
     }
 
     public string? AvisoPersistencia
@@ -45,9 +49,11 @@ public sealed class ClipboardCacheService : IDisposable
         {
             lock (_sync)
             {
-                if (_cacheFile.Warning == null)
-                    return _savesFile.Warning;
-                return _savesFile.Warning == null ? _cacheFile.Warning : $"{_cacheFile.Warning} {_savesFile.Warning}";
+                var avisoCache = _cacheFile.Warning;
+                var avisoSaves = _savesFile.Warning;
+                if (avisoCache == null)
+                    return avisoSaves;
+                return avisoSaves == null ? avisoCache : $"{avisoCache} {avisoSaves}";
             }
         }
     }
@@ -226,7 +232,7 @@ public sealed class ClipboardCacheService : IDisposable
             }
 
             ReindexarOrdemLocked();
-            PersistirCacheLocked();
+            AgendarGravacaoCacheLocked();
         }
 
         CacheAlterado?.Invoke();
@@ -242,7 +248,7 @@ public sealed class ClipboardCacheService : IDisposable
             {
                 (_itens[idx - 1], _itens[idx]) = (_itens[idx], _itens[idx - 1]);
                 ReindexarOrdemLocked();
-                PersistirCacheLocked();
+                AgendarGravacaoCacheLocked();
                 mudou = true;
             }
         }
@@ -261,7 +267,7 @@ public sealed class ClipboardCacheService : IDisposable
             {
                 (_itens[idx + 1], _itens[idx]) = (_itens[idx], _itens[idx + 1]);
                 ReindexarOrdemLocked();
-                PersistirCacheLocked();
+                AgendarGravacaoCacheLocked();
                 mudou = true;
             }
         }
@@ -293,7 +299,7 @@ public sealed class ClipboardCacheService : IDisposable
                 }
 
                 ReindexarOrdemLocked();
-                PersistirCacheLocked();
+                AgendarGravacaoCacheLocked();
                 mudou = true;
             }
         }
@@ -313,7 +319,7 @@ public sealed class ClipboardCacheService : IDisposable
             _itens.Clear();
             _itens.AddRange(ordenados);
             ReindexarOrdemLocked();
-            PersistirCacheLocked();
+            AgendarGravacaoCacheLocked();
         }
 
         CacheAlterado?.Invoke();
@@ -330,7 +336,7 @@ public sealed class ClipboardCacheService : IDisposable
             _itens.Clear();
             _itens.AddRange(ordenados);
             ReindexarOrdemLocked();
-            PersistirCacheLocked();
+            AgendarGravacaoCacheLocked();
         }
 
         CacheAlterado?.Invoke();
@@ -348,7 +354,7 @@ public sealed class ClipboardCacheService : IDisposable
             _itens.Clear();
             _itens.AddRange(ordenados);
             ReindexarOrdemLocked();
-            PersistirCacheLocked();
+            AgendarGravacaoCacheLocked();
         }
 
         CacheAlterado?.Invoke();
@@ -362,7 +368,7 @@ public sealed class ClipboardCacheService : IDisposable
             if (_itens.RemoveAll(i => i.Id == id) > 0)
             {
                 ReindexarOrdemLocked();
-                PersistirCacheLocked();
+                AgendarGravacaoCacheLocked();
                 mudou = true;
             }
         }
@@ -379,7 +385,7 @@ public sealed class ClipboardCacheService : IDisposable
             if (_itens.RemoveAll(i => !i.Fixado) > 0)
             {
                 ReindexarOrdemLocked();
-                PersistirCacheLocked();
+                AgendarGravacaoCacheLocked();
                 mudou = true;
             }
         }
@@ -506,7 +512,7 @@ public sealed class ClipboardCacheService : IDisposable
             }
 
             ReindexarOrdemLocked();
-            PersistirCacheLocked();
+            AgendarGravacaoCacheLocked();
         }
 
         CacheAlterado?.Invoke();
@@ -591,11 +597,15 @@ public sealed class ClipboardCacheService : IDisposable
             _saves.AddRange(saves);
     }
 
-    private void PersistirCacheLocked() => _cacheFile.Save(_itens);
+    private void AgendarGravacaoCacheLocked() => _historyWriter.Schedule(_itens.Select(item => item.Clonar()).ToList());
 
     private void PersistirSavesLocked() => _savesFile.Save(_saves);
 
-    public void Dispose() => PararMonitoramento();
+    public void Dispose()
+    {
+        PararMonitoramento();
+        _historyWriter.Complete();
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -7,7 +7,8 @@ namespace MaestriniDev.Services;
 internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bool> isValid) where T : class
 {
     private bool _writeBlocked;
-    public string? Warning { get; private set; }
+    private volatile string? _warning;
+    public string? Warning => _warning;
     public string Path { get; } = System.IO.Path.GetFullPath(path);
     internal Action? BeforeReplace { get; set; }
 
@@ -20,19 +21,19 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
                 throw new InvalidDataException("Estrutura do arquivo de Clipboard inválida.");
 
             _writeBlocked = false;
-            Warning = null;
+            _warning = null;
             return value;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             _writeBlocked = false;
-            Warning = null;
+            _warning = null;
             return null;
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             _writeBlocked = true;
-            Warning = $"O arquivo de {label} não pôde ser lido e foi preservado. Alterações nessa coleção ficam em memória até corrigir o arquivo e reiniciar.";
+            _warning = $"O arquivo de {label} não pôde ser lido e foi preservado. Alterações nessa coleção ficam em memória até corrigir o arquivo e reiniciar.";
             return null;
         }
     }
@@ -48,12 +49,12 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
                 throw new InvalidDataException("Estrutura do Clipboard inválida.");
 
             ClipboardJsonStorage.Write(Path, value, BeforeReplace);
-            Warning = null;
+            _warning = null;
             return true;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            Warning = $"Não foi possível gravar {label}. A versão anterior foi preservada e as alterações atuais estão em memória.";
+            _warning = $"Não foi possível gravar {label}. A versão anterior foi preservada e as alterações atuais estão em memória.";
             return false;
         }
     }
