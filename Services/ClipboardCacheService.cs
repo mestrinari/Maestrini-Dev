@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 
@@ -23,13 +25,14 @@ public sealed class ClipboardCacheService : IDisposable
     private readonly List<ClipboardCacheItem> _itens = new();
     private readonly List<ClipboardSavePack> _saves = new();
     private readonly object _sync = new();
+    private readonly object _saveWrites = new();
     private readonly ClipboardJsonFile<List<ClipboardCacheItem>> _cacheFile;
     private readonly ClipboardJsonFile<List<ClipboardSavePack>> _savesFile;
     private readonly ClipboardHistoryWriter _historyWriter;
 
     private HwndSource? _hwndSource;
     private ClipboardCaptureQueue? _capture;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public event Action? CacheAlterado;
     public event Action? SavesAlterados;
@@ -38,11 +41,11 @@ public sealed class ClipboardCacheService : IDisposable
     internal bool CapturaPausada { get; private set; }
     internal bool CapturaAtiva => _hwndSource is not null;
 
-    internal ClipboardCacheService(string folder)
+    internal ClipboardCacheService(string folder, Action? beforeSavesReplace = null)
     {
         _cacheFile = new(Path.Combine(folder, "clipboard-cache.json"), "histórico do Clipboard", ClipboardJsonStorage.ValidItems);
         _savesFile = new(Path.Combine(folder, "clipboard-saves.json"), "conjuntos do Clipboard",
-            saves => saves.All(ClipboardJsonStorage.ValidPack));
+            saves => saves.All(ClipboardJsonStorage.ValidPack)) { BeforeReplace = beforeSavesReplace };
         CarregarDoDisco();
         _historyWriter = new(_cacheFile, () => AvisoPersistenciaAlterado?.Invoke());
     }
@@ -482,32 +485,26 @@ public sealed class ClipboardCacheService : IDisposable
             .ToList();
 
         ClipboardSavePack resultado;
-        lock (_sync)
+        lock (_saveWrites)
         {
-            var existente = string.IsNullOrWhiteSpace(idExistente)
-                ? null
-                : _saves.FirstOrDefault(s => s.Id == idExistente);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            lock (_sync)
+            {
+                var save = string.IsNullOrWhiteSpace(idExistente)
+                    ? null
+                    : _saves.FirstOrDefault(s => s.Id == idExistente);
 
-            if (existente is not null)
-            {
-                existente.Nome = nomeLimpo;
-                existente.Descricao = descricao?.Trim() ?? string.Empty;
-                existente.AtualizadoEm = DateTime.Now;
-                existente.Itens = itensClonados;
-                resultado = existente.Clonar();
-            }
-            else
-            {
-                var novo = new ClipboardSavePack
+                if (save is null)
                 {
-                    Nome = nomeLimpo,
-                    Descricao = descricao?.Trim() ?? string.Empty,
-                    CriadoEm = DateTime.Now,
-                    AtualizadoEm = DateTime.Now,
-                    Itens = itensClonados
-                };
-                _saves.Insert(0, novo);
-                resultado = novo.Clonar();
+                    save = new ClipboardSavePack();
+                    _saves.Insert(0, save);
+                }
+
+                save.Nome = nomeLimpo;
+                save.Descricao = descricao?.Trim() ?? string.Empty;
+                save.AtualizadoEm = DateTime.Now;
+                save.Itens = itensClonados;
+                resultado = save.Clonar();
             }
 
             PersistirSavesLocked();
@@ -557,28 +554,30 @@ public sealed class ClipboardCacheService : IDisposable
 
     public void RemoverSave(string saveId)
     {
-        var mudou = false;
-        lock (_sync)
+        lock (_saveWrites)
         {
-            if (_saves.RemoveAll(s => s.Id == saveId) > 0)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            lock (_sync)
             {
-                PersistirSavesLocked();
-                mudou = true;
+                if (_saves.RemoveAll(s => s.Id == saveId) == 0)
+                    return;
             }
+
+            PersistirSavesLocked();
         }
 
-        if (mudou)
-            SavesAlterados?.Invoke();
+        SavesAlterados?.Invoke();
     }
 
-    public bool ExportarSaveParaArquivo(string saveId, string caminhoArquivo)
+    public Task<bool> ExportarSaveParaArquivoAsync(
+        string saveId, string caminhoArquivo, CancellationToken cancellationToken = default)
     {
         ClipboardSavePack? save;
         lock (_sync)
             save = _saves.FirstOrDefault(s => s.Id == saveId)?.Clonar();
 
         if (save is null)
-            return false;
+            return Task.FromResult(false);
 
         var destino = Path.GetFullPath(caminhoArquivo).TrimEnd(' ', '.');
         if (string.Equals(destino, _cacheFile.Path, StringComparison.OrdinalIgnoreCase) ||
@@ -587,11 +586,18 @@ public sealed class ClipboardCacheService : IDisposable
             throw new ArgumentException("Escolha um destino que não seja o arquivo interno do Clipboard.", nameof(caminhoArquivo));
         }
 
-        ClipboardJsonStorage.Write(caminhoArquivo, save);
-        return true;
+        return Task.Run(() =>
+        {
+            ClipboardJsonStorage.Write(caminhoArquivo, save, cancellationToken.ThrowIfCancellationRequested);
+            return true;
+        }, cancellationToken);
     }
 
-    public ClipboardSavePack ImportarSaveDeArquivo(string caminhoArquivo)
+    public Task<ClipboardSavePack> ImportarSaveDeArquivoAsync(
+        string caminhoArquivo, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ImportarSaveDeArquivo(caminhoArquivo, cancellationToken), cancellationToken);
+
+    private ClipboardSavePack ImportarSaveDeArquivo(string caminhoArquivo, CancellationToken cancellationToken)
     {
         var importado = ClipboardJsonStorage.Read<ClipboardSavePack>(caminhoArquivo)
             ?? throw new InvalidDataException("O arquivo não contém um conjunto do Clipboard.");
@@ -604,9 +610,13 @@ public sealed class ClipboardCacheService : IDisposable
         if (!ClipboardJsonStorage.ValidPack(importado))
             throw new InvalidDataException("O conjunto importado contém dados inválidos.");
 
-        lock (_sync)
+        lock (_saveWrites)
         {
-            _saves.Insert(0, importado);
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            lock (_sync)
+                _saves.Insert(0, importado);
+
             PersistirSavesLocked();
         }
 
@@ -634,6 +644,7 @@ public sealed class ClipboardCacheService : IDisposable
 
     private void AgendarGravacaoCacheLocked() => _historyWriter.Schedule(_itens.Select(item => item.Clonar()).ToList());
 
+    // All mutations hold _saveWrites, so serialization can run without blocking readers on _sync.
     private void PersistirSavesLocked() => _savesFile.Save(_saves);
 
     public void Dispose()
@@ -649,7 +660,11 @@ public sealed class ClipboardCacheService : IDisposable
         finally
         {
             try { PararMonitoramento(); }
-            finally { _historyWriter.Complete(); }
+            finally
+            {
+                lock (_saveWrites)
+                    _historyWriter.Complete();
+            }
         }
     }
 

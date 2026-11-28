@@ -54,6 +54,7 @@ internal static class Program
             Test28_ClipboardHistoryIgnoresItsOwnPaste();
             Test29_ClipboardCaptureQueue();
             Test30_ClipboardPauseKeepsManualHistoryAvailable();
+            Test31_ClipboardPackTransfersKeepHistoryAvailable();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1628,6 +1629,56 @@ internal static class Program
             "resuming capture installs the listener once");
 
         clipboard.DefinirCapturaPausada(true);
+    }
+
+    private static void Test31_ClipboardPackTransfersKeepHistoryAvailable()
+    {
+        var folder = NewTestDir("clipboard-transfer");
+        var source = Path.Combine(folder, "importar.json");
+        File.WriteAllText(source, """{"Nome":"Conjunto de teste","Itens":[{"Texto":"Item sintético"}]}""");
+        using var saving = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var clipboard = new ClipboardCacheService(folder, () =>
+        {
+            saving.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new IOException("A gravação sintética não foi liberada.");
+        });
+
+        var import = clipboard.ImportarSaveDeArquivoAsync(source);
+        try
+        {
+            Check(saving.Wait(TimeSpan.FromSeconds(5)) && !import.IsCompleted,
+                "clipboard import waits for persistence off the dispatcher");
+            ClipboardCacheItem? captured = null;
+            Dispatcher.CurrentDispatcher.Invoke(() =>
+            {
+                clipboard.AdicionarOuPromover("Captura durante a importação");
+                captured = clipboard.ObterItens().Single();
+            }, DispatcherPriority.ApplicationIdle);
+            Check(captured?.Texto == "Captura durante a importação" && !import.IsCompleted,
+                "clipboard history remains usable while imported packs are being written");
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        WaitForDispatcherTask(import);
+        var saved = import.Result;
+        var persisted = ClipboardJsonStorage.Read<List<ClipboardSavePack>>(Path.Combine(folder, "clipboard-saves.json"));
+        Check(persisted?.Single().Id == saved.Id, "clipboard import completes after writing the pack");
+
+        var destination = Path.Combine(folder, "exportar.json");
+        File.WriteAllText(destination, "versão anterior");
+        var canceled = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination, new CancellationToken(canceled: true));
+        Check(canceled.IsCanceled && File.ReadAllText(destination) == "versão anterior",
+            "a canceled clipboard export preserves the destination");
+
+        var export = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination);
+        WaitForDispatcherTask(export);
+        Check(export.Result && ClipboardJsonStorage.Read<ClipboardSavePack>(destination)?.Itens.Single().Texto == "Item sintético",
+            "successful clipboard export keeps the imported content intact");
     }
 }
 
