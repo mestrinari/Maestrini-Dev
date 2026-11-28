@@ -21,6 +21,8 @@ public partial class TaskNoteWindow : Window
     private bool _isCompact;
     private bool _autosaveEnabled = true;
     private bool _isClosed;
+    private Task<bool>? _closeTask;
+    private bool _closeApproved;
 
     public TaskNoteSession Session => _session;
     public TaskNotePreferencesStore PreferencesStore => _preferencesStore;
@@ -387,7 +389,8 @@ public partial class TaskNoteWindow : Window
         if (_isClosed) return;
         RefreshWindowChrome();
 
-        if (_autosaveEnabled &&
+        if (_closeTask == null &&
+            _autosaveEnabled &&
             _session.IsDirty &&
             !_session.IsSaving &&
             !_session.HasExternalConflict &&
@@ -401,7 +404,7 @@ public partial class TaskNoteWindow : Window
     private async void AutosaveTimer_Tick(object? sender, EventArgs e)
     {
         _autosaveTimer.Stop();
-        if (_isClosed || !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
+        if (_isClosed || _closeTask != null || !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
             return;
 
         await _session.SaveAsync(source: this);
@@ -604,19 +607,82 @@ public partial class TaskNoteWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        _autosaveTimer.Stop();
-        if (!WindowPip.IsActive(this) && WindowState == WindowState.Normal)
+        if (e.Cancel)
+            return;
+
+        if (_closeApproved || (_closeTask == null && _session.CanCloseWithoutFlush()))
         {
-            CaptureCurrentSizeIntoPreferences();
-            PersistPreferences();
+            _autosaveTimer.Stop();
+            if (!WindowPip.IsActive(this) && WindowState == WindowState.Normal)
+            {
+                CaptureCurrentSizeIntoPreferences();
+                PersistPreferences();
+            }
+
+            return;
         }
 
-        // Complete any in-flight write and flush pending edits (or persist recovery snapshot if disk write fails).
-        if (!_session.FlushOnClose(this) && _session.RecoveryWriteFailed)
+        e.Cancel = true;
+        if (_closeTask == null)
         {
-            e.Cancel = true;
-            MessageBox.Show(this, "A nota e o rascunho de recuperação não puderam ser gravados. A janela permanecerá aberta para preservar suas alterações.",
-                "Falha ao salvar a nota", MessageBoxButton.OK, MessageBoxImage.Error);
+            _autosaveTimer.Stop();
+            _closeTask = FinishClosingAsync();
+        }
+    }
+
+    internal Task<bool> RequestCloseAsync()
+    {
+        if (_isClosed)
+            return Task.FromResult(true);
+
+        if (_closeTask == null)
+            Close();
+
+        return _closeTask ?? Task.FromResult(_isClosed);
+    }
+
+    private async Task<bool> FinishClosingAsync()
+    {
+        // WPF must finish canceling the first Close before the second one can run.
+        await System.Windows.Threading.Dispatcher.Yield();
+        if (_isClosed)
+            return true;
+
+        var wasEnabled = IsEnabled;
+        IsEnabled = false;
+        try
+        {
+            var saved = await _session.FlushOnCloseAsync(this);
+            if (_isClosed)
+                return true;
+
+            if (!saved && _session.RecoveryWriteFailed)
+            {
+                MessageBox.Show(this, "A nota e o rascunho de recuperação não puderam ser gravados. A janela permanecerá aberta para preservar suas alterações.",
+                    "Falha ao salvar a nota", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+
+            _closeApproved = true;
+            Close();
+            return _isClosed;
+        }
+        catch (Exception error)
+        {
+            if (!_isClosed)
+                MessageBox.Show(this, "Não foi possível concluir o fechamento. " + error.Message,
+                    "Falha ao fechar a nota", MessageBoxButton.OK, MessageBoxImage.Error);
+            return _isClosed;
+        }
+        finally
+        {
+            _closeTask = null;
+            if (!_isClosed)
+            {
+                _closeApproved = false;
+                IsEnabled = wasEnabled;
+                HandleSessionChangedOnUiThread();
+            }
         }
     }
 

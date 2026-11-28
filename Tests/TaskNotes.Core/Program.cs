@@ -13,6 +13,7 @@ try
     DelayedDraftCannotReplaceNewerDraft(Path.Combine(root.FullName, "ordem"));
     UndoCapturesARecentDraft(Path.Combine(root.FullName, "revisao"));
     CloseDetectsFailureOfBothWrites(Path.Combine(root.FullName, "falha"));
+    await AsyncCloseWaitsForActiveSave(Path.Combine(root.FullName, "fechamento"));
 }
 finally
 {
@@ -267,6 +268,48 @@ static void CloseDetectsFailureOfBothWrites(string directory)
     Check(!session.FlushOnClose() && !session.RecoveryWriteFailed && store.TryLoadRecovery(session.Document.Id)?.Document.Notes == "Rascunho na memória",
         "Após liberar a recuperação, uma nova tentativa deve preservar o rascunho.");
     Console.WriteLine("PASS: falha dupla de gravação é sinalizada antes do fechamento.");
+}
+
+static async Task AsyncCloseWaitsForActiveSave(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var session = TaskNoteSession.CreateNew(store, "Fechamento assíncrono");
+    var path = session.Save();
+    session.SetNotes("Primeira edição");
+
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    var writes = 0;
+    store.WriteInterceptor = (_, _) =>
+    {
+        if (Interlocked.Increment(ref writes) != 1)
+            return;
+
+        started.SetResult();
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("A gravação não foi liberada.");
+    };
+
+    var saving = session.SaveAsync();
+    Task<bool> closing;
+    try
+    {
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(!session.CanCloseWithoutFlush(), "Uma gravação em curso exige fechamento assíncrono.");
+        session.SetNotes("Última edição");
+        closing = session.FlushOnCloseAsync();
+        Check(!closing.IsCompleted, "Fechar deve esperar a gravação ativa sem bloquear a chamada.");
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    Check(await saving.WaitAsync(TimeSpan.FromSeconds(5)) && await closing.WaitAsync(TimeSpan.FromSeconds(5)),
+        "A gravação ativa e o fechamento devem terminar.");
+    Check(store.Load(path).Notes == "Última edição" && session.CanCloseWithoutFlush(),
+        "A edição criada durante a primeira gravação deve chegar ao disco antes de fechar.");
+    Console.WriteLine("PASS: fechamento assíncrono aguarda a gravação ativa e salva a edição mais recente.");
 }
 
 static void Check(bool condition, string message)
