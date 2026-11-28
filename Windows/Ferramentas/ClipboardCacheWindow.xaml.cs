@@ -16,10 +16,12 @@ public partial class ClipboardCacheWindow : Window
     private readonly HashSet<string> _idsSelecionados = new();
     private List<CacheItemVm> _itensVisiveis = new();
     private string? _editandoSaveId;
+    private string _statusBase = string.Empty;
 
     public ClipboardCacheWindow()
     {
         InitializeComponent();
+        _statusBase = StatusFooterText.Text;
 
         _service.IniciarMonitoramento();
         _service.CacheAlterado += OnCacheAlterado;
@@ -28,6 +30,7 @@ public partial class ClipboardCacheWindow : Window
 
         AtualizarListaCache();
         AtualizarListaSaves();
+        AtualizarStatusPersistencia();
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -38,12 +41,20 @@ public partial class ClipboardCacheWindow : Window
 
     private void OnCacheAlterado()
     {
-        Dispatcher.BeginInvoke(AtualizarListaCache);
+        Dispatcher.BeginInvoke(() =>
+        {
+            AtualizarListaCache();
+            AtualizarStatusPersistencia();
+        });
     }
 
     private void OnSavesAlterados()
     {
-        Dispatcher.BeginInvoke(AtualizarListaSaves);
+        Dispatcher.BeginInvoke(() =>
+        {
+            AtualizarListaSaves();
+            AtualizarStatusPersistencia();
+        });
     }
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -330,8 +341,15 @@ public partial class ClipboardCacheWindow : Window
 
         if (dialog.ShowDialog() == true)
         {
-            if (_service.ExportarSaveParaArquivo(vm.Id, dialog.FileName))
-                DefinirStatus($"Save '{vm.Nome}' exportado para {dialog.FileName}");
+            try
+            {
+                if (_service.ExportarSaveParaArquivo(vm.Id, dialog.FileName))
+                    DefinirStatus($"Save '{vm.Nome}' exportado para {dialog.FileName}");
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                DefinirStatus($"Erro ao exportar save: {error.Message}");
+            }
         }
     }
 
@@ -372,7 +390,15 @@ public partial class ClipboardCacheWindow : Window
 
     private void DefinirStatus(string mensagem)
     {
-        StatusFooterText.Text = $"{DateTime.Now:HH:mm:ss} · {mensagem}";
+        _statusBase = $"{DateTime.Now:HH:mm:ss} · {mensagem}";
+        AtualizarStatusPersistencia();
+    }
+
+    private void AtualizarStatusPersistencia()
+    {
+        var warning = _service.AvisoPersistencia;
+        StatusFooterText.Text = warning == null ? _statusBase : $"{warning} · {_statusBase}";
+        StatusFooterText.ToolTip = warning;
     }
 
     private static string SanitizarNomeArquivo(string nome)

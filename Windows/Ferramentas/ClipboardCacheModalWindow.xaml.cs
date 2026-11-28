@@ -24,10 +24,12 @@ public partial class ClipboardCacheModalWindow : Window
     private List<FonteOption> _fontes = new();
     private List<ItemCacheRapidoVm> _itensAtuais = new();
     private bool _isPasting;
+    private string _statusBase = string.Empty;
 
     public ClipboardCacheModalWindow()
     {
         InitializeComponent();
+        _statusBase = StatusText.Text;
 
         ShowActivated = false;
         Topmost = true;
@@ -38,6 +40,7 @@ public partial class ClipboardCacheModalWindow : Window
         Closed += OnWindowClosed;
 
         RecarregarFontesEItens();
+        AtualizarStatusPersistencia();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -76,7 +79,11 @@ public partial class ClipboardCacheModalWindow : Window
 
     private void OnDadosAlterados()
     {
-        Dispatcher.BeginInvoke(RecarregarFontesEItens);
+        Dispatcher.BeginInvoke(() =>
+        {
+            RecarregarFontesEItens();
+            AtualizarStatusPersistencia();
+        });
     }
 
     private void RecarregarFontesEItens()
@@ -163,15 +170,15 @@ public partial class ClipboardCacheModalWindow : Window
         {
             if (!_service.DefinirTextoNoClipboardSemCapturar(vm.TextoCompleto))
             {
-                StatusText.Text = "Não foi possível definir o texto na área de transferência.";
+                DefinirStatus("Não foi possível definir o texto na área de transferência.");
                 return;
             }
 
             await Task.Delay(30);
             var ok = await BotaoColarCacheWindow.SendCtrlVAsync();
-            StatusText.Text = ok
+            DefinirStatus(ok
                 ? $"Colado: {vm.Preview}"
-                : "Falha ao enviar Ctrl+V.";
+                : "Falha ao enviar Ctrl+V.");
         }
         finally
         {
@@ -185,14 +192,14 @@ public partial class ClipboardCacheModalWindow : Window
             return;
 
         BotaoColarCacheWindow.CriarEmTela(vm.TextoCompleto, vm.Modelo.Apelido);
-        StatusText.Text = $"Botão criado em tela para: {vm.Preview}";
+        DefinirStatus($"Botão criado em tela para: {vm.Preview}");
     }
 
     private void CriarBotoesTodos_Click(object sender, RoutedEventArgs e)
     {
         if (_itensAtuais.Count == 0)
         {
-            StatusText.Text = "Nenhum item disponível para gerar botões.";
+            DefinirStatus("Nenhum item disponível para gerar botões.");
             return;
         }
 
@@ -203,7 +210,20 @@ public partial class ClipboardCacheModalWindow : Window
             BotaoColarCacheWindow.CriarEmTela(vm.TextoCompleto, vm.Modelo.Apelido);
         }
 
-        StatusText.Text = $"{limite} {(limite == 1 ? "botão criado" : "botões criados")} em tela.";
+        DefinirStatus($"{limite} {(limite == 1 ? "botão criado" : "botões criados")} em tela.");
+    }
+
+    private void DefinirStatus(string mensagem)
+    {
+        _statusBase = mensagem;
+        AtualizarStatusPersistencia();
+    }
+
+    private void AtualizarStatusPersistencia()
+    {
+        var warning = _service.AvisoPersistencia;
+        StatusText.Text = warning == null ? _statusBase : $"{warning} · {_statusBase}";
+        StatusText.ToolTip = warning;
     }
 
     private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)
