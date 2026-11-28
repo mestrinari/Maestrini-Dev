@@ -8,6 +8,8 @@ namespace MaestriniDev.Windows;
 
 internal static class ImageFiles
 {
+    internal static event Action<string>? ProjectSaved;
+
     public const long MaxArchiveBytes = 256L * 1024 * 1024;
     public static void CheckDimensions(int width, int height) { if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long)width * height > 16777216) throw new InvalidOperationException("Use dimensões de 1 a 8192 px e até 16 megapixels. Reduza imagens maiores antes de importar."); }
     public static BitmapSource Decode(byte[] bytes)
@@ -26,7 +28,9 @@ internal static class ImageFiles
     public static void Save(string path, ImageDocument document)
     {
         Validate(document);
-        AtomicWrite(path, output => WriteProject(output, document));
+        var fullPath = Path.GetFullPath(path);
+        AtomicWrite(fullPath, output => WriteProject(output, document));
+        ProjectSaved?.Invoke(fullPath);
     }
     public static byte[] ProjectBytes(ImageDocument document)
     {

@@ -1,12 +1,15 @@
 
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
+using MaestriniDev.Windows;
 using Microsoft.Win32;
 
 namespace MaestriniDev.Windows.TaskNotes.Components;
@@ -14,6 +17,8 @@ namespace MaestriniDev.Windows.TaskNotes.Components;
 public partial class TaskNoteImages : UserControl
 {
     private TaskNoteSession? _session;
+    private IReadOnlyList<TaskNoteImageLink>? _renderedImages;
+    private DispatcherOperation? _projectRefresh;
 
     public Func<Guid?>? FocusedStepIdProvider { get; set; }
 
@@ -32,11 +37,10 @@ public partial class TaskNoteImages : UserControl
             return;
         }
 
-        if (_session != null)
-            _session.Changed -= OnSessionChanged;
-
+        UnbindSession();
         _session = session;
         _session.Changed += OnSessionChanged;
+        ImageFiles.ProjectSaved += OnImageProjectSaved;
 
         RefreshFromSession();
     }
@@ -46,27 +50,78 @@ public partial class TaskNoteImages : UserControl
         if (_session != null)
         {
             _session.Changed -= OnSessionChanged;
+            ImageFiles.ProjectSaved -= OnImageProjectSaved;
             _session = null;
         }
+
+        _projectRefresh?.Abort();
+        _projectRefresh = null;
+        _renderedImages = null;
+        ImagesHostPanel.Children.Clear();
     }
 
     private void OnSessionChanged(object? sender, EventArgs e)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(RefreshFromSession);
+            Dispatcher.BeginInvoke(() => RefreshImages(force: false));
             return;
         }
 
-        RefreshFromSession();
+        RefreshImages(force: false);
     }
 
-    public void RefreshFromSession()
+    private void OnImageProjectSaved(string path)
+    {
+        if (Dispatcher.HasShutdownStarted)
+            return;
+
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnImageProjectSaved(path));
+            return;
+        }
+
+        if (_session == null || _projectRefresh != null ||
+            !_session.Document.Images.Any(image => PathsMatch(image.FilePath, path)))
+        {
+            return;
+        }
+
+        _projectRefresh = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _projectRefresh = null;
+            RefreshImages(force: true);
+        });
+    }
+
+    private static bool PathsMatch(string linkedPath, string savedPath)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(linkedPath), savedPath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    public void RefreshFromSession() => RefreshImages(force: true);
+
+    private void RefreshImages(bool force)
     {
         if (_session == null)
             return;
 
-        var images = _session.Document.Images ?? [];
+        var images = _session.Document.Images;
+        if (!force && _renderedImages != null && _renderedImages.SequenceEqual(images))
+            return;
+
+        _projectRefresh?.Abort();
+        _projectRefresh = null;
+        _renderedImages = images;
 
         ImagesCountText.Text = images.Count == 1
             ? "1 imagem"

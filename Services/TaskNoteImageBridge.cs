@@ -471,34 +471,8 @@ public static class TaskNoteImageBridge
         return window;
     }
 
-    public static BitmapSource? RenderThumbnail(TaskNoteImageLink link, double maxWidth = 360, double maxHeight = 220)
-    {
-        if (link == null || string.IsNullOrWhiteSpace(link.FilePath) || !File.Exists(link.FilePath))
-            return null;
-
-        try
-        {
-            var doc = ImageFiles.Load(link.FilePath);
-            var scale = Math.Clamp(Math.Min(maxWidth / doc.Width, maxHeight / doc.Height), 0.05, 1.0);
-            var cache = new Dictionary<string, BitmapSource>(StringComparer.Ordinal);
-
-            BitmapSource ResolveBitmap(string key)
-            {
-                if (!cache.TryGetValue(key, out var bmp))
-                {
-                    bmp = ImageFiles.Decode(doc.Assets[key]);
-                    cache[key] = bmp;
-                }
-                return bmp;
-            }
-
-            return ImageRenderer.Render(doc, ResolveBitmap, doc.IncludeOverlay, scale);
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    public static BitmapSource? RenderThumbnail(TaskNoteImageLink link, double maxWidth = 360, double maxHeight = 220) =>
+        TaskNoteThumbnailCache.Get(link?.FilePath, maxWidth, maxHeight);
 
     internal static void RemoveBinding((Guid NoteId, Guid ImageId) key, TaskNoteImageBinding binding)
     {
