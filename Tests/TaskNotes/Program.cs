@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
 using MaestriniDev.Windows;
@@ -250,7 +251,8 @@ internal static class Program
         store.WriteInterceptor = (_, _) =>
         {
             writeStarted.Set();
-            allowFinishWrite.Wait(TimeSpan.FromSeconds(5));
+            if (!allowFinishWrite.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The dispatcher could not release the blocked write.");
         };
 
         var window = new TaskNoteWindow(session, prefsStore) { AutosaveEnabled = false };
@@ -258,20 +260,56 @@ internal static class Program
         Check(writeStarted.Wait(TimeSpan.FromSeconds(3)), "async save entered disk write stage");
         Check(session.SaveState == TaskNoteSaveState.Saving && session.SaveStateText == "Salvando", "SaveState is Saving while write is in flight");
 
-        // Release the write slightly after Close initiates FlushOnClose on the window.
-        _ = Task.Run(async () =>
+        var dispatcherResponded = false;
+        var requestsShareFlush = false;
+        window.Dispatcher.BeginInvoke(() =>
         {
-            await Task.Delay(80);
+            dispatcherResponded = true;
+            requestsShareFlush = ReferenceEquals(window.RequestCloseAsync(), window.RequestCloseAsync());
             allowFinishWrite.Set();
         });
 
-        window.Close();
+        CloseTaskNoteAndWait(window);
+        Check(dispatcherResponded, "dispatcher remains responsive while the close is waiting on disk");
+        Check(requestsShareFlush, "repeated close requests share a single in-flight flush");
         var completedOk = saveTask.GetAwaiter().GetResult();
         store.WriteInterceptor = null;
 
         Check(completedOk, "in-flight save completed cleanly during window close");
         var savedOnDisk = store.Load(session.FilePath!);
         Check(savedOnDisk.Title == "Fechar durante gravação" && savedOnDisk.Checklist.Count == 1, "file on disk is valid and complete after closing during write");
+    }
+
+    private static void CloseTaskNoteAndWait(TaskNoteWindow window)
+    {
+        var closed = false;
+        var frame = new DispatcherFrame();
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        timeout.Tick += (_, _) => frame.Continue = false;
+        EventHandler onClosed = (_, _) =>
+        {
+            closed = true;
+            frame.Continue = false;
+        };
+
+        window.Closed += onClosed;
+        try
+        {
+            window.Close();
+            if (!closed)
+            {
+                timeout.Start();
+                Dispatcher.PushFrame(frame);
+            }
+
+            if (!closed)
+                throw new TimeoutException("The task note window did not finish closing.");
+        }
+        finally
+        {
+            timeout.Stop();
+            window.Closed -= onClosed;
+        }
     }
 
     private static void Test10_SimulateWriteFailure()
@@ -363,8 +401,8 @@ internal static class Program
               window2.Session.Document.Notes == "Editado na Janela 1",
               "Window 2 sees edits made in Window 1 immediately without conflict");
 
-        window1.Close();
-        window2.Close();
+        CloseTaskNoteAndWait(window1);
+        CloseTaskNoteAndWait(window2);
     }
 
     private static void Test13_PreventSilentOverwrite()
@@ -614,7 +652,7 @@ internal static class Program
         Check(!window.Topmost && !prefsStore.Load(session.Document.Id).IsTopmost, "Topmost toggle updates window and local preferences");
         window.SetWindowTopmost(true);
         Check(window.Topmost && prefsStore.Load(session.Document.Id).IsTopmost, "Topmost re-enabled and persisted locally");
-        window.Close();
+        CloseTaskNoteAndWait(window);
 
         // 3. Markdown export (- [ ] and - [x], annotations and execution log).
         var markdown = TaskNoteStore.ExportMarkdown(session.Document);
@@ -788,7 +826,7 @@ internal static class Program
               "TaskNotesListWindow details panel displays linked images and all 4 synced steps");
 
         listWindow.Close();
-        noteWindow.Close();
+        CloseTaskNoteAndWait(noteWindow);
         canvasWindow.Close();
         editorWindow.Close();
     }
@@ -1138,7 +1176,7 @@ internal static class Program
               annotations.NotesEditor.Text.Contains("Título e destaque", StringComparison.Ordinal),
               "TaskNoteAnnotations.ConvertToPlainText clears NotesRtf and restores editable plain NotesEditor");
 
-        noteWindow.Close();
+        CloseTaskNoteAndWait(noteWindow);
     }
 }
 

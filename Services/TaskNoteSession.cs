@@ -1268,41 +1268,48 @@ public sealed class TaskNoteSession : IDisposable
         NotifyChanged(source);
     }
 
-    /// <summary>
-    /// Waits for any in-flight save to finish and flushes pending changes (or writes a recovery snapshot if save fails)
-    /// when a window is closing.
-    /// </summary>
-    public bool FlushOnClose(object? source = null)
+    internal bool CanCloseWithoutFlush()
     {
-        Task<bool>? runningTask;
-        lock (_stateLock)
-        {
-            runningTask = _activeSaveTask;
-        }
-
-        if (runningTask != null)
-        {
-            try { runningTask.GetAwaiter().GetResult(); }
-            catch { }
-        }
-
-        if (!IsDirty)
-        {
-            FlushPendingRecovery();
-            return true;
-        }
+        if (!_recoveryIoLock.TryEnter())
+            return false;
 
         try
         {
-            Save(source: source);
-            return true;
+            lock (_stateLock)
+                return _activeSaveTask is not { IsCompleted: false } &&
+                    _recoveryWork == null && _document.Equals(_lastSavedDocument);
         }
-        catch
+        finally
         {
-            FlushPendingRecovery();
-            return false;
+            _recoveryIoLock.Exit();
         }
     }
+
+    /// <summary>
+    /// Waits for the current save and persists any remaining changes before closing.
+    /// A failed primary save still attempts to preserve a recovery snapshot.
+    /// </summary>
+    public async Task<bool> FlushOnCloseAsync(object? source = null)
+    {
+        Task<bool>? runningTask;
+        lock (_stateLock)
+            runningTask = _activeSaveTask;
+
+        if (runningTask != null)
+        {
+            try { await runningTask.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+
+        if (IsDirty)
+            return await SaveAsync(source: source).ConfigureAwait(false);
+
+        await Task.Run(FlushPendingRecovery).ConfigureAwait(false);
+        return true;
+    }
+
+    public bool FlushOnClose(object? source = null) =>
+        FlushOnCloseAsync(source).GetAwaiter().GetResult();
 
     public void NotifyChanged(object? source = null)
     {

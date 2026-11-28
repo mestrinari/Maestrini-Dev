@@ -10,11 +10,14 @@ using System.Windows.Threading;
 using Maestrini_Dev;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
+using MaestriniDev.Windows.TaskNotes;
 
 namespace MaestriniDev.Windows;
 
 public partial class PetWindow : Window
 {
+    private bool _applicationExitInProgress;
+
     private const int SheetColumns = 8;
     private const int SheetRows = 11;
     private const double BaseWidth = 192.0;
@@ -758,10 +761,38 @@ public partial class PetWindow : Window
 
         menu.Items.Add(new Separator());
         menu.Items.Add(CreateMenuItem("➖ Minimizar Pet", () => WindowState = WindowState.Minimized));
-        menu.Items.Add(CreateMenuItem("❌ Fechar Aplicação", () => Application.Current.Shutdown()));
+        menu.Items.Add(CreateMenuItem("❌ Fechar Aplicação", CloseApplication));
 
         RootGrid.ContextMenu = menu;
         PetImage.ContextMenu = menu;
+    }
+
+    private async void CloseApplication()
+    {
+        if (_applicationExitInProgress)
+            return;
+
+        _applicationExitInProgress = true;
+        try
+        {
+            var application = Application.Current;
+            while (application.Windows.OfType<TaskNoteWindow>().FirstOrDefault() is { } note)
+            {
+                if (!await note.RequestCloseAsync())
+                    return;
+            }
+
+            application.Shutdown();
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(this, "Não foi possível encerrar o aplicativo. " + error.Message,
+                "Falha ao encerrar", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _applicationExitInProgress = false;
+        }
     }
 
     private void SetPetScale(double scale)
