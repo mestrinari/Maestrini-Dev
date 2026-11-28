@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -26,7 +27,8 @@ public sealed class ClipboardCacheService : IDisposable
     private readonly ClipboardHistoryWriter _historyWriter;
 
     private HwndSource? _hwndSource;
-    private bool _iniciado;
+    private ClipboardCaptureQueue? _capture;
+    private bool _disposed;
 
     public event Action? CacheAlterado;
     public event Action? SavesAlterados;
@@ -71,10 +73,8 @@ public sealed class ClipboardCacheService : IDisposable
 
     public void IniciarMonitoramento()
     {
-        if (_iniciado)
+        if (_hwndSource != null || _disposed)
             return;
-
-        _iniciado = true;
 
         var parametros = new HwndSourceParameters("MaestriniDevClipboardMonitor")
         {
@@ -86,17 +86,33 @@ public sealed class ClipboardCacheService : IDisposable
             ParentWindow = new IntPtr(-3) // HWND_MESSAGE
         };
 
-        _hwndSource = new HwndSource(parametros);
-        _hwndSource.AddHook(WndProc);
-        AddClipboardFormatListener(_hwndSource.Handle);
+        var source = new HwndSource(parametros);
+        try
+        {
+            source.AddHook(WndProc);
+            if (!AddClipboardFormatListener(source.Handle))
+            {
+                Trace.TraceWarning("Não foi possível iniciar a captura do Clipboard (Win32 {0}).",
+                    Marshal.GetLastWin32Error());
+                source.Dispose();
+                return;
+            }
+
+            _capture = new ClipboardCaptureQueue(source.Dispatcher, LerClipboardAtual,
+                (texto, origem) => AdicionarOuPromover(texto, origem));
+            _hwndSource = source;
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
     }
 
     public void PararMonitoramento()
     {
-        if (!_iniciado)
-            return;
-
-        _iniciado = false;
+        _capture?.Dispose();
+        _capture = null;
 
         if (_hwndSource is not null)
         {
@@ -104,44 +120,31 @@ public sealed class ClipboardCacheService : IDisposable
             {
                 RemoveClipboardFormatListener(_hwndSource.Handle);
                 _hwndSource.RemoveHook(WndProc);
-                _hwndSource.Dispose();
-            }
-            catch
-            {
-                // Ignora erros ao encerrar
             }
             finally
             {
+                var source = _hwndSource;
                 _hwndSource = null;
+                source.Dispose();
             }
         }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_CLIPBOARDUPDATE)
-        {
-            CapturarClipboardAtual();
-        }
+        if (msg == WM_CLIPBOARDUPDATE && !_disposed && _capture is { } capture)
+            capture.Signal(CtrlXPressionado());
 
         return IntPtr.Zero;
     }
 
-    private void CapturarClipboardAtual()
+    private static (string Text, string Origin)? LerClipboardAtual(bool ctrlX)
     {
-        try
-        {
-            var dados = Clipboard.GetDataObject();
-            if (dados is null || ObterTextoCapturavel(dados) is not { } texto)
-                return;
+        var dados = Clipboard.GetDataObject();
+        if (dados is null || ObterTextoCapturavel(dados) is not { } texto)
+            return null;
 
-            var origem = DetectarOrigemCorte(dados) ? "Cortar" : "Copiar";
-            AdicionarOuPromover(texto, origem);
-        }
-        catch
-        {
-            // Clipboard pode estar temporariamente travado por outro processo
-        }
+        return (texto, ctrlX || DadosIndicamCorte(dados) ? "Cortar" : "Copiar");
     }
 
     internal static string? ObterTextoCapturavel(IDataObject dados)
@@ -159,17 +162,17 @@ public sealed class ClipboardCacheService : IDisposable
         return string.IsNullOrWhiteSpace(texto) ? null : texto;
     }
 
-    private static bool DetectarOrigemCorte(IDataObject dados)
+    private static bool CtrlXPressionado()
+    {
+        const short keyDownMask = unchecked((short)0x8000);
+        return (GetAsyncKeyState(TeclasVirtuais.TECLA_CTRL) & keyDownMask) != 0 &&
+               (GetAsyncKeyState(TeclasVirtuais.TECLA_X) & keyDownMask) != 0;
+    }
+
+    private static bool DadosIndicamCorte(IDataObject dados)
     {
         try
         {
-            // Verifica se Ctrl+X está pressionado no momento da captura ou se há DropEffect Move
-            const short keyDownMask = unchecked((short)0x8000);
-            var ctrlDown = (GetAsyncKeyState(TeclasVirtuais.TECLA_CTRL) & keyDownMask) != 0;
-            var xDown = (GetAsyncKeyState(TeclasVirtuais.TECLA_X) & keyDownMask) != 0;
-            if (ctrlDown && xDown)
-                return true;
-
             const string formatoEfeito = "Preferred DropEffect";
             if (dados.GetDataPresent(formatoEfeito, autoConvert: false) &&
                 dados.GetData(formatoEfeito, autoConvert: false) is MemoryStream ms &&
@@ -610,8 +613,19 @@ public sealed class ClipboardCacheService : IDisposable
 
     public void Dispose()
     {
-        PararMonitoramento();
-        _historyWriter.Complete();
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try
+        {
+            _capture?.FinishPending();
+        }
+        finally
+        {
+            try { PararMonitoramento(); }
+            finally { _historyWriter.Complete(); }
+        }
     }
 
     [DllImport("user32.dll", SetLastError = true)]

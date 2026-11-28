@@ -52,6 +52,7 @@ internal static class Program
             Test26_ReloadWindowPreservesNewEdits();
             Test27_MarkdownExportKeepsWindowResponsive();
             Test28_ClipboardHistoryIgnoresItsOwnPaste();
+            Test29_ClipboardCaptureQueue();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1542,6 +1543,62 @@ internal static class Program
             "clipboard capture ignores missing and whitespace-only text");
         Check(ClipboardCacheService.ObterTextoCapturavel(new DataObject(DataFormats.Text, "ANSI only")) == null,
             "clipboard capture continues to require Unicode text");
+    }
+
+    private static void Test29_ClipboardCaptureQueue()
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        static void Pump(Dispatcher dispatcher) => dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var reads = 0;
+        var output = new List<string>();
+        using (var queue = new ClipboardCaptureQueue(dispatcher,
+            cut => (++reads == 1 ? "primeiro" : "segundo", cut ? "Cortar" : "Copiar"),
+            (text, origin) => output.Add($"{text} {origin}")))
+        {
+            queue.Signal(cut: false);
+            queue.Signal(cut: true);
+            Check(reads == 0, "clipboard notifications return before reading");
+            Pump(dispatcher);
+            Check(reads == 1 && output.SequenceEqual(new[] { "primeiro Cortar" }),
+                "pending clipboard notifications combine and use the latest cut hint");
+
+            queue.Signal(cut: false);
+            queue.FinishPending();
+            Pump(dispatcher);
+            Check(reads == 2 && output.SequenceEqual(new[] { "primeiro Cortar", "segundo Copiar" }),
+                "normal shutdown drains the pending clipboard read exactly once");
+
+            queue.Signal(cut: true);
+            queue.Dispose();
+            Pump(dispatcher);
+            Check(reads == 2, "stopping the clipboard queue cancels a pending read");
+        }
+
+        const int busy = unchecked((int)0x800401D0);
+        var attempts = 0;
+        using (var queue = new ClipboardCaptureQueue(dispatcher,
+            _ => ++attempts == 1 ? throw new System.Runtime.InteropServices.COMException("synthetic", busy) : ("texto", "Copiar"),
+            (text, _) => output.Add(text), TimeSpan.Zero))
+        {
+            queue.Signal(cut: false);
+            Pump(dispatcher);
+            Check(attempts == 2 && output[^1] == "texto", "clipboard capture retries a temporary contention");
+        }
+
+        attempts = 0;
+        using (var queue = new ClipboardCaptureQueue(dispatcher,
+            _ =>
+            {
+                attempts++;
+                throw new System.Runtime.InteropServices.COMException("synthetic", busy);
+            },
+            (_, _) => throw new InvalidOperationException("An unavailable clipboard should not publish."),
+            TimeSpan.Zero))
+        {
+            queue.Signal(cut: false);
+            Pump(dispatcher);
+            Check(attempts == 3, "clipboard capture caps retries while the clipboard remains occupied");
+        }
     }
 }
 
