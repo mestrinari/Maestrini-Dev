@@ -9,6 +9,10 @@ try
     UndoAndRedoPreserveAnotherDraft(Path.Combine(root.FullName, "historico"));
     ReloadPreservesAnotherDraft(Path.Combine(root.FullName, "recarga"));
     DiscardOnlyRemovesTheOfferedDraft(Path.Combine(root.FullName, "descarte"));
+    await SlowRecoveryDoesNotBlockEdits(Path.Combine(root.FullName, "gravador"));
+    DelayedDraftCannotReplaceNewerDraft(Path.Combine(root.FullName, "ordem"));
+    UndoCapturesARecentDraft(Path.Combine(root.FullName, "revisao"));
+    CloseDetectsFailureOfBothWrites(Path.Combine(root.FullName, "falha"));
 }
 finally
 {
@@ -26,6 +30,7 @@ static async Task ConcurrentSavesPreserveBothVersions(string directory)
 
     first.SetNotes("Edição A");
     second.SetNotes("Edição B");
+    second.FlushPendingRecovery();
 
     var firstWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var secondSaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -116,7 +121,9 @@ static void UndoAndRedoPreserveAnotherDraft(string directory)
 
     first.SetNotes("Edição A");
     second.SetNotes("Edição B");
+    second.FlushPendingRecovery();
     Check(first.Undo() && !first.IsDirty, "Desfazer deveria devolver a primeira sessão à versão salva.");
+    first.FlushPendingRecovery();
     Check(store.TryLoadRecovery(first.Document.Id)?.Document.Notes == "Edição B",
         "Desfazer não deve apagar a edição pendente de outra sessão.");
 
@@ -124,7 +131,9 @@ static void UndoAndRedoPreserveAnotherDraft(string directory)
     first.Save();
     Check(first.Undo() && first.IsDirty, "Desfazer deveria recuperar a versão anterior.");
     second.SetNotes("Outra edição B");
+    second.FlushPendingRecovery();
     Check(first.Redo() && !first.IsDirty, "Refazer deveria devolver a primeira sessão à versão salva.");
+    first.FlushPendingRecovery();
     Check(store.TryLoadRecovery(first.Document.Id)?.Document.Notes == "Outra edição B",
         "Refazer não deve apagar o rascunho de outra sessão.");
     Console.WriteLine("PASS: desfazer e refazer preservam recuperação divergente.");
@@ -139,6 +148,7 @@ static void ReloadPreservesAnotherDraft(string directory)
 
     first.SetNotes("Edição A");
     second.SetNotes("Edição B");
+    second.FlushPendingRecovery();
     first.ReloadFromDisk();
 
     Check(!first.IsDirty && first.CanUndo, "Recarregar deve restaurar a nota e preservar a edição anterior no histórico.");
@@ -153,10 +163,12 @@ static void DiscardOnlyRemovesTheOfferedDraft(string directory)
     using var original = TaskNoteSession.CreateNew(store, "Descarte");
     var path = original.Save();
     original.SetNotes("Rascunho inicial");
+    original.FlushPendingRecovery();
     using var reopened = TaskNoteSession.LoadIsolated(path, store);
     Check(reopened.PendingRecoveryDocument?.Notes == "Rascunho inicial", "A sessão deve encontrar o rascunho inicial.");
 
     original.SetNotes("Rascunho mais recente");
+    original.FlushPendingRecovery();
     reopened.DiscardPendingRecovery();
     Check(reopened.PendingRecoveryDocument?.Notes == "Rascunho mais recente" &&
         store.TryLoadRecovery(original.Document.Id)?.Document.Notes == "Rascunho mais recente",
@@ -166,6 +178,95 @@ static void DiscardOnlyRemovesTheOfferedDraft(string directory)
     Check(!reopened.HasPendingRecovery && store.TryLoadRecovery(original.Document.Id) == null,
         "O descarte explícito deve remover o rascunho que acabou de ser apresentado.");
     Console.WriteLine("PASS: descarte atua somente sobre o rascunho apresentado.");
+}
+
+static async Task SlowRecoveryDoesNotBlockEdits(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var session = TaskNoteSession.CreateNew(store, "Recuperação assíncrona");
+    session.Save();
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    var writes = new List<string>();
+    store.RecoveryWriteInterceptor = draft =>
+    {
+        writes.Add(draft.Document.Notes);
+        if (writes.Count != 1)
+            return;
+        started.SetResult();
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("O gravador de teste não foi liberado.");
+    };
+
+    try
+    {
+        await Task.Run(() => session.SetNotes("A")).WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Run(() =>
+        {
+            session.SetNotes("B");
+            session.SetNotes("C");
+        }).WaitAsync(TimeSpan.FromSeconds(5));
+        Check(session.Document.Notes == "C", "O disco ocupado não deve bloquear novas edições.");
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    session.FlushPendingRecovery();
+    Check(writes.SequenceEqual(new[] { "A", "C" }), "Somente o rascunho mais recente do lote deve ser gravado.");
+    Check(store.TryLoadRecovery(session.Document.Id)?.Document.Notes == "C", "O último rascunho deve chegar ao disco.");
+    Check(session.FlushOnClose() && store.TryLoadRecovery(session.Document.Id) == null,
+        "Fechar com sucesso deve salvar a edição final e limpar o rascunho.");
+    Console.WriteLine("PASS: recuperação não bloqueia a edição e mantém somente o último rascunho pendente.");
+}
+
+static void DelayedDraftCannotReplaceNewerDraft(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var session = TaskNoteSession.CreateNew(store, "Ordem das gravações");
+    var document = session.Document;
+    var captured = document.UpdatedAt;
+    Check(store.TrySaveRecovery(new TaskNoteRecoverySnapshot(document.Id, null, captured.AddSeconds(1), document with { Notes = "Mais recente" })),
+        "O rascunho mais recente deveria gravar.");
+    Check(!store.TrySaveRecovery(new TaskNoteRecoverySnapshot(document.Id, null, captured, document with { Notes = "Antigo" })),
+        "A sessão deve saber que o rascunho antigo não foi persistido.");
+    Check(store.TryLoadRecovery(document.Id)?.Document.Notes == "Mais recente", "Um worker atrasado não deve sobrescrever um rascunho mais recente.");
+    Console.WriteLine("PASS: gravação atrasada preserva o rascunho capturado depois.");
+}
+
+static void UndoCapturesARecentDraft(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var session = TaskNoteSession.CreateNew(store, "Revisão de recuperação");
+    session.Save();
+    session.SetNotes("Primeira edição");
+    session.SetNotes("Segunda edição");
+    session.FlushPendingRecovery();
+    Check(session.Undo() && session.IsDirty, "Desfazer deve manter a primeira edição pendente.");
+    session.FlushPendingRecovery();
+    Check(store.TryLoadRecovery(session.Document.Id)?.Document.Notes == "Primeira edição",
+        "Um desfazer recente deve gravar a edição recuperada mesmo se o documento tiver data antiga.");
+    Console.WriteLine("PASS: desfazer registra um novo rascunho para o conteúdo recuperado.");
+}
+
+static void CloseDetectsFailureOfBothWrites(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var session = TaskNoteSession.CreateNew(store, "Falha de recuperação");
+    session.Save();
+    session.SetNotes("Rascunho na memória");
+    store.WriteInterceptor = (_, _) => throw new IOException("Gravação simulada");
+    store.RecoveryWriteInterceptor = _ => throw new IOException("Recuperação simulada");
+
+    Check(!session.FlushOnClose() && session.RecoveryWriteFailed && session.IsDirty,
+        "O fechamento deve detectar que as duas gravações falharam e manter a edição na memória.");
+
+    store.RecoveryWriteInterceptor = null;
+    Check(!session.FlushOnClose() && !session.RecoveryWriteFailed && store.TryLoadRecovery(session.Document.Id)?.Document.Notes == "Rascunho na memória",
+        "Após liberar a recuperação, uma nova tentativa deve preservar o rascunho.");
+    Console.WriteLine("PASS: falha dupla de gravação é sinalizada antes do fechamento.");
 }
 
 static void Check(bool condition, string message)

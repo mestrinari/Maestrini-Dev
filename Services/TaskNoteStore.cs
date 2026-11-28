@@ -41,6 +41,7 @@ public sealed class TaskNoteStore(string? directory = null)
     /// Optional writer hook used by tests to simulate I/O latency or write failures before replacing the target file.
     /// </summary>
     internal Action<string, ReadOnlyMemory<byte>>? WriteInterceptor { get; set; }
+    internal Action<TaskNoteRecoverySnapshot>? RecoveryWriteInterceptor { get; set; }
 
     private static readonly ConcurrentDictionary<int, Func<JsonElement, JsonElement>> SchemaMigrators = new();
 
@@ -320,15 +321,30 @@ public sealed class TaskNoteStore(string? directory = null)
 
     public void SaveRecovery(TaskNoteDocument document, string? targetPath = null)
     {
-        Validate(document);
-        var normalizedTarget = string.IsNullOrWhiteSpace(targetPath) ? null : DocumentPath(targetPath);
-        var envelope = new TaskNoteRecoverySnapshot(document.Id, normalizedTarget, DateTimeOffset.UtcNow, document.DeepCopy());
+        ArgumentNullException.ThrowIfNull(document);
+        if (!SaveRecovery(new TaskNoteRecoverySnapshot(document.Id, targetPath, DateTimeOffset.UtcNow, document.DeepCopy())))
+            throw new IOException("Já existe um rascunho de recuperação mais recente.");
+    }
+
+    private bool SaveRecovery(TaskNoteRecoverySnapshot snapshot)
+    {
+        Validate(snapshot.Document);
+        var targetPath = string.IsNullOrWhiteSpace(snapshot.TargetPath) ? null : DocumentPath(snapshot.TargetPath);
+        var envelope = snapshot with { TargetPath = targetPath };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
         if (bytes.LongLength > MaximumFileBytes)
             throw new InvalidDataException("O snapshot de recuperação excede o limite de 16 MiB.");
-        var recoveryPath = GetRecoveryPath(document.Id);
+        var recoveryPath = GetRecoveryPath(snapshot.NoteId);
         using var writeLock = AcquireWriteLock(recoveryPath);
+
+        // A delayed worker must not replace a draft captured later by another session.
+        if (TryReadRecoveryFile(recoveryPath) is { } current && current.SavedAt > envelope.SavedAt)
+            return current.Document.Equals(envelope.Document) &&
+                string.Equals(current.TargetPath, envelope.TargetPath, StringComparison.OrdinalIgnoreCase);
+
+        RecoveryWriteInterceptor?.Invoke(envelope);
         WriteBytesAtomically(recoveryPath, bytes, invokeInterceptor: false);
+        return true;
     }
 
     public bool TrySaveRecovery(TaskNoteDocument document, string? targetPath = null)
@@ -337,6 +353,18 @@ public sealed class TaskNoteStore(string? directory = null)
         {
             SaveRecovery(document, targetPath);
             return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal bool TrySaveRecovery(TaskNoteRecoverySnapshot snapshot)
+    {
+        try
+        {
+            return SaveRecovery(snapshot);
         }
         catch
         {

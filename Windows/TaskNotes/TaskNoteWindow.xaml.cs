@@ -612,7 +612,12 @@ public partial class TaskNoteWindow : Window
         }
 
         // Complete any in-flight write and flush pending edits (or persist recovery snapshot if disk write fails).
-        _session.FlushOnClose(this);
+        if (!_session.FlushOnClose(this) && _session.RecoveryWriteFailed)
+        {
+            e.Cancel = true;
+            MessageBox.Show(this, "A nota e o rascunho de recuperação não puderam ser gravados. A janela permanecerá aberta para preservar suas alterações.",
+                "Falha ao salvar a nota", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
