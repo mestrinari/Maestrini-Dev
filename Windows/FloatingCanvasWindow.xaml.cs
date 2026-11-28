@@ -871,6 +871,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         SyncStepSelector();
         DrawAdorners();
         _session.NotifyChanged(this);
+        if (_session.LinkedSyncWarning is { } warning)
+            StatusInfoText.Text = warning;
     }
 
     private void SyncStepSelector()

@@ -267,6 +267,8 @@ public partial class Page1Window : Window, IImageEditorHost
         }
         finally { _sync = false; }
         Session.NotifyChanged(this);
+        if (Session.LinkedSyncWarning is { } warning)
+            StatusText.Text = warning;
     }
     private BitmapSource Bitmap(string key)
     {

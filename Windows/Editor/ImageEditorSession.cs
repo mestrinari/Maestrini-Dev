@@ -15,6 +15,7 @@ internal sealed class ImageEditorSession
     public string Tool { get; set; } = "Select";
     public string? Path { get; set; }
     public string? SavedRevision { get; set; }
+    public string? LinkedSyncWarning { get; set; }
     public bool Dirty => Document.Revision != SavedRevision;
     public event EventHandler? Changed;
     private bool _notifying;

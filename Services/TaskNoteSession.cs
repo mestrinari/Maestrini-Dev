@@ -678,6 +678,29 @@ public sealed class TaskNoteSession : IDisposable
         return updated;
     }
 
+    internal void ApplyImageProjection(
+        IReadOnlyList<TaskNoteChecklistItem> steps, TaskNoteImageLink? link, object? source)
+    {
+        ApplyMutation(doc =>
+        {
+            var projectedById = steps.ToDictionary(step => step.Id);
+            var checklist = doc.Checklist
+                .Select(item => projectedById.Remove(item.Id, out var projected)
+                    ? projected with { Done = item.Done }
+                    : item)
+                .Concat(steps.Where(step => projectedById.ContainsKey(step.Id)))
+                .ToArray();
+
+            var images = link == null ? doc.Images : doc.Images
+                .Select(image => image.Id == link.Id ? link : image)
+                .ToArray();
+            if (doc.Checklist.SequenceEqual(checklist) && doc.Images.SequenceEqual(images))
+                return doc;
+
+            return doc with { Checklist = checklist, Images = images, UpdatedAt = NextTimestamp(doc) };
+        }, source);
+    }
+
     public TaskNoteImageLink AddOrUpdateImageLink(TaskNoteImageLink link, object? source = null)
     {
         ArgumentNullException.ThrowIfNull(link);

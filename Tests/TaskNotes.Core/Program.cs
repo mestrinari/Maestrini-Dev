@@ -1,3 +1,4 @@
+using MaestriniDev.Models;
 using MaestriniDev.Services;
 
 var root = Directory.CreateTempSubdirectory("maestrini-tasknotes-");
@@ -14,6 +15,7 @@ try
     UndoCapturesARecentDraft(Path.Combine(root.FullName, "revisao"));
     CloseDetectsFailureOfBothWrites(Path.Combine(root.FullName, "falha"));
     await AsyncCloseWaitsForActiveSave(Path.Combine(root.FullName, "fechamento"));
+    ImageProjectionIsOneNoteMutation(Path.Combine(root.FullName, "projecao"));
 }
 finally
 {
@@ -310,6 +312,31 @@ static async Task AsyncCloseWaitsForActiveSave(string directory)
     Check(store.Load(path).Notes == "Última edição" && session.CanCloseWithoutFlush(),
         "A edição criada durante a primeira gravação deve chegar ao disco antes de fechar.");
     Console.WriteLine("PASS: fechamento assíncrono aguarda a gravação ativa e salva a edição mais recente.");
+}
+
+static void ImageProjectionIsOneNoteMutation(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Projeção de imagem");
+    var completed = note.AddChecklistItem("Original");
+    note.SetChecklistItemDone(completed.Id, true);
+    var link = note.AddOrUpdateImageLink(new TaskNoteImageLink
+    {
+        Id = Guid.NewGuid(), Title = "Imagem", FilePath = Path.Combine(directory, "imagem.maimage")
+    });
+
+    var addedId = Guid.NewGuid();
+    note.ApplyImageProjection(
+        [completed with { Text = "Atualizado", Done = false }, new TaskNoteChecklistItem { Id = addedId, Text = "Novo" }],
+        link with { LayerCount = 2 }, source: null);
+
+    Check(note.Document.Checklist[0].Text == "Atualizado" && note.Document.Checklist[0].Done &&
+          note.Document.Checklist.Any(item => item.Id == addedId) && note.Document.Images.Single().LayerCount == 2,
+        "A projeção deve atualizar checklist e link sem alterar a conclusão dos itens existentes.");
+    Check(note.Undo() && note.Document.Checklist.Count == 1 && note.Document.Checklist[0].Text == "Original" &&
+          note.Document.Images.Single().LayerCount == 0,
+        "Desfazer deve restaurar o checklist e o link juntos.");
+    Console.WriteLine("PASS: passos e metadados da imagem entram na nota em uma única alteração.");
 }
 
 static void Check(bool condition, string message)

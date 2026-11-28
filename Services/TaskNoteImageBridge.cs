@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Windows;
 
@@ -174,49 +175,56 @@ public static class TaskNoteImageBridge
         ArgumentNullException.ThrowIfNull(imageDoc);
         ArgumentNullException.ThrowIfNull(noteSession);
 
+        noteSession.ApplyImageProjection(ProjectImageSteps(imageDoc, noteSession.Document), link: null, source);
+    }
+
+    private static IReadOnlyList<TaskNoteChecklistItem> ProjectImageSteps(ImageDocument imageDoc, TaskNoteDocument note)
+    {
+        NormalizeImageStepIds(imageDoc, note);
+        var existingItems = note.Checklist.ToDictionary(item => item.Id);
+        var projected = new List<TaskNoteChecklistItem>(imageDoc.Steps.Count);
         for (var i = 0; i < imageDoc.Steps.Count; i++)
         {
             var step = imageDoc.Steps[i];
-            Guid stepGuid;
-            if (!Guid.TryParse(step.Id, out var parsed) ||
-                parsed == Guid.Empty ||
-                parsed == noteSession.Document.Id ||
-                noteSession.Document.ExecutionLog.Any(e => e.Id == parsed))
-            {
-                var oldStepId = step.Id;
-                stepGuid = Guid.NewGuid();
-                step.Id = stepGuid.ToString("N");
-                foreach (var item in imageDoc.Items.Where(x => string.Equals(x.StepId, oldStepId, StringComparison.Ordinal)))
-                    item.StepId = step.Id;
-            }
-            else
-            {
-                stepGuid = parsed;
-            }
-
+            var stepGuid = Guid.Parse(step.Id);
             var stepName = string.IsNullOrWhiteSpace(step.Name) ? $"Etapa {i + 1}" : step.Name.Trim();
             var stepCode = (step.Code ?? "").Trim();
             if (stepCode.Length > 32) stepCode = stepCode[..32].TrimEnd();
             var stepDesc = (step.Description ?? "").Trim();
-            var stepColor = NormalizeStepColor(step.Color, i);
 
-            var existing = noteSession.Document.Checklist.FirstOrDefault(x => x.Id == stepGuid);
-            if (existing != null)
+            if (existingItems.TryGetValue(stepGuid, out var existing))
             {
-                var targetText = existing.Text.Length > 80 && existing.Text.StartsWith(stepName, StringComparison.Ordinal)
-                    ? existing.Text
-                    : stepName;
-
-                var targetDesc = existing.Description.Length > 240 && existing.Description.Trim().StartsWith(stepDesc, StringComparison.Ordinal)
-                    ? existing.Description
-                    : stepDesc;
-
-                noteSession.UpdateChecklistItemDetails(stepGuid, targetText, stepCode, targetDesc, stepColor, source);
+                if (existing.Text.Length > 80 && existing.Text.StartsWith(stepName, StringComparison.Ordinal))
+                    stepName = existing.Text;
+                if (existing.Description.Length > 240 && existing.Description.Trim().StartsWith(stepDesc, StringComparison.Ordinal))
+                    stepDesc = existing.Description;
             }
-            else
+
+            projected.Add(new TaskNoteChecklistItem
             {
-                noteSession.AddChecklistItem(stepName, stepCode, stepDesc, stepColor, explicitId: stepGuid, source: source);
-            }
+                Id = stepGuid,
+                Text = stepName,
+                Code = stepCode,
+                Description = stepDesc,
+                Color = NormalizeStepColor(step.Color, i)
+            });
+        }
+        return projected;
+    }
+
+    private static void NormalizeImageStepIds(ImageDocument imageDoc, TaskNoteDocument note)
+    {
+        var reserved = note.ExecutionLog.Select(entry => entry.Id).ToHashSet();
+        reserved.Add(note.Id);
+        foreach (var step in imageDoc.Steps)
+        {
+            if (Guid.TryParse(step.Id, out var id) && id != Guid.Empty && !reserved.Contains(id))
+                continue;
+
+            var oldStepId = step.Id;
+            step.Id = Guid.NewGuid().ToString("N");
+            foreach (var item in imageDoc.Items.Where(x => string.Equals(x.StepId, oldStepId, StringComparison.Ordinal)))
+                item.StepId = step.Id;
         }
     }
 
@@ -504,7 +512,11 @@ public static class TaskNoteImageBridge
     internal sealed class TaskNoteImageBinding : IDisposable
     {
         private readonly HashSet<Window> _windows = [];
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
         private string _lastSyncedRevision;
+        private IReadOnlyList<TaskNoteChecklistItem> _projectedChecklist;
+        private IReadOnlyList<TaskNoteChecklistItem>? _checklistBeforeImageEdit;
+        private string? _pendingNoteRevision;
         private bool _syncing;
 
         public TaskNoteSession NoteSession { get; }
@@ -524,6 +536,7 @@ public static class TaskNoteImageBridge
             ImageId = imageId;
             FilePath = filePath;
             _lastSyncedRevision = imageSession.Document.Revision;
+            _projectedChecklist = noteSession.Document.Checklist;
 
             NoteSession.Changed += OnNoteSessionChanged;
             ImageSession.Changed += OnImageSessionChanged;
@@ -562,88 +575,130 @@ public static class TaskNoteImageBridge
 
         private void OnNoteSessionChanged(object? sender, EventArgs e)
         {
-            if (IsDisposed || _syncing || ReferenceEquals(sender, this))
+            if (ReferenceEquals(sender, this))
                 return;
 
-            if (!NoteSession.Document.Images.Any(x => x.Id == ImageId))
+            if (!_dispatcher.CheckAccess())
+            {
+                _dispatcher.BeginInvoke(() => OnNoteSessionChanged(sender, e));
                 return;
+            }
 
-            _syncing = true;
-            try
-            {
-                if (SyncChecklistToImageDocument(NoteSession.Document, ImageSession.Document))
-                {
-                    ImageSession.Commit();
-                    ImageFiles.Save(FilePath, ImageSession.Document);
-                    ImageSession.SavedRevision = ImageSession.Document.Revision;
-                    _lastSyncedRevision = ImageSession.Document.Revision;
-                    ImageSession.NotifyChanged(this);
-                }
-            }
-            catch
-            {
-                // Preserve in-memory session state if background disk write fails temporarily.
-            }
-            finally
-            {
-                _syncing = false;
-            }
+            Synchronize(imageChanged: false);
         }
 
         private void OnImageSessionChanged(object? sender, EventArgs e)
         {
-            if (IsDisposed || _syncing || ReferenceEquals(sender, this))
+            if (!ReferenceEquals(sender, this))
+                Synchronize(imageChanged: true);
+        }
+
+        private void Synchronize(bool imageChanged)
+        {
+            if (IsDisposed || _syncing || ImageSession.HasPendingGesture)
                 return;
 
-            if (ImageSession.HasPendingGesture)
-                return;
-
-            if (string.Equals(_lastSyncedRevision, ImageSession.Document.Revision, StringComparison.Ordinal))
+            var note = NoteSession.Document;
+            var link = note.Images.FirstOrDefault(item => item.Id == ImageId);
+            if (link == null)
                 return;
 
             _syncing = true;
+            var previousStatus = ImageSession.LinkedSyncWarning;
+            var projected = false;
             try
             {
-                if (!string.IsNullOrWhiteSpace(ImageSession.Path) &&
-                    Path.GetExtension(ImageSession.Path).Equals(ImageProjectExtension, StringComparison.OrdinalIgnoreCase))
+                var image = ImageSession.Document;
+                var revisionChanged = !string.Equals(_lastSyncedRevision, image.Revision, StringComparison.Ordinal);
+                if (imageChanged && revisionChanged && _checklistBeforeImageEdit == null &&
+                    !string.Equals(_pendingNoteRevision, image.Revision, StringComparison.Ordinal))
                 {
-                    FilePath = Path.GetFullPath(ImageSession.Path);
+                    _checklistBeforeImageEdit = _projectedChecklist;
                 }
 
-                SyncImageStepsToNoteSession(ImageSession.Document, NoteSession, source: this);
-
-                ImageFiles.Save(FilePath, ImageSession.Document);
-                ImageSession.SavedRevision = ImageSession.Document.Revision;
-                _lastSyncedRevision = ImageSession.Document.Revision;
-
-                var existingLink = NoteSession.Document.Images.FirstOrDefault(x => x.Id == ImageId);
-                var focusedGuid = Guid.TryParse(ImageSession.ActiveStepId, out var parsedFocus) && parsedFocus != Guid.Empty
-                    ? parsedFocus
-                    : existingLink?.FocusedStepId;
-
-                var updatedLink = new TaskNoteImageLink
+                if (_checklistBeforeImageEdit != null)
                 {
-                    Id = ImageId,
-                    Title = existingLink?.Title ?? "Imagem da tarefa",
-                    FilePath = FilePath,
-                    FocusedStepId = focusedGuid,
-                    Width = ImageSession.Document.Width,
-                    Height = ImageSession.Document.Height,
-                    LayerCount = ImageSession.Document.Items.Count,
-                    UpdatedAt = DateTimeOffset.UtcNow
-                };
+                    if (!ChecklistMatches(_checklistBeforeImageEdit, note.Checklist))
+                    {
+                        ImageSession.LinkedSyncWarning = "O checklist também mudou. As edições foram mantidas. Alinhe o checklist antes de sincronizar novamente.";
+                        return;
+                    }
 
-                NoteSession.AddOrUpdateImageLink(updatedLink, source: this);
+                    if (!string.IsNullOrWhiteSpace(ImageSession.Path) &&
+                        Path.GetExtension(ImageSession.Path).Equals(ImageProjectExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FilePath = Path.GetFullPath(ImageSession.Path);
+                    }
+
+                    var steps = ProjectImageSteps(image, note);
+                    ImageFiles.Save(FilePath, image);
+                    ImageSession.SavedRevision = image.Revision;
+
+                    // Publish changes to the note only after its linked image is on disk.
+                    var focusedGuid = Guid.TryParse(ImageSession.ActiveStepId, out var parsedFocus) && parsedFocus != Guid.Empty
+                        ? parsedFocus
+                        : link.FocusedStepId;
+                    NoteSession.ApplyImageProjection(steps, link with
+                    {
+                        FilePath = FilePath,
+                        FocusedStepId = focusedGuid,
+                        Width = image.Width,
+                        Height = image.Height,
+                        LayerCount = image.Items.Count,
+                        UpdatedAt = DateTimeOffset.UtcNow
+                    }, source: this);
+
+                    _projectedChecklist = NoteSession.Document.Checklist;
+                    _checklistBeforeImageEdit = null;
+                }
+                else
+                {
+                    if (!imageChanged)
+                    {
+                        if (SyncChecklistToImageDocument(note, image))
+                        {
+                            ImageSession.Commit();
+                            projected = true;
+                            _pendingNoteRevision = image.Revision;
+                        }
+
+                        _projectedChecklist = note.Checklist;
+                    }
+
+                    if (_pendingNoteRevision == null)
+                        return;
+
+                    ImageFiles.Save(FilePath, image);
+                    ImageSession.SavedRevision = image.Revision;
+                }
+
+                _pendingNoteRevision = null;
+                _lastSyncedRevision = image.Revision;
+                ImageSession.LinkedSyncWarning = null;
             }
-            catch
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException)
             {
-                // Keep image session changes in memory if disk write or validation fails.
+                ImageSession.LinkedSyncWarning = "Sincronização pendente. Verifique o arquivo vinculado e tente salvar novamente.";
             }
             finally
             {
-                _syncing = false;
+                // Keep origin filtering active during notifications so a redraw cannot start a new sync.
+                try
+                {
+                    if (projected || previousStatus != ImageSession.LinkedSyncWarning)
+                        ImageSession.NotifyChanged(this);
+                }
+                finally
+                {
+                    _syncing = false;
+                }
             }
         }
+
+        private static bool ChecklistMatches(
+            IReadOnlyList<TaskNoteChecklistItem> first, IReadOnlyList<TaskNoteChecklistItem> second) =>
+            first.Select(item => (item.Id, item.Text, item.Code, item.Description, item.Color))
+                .SequenceEqual(second.Select(item => (item.Id, item.Text, item.Code, item.Description, item.Color)));
 
         public void Dispose()
         {

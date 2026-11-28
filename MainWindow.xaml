@@ -309,11 +309,6 @@
                 </ModelVisual3D>
             </Viewport3D>
         </Grid>
-        <StackPanel Grid.Row="1" Margin="10,1,10,3" Orientation="Vertical">
-            <TextBlock x:Name="StatusText" Text="Gire com a roda do mouse" Foreground="#9AB3C9"
-                       TextTrimming="CharacterEllipsis" FontSize="10"/>
-            <TextBlock x:Name="TransformText" Text="Y 0°" Foreground="#9AB3C9"
-                       TextTrimming="CharacterEllipsis" FontFamily="Consolas" FontSize="10"/>
-        </StackPanel>
+   
     </Grid>
 </Window>

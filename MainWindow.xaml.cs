@@ -28,8 +28,17 @@ public partial class MainWindow : Window, ICubeHost
     AxisAngleRotation3D ICubeHost.RotationZ3D => RotationZ3D;
     ScaleTransform3D ICubeHost.PanelScale3D => PanelScale3D;
     TranslateTransform3D ICubeHost.PanelTranslate3D => PanelTranslate3D;
-    TextBlock? ICubeHost.StatusText => StatusText;
-    TextBlock? ICubeHost.TransformText => TransformText;
+    private TextBlock? ModuleStatusText => FindName("StatusText") as TextBlock;
+    TextBlock? ICubeHost.StatusText => ModuleStatusText;
+    TextBlock? ICubeHost.TransformText => FindName("TransformText") as TextBlock;
+
+    private void ReportModuleError(string message)
+    {
+        if (ModuleStatusText is { } status)
+            status.Text = message;
+        else
+            MessageBox.Show(this, message, "Maestrini Dev", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
 
     public MainWindow()
     {
@@ -142,13 +151,13 @@ public partial class MainWindow : Window, ICubeHost
 
         if (type is null)
         {
-            StatusText.Text = $"Janela {windowType} ainda não encontrada.";
+            ReportModuleError($"Janela {windowType} ainda não encontrada.");
             return;
         }
 
         if (Activator.CreateInstance(type) is not Window window)
         {
-            StatusText.Text = $"Não foi possível abrir {windowType}.";
+            ReportModuleError($"Não foi possível abrir {windowType}.");
             return;
         }
 
