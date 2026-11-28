@@ -403,10 +403,13 @@ public partial class ClipboardCacheWindow : Window
             try
             {
                 var importado = _service.ImportarSaveDeArquivo(dialog.FileName);
-                if (importado is not null)
-                    DefinirStatus($"Save '{importado.Nome}' importado com {importado.Itens.Count} itens.");
+                DefinirStatus($"Save '{importado.Nome}' importado com {importado.Itens.Count} itens.");
             }
-            catch (Exception ex)
+            catch (System.Text.Json.JsonException)
+            {
+                DefinirStatus("Erro ao importar save: JSON inválido para um conjunto do Clipboard.");
+            }
+            catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.IOException or UnauthorizedAccessException)
             {
                 DefinirStatus($"Erro ao importar save: {ex.Message}");
             }
