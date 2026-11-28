@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 
@@ -20,6 +19,8 @@ public sealed class ClipboardCacheService : IDisposable
     private readonly List<ClipboardCacheItem> _itens = new();
     private readonly List<ClipboardSavePack> _saves = new();
     private readonly object _sync = new();
+    private readonly ClipboardJsonFile<List<ClipboardCacheItem>> _cacheFile;
+    private readonly ClipboardJsonFile<List<ClipboardSavePack>> _savesFile;
 
     private HwndSource? _hwndSource;
     private bool _iniciado;
@@ -31,7 +32,24 @@ public sealed class ClipboardCacheService : IDisposable
 
     private ClipboardCacheService()
     {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev");
+        _cacheFile = new(Path.Combine(folder, "clipboard-cache.json"), "histórico do Clipboard", ClipboardJsonStorage.ValidItems);
+        _savesFile = new(Path.Combine(folder, "clipboard-saves.json"), "conjuntos do Clipboard",
+            saves => saves.All(ClipboardJsonStorage.ValidPack));
         CarregarDoDisco();
+    }
+
+    public string? AvisoPersistencia
+    {
+        get
+        {
+            lock (_sync)
+            {
+                if (_cacheFile.Warning == null)
+                    return _savesFile.Warning;
+                return _savesFile.Warning == null ? _cacheFile.Warning : $"{_cacheFile.Warning} {_savesFile.Warning}";
+            }
+        }
     }
 
     public IReadOnlyList<ClipboardCacheItem> ObterItens()
@@ -520,15 +538,20 @@ public sealed class ClipboardCacheService : IDisposable
         if (save is null)
             return false;
 
-        var json = JsonSerializer.Serialize(save, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(caminhoArquivo, json);
+        var destino = Path.GetFullPath(caminhoArquivo).TrimEnd(' ', '.');
+        if (string.Equals(destino, _cacheFile.Path, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(destino, _savesFile.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Escolha um destino que não seja o arquivo interno do Clipboard.", nameof(caminhoArquivo));
+        }
+
+        ClipboardJsonStorage.Write(caminhoArquivo, save);
         return true;
     }
 
     public ClipboardSavePack? ImportarSaveDeArquivo(string caminhoArquivo)
     {
-        var json = File.ReadAllText(caminhoArquivo);
-        var importado = JsonSerializer.Deserialize<ClipboardSavePack>(json);
+        var importado = ClipboardJsonStorage.Read<ClipboardSavePack>(caminhoArquivo);
         if (importado is null)
             return null;
 
@@ -536,6 +559,9 @@ public sealed class ClipboardCacheService : IDisposable
         importado.Itens ??= new List<ClipboardCacheItem>();
         if (string.IsNullOrWhiteSpace(importado.Nome))
             importado.Nome = Path.GetFileNameWithoutExtension(caminhoArquivo);
+        importado.Descricao ??= string.Empty;
+        if (!ClipboardJsonStorage.ValidPack(importado))
+            throw new InvalidDataException("O conjunto importado contém dados inválidos.");
 
         lock (_sync)
         {
@@ -553,77 +579,21 @@ public sealed class ClipboardCacheService : IDisposable
             _itens[i].Ordem = i;
     }
 
-    private static string ObterPastaDados()
-    {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaestriniDev");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
     private void CarregarDoDisco()
     {
-        try
+        if (_cacheFile.Load() is { } itens)
         {
-            var pasta = ObterPastaDados();
-
-            var cachePath = Path.Combine(pasta, "clipboard-cache.json");
-            if (File.Exists(cachePath))
-            {
-                var itens = JsonSerializer.Deserialize<List<ClipboardCacheItem>>(File.ReadAllText(cachePath));
-                if (itens is not null)
-                {
-                    _itens.Clear();
-                    _itens.AddRange(itens.OrderByDescending(i => i.Fixado).ThenBy(i => i.Ordem));
-                    ReindexarOrdemLocked();
-                }
-            }
-
-            var savesPath = Path.Combine(pasta, "clipboard-saves.json");
-            if (File.Exists(savesPath))
-            {
-                var saves = JsonSerializer.Deserialize<List<ClipboardSavePack>>(File.ReadAllText(savesPath));
-                if (saves is not null)
-                {
-                    _saves.Clear();
-                    _saves.AddRange(saves);
-                }
-            }
+            _itens.AddRange(itens.OrderByDescending(i => i.Fixado).ThenBy(i => i.Ordem));
+            ReindexarOrdemLocked();
         }
-        catch
-        {
-            // Ignora erro de leitura inicial
-        }
+
+        if (_savesFile.Load() is { } saves)
+            _saves.AddRange(saves);
     }
 
-    private void PersistirCacheLocked()
-    {
-        try
-        {
-            var path = Path.Combine(ObterPastaDados(), "clipboard-cache.json");
-            var json = JsonSerializer.Serialize(_itens, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(path, json);
-        }
-        catch
-        {
-            // Ignora falha de gravação
-        }
-    }
+    private void PersistirCacheLocked() => _cacheFile.Save(_itens);
 
-    private void PersistirSavesLocked()
-    {
-        try
-        {
-            var path = Path.Combine(ObterPastaDados(), "clipboard-saves.json");
-            var json = JsonSerializer.Serialize(_saves, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(path, json);
-        }
-        catch
-        {
-            // Ignora falha de gravação
-        }
-    }
+    private void PersistirSavesLocked() => _savesFile.Save(_saves);
 
     public void Dispose() => PararMonitoramento();
 
