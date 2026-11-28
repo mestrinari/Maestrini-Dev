@@ -53,6 +53,7 @@ internal static class Program
             Test27_MarkdownExportKeepsWindowResponsive();
             Test28_ClipboardHistoryIgnoresItsOwnPaste();
             Test29_ClipboardCaptureQueue();
+            Test30_ClipboardPauseKeepsManualHistoryAvailable();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1599,6 +1600,34 @@ internal static class Program
             Pump(dispatcher);
             Check(attempts == 3, "clipboard capture caps retries while the clipboard remains occupied");
         }
+    }
+
+    private static void Test30_ClipboardPauseKeepsManualHistoryAvailable()
+    {
+        using var clipboard = new ClipboardCacheService(NewTestDir("clipboard-pause"));
+        var stateChanges = 0;
+        clipboard.EstadoCapturaAlterado += () => stateChanges++;
+
+        clipboard.IniciarMonitoramento();
+        Check(clipboard.CapturaAtiva && stateChanges == 1, "clipboard monitoring starts once");
+        clipboard.DefinirCapturaPausada(true);
+        clipboard.IniciarMonitoramento(); // Also called when opening either history window.
+        clipboard.DefinirCapturaPausada(true);
+        Check(clipboard.CapturaPausada && !clipboard.CapturaAtiva && stateChanges == 2,
+            "opening a history window cannot restart paused capture");
+
+        clipboard.AdicionarOuPromover("conteúdo sintético", origem: "Manual");
+        clipboard.CriarOuAtualizarSave("Conjunto de teste", "", clipboard.ObterItens());
+        Check(clipboard.ObterItens().Single().Texto == "conteúdo sintético" &&
+              clipboard.ObterSaves().Single().Itens.Count == 1,
+            "manual history updates and saves remain available while capture is paused");
+
+        clipboard.DefinirCapturaPausada(false);
+        clipboard.IniciarMonitoramento();
+        Check(!clipboard.CapturaPausada && clipboard.CapturaAtiva && stateChanges == 3,
+            "resuming capture installs the listener once");
+
+        clipboard.DefinirCapturaPausada(true);
     }
 }
 

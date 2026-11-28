@@ -38,10 +38,12 @@ public partial class ClipboardCacheModalWindow : Window
         _service.CacheAlterado += OnDadosAlterados;
         _service.SavesAlterados += OnDadosAlterados;
         _service.AvisoPersistenciaAlterado += OnAvisoPersistenciaAlterado;
+        _service.EstadoCapturaAlterado += AtualizarEstadoCaptura;
         Closed += OnWindowClosed;
 
         RecarregarFontesEItens();
         AtualizarStatusPersistencia();
+        AtualizarEstadoCaptura();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -77,9 +79,17 @@ public partial class ClipboardCacheModalWindow : Window
         _service.CacheAlterado -= OnDadosAlterados;
         _service.SavesAlterados -= OnDadosAlterados;
         _service.AvisoPersistenciaAlterado -= OnAvisoPersistenciaAlterado;
+        _service.EstadoCapturaAlterado -= AtualizarEstadoCaptura;
     }
 
     private void OnAvisoPersistenciaAlterado() => Dispatcher.BeginInvoke(AtualizarStatusPersistencia);
+
+    private void AtualizarEstadoCaptura()
+    {
+        EstadoCapturaText.Text = _service.CapturaPausada
+            ? "Captura pausada nesta sessão"
+            : _service.CapturaAtiva ? "Captura automática ativa" : "Captura automática indisponível";
+    }
 
     private void OnDadosAlterados()
     {
