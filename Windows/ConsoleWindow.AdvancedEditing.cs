@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Input;
+using MaestriniDev.Services;
 
 namespace MaestriniDev.Windows;
 
@@ -18,6 +20,13 @@ public partial class ConsoleWindow
 
     private void EditorTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.V && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            PastePlainText();
+            e.Handled = true;
+            return;
+        }
+
         if (Keyboard.Modifiers != ModifierKeys.Control) return;
         if (e.Key == Key.C)
         {
@@ -38,11 +47,32 @@ public partial class ConsoleWindow
         }
     }
 
+    private void RichEditorBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.V && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            PastePlainText();
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (e.Key is Key.C or Key.X)
+            RecordClipboardHistory(RichEditorBox.Selection.Text);
+    }
+
     private void CopyWithHistory(bool entireDocument)
     {
         var text = entireDocument ? EditorTextBox.Text : EditorTextBox.SelectedText;
         if (string.IsNullOrEmpty(text)) return;
-        Clipboard.SetText(text);
+        try { Clipboard.SetText(text); }
+        catch (COMException) { }
+        RecordClipboardHistory(text);
+    }
+
+    private static void RecordClipboardHistory(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
         EditorClipboardHistory.RemoveAll(value => string.Equals(value, text, StringComparison.Ordinal));
         EditorClipboardHistory.Insert(0, text);
         if (EditorClipboardHistory.Count > ClipboardHistoryLimit)
@@ -60,7 +90,26 @@ public partial class ConsoleWindow
             var preview = entry.Replace('\r', ' ').Replace('\n', ' ');
             if (preview.Length > 100) preview = preview[..100] + "…";
             var button = new Button { Content = preview, HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 3), Padding = new Thickness(9), ToolTip = entry };
-            button.Click += (_, _) => { EditorTextBox.SelectedText = entry; EditorTextBox.Focus(); window.Close(); };
+            button.Click += (_, _) =>
+            {
+                if (_isRichTextMode)
+                {
+                    RichEditorBox.Selection.Text = entry;
+                    RichEditorBox.CaretPosition = RichEditorBox.Selection.End;
+                    RichEditorBox.Selection.Select(RichEditorBox.CaretPosition, RichEditorBox.CaretPosition);
+                    RichEditorBox.Focus();
+                    _modified = true;
+                    UpdateStatus();
+                }
+                else
+                {
+                    var normalized = PlainTextPaste.NormalizeNewLines(EditorTextBox.Document, EditorTextBox.TextArea.Caret.Line, entry);
+                    EditorTextBox.TextArea.Selection.ReplaceSelectionWithText(normalized);
+                    EditorTextBox.TextArea.Caret.BringCaretToView();
+                    EditorTextBox.Focus();
+                }
+                window.Close();
+            };
             panel.Children.Add(button);
         }
         window.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

@@ -19,6 +19,11 @@ public partial class PetWindow : Window
     private const int SheetRows = 11;
     private const double BaseWidth = 192.0;
     private const double BaseHeight = 208.0;
+    private const int TransformationFrameCount = 8;
+    private const int TransformationPulseCount = 6;
+    private static readonly TimeSpan HoldThreshold = TimeSpan.FromMilliseconds(380);
+    private static readonly TimeSpan TransformationFrameDuration = TimeSpan.FromMilliseconds(600);
+    private static readonly TimeSpan TransformationPulseDuration = TimeSpan.FromMilliseconds(60);
 
     private enum PetState
     {
@@ -56,12 +61,19 @@ public partial class PetWindow : Window
     private readonly Dictionary<int, BitmapSource[]> _framesByRow = new();
     private readonly DispatcherTimer _animTimer = new();
     private readonly DispatcherTimer _behaviorTimer = new();
+    private readonly DispatcherTimer _holdTimer = new() { Interval = HoldThreshold };
 
     private PetState _state = PetState.Idle;
     private int _frameIndex;
     private double _walkSpeedPxPerTick = 4.5;
     private int _walkTicksRemaining;
     private bool _didDrag;
+    private bool _speaking;
+    private Point? _bellyPress;
+    private PetVoiceWindow? _heldVoice;
+    private BitmapImage[]? _transformationFrames;
+    private int _transformationIndex = -1;
+    private int _transformationPulse;
 
     private MenuItem? _pinTopmostItem;
     private MenuItem? _lockPositionItem;
@@ -81,6 +93,7 @@ public partial class PetWindow : Window
 
         _animTimer.Tick += OnAnimationTick;
         _behaviorTimer.Tick += OnBehaviorTick;
+        _holdTimer.Tick += AdvanceHeldRecording;
         _behaviorTimer.Interval = TimeSpan.FromSeconds(5);
 
         Loaded += OnLoaded;
@@ -97,6 +110,11 @@ public partial class PetWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        var voice = ClearBellyPress();
+        if (voice is { IsVisible: false })
+            voice.Close();
+        else if (voice?.IsRecording == true)
+            _ = voice.FinishRecordingAsync();
         _animTimer.Stop();
         _behaviorTimer.Stop();
         _preferences.Left = Left;
@@ -257,6 +275,9 @@ public partial class PetWindow : Window
 
     private void SetState(PetState nextState)
     {
+        if (_speaking)
+            return;
+
         _state = nextState;
         _frameIndex = 0;
 
@@ -267,7 +288,7 @@ public partial class PetWindow : Window
 
     private void OnAnimationTick(object? sender, EventArgs e)
     {
-        if (_framesByRow.Count == 0)
+        if (_speaking || _framesByRow.Count == 0)
             return;
 
         var def = Animations[_state];
@@ -324,6 +345,30 @@ public partial class PetWindow : Window
         RenderCurrentFrame();
     }
 
+    internal void BeginSpeechAnimation()
+    {
+        SetState(PetState.Idle);
+        _speaking = true;
+    }
+
+    internal void SetSpeechLevel(double level)
+    {
+        if (!_speaking)
+            return;
+
+        var target = 1 + Math.Clamp(level, 0, 1) * 0.085;
+        SpeechScale.ScaleY += (target - SpeechScale.ScaleY) * 0.65;
+        SpeechScale.ScaleX = 1 - (SpeechScale.ScaleY - 1) * 0.35;
+    }
+
+    internal void EndSpeechAnimation()
+    {
+        _speaking = false;
+        SpeechScale.ScaleX = 1;
+        SpeechScale.ScaleY = 1;
+        SetState(PetState.Idle);
+    }
+
     private void RenderCurrentFrame()
     {
         var def = Animations[_state];
@@ -338,7 +383,7 @@ public partial class PetWindow : Window
     {
         _behaviorTimer.Interval = TimeSpan.FromSeconds(_random.Next(4, 10));
 
-        if (_state != PetState.Idle)
+        if (_speaking || _bellyPress is not null || _state != PetState.Idle)
             return;
 
         var roll = _random.Next(100);
@@ -379,6 +424,26 @@ public partial class PetWindow : Window
         }
 
         _didDrag = false;
+        var point = e.GetPosition(PetImage);
+        var width = PetImage.ActualWidth;
+        var height = PetImage.ActualHeight;
+        var belly = new Point(width * 0.5, height * 0.58);
+        if ((point - belly).Length <= Math.Min(width, height) * 0.17 && PetImage.CaptureMouse())
+        {
+            _bellyPress = point;
+            _holdTimer.Interval = HoldThreshold;
+            _holdTimer.Start();
+            if (_state is PetState.WalkLeft or PetState.WalkRight)
+                SetState(PetState.Idle);
+            e.Handled = true;
+            return;
+        }
+
+        DragPet();
+    }
+
+    private void DragPet()
+    {
         if (_preferences.PositionLocked)
             return;
 
@@ -403,8 +468,131 @@ public partial class PetWindow : Window
         }
     }
 
-    private void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void PetImage_MouseMove(object sender, MouseEventArgs e)
     {
+        if (_bellyPress is not { } start || _transformationIndex >= 0)
+            return;
+
+        var offset = e.GetPosition(PetImage) - start;
+        if (offset.Length <= 8)
+            return;
+
+        ClearBellyPress();
+        DragPet();
+    }
+
+    private void AdvanceHeldRecording(object? sender, EventArgs e)
+    {
+        _holdTimer.Stop();
+        if (_bellyPress is null || !PetImage.IsMouseCaptured || Mouse.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var voice = Application.Current.Windows.OfType<PetVoiceWindow>().FirstOrDefault();
+        if (voice is { CanStartRecording: false })
+        {
+            ClearBellyPress();
+            return;
+        }
+
+        var hasNextFrame = _transformationIndex + 1 < TransformationFrameCount;
+        if (_transformationIndex >= 0 && hasNextFrame && _transformationPulse < TransformationPulseCount)
+        {
+            // Each pair shows the next frame, then returns to the current one.
+            var offset = _transformationPulse % 2 == 0 ? 1 : 0;
+            TransformationImage.Source = _transformationFrames![_transformationIndex + offset];
+            _transformationPulse++;
+            _holdTimer.Interval = TransformationPulseDuration;
+            _holdTimer.Start();
+            return;
+        }
+
+        if (hasNextFrame)
+        {
+            _transformationFrames ??= LoadTransformationFrames();
+            TransformationImage.Source = _transformationFrames[++_transformationIndex];
+            _transformationPulse = 0;
+            TransformationImage.Visibility = Visibility.Visible;
+            // Keep the original image in the hit-test tree while it owns mouse capture.
+            PetImage.Opacity = 0;
+            _holdTimer.Interval = TransformationFrameDuration;
+            _holdTimer.Start();
+            return;
+        }
+
+        _heldVoice = voice ?? new PetVoiceWindow();
+        _heldVoice.StartRecording();
+        if (_heldVoice.IsRecording)
+            RecordingBadge.Visibility = Visibility.Visible;
+    }
+
+    private static BitmapImage[] LoadTransformationFrames()
+    {
+        return Enumerable.Range(1, TransformationFrameCount).Select(number =>
+        {
+            var frame = new BitmapImage();
+            frame.BeginInit();
+            frame.UriSource = new Uri($"pack://application:,,,/assets/Panda/super-panda/super_panda_{number:00}.png");
+            frame.CacheOption = BitmapCacheOption.OnLoad;
+            frame.DecodePixelWidth = 512;
+            frame.EndInit();
+            frame.Freeze();
+            return frame;
+        }).ToArray();
+    }
+
+    private PetVoiceWindow? ClearBellyPress()
+    {
+        _holdTimer.Stop();
+        _bellyPress = null;
+        var voice = _heldVoice;
+        _heldVoice = null;
+        _transformationIndex = -1;
+        _transformationPulse = 0;
+        TransformationImage.Visibility = Visibility.Collapsed;
+        TransformationImage.Source = null;
+        PetImage.Opacity = 1;
+        RecordingBadge.Visibility = Visibility.Collapsed;
+        if (PetImage.IsMouseCaptured)
+            PetImage.ReleaseMouseCapture();
+        return voice;
+    }
+
+    private async void PetImage_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_bellyPress is null)
+            return;
+
+        var voice = ClearBellyPress();
+        if (voice is null)
+            return;
+
+        await voice.FinishRecordingAsync();
+        if (!voice.IsVisible && Application.Current?.Windows.OfType<PetVoiceWindow>().Contains(voice) == true)
+            voice.Close();
+    }
+
+    private async void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var wasTransforming = _transformationIndex >= 0;
+        var voice = ClearBellyPress();
+        if (voice is not null)
+        {
+            e.Handled = true;
+            if (!voice.IsVisible)
+                voice.Show();
+            if (voice.WindowState == WindowState.Minimized)
+                voice.WindowState = WindowState.Normal;
+            voice.Activate();
+            await voice.FinishRecordingAsync(transcribe: true);
+            return;
+        }
+
+        if (wasTransforming)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_didDrag)
         {
             _didDrag = false;

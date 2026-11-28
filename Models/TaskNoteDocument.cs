@@ -22,6 +22,8 @@ public sealed record TaskNoteDocument
     [JsonRequired] public string Description { get; init; } = "";
     [JsonRequired] public IReadOnlyList<TaskNoteChecklistItem> Checklist { get; init; } = [];
     [JsonRequired] public string Notes { get; init; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotesRtf { get; init; }
     [JsonRequired] public IReadOnlyList<TaskNoteExecutionEntry> ExecutionLog { get; init; } = [];
     public IReadOnlyList<TaskNoteImageLink> Images { get; init; } = [];
     [JsonRequired] public DateTimeOffset CreatedAt { get; init; }
@@ -58,14 +60,15 @@ public sealed record TaskNoteDocument
     /// Converts an existing plain text/code document into a TaskNoteDocument preserving 100% of the original content
     /// in the Notes field without splitting sentences into checklist items.
     /// </summary>
-    public static TaskNoteDocument FromTextContent(string? suggestedTitle, string originalContent)
+    public static TaskNoteDocument FromTextContent(string? suggestedTitle, string originalContent, string? notesRtf = null)
     {
         ArgumentNullException.ThrowIfNull(originalContent);
         var title = string.IsNullOrWhiteSpace(suggestedTitle)
             ? DeriveTitleFromText(originalContent)
             : suggestedTitle.Trim();
         if (title.Length > 500) title = title[..500];
-        return Create(title, description: "", notes: originalContent);
+        var doc = Create(title, description: "", notes: originalContent);
+        return string.IsNullOrWhiteSpace(notesRtf) ? doc : doc with { NotesRtf = notesRtf };
     }
 
     private static string DeriveTitleFromText(string text)
@@ -95,6 +98,7 @@ public sealed record TaskNoteDocument
             && Status == other.Status
             && string.Equals(Description, other.Description, StringComparison.Ordinal)
             && string.Equals(Notes, other.Notes, StringComparison.Ordinal)
+            && string.Equals(NotesRtf, other.NotesRtf, StringComparison.Ordinal)
             && CreatedAt == other.CreatedAt
             && UpdatedAt == other.UpdatedAt
             && CompletedAt == other.CompletedAt
@@ -112,6 +116,7 @@ public sealed record TaskNoteDocument
         hash.Add(Status);
         hash.Add(Description, StringComparer.Ordinal);
         hash.Add(Notes, StringComparer.Ordinal);
+        hash.Add(NotesRtf, StringComparer.Ordinal);
         hash.Add(CreatedAt);
         hash.Add(UpdatedAt);
         hash.Add(CompletedAt);

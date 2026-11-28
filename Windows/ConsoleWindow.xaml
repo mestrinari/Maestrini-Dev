@@ -15,26 +15,17 @@
                 <RowDefinition Height="56"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <DockPanel Grid.Row="0" Background="Transparent" MouseLeftButtonDown="EditorTitle_MouseLeftButtonDown" ToolTip="Arraste para mover · Clique direito para ferramentas">
+            <DockPanel Grid.Row="0" Background="Transparent" MouseLeftButtonDown="EditorTitle_MouseLeftButtonDown" ToolTip="Escreve logo antes que esqueça!">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,8,16,0">
-                    <Button x:Name="FormatLogCSharpButton"
-                            Content="⚡ Log → C#"
-                            Click="FormatLogToCSharp_Click"
-                            Padding="7,2" Margin="0,0,16,0"
-                            FontSize="10.5" FontWeight="SemiBold"
-                            Background="#243F5E" Foreground="#D7EEFF"
-                            BorderBrush="#569CD6" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Formatar log linear de objetos/entidades em Object Initializers C# (C#LogTOJSON)"/>
-                    <Button x:Name="FormatTxtToJsonButton"
-                            Content="{}{ } Formatar TXT em JSON"
-                            Click="FormatTxtToJson_Click"
+                                     <Button x:Name="SaveDraftButton"
+                            Content="Salvar"
+                            Click="SaveDraft_Click"
                             Padding="7,2" Margin="0,0,16,0"
                             FontSize="10.5" FontWeight="SemiBold"
                             Background="#1E4B38" Foreground="#D4FCE6"
                             BorderBrush="#4EC9B0" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Converter texto/log sem formatação em JSON estruturado (.json)"/>
+                            Cursor="Save"
+                            ToolTip="Salvar"/>
                     <Button x:Name="FormatTxtToMarkdownButton"
                             Content="📝 Formatar TXT em Markdown"
                             Click="FormatTxtToMarkdown_Click"
@@ -65,12 +56,22 @@
                 </StackPanel>
                 <TextBlock x:Name="CompactTitle" Text="Editor de texto · clique direito para ferramentas" Foreground="#C3E2FF" FontSize="10" Margin="10,4" VerticalAlignment="Center" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
-            <avalon:TextEditor x:Name="EditorTextBox" Grid.Row="1" Margin="5,0,5,5"
-                Background="Transparent" Foreground="#F2F6FF"
-                FontFamily="Consolas" FontSize="15"
-                ShowLineNumbers="True" WordWrap="True"
-                VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                TextChanged="EditorTextBox_TextChanged" PreviewKeyDown="EditorTextBox_PreviewKeyDown"/>
+            <Grid Grid.Row="1" Margin="5,0,5,5">
+                <avalon:TextEditor x:Name="EditorTextBox"
+                    Background="Transparent" Foreground="#F2F6FF"
+                    FontFamily="Consolas" FontSize="15"
+                    ShowLineNumbers="True" WordWrap="True"
+                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                    TextChanged="EditorTextBox_TextChanged" PreviewKeyDown="EditorTextBox_PreviewKeyDown"/>
+                <RichTextBox x:Name="RichEditorBox"
+                    Visibility="Collapsed" IsReadOnly="False"
+                    Background="Transparent" Foreground="#F2F6FF"
+                    CaretBrush="#38BDF8" BorderThickness="0"
+                    FontFamily="Consolas" FontSize="15"
+                    Padding="4,2" AcceptsTab="True"
+                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    TextChanged="RichEditorBox_TextChanged" PreviewKeyDown="RichEditorBox_PreviewKeyDown"/>
+            </Grid>
             <Grid x:Name="HiddenLegacyControls" Visibility="Collapsed" IsHitTestVisible="False">
                 <ComboBox x:Name="LanguageBox" SelectionChanged="Language_Changed"/>
                 <ComboBox x:Name="IndentBox" SelectedIndex="0" SelectionChanged="Indent_Changed">

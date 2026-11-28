@@ -29,9 +29,9 @@ internal static class PetChatService
                 properties = new
                 {
                     action = new { type = "string", @enum = new[] { "chat", "create_task" } },
-                    reply = new { type = "string" },
-                    title = new { type = "string" },
-                    steps = new { type = "array", items = new { type = "string" } }
+                    reply = new { type = "string", maxLength = 4000 },
+                    title = new { type = "string", maxLength = 500 },
+                    steps = new { type = "array", maxItems = 30, items = new { type = "string", maxLength = 500 } }
                 },
                 required = new[] { "action", "reply", "title", "steps" },
                 additionalProperties = false
@@ -42,6 +42,8 @@ internal static class PetChatService
                     Você é o assistente Panda Metaleiro do MaestriniDev. Responda em português brasileiro.
                     Use create_task somente para um pedido explícito para criar uma tarefa. Preencha
                     title com o título e steps com os itens do checklist na ordem pedida.
+                    Uma história, uma fala citada ou um relato transcrito sem pedido de criação é chat.
+                    Para esses relatos, reconheça o conteúdo e pergunte como pode ajudar.
                     O usuário ainda vai confirmar a criação. Nunca diga que a tarefa já foi salva.
                     Para conversa use chat, title vazio e steps vazio. Use reply para responder.
                     """ },
@@ -54,14 +56,15 @@ internal static class PetChatService
         var content = envelope.RootElement.GetProperty("message").GetProperty("content").GetString();
         var reply = JsonSerializer.Deserialize<PetReply>(content ?? "");
         if (reply is null || reply.Action is not ("chat" or "create_task") ||
-            string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000 ||
-            reply.Title is null || reply.Steps is null)
+            string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000)
             throw new InvalidOperationException("O Qwen retornou uma resposta inválida.");
 
         if (reply.Action == "create_task" && (string.IsNullOrWhiteSpace(reply.Title) ||
-            reply.Title.Length > 500 || reply.Steps.Length > 30 ||
+            reply.Title.Length > 500 || reply.Steps is null || reply.Steps.Length > 30 ||
             reply.Steps.Any(step => string.IsNullOrWhiteSpace(step) || step.Length > 500)))
-            throw new InvalidOperationException("O Qwen retornou uma tarefa com campos inválidos.");
+            return new PetReply("chat",
+                "Se você queria criar uma tarefa, diga o título e o que deseja registrar. Para ouvir o texto original, use Ler transcrição.",
+                "", []);
 
         return reply;
     }

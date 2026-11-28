@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace MaestriniDev.Services;
 
-public sealed record NoteDraft(Guid Id, string Title, string Text, string Language, int IndentSize, DateTimeOffset UpdatedAt)
+public sealed record NoteDraft(Guid Id, string Title, string Text, string Language, int IndentSize, DateTimeOffset UpdatedAt, string? Rtf = null)
 {
     public string Detail => $"{Language} · {UpdatedAt.ToLocalTime():dd/MM HH:mm}";
 }
@@ -34,11 +34,11 @@ public sealed class NoteDraftStore(string? directory = null)
         return (drafts.OrderByDescending(x => x.UpdatedAt).ToArray(), unreadable);
     }
 
-    public NoteDraft Save(Guid? id, string text, string language, int indent)
+    public NoteDraft Save(Guid? id, string text, string language, int indent, string? rtf = null)
     {
         var title = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x))?.Trim() ?? "Nota sem título";
         if (title.Length > 60) title = title[..60] + "…";
-        var draft = new NoteDraft(id ?? Guid.NewGuid(), title, text, language, indent, DateTimeOffset.Now);
+        var draft = new NoteDraft(id ?? Guid.NewGuid(), title, text, language, indent, DateTimeOffset.Now, rtf);
         Directory.CreateDirectory(DirectoryPath);
         var temporary = Path.Combine(DirectoryPath, $".{Guid.NewGuid():N}.tmp");
         try
