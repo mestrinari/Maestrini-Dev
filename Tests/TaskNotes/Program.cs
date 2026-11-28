@@ -46,6 +46,7 @@ internal static class Program
             Test20_TxtToMarkdownTechnicalReportAndFolding();
             Test21_DefaultRichPasteAcrossTextEditors();
             Test22_LinkedImageSaveFailuresCanBeRetried();
+            Test23_ImageThumbnailsAreReusedAndRefreshed();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1258,6 +1259,44 @@ internal static class Program
               ImageFiles.Load(path).Steps.Any(step => step.Id == imageStepId.ToString("N")),
             "retry after restoring the checklist base saves the image and publishes its step");
         window.Close();
+    }
+
+    private static void Test23_ImageThumbnailsAreReusedAndRefreshed()
+    {
+        var dir = NewTestDir("t23");
+        var store = new TaskNoteStore(dir);
+        var preferencesStore = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var note = TaskNoteSession.CreateNew(store, "Miniaturas");
+        var path = Path.Combine(dir, "projeto.maimage");
+        var document = new ImageDocument();
+        ImageFiles.Save(path, document);
+        var image = TaskNoteImageBridge.LinkExistingImageFile(note, path);
+        note.Save();
+
+        var first = TaskNoteImageBridge.RenderThumbnail(image, 460, 300);
+        Check(first != null && first.IsFrozen &&
+              ReferenceEquals(first, TaskNoteImageBridge.RenderThumbnail(image, 460, 300)),
+            "thumbnail cache reuses a frozen bitmap for the same image and size");
+
+        var window = new TaskNoteWindow(note, preferencesStore) { AutosaveEnabled = false };
+        var panel = window.ImagesComponent.ImagesHostPanel;
+        var before = panel.Children[0];
+        note.SetNotes("Edição de texto sem alterar imagens");
+        Check(ReferenceEquals(before, panel.Children[0]),
+            "unrelated note edits keep the existing image card");
+
+        document.Width = 900;
+        ImageFiles.Save(path, document);
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var updated = TaskNoteImageBridge.RenderThumbnail(image, 460, 300);
+        Check(!ReferenceEquals(before, panel.Children[0]) && updated != null && !ReferenceEquals(first, updated),
+            "a successful project save updates the card and invalidates the cached thumbnail without link edits");
+
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddSeconds(10));
+        var refreshed = TaskNoteImageBridge.RenderThumbnail(image, 460, 300);
+        Check(refreshed != null && !ReferenceEquals(updated, refreshed),
+            "file metadata changes invalidate a previously cached thumbnail");
+        CloseTaskNoteAndWait(window);
     }
 
 }
