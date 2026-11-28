@@ -50,6 +50,7 @@ internal static class Program
             Test24_ManualSaveRemainsResponsive();
             Test25_NoteManagerRefreshPublishesOnlyLatestScan();
             Test26_ReloadWindowPreservesNewEdits();
+            Test27_MarkdownExportKeepsWindowResponsive();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1474,6 +1475,51 @@ internal static class Program
         WaitForDispatcherTask(retry);
         Check(retry.Result && note.Document.Notes == "Versão externa" && !note.IsDirty,
             "an explicit retry applies the current disk version");
+        CloseTaskNoteAndWait(window);
+    }
+
+    private static void Test27_MarkdownExportKeepsWindowResponsive()
+    {
+        var dir = NewTestDir("t27");
+        var store = new TaskNoteStore(dir);
+        var preferences = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var note = TaskNoteSession.CreateNew(store, "Exportar enquanto edita");
+        var source = note.Save();
+        note.SetNotes("Texto confirmado para exportação");
+
+        var window = new TaskNoteWindow(note, preferences) { AutosaveEnabled = false };
+        var target = Path.Combine(dir, "nota.md");
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        store.WriteInterceptor = (_, _) =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The dispatcher did not release the Markdown export.");
+        };
+
+        var export = window.ExportMarkdownAsync(target);
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(5)) && !export.IsCompleted,
+                "Markdown export returns while the disk write is still in flight");
+            window.Dispatcher.Invoke(() => note.SetNotes("Nova edição após confirmar"), DispatcherPriority.ApplicationIdle);
+            WaitForDispatcherTask(window.ExportMarkdownAsync(Path.Combine(dir, "duplicada.md")));
+            Check(!File.Exists(Path.Combine(dir, "duplicada.md")),
+                "the window accepts only one Markdown export at a time");
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        WaitForDispatcherTask(export);
+        var markdown = File.ReadAllText(target);
+        Check(export.Result && markdown.Contains("Texto confirmado para exportação", StringComparison.Ordinal) &&
+              !markdown.Contains("Nova edição após confirmar", StringComparison.Ordinal) &&
+              note.IsDirty && store.Load(source).Notes == "",
+            "Markdown export uses the confirmed content and leaves the newer edit pending");
+        store.WriteInterceptor = null;
         CloseTaskNoteAndWait(window);
     }
 
