@@ -11,6 +11,7 @@ public partial class TaskNoteToolbar : UserControl
     private TaskNoteSession? _session;
 
     public event EventHandler? SaveRequested;
+    public event EventHandler? OverwriteRequested;
 
     public TaskNoteToolbar()
     {
@@ -164,7 +165,7 @@ public partial class TaskNoteToolbar : UserControl
         }
         else if (_session.HasExternalConflict)
         {
-            _session.TrySave(out _, forceOverwrite: true, source: this);
+            OverwriteRequested?.Invoke(this, EventArgs.Empty);
         }
         else
         {
