@@ -244,11 +244,6 @@
                 </ModelVisual3D>
             </Viewport3D>
         </Grid>
-        <Grid Grid.Row="2" Margin="10,0,10,3">
-            <TextBlock x:Name="StatusText" Text="Gire com a roda do mouse" Foreground="#9AB3C9"
-                       HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="10"/>
-            <TextBlock x:Name="TransformText" Text="Y 0°" Foreground="#9AB3C9"
-                       HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas" FontSize="10"/>
-        </Grid>
+        
     </Grid>
 </Window>
