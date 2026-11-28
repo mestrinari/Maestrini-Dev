@@ -24,6 +24,7 @@ public partial class TaskNoteWindow : Window
     private Task<bool>? _closeTask;
     private Task<bool>? _manualSaveTask;
     private Task<bool>? _reloadTask;
+    private Task<bool>? _markdownExportTask;
     private bool _closeApproved;
 
     public TaskNoteSession Session => _session;
@@ -168,7 +169,7 @@ public partial class TaskNoteWindow : Window
         AddShortcut(Key.N, ModifierKeys.Control, () => OpenNew(_session.Store, _preferencesStore));
         AddShortcut(Key.O, ModifierKeys.Control, () => OpenNoteDialog());
         AddShortcut(Key.E, ModifierKeys.Control, () => ToggleCompactMode());
-        AddShortcut(Key.M, ModifierKeys.Control, () => ExportMarkdownDialog());
+        AddShortcut(Key.M, ModifierKeys.Control, async () => await ExportMarkdownDialogAsync());
         AddShortcut(Key.L, ModifierKeys.Control, () => OpenNotesManagerHandler?.Invoke(this));
     }
 
@@ -562,8 +563,11 @@ public partial class TaskNoteWindow : Window
         }
     }
 
-    public bool ExportMarkdownDialog()
+    public Task<bool> ExportMarkdownDialogAsync()
     {
+        if (_isClosed || _closeTask != null || _markdownExportTask is { IsCompleted: false })
+            return Task.FromResult(false);
+
         var suggestedName = SanitizeFileName(_session.Document.Title) + ".md";
         var dialog = new SaveFileDialog
         {
@@ -574,20 +578,49 @@ public partial class TaskNoteWindow : Window
             FileName = suggestedName
         };
 
-        if (dialog.ShowDialog(this) != true)
-            return false;
+        return dialog.ShowDialog(this) == true
+            ? ExportMarkdownAsync(dialog.FileName)
+            : Task.FromResult(false);
+    }
 
+    internal Task<bool> ExportMarkdownAsync(string path)
+    {
+        if (_isClosed || _closeTask != null || _markdownExportTask is { IsCompleted: false })
+            return Task.FromResult(false);
+
+        return _markdownExportTask = CompleteMarkdownExportAsync(path, _session);
+    }
+
+    private async Task<bool> CompleteMarkdownExportAsync(string path, TaskNoteSession session)
+    {
+        string? failure = null;
         try
         {
-            _session.Store.ExportMarkdownToFile(dialog.FileName, _session.Document);
-            FooterStatusText.Text = $"Exportado para Markdown: {Path.GetFileName(dialog.FileName)}";
+            await session.Store.ExportMarkdownToFileAsync(path, session.Document).ConfigureAwait(false);
             return true;
         }
         catch (Exception error)
         {
-            MessageBox.Show(this, $"Não foi possível exportar para Markdown.\n{error.Message}",
-                "Exportar Markdown", MessageBoxButton.OK, MessageBoxImage.Error);
+            failure = error.Message;
             return false;
+        }
+        finally
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _markdownExportTask = null;
+                if (_isClosed || !ReferenceEquals(_session, session))
+                    return;
+                if (failure == null)
+                {
+                    FooterStatusText.Text = $"Exportado para Markdown: {Path.GetFileName(path)}";
+                }
+                else
+                {
+                    MessageBox.Show(this, $"Não foi possível exportar para Markdown.\n{failure}",
+                        "Exportar Markdown", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }).Task.ConfigureAwait(false);
         }
     }
 
@@ -621,7 +654,7 @@ public partial class TaskNoteWindow : Window
             case "notes-list": OpenNotesManagerHandler?.Invoke(this); break;
             case "save": _ = SaveNowAsync(); break;
             case "save-as": _ = SaveAsDialogAsync(); break;
-            case "export-markdown": ExportMarkdownDialog(); break;
+            case "export-markdown": _ = ExportMarkdownDialogAsync(); break;
             case "open-image-editor":
                 try
                 {
@@ -696,7 +729,8 @@ public partial class TaskNoteWindow : Window
             return;
 
         if (_closeApproved || (_closeTask == null && _manualSaveTask is not { IsCompleted: false } &&
-            _reloadTask is not { IsCompleted: false } && _session.CanCloseWithoutFlush()))
+            _reloadTask is not { IsCompleted: false } && _markdownExportTask is not { IsCompleted: false } &&
+            _session.CanCloseWithoutFlush()))
         {
             _autosaveTimer.Stop();
             if (!WindowPip.IsActive(this) && WindowState == WindowState.Normal)
@@ -742,6 +776,8 @@ public partial class TaskNoteWindow : Window
                 await manualSave;
             if (_reloadTask is { } reload)
                 await reload;
+            if (_markdownExportTask is { } export)
+                await export;
 
             var saved = await _session.FlushOnCloseAsync(this);
             if (_isClosed)

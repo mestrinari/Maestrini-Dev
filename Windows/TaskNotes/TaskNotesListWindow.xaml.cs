@@ -24,6 +24,7 @@ public partial class TaskNotesListWindow : Window
     private long _refreshRevision;
     private string? _loadError;
     private bool _closed;
+    private bool _markdownExporting;
     private bool _rebuildingList;
     private bool _listPublished;
     private IReadOnlyList<TaskNoteUnreadableEntry> _unreadable = [];
@@ -399,7 +400,7 @@ public partial class TaskNotesListWindow : Window
         var selected = GetSelectedEntry();
         var hasSelection = selected != null;
         if (OpenSelectedButton != null) OpenSelectedButton.IsEnabled = hasSelection;
-        if (ExportMarkdownButton != null) ExportMarkdownButton.IsEnabled = hasSelection;
+        if (ExportMarkdownButton != null) ExportMarkdownButton.IsEnabled = hasSelection && !_markdownExporting;
 
         if (selected != null)
         {
@@ -830,10 +831,10 @@ public partial class TaskNotesListWindow : Window
         }
     }
 
-    private void ExportMarkdownButton_Click(object sender, RoutedEventArgs e)
+    private async void ExportMarkdownButton_Click(object sender, RoutedEventArgs e)
     {
         var selected = GetSelectedEntry();
-        if (selected == null) return;
+        if (selected == null || _markdownExporting) return;
         var invalid = Path.GetInvalidFileNameChars();
         var cleanName = new string(selected.Document.Title.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
         var dialog = new SaveFileDialog
@@ -846,15 +847,31 @@ public partial class TaskNotesListWindow : Window
         };
         if (dialog.ShowDialog(this) != true) return;
 
+        var active = TaskNoteSession.TryGetActiveSession(selected.Document.Id);
+        var document = active != null && string.Equals(active.FilePath, selected.FilePath, StringComparison.OrdinalIgnoreCase)
+            ? active.Document
+            : _allNotes.FirstOrDefault(entry => entry.Document.Id == selected.Document.Id &&
+                string.Equals(entry.FilePath, selected.FilePath, StringComparison.OrdinalIgnoreCase))?.Document ?? selected.Document;
+
+        _markdownExporting = true;
+        ExportMarkdownButton.IsEnabled = false;
         try
         {
-            _store.ExportMarkdownToFile(dialog.FileName, selected.Document);
-            SubtitleText.Text = $"Exportado: {Path.GetFileName(dialog.FileName)}";
+            await _store.ExportMarkdownToFileAsync(dialog.FileName, document);
+            if (!_closed)
+                SubtitleText.Text = $"Exportado: {Path.GetFileName(dialog.FileName)}";
         }
         catch (Exception error)
         {
-            MessageBox.Show(this, $"Não foi possível exportar para Markdown.\n{error.Message}",
-                "Exportar Markdown", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!_closed)
+                MessageBox.Show(this, $"Não foi possível exportar para Markdown.\n{error.Message}",
+                    "Exportar Markdown", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _markdownExporting = false;
+            if (!_closed)
+                ExportMarkdownButton.IsEnabled = GetSelectedEntry() != null;
         }
     }
 }

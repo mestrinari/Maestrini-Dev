@@ -21,6 +21,8 @@ try
     await ReloadPreservesEditsMadeDuringRead(Path.Combine(root.FullName, "recarga-em-uso"));
     await ReloadRejectsAnotherNote(Path.Combine(root.FullName, "identidade"));
     await QueuedReloadRejectsOldPath(Path.Combine(root.FullName, "recarga-caminho"));
+    await MarkdownExportUsesConfirmedSnapshot(Path.Combine(root.FullName, "markdown"));
+    await MarkdownExportPreservesExistingFilesOnFailure(Path.Combine(root.FullName, "markdown-falha"));
 }
 finally
 {
@@ -510,6 +512,82 @@ static async Task QueuedReloadRejectsOldPath(string directory)
     Check(note.FilePath == newPath && note.Document.Notes == "Versão que deve permanecer no novo destino" &&
           store.Load(oldPath).Notes == "", "A recarga enfileirada não deve substituir a versão do novo arquivo.");
     Console.WriteLine("PASS: recarga enfileirada respeita a mudança de destino de Salvar como.");
+}
+
+static async Task MarkdownExportUsesConfirmedSnapshot(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Exportação Markdown");
+    var source = note.Save();
+    note.SetNotes("Versão escolhida para exportação");
+    var target = Path.Combine(directory, "nota.md");
+
+    var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    store.WriteInterceptor = (_, _) =>
+    {
+        writing.SetResult();
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("A gravação do Markdown de teste não foi liberada.");
+    };
+    var export = store.ExportMarkdownToFileAsync(target, note.Document);
+    try
+    {
+        await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(!export.IsCompleted, "A exportação deve devolver controle enquanto a gravação está em curso.");
+        note.SetNotes("Edição feita durante a exportação");
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    await export.WaitAsync(TimeSpan.FromSeconds(5));
+    var markdown = File.ReadAllText(target);
+    Check(markdown.Contains("Versão escolhida para exportação", StringComparison.Ordinal) &&
+          !markdown.Contains("Edição feita durante a exportação", StringComparison.Ordinal),
+        "O Markdown deve conter a revisão escolhida.");
+    Check(note.IsDirty && store.Load(source).Notes == "",
+        "Exportar Markdown não deve alterar o estado de salvamento nem o .manote.");
+    Console.WriteLine("PASS: exportação em segundo plano preserva a versão escolhida e a nota de origem.");
+}
+
+static async Task MarkdownExportPreservesExistingFilesOnFailure(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Proteção da exportação");
+    var source = note.Save();
+    var image = Path.Combine(directory, "projeto.maimage");
+    var target = Path.Combine(directory, "nota.md");
+    File.WriteAllText(image, "Projeto de teste");
+    File.WriteAllText(target, "Markdown anterior");
+
+    foreach (var reserved in new[] { source, image })
+    {
+        try
+        {
+            await store.ExportMarkdownToFileAsync(reserved, note.Document);
+            throw new InvalidOperationException("A exportação deveria recusar o formato de destino.");
+        }
+        catch (ArgumentException)
+        {
+        }
+    }
+
+    store.WriteInterceptor = (_, _) => throw new IOException("Falha simulada na exportação");
+    try
+    {
+        await store.ExportMarkdownToFileAsync(target, note.Document);
+        throw new InvalidOperationException("A exportação deveria sinalizar a falha de gravação.");
+    }
+    catch (IOException)
+    {
+    }
+
+    Check(store.Load(source).Id == note.Document.Id && File.ReadAllText(image) == "Projeto de teste" &&
+          File.ReadAllText(target) == "Markdown anterior" && !Directory.EnumerateFiles(directory, "*.tmp").Any(),
+        "Formatos reservados e exportação anterior devem ser preservados mesmo quando a gravação falha.");
+    Console.WriteLine("PASS: exportação recusa .manote e .maimage e preserva o destino anterior quando falha.");
 }
 
 static void Check(bool condition, string message)

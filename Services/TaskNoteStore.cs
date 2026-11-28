@@ -538,13 +538,36 @@ public sealed class TaskNoteStore(string? directory = null)
         return sb.ToString();
     }
 
-    public void ExportMarkdownToFile(string path, TaskNoteDocument document)
+    public Task ExportMarkdownToFileAsync(string path, TaskNoteDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var fullPath = GetMarkdownExportPath(path);
+        var snapshot = document.DeepCopy();
+        return Task.Run(() => WriteMarkdownSnapshot(fullPath, snapshot));
+    }
+
+    public void ExportMarkdownToFile(string path, TaskNoteDocument document) =>
+        WriteMarkdownSnapshot(GetMarkdownExportPath(path), document);
+
+    private static string GetMarkdownExportPath(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
+        var extension = Path.GetExtension(fullPath.TrimEnd(' ', '.'));
+        if (string.Equals(extension, FileExtension, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".maimage", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Escolha um arquivo Markdown fora dos formatos .manote e .maimage.", nameof(path));
+        }
+
+        return fullPath;
+    }
+
+    private void WriteMarkdownSnapshot(string fullPath, TaskNoteDocument document)
+    {
         var markdown = ExportMarkdown(document);
         var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(markdown);
-        WriteBytesAtomically(fullPath, bytes, invokeInterceptor: false);
+        WriteBytesAtomically(fullPath, bytes, invokeInterceptor: true);
     }
 
     public static void Validate(TaskNoteDocument document)
