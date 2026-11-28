@@ -4,7 +4,11 @@ using System.Text.Json;
 namespace MaestriniDev.Services;
 
 /// <summary>Persists one clipboard collection and protects files that could not be loaded.</summary>
-internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bool> isValid) where T : class
+internal sealed class ClipboardJsonFile<T>(
+    string path,
+    string label,
+    Func<T, bool> isValid,
+    long maximumBytes = ClipboardJsonStorage.MaximumFileBytes) where T : class
 {
     private bool _writeBlocked;
     private volatile string? _warning;
@@ -16,7 +20,7 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
     {
         try
         {
-            var value = ClipboardJsonStorage.Read<T>(Path);
+            var value = ClipboardJsonStorage.Read<T>(Path, maximumBytes);
             if (value == null || !isValid(value))
                 throw new InvalidDataException("Estrutura do arquivo de Clipboard inválida.");
 
@@ -33,7 +37,14 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             _writeBlocked = true;
-            _warning = $"O arquivo de {label} não pôde ser lido e foi preservado. Alterações nessa coleção ficam em memória até corrigir o arquivo e reiniciar.";
+            var reason = error switch
+            {
+                ClipboardFileTooLargeException => "excede o limite de tamanho",
+                JsonException or InvalidDataException => "contém JSON ou dados inválidos",
+                UnauthorizedAccessException => "está com acesso negado",
+                _ => "não pôde ser lido"
+            };
+            _warning = $"O arquivo de {label} {reason} e foi preservado. Alterações nessa coleção ficam em memória até corrigir o arquivo e reiniciar.";
             return null;
         }
     }
@@ -48,13 +59,14 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
             if (!isValid(value))
                 throw new InvalidDataException("Estrutura do Clipboard inválida.");
 
-            ClipboardJsonStorage.Write(Path, value, BeforeReplace);
+            ClipboardJsonStorage.Write(Path, value, BeforeReplace, maximumBytes);
             _warning = null;
             return true;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            _warning = $"Não foi possível gravar {label}. A versão anterior foi preservada e as alterações atuais estão em memória.";
+            var reason = error is ClipboardFileTooLargeException ? " O conteúdo excede o limite de tamanho." : "";
+            _warning = $"Não foi possível gravar {label}.{reason} A versão anterior foi preservada e as alterações atuais estão em memória.";
             return false;
         }
     }
@@ -62,6 +74,7 @@ internal sealed class ClipboardJsonFile<T>(string path, string label, Func<T, bo
 
 internal static class ClipboardJsonStorage
 {
+    internal const long MaximumFileBytes = 32L * 1024 * 1024;
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     internal static bool ValidItems(IEnumerable<ClipboardCacheItem> items) =>
@@ -71,13 +84,14 @@ internal static class ClipboardJsonStorage
         pack is { Id: not null, Nome: not null, Descricao: not null, Itens: not null } &&
         ValidItems(pack.Itens);
 
-    public static T? Read<T>(string path)
+    public static T? Read<T>(string path, long maximumBytes = MaximumFileBytes)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        CheckLength(stream, maximumBytes);
         return JsonSerializer.Deserialize<T>(stream);
     }
 
-    public static void Write<T>(string path, T value, Action? beforeReplace = null)
+    public static void Write<T>(string path, T value, Action? beforeReplace = null, long maximumBytes = MaximumFileBytes)
     {
         var fullPath = System.IO.Path.GetFullPath(path);
         var directory = System.IO.Path.GetDirectoryName(fullPath)!;
@@ -89,6 +103,7 @@ internal static class ClipboardJsonStorage
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, value, Options);
+                CheckLength(stream, maximumBytes);
                 stream.Flush(flushToDisk: true);
             }
 
@@ -102,4 +117,13 @@ internal static class ClipboardJsonStorage
             catch (UnauthorizedAccessException) { }
         }
     }
+
+    private static void CheckLength(FileStream stream, long maximumBytes)
+    {
+        if (stream.Length > maximumBytes)
+            throw new ClipboardFileTooLargeException(maximumBytes);
+    }
 }
+
+internal sealed class ClipboardFileTooLargeException(long maximumBytes)
+    : IOException($"O arquivo excede o limite de {maximumBytes:N0} bytes.");

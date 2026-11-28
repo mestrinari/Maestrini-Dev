@@ -8,6 +8,8 @@ try
     InterruptedReplacementKeepsPreviousContents();
     HistoryWriterCombinesPendingWritesAndSavesOnClose();
     HistoryWriterRetriesLatestSnapshotOnClose();
+    ClipboardFilesRejectOversizedReads();
+    ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit();
 }
 finally
 {
@@ -126,8 +128,57 @@ void HistoryWriterRetriesLatestSnapshotOnClose()
     Console.WriteLine("PASS: nova tentativa no encerramento recupera falha temporária e limpa o aviso.");
 }
 
-static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(string path) =>
-    new(path, "histórico", ClipboardJsonStorage.ValidItems);
+void ClipboardFilesRejectOversizedReads()
+{
+    const int limit = 512;
+    var path = Path.Combine(root.FullName, "historico-limite.json");
+    var file = CreateCacheFile(path, limit);
+    var atLimit = "[]".PadRight(limit);
+    File.WriteAllText(path, atLimit);
+    Check(file.Load() is { Count: 0 }, "Um arquivo válido com o tamanho exato do limite deve ser aceito.");
+
+    var tooLarge = atLimit + " ";
+    File.WriteAllText(path, tooLarge);
+    Check(file.Load() == null && file.Warning?.Contains("limite de tamanho") == true,
+        "Um arquivo acima do limite deve ter um diagnóstico de tamanho.");
+    Check(!file.Save([]) && File.ReadAllText(path) == tooLarge,
+        "Leitura acima do limite deve proteger o arquivo original contra novas gravações.");
+
+    var importPath = Path.Combine(root.FullName, "importar-limite.json");
+    File.WriteAllText(importPath, """{"Nome":"Teste","Itens":[]}""".PadRight(limit + 1));
+    try
+    {
+        ClipboardJsonStorage.Read<ClipboardSavePack>(importPath, limit);
+        throw new InvalidOperationException("Um conjunto acima do limite não deve ser importado.");
+    }
+    catch (ClipboardFileTooLargeException)
+    {
+        Console.WriteLine("PASS: leitura e importação aplicam o limite de tamanho e preservam o original.");
+    }
+}
+
+void ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit()
+{
+    const int limit = 512;
+    var path = Path.Combine(root.FullName, "historico-gravacao-limite.json");
+    var file = CreateCacheFile(path, limit);
+    Check(file.Save([new() { Texto = "anterior" }]), "O histórico pequeno deve ser gravado.");
+    var original = File.ReadAllBytes(path);
+
+    Check(!file.Save([new() { Texto = new string('a', limit) }]) &&
+          file.Warning?.Contains("limite de tamanho") == true &&
+          File.ReadAllBytes(path).SequenceEqual(original),
+        "Uma gravação acima do limite deve preservar a versão anterior.");
+    Check(!Directory.EnumerateFiles(root.FullName, ".clipboard-*.tmp").Any(),
+        "A gravação recusada deve limpar o arquivo temporário.");
+    Check(file.Save([new() { Texto = "recuperado" }]) && file.Warning == null && file.Load()?[0].Texto == "recuperado",
+        "Uma versão menor deve voltar a ser gravada normalmente.");
+    Console.WriteLine("PASS: gravação acima do limite preserva a versão anterior e permite recuperação.");
+}
+
+static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(
+    string path, long maximumBytes = ClipboardJsonStorage.MaximumFileBytes) =>
+    new(path, "histórico", ClipboardJsonStorage.ValidItems, maximumBytes);
 
 static void Check(bool condition, string message)
 {

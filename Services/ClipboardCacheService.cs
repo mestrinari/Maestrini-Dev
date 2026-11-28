@@ -591,11 +591,10 @@ public sealed class ClipboardCacheService : IDisposable
         return true;
     }
 
-    public ClipboardSavePack? ImportarSaveDeArquivo(string caminhoArquivo)
+    public ClipboardSavePack ImportarSaveDeArquivo(string caminhoArquivo)
     {
-        var importado = ClipboardJsonStorage.Read<ClipboardSavePack>(caminhoArquivo);
-        if (importado is null)
-            return null;
+        var importado = ClipboardJsonStorage.Read<ClipboardSavePack>(caminhoArquivo)
+            ?? throw new InvalidDataException("O arquivo não contém um conjunto do Clipboard.");
 
         importado.Id = Guid.NewGuid().ToString("N");
         importado.Itens ??= new List<ClipboardCacheItem>();
