@@ -12,6 +12,7 @@ public sealed class ClipboardCacheService : IDisposable
 {
     private const int WM_CLIPBOARDUPDATE = 0x031D;
     private const int LimiteItensNaoFixados = 60;
+    private const string FormatoColagemDoHistorico = "MaestriniDev.Clipboard.HistoryPaste";
 
     private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService());
     public static ClipboardCacheService Instance => _instance.Value;
@@ -26,8 +27,6 @@ public sealed class ClipboardCacheService : IDisposable
 
     private HwndSource? _hwndSource;
     private bool _iniciado;
-    private bool _ignorandoProximoClipboard;
-    private string? _ultimoTextoIgnorado;
 
     public event Action? CacheAlterado;
     public event Action? SavesAlterados;
@@ -132,24 +131,11 @@ public sealed class ClipboardCacheService : IDisposable
     {
         try
         {
-            if (!Clipboard.ContainsText())
+            var dados = Clipboard.GetDataObject();
+            if (dados is null || ObterTextoCapturavel(dados) is not { } texto)
                 return;
 
-            var texto = Clipboard.GetText();
-            if (string.IsNullOrWhiteSpace(texto))
-                return;
-
-            if (_ignorandoProximoClipboard && string.Equals(texto, _ultimoTextoIgnorado, StringComparison.Ordinal))
-            {
-                _ignorandoProximoClipboard = false;
-                _ultimoTextoIgnorado = null;
-                return;
-            }
-
-            _ignorandoProximoClipboard = false;
-            _ultimoTextoIgnorado = null;
-
-            var origem = DetectarOrigemCorte() ? "Cortar" : "Copiar";
+            var origem = DetectarOrigemCorte(dados) ? "Cortar" : "Copiar";
             AdicionarOuPromover(texto, origem);
         }
         catch
@@ -158,7 +144,22 @@ public sealed class ClipboardCacheService : IDisposable
         }
     }
 
-    private static bool DetectarOrigemCorte()
+    internal static string? ObterTextoCapturavel(IDataObject dados)
+    {
+        if (dados.GetDataPresent(FormatoColagemDoHistorico, autoConvert: false) ||
+            !dados.GetDataPresent(DataFormats.UnicodeText, autoConvert: false))
+            return null;
+
+        string? texto;
+        if (dados is ITypedDataObject tipado)
+            tipado.TryGetData(DataFormats.UnicodeText, autoConvert: true, out texto);
+        else
+            texto = dados.GetData(DataFormats.UnicodeText, autoConvert: true) as string;
+
+        return string.IsNullOrWhiteSpace(texto) ? null : texto;
+    }
+
+    private static bool DetectarOrigemCorte(IDataObject dados)
     {
         try
         {
@@ -169,8 +170,9 @@ public sealed class ClipboardCacheService : IDisposable
             if (ctrlDown && xDown)
                 return true;
 
-            if (Clipboard.ContainsData("Preferred DropEffect") &&
-                Clipboard.GetData("Preferred DropEffect") is MemoryStream ms &&
+            const string formatoEfeito = "Preferred DropEffect";
+            if (dados.GetDataPresent(formatoEfeito, autoConvert: false) &&
+                dados.GetData(formatoEfeito, autoConvert: false) is MemoryStream ms &&
                 ms.Length >= 4)
             {
                 var bytes = ms.ToArray();
@@ -413,17 +415,22 @@ public sealed class ClipboardCacheService : IDisposable
 
         try
         {
-            _ignorandoProximoClipboard = true;
-            _ultimoTextoIgnorado = texto;
-            Clipboard.SetText(texto);
+            Clipboard.SetDataObject(CriarDadosParaColagemDoHistorico(texto), copy: true);
             return true;
         }
         catch
         {
-            _ignorandoProximoClipboard = false;
-            _ultimoTextoIgnorado = null;
             return false;
         }
+    }
+
+    internal static DataObject CriarDadosParaColagemDoHistorico(string texto)
+    {
+        var dados = new DataObject();
+        dados.SetData(DataFormats.UnicodeText, texto, autoConvert: false);
+        // The marker travels with the clipboard data and needs no object serialization.
+        dados.SetData(FormatoColagemDoHistorico, new MemoryStream(new byte[] { 1 }, writable: false), autoConvert: false);
+        return dados;
     }
 
     public ClipboardSavePack CriarOuAtualizarSave(
