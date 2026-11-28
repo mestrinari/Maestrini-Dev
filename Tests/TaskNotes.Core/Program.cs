@@ -18,6 +18,9 @@ try
     ImageProjectionIsOneNoteMutation(Path.Combine(root.FullName, "projecao"));
     await QueuedSaveUsesTheNewDestination(Path.Combine(root.FullName, "salvar-como"));
     CancelingNotesScanStopsReading(Path.Combine(root.FullName, "listagem"));
+    await ReloadPreservesEditsMadeDuringRead(Path.Combine(root.FullName, "recarga-em-uso"));
+    await ReloadRejectsAnotherNote(Path.Combine(root.FullName, "identidade"));
+    await QueuedReloadRejectsOldPath(Path.Combine(root.FullName, "recarga-caminho"));
 }
 finally
 {
@@ -405,6 +408,108 @@ static void CancelingNotesScanStopsReading(string directory)
     store.ListReadInterceptor = null;
     Check(store.LoadAll().Notes.Count == 2, "Cancelar a leitura deve preservar todos os arquivos.");
     Console.WriteLine("PASS: cancelar a listagem interrompe novas leituras e preserva os arquivos.");
+}
+
+static async Task ReloadPreservesEditsMadeDuringRead(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Recarga em segundo plano");
+    var path = note.Save();
+    store.Save(path, note.Document with { Notes = "Versão externa" });
+    note.SetNotes("Edição antes da recarga");
+
+    var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    store.ReadInterceptor = _ =>
+    {
+        reading.SetResult();
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("A leitura de teste não foi liberada.");
+    };
+    var reload = note.ReloadFromDiskAsync();
+    try
+    {
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(!reload.IsCompleted, "Recarregar deve retornar antes do disco terminar.");
+        note.SetNotes("Edição feita durante a recarga");
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    Check(!await reload.WaitAsync(TimeSpan.FromSeconds(5)) && note.IsDirty &&
+          note.Document.Notes == "Edição feita durante a recarga", "A leitura antiga não deve substituir a nova edição.");
+    note.FlushPendingRecovery();
+    Check(store.TryLoadRecovery(note.Document.Id)?.Document.Notes == "Edição feita durante a recarga",
+        "O rascunho da edição preservada deve permanecer recuperável.");
+
+    store.ReadInterceptor = null;
+    Check(await note.ReloadFromDiskAsync() && note.Document.Notes == "Versão externa",
+        "Uma nova recarga explícita deve aplicar a versão externa.");
+    Check(note.Undo() && note.Document.Notes == "Edição feita durante a recarga",
+        "Desfazer deve recuperar a edição anterior à recarga confirmada.");
+    Console.WriteLine("PASS: recarga em segundo plano preserva novas edições e o histórico.");
+}
+
+static async Task ReloadRejectsAnotherNote(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Nota original");
+    var path = note.Save();
+    var originalId = note.Document.Id;
+    var other = TaskNoteDocument.Create("Outro documento");
+    store.Save(path, other);
+    note.SetNotes("Edição que deve permanecer");
+
+    try
+    {
+        await note.ReloadFromDiskAsync();
+        throw new InvalidOperationException("A recarga deveria rejeitar outro identificador.");
+    }
+    catch (TaskNoteConcurrencyException)
+    {
+        Check(note.Document.Id == originalId && note.IsDirty && store.Load(path).Id == other.Id,
+            "O arquivo substituído e a edição da sessão devem permanecer intactos.");
+    }
+
+    Console.WriteLine("PASS: recarregar recusa outro documento sem trocar a identidade da sessão.");
+}
+
+static async Task QueuedReloadRejectsOldPath(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Recarga após Salvar como");
+    var oldPath = note.Save();
+    var newPath = Path.Combine(directory, "novo.manote");
+    note.SetNotes("Versão que deve permanecer no novo destino");
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    store.WriteInterceptor = (_, _) =>
+    {
+        started.SetResult();
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("A gravação de teste não foi liberada.");
+    };
+
+    var save = note.SaveAsync(newPath);
+    Task<bool> reload;
+    try
+    {
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        reload = note.ReloadFromDiskAsync();
+        Check(!reload.IsCompleted, "A recarga deve aguardar o salvamento já em curso.");
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    Check(await save.WaitAsync(TimeSpan.FromSeconds(5)) && !await reload.WaitAsync(TimeSpan.FromSeconds(5)),
+        "O salvamento deve terminar e a recarga do caminho antigo deve ser descartada.");
+    Check(note.FilePath == newPath && note.Document.Notes == "Versão que deve permanecer no novo destino" &&
+          store.Load(oldPath).Notes == "", "A recarga enfileirada não deve substituir a versão do novo arquivo.");
+    Console.WriteLine("PASS: recarga enfileirada respeita a mudança de destino de Salvar como.");
 }
 
 static void Check(bool condition, string message)

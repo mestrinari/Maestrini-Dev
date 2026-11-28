@@ -49,6 +49,7 @@ internal static class Program
             Test23_ImageThumbnailsAreReusedAndRefreshed();
             Test24_ManualSaveRemainsResponsive();
             Test25_NoteManagerRefreshPublishesOnlyLatestScan();
+            Test26_ReloadWindowPreservesNewEdits();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1427,6 +1428,53 @@ internal static class Program
         Check(manager.DetailTitleText.Text == "Depois", "older disk results cannot replace the latest refresh");
         store.ListReadInterceptor = null;
         manager.Close();
+    }
+
+    private static void Test26_ReloadWindowPreservesNewEdits()
+    {
+        var dir = NewTestDir("t26");
+        var store = new TaskNoteStore(dir);
+        var preferences = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var note = TaskNoteSession.CreateNew(store, "Recarregar enquanto edita");
+        var path = note.Save();
+        store.Save(path, note.Document with { Notes = "Versão externa" });
+        note.SetNotes("Edição original");
+
+        var window = new TaskNoteWindow(note, preferences) { AutosaveEnabled = false };
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        store.ReadInterceptor = _ =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The dispatcher did not release the reload.");
+        };
+
+        var reloading = window.ReloadNoteAsync();
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(5)) && !reloading.IsCompleted,
+                "reload returns to the window while the file read is in flight");
+            Check(ReferenceEquals(reloading, window.ReloadNoteAsync()),
+                "repeated reload requests share a single read");
+            window.Dispatcher.Invoke(() => note.SetNotes("Edição durante a leitura"), DispatcherPriority.ApplicationIdle);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        WaitForDispatcherTask(reloading);
+        Check(!reloading.Result && note.Document.Notes == "Edição durante a leitura" &&
+              window.FooterStatusText.Text.Contains("edições foram preservadas", StringComparison.Ordinal),
+            "a delayed reload preserves the latest edit and tells the user why it was discarded");
+
+        store.ReadInterceptor = null;
+        var retry = window.ReloadNoteAsync();
+        WaitForDispatcherTask(retry);
+        Check(retry.Result && note.Document.Notes == "Versão externa" && !note.IsDirty,
+            "an explicit retry applies the current disk version");
+        CloseTaskNoteAndWait(window);
     }
 
 }

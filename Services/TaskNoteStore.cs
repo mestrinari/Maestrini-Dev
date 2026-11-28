@@ -43,6 +43,7 @@ public sealed class TaskNoteStore(string? directory = null)
     internal Action<string, ReadOnlyMemory<byte>>? WriteInterceptor { get; set; }
     internal Action<TaskNoteRecoverySnapshot>? RecoveryWriteInterceptor { get; set; }
     internal Action<TaskNoteStoredEntry>? ListReadInterceptor { get; set; }
+    internal Action<TaskNoteDocument>? ReadInterceptor { get; set; }
 
     private static readonly ConcurrentDictionary<int, Func<JsonElement, JsonElement>> SchemaMigrators = new();
 
@@ -91,7 +92,9 @@ public sealed class TaskNoteStore(string? directory = null)
         using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         if (stream.Length == 0 || stream.Length > MaximumFileBytes)
             throw new InvalidDataException("A nota está vazia ou excede o limite de 16 MiB.");
-        return ParseAndValidate(stream);
+        var document = ParseAndValidate(stream);
+        ReadInterceptor?.Invoke(document);
+        return document;
     }
 
     public static string Serialize(TaskNoteDocument document)
