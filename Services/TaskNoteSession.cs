@@ -11,8 +11,6 @@ public enum TaskNoteSaveState
     Failed
 }
 
-public sealed class TaskNoteConcurrencyException(string message) : IOException(message);
-
 /// <summary>
 /// Centralizes state, undo/redo history, dirty tracking, concurrency protection,
 /// recovery snapshots and persistence for a single Task Note (.manote).
@@ -39,7 +37,7 @@ public sealed class TaskNoteSession : IDisposable
     private TaskNoteSaveState _saveState;
     private string? _lastSaveError;
     private bool _hasExternalConflict;
-    private TaskNoteDocument? _pendingRecoveryDocument;
+    private TaskNoteRecoverySnapshot? _pendingRecovery;
     private Task<bool>? _activeSaveTask;
     private bool _isShared;
     private bool _notifying;
@@ -82,12 +80,12 @@ public sealed class TaskNoteSession : IDisposable
 
     public bool HasPendingRecovery
     {
-        get { lock (_stateLock) return _pendingRecoveryDocument != null; }
+        get { lock (_stateLock) return _pendingRecovery != null; }
     }
 
     public TaskNoteDocument? PendingRecoveryDocument
     {
-        get { lock (_stateLock) return _pendingRecoveryDocument; }
+        get { lock (_stateLock) return _pendingRecovery?.Document; }
     }
 
     public bool IsDirty
@@ -207,7 +205,7 @@ public sealed class TaskNoteSession : IDisposable
                         return activeRecovered;
 
                     var recoveredSession = new TaskNoteSession(actualStore, pathRecovery.Document, fullPath, isAlreadySavedOnDisk: false);
-                    recoveredSession._pendingRecoveryDocument = pathRecovery.Document.DeepCopy();
+                    recoveredSession._pendingRecovery = pathRecovery;
                     RegisterSharedLocked(recoveredSession);
                     return recoveredSession;
                 }
@@ -273,7 +271,7 @@ public sealed class TaskNoteSession : IDisposable
             if (pathRecovery != null)
             {
                 var recoveredSession = new TaskNoteSession(actualStore, pathRecovery.Document, fullPath, isAlreadySavedOnDisk: false);
-                recoveredSession._pendingRecoveryDocument = pathRecovery.Document.DeepCopy();
+                recoveredSession._pendingRecovery = pathRecovery;
                 return recoveredSession;
             }
         }
@@ -386,11 +384,11 @@ public sealed class TaskNoteSession : IDisposable
 
             if (recovery != null && !recovery.Document.Equals(_document))
             {
-                _pendingRecoveryDocument = recovery.Document.DeepCopy();
+                _pendingRecovery = recovery;
             }
             else
             {
-                _pendingRecoveryDocument = null;
+                _pendingRecovery = null;
             }
         }
     }
@@ -403,9 +401,9 @@ public sealed class TaskNoteSession : IDisposable
     {
         lock (_stateLock)
         {
-            if (_pendingRecoveryDocument == null) return false;
-            var recovered = _pendingRecoveryDocument.DeepCopy();
-            _pendingRecoveryDocument = null;
+            if (_pendingRecovery == null) return false;
+            var recovered = _pendingRecovery.Document.DeepCopy();
+            _pendingRecovery = null;
             PushUndoLocked(_document);
             _redoStack.Clear();
             _document = recovered;
@@ -417,13 +415,18 @@ public sealed class TaskNoteSession : IDisposable
 
     public void DiscardPendingRecovery(object? source = null)
     {
-        Guid noteId;
+        TaskNoteRecoverySnapshot? discarded;
         lock (_stateLock)
         {
-            _pendingRecoveryDocument = null;
-            noteId = _document.Id;
+            discarded = _pendingRecovery;
+            _pendingRecovery = null;
         }
-        _store.ClearRecovery(noteId);
+
+        if (discarded == null)
+            return;
+
+        _store.DiscardRecovery(discarded);
+        CheckForExistingRecovery();
         NotifyChanged(source);
     }
 
@@ -894,10 +897,12 @@ public sealed class TaskNoteSession : IDisposable
     public bool Undo(object? source = null)
     {
         TaskNoteDocument? snapshotToRecover = null;
+        TaskNoteDocument? recoveryToClear = null;
         string? targetPath = null;
         lock (_stateLock)
         {
             if (_undoStack.Count == 0) return false;
+            var previousDocument = _document;
             var previous = _undoStack[^1];
             _undoStack.RemoveAt(_undoStack.Count - 1);
             _redoStack.Add(_document.DeepCopy());
@@ -908,12 +913,16 @@ public sealed class TaskNoteSession : IDisposable
                 snapshotToRecover = _document.DeepCopy();
                 targetPath = _filePath;
             }
+            else if (!previousDocument.Equals(_lastSavedDocument))
+            {
+                recoveryToClear = previousDocument;
+            }
         }
 
         if (snapshotToRecover != null)
             _store.TrySaveRecovery(snapshotToRecover, targetPath);
-        else
-            _store.ClearRecovery(Document.Id);
+        else if (recoveryToClear != null)
+            _store.ClearMatchingRecovery(recoveryToClear);
 
         NotifyChanged(source);
         return true;
@@ -922,10 +931,12 @@ public sealed class TaskNoteSession : IDisposable
     public bool Redo(object? source = null)
     {
         TaskNoteDocument? snapshotToRecover = null;
+        TaskNoteDocument? recoveryToClear = null;
         string? targetPath = null;
         lock (_stateLock)
         {
             if (_redoStack.Count == 0) return false;
+            var previousDocument = _document;
             var next = _redoStack[^1];
             _redoStack.RemoveAt(_redoStack.Count - 1);
             PushUndoLocked(_document);
@@ -936,12 +947,16 @@ public sealed class TaskNoteSession : IDisposable
                 snapshotToRecover = _document.DeepCopy();
                 targetPath = _filePath;
             }
+            else if (!previousDocument.Equals(_lastSavedDocument))
+            {
+                recoveryToClear = previousDocument;
+            }
         }
 
         if (snapshotToRecover != null)
             _store.TrySaveRecovery(snapshotToRecover, targetPath);
-        else
-            _store.ClearRecovery(Document.Id);
+        else if (recoveryToClear != null)
+            _store.ClearMatchingRecovery(recoveryToClear);
 
         NotifyChanged(source);
         return true;
@@ -1063,8 +1078,12 @@ public sealed class TaskNoteSession : IDisposable
             await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                ExecuteSaveCore(targetPath, forceOverwrite, source);
+                ExecuteSaveCore(targetPath, forceOverwrite, source, cancellationToken);
                 return true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch
             {
@@ -1093,7 +1112,8 @@ public sealed class TaskNoteSession : IDisposable
         return task;
     }
 
-    private string ExecuteSaveCore(string targetPath, bool forceOverwrite, object? source)
+    private string ExecuteSaveCore(
+        string targetPath, bool forceOverwrite, object? source, CancellationToken cancellationToken = default)
     {
         TaskNoteDocument snapshotToSave;
         TaskNoteDocument? baseline;
@@ -1114,42 +1134,8 @@ public sealed class TaskNoteSession : IDisposable
             var sameTargetAsCurrent = previousPath != null &&
                 string.Equals(previousPath, targetPath, StringComparison.OrdinalIgnoreCase);
 
-            // Prevent silent overwrite when another session/window modified the file on disk since our last load/save.
-            if (!forceOverwrite && File.Exists(targetPath))
-            {
-                TaskNoteDocument? currentOnDisk = null;
-                try
-                {
-                    currentOnDisk = _store.Load(targetPath);
-                }
-                catch (InvalidDataException)
-                {
-                    // Never overwrite an invalid/corrupted .manote file automatically.
-                    throw new InvalidDataException("O arquivo de destino contém dados inválidos e não será sobrescrito automaticamente.");
-                }
-
-                if (sameTargetAsCurrent && baseline != null && !currentOnDisk.Equals(baseline))
-                {
-                    lock (_stateLock)
-                    {
-                        _hasExternalConflict = true;
-                    }
-                    throw new TaskNoteConcurrencyException(
-                        "A nota foi modificada em outra janela ou sessão. Recarregue o arquivo ou confirme a sobrescrita.");
-                }
-
-                if (!sameTargetAsCurrent && baseline == null && !currentOnDisk.Equals(snapshotToSave))
-                {
-                    lock (_stateLock)
-                    {
-                        _hasExternalConflict = true;
-                    }
-                    throw new TaskNoteConcurrencyException(
-                        "Já existe uma versão diferente desta nota no disco. Confirme a sobrescrita ou recarregue o arquivo.");
-                }
-            }
-
-            _store.Save(targetPath, snapshotToSave);
+            _store.SaveIfUnchanged(
+                targetPath, snapshotToSave, sameTargetAsCurrent ? baseline : null, forceOverwrite, cancellationToken);
 
             // Only confirm Saved state AFTER disk write succeeds.
             UpdateFilePathRegistration(targetPath);
@@ -1159,7 +1145,7 @@ public sealed class TaskNoteSession : IDisposable
                 _diskBaselineDocument = snapshotToSave.DeepCopy();
                 _hasExternalConflict = false;
                 _lastSaveError = null;
-                _pendingRecoveryDocument = null;
+                _pendingRecovery = null;
 
                 // If the user edited the document while the save was running, remain Unsaved for the newer changes.
                 _saveState = _document.Equals(_lastSavedDocument)
@@ -1168,7 +1154,7 @@ public sealed class TaskNoteSession : IDisposable
             }
 
             if (!IsDirty)
-                _store.ClearRecovery(snapshotToSave.Id);
+                _store.ClearMatchingRecovery(snapshotToSave);
             else
                 _store.TrySaveRecovery(Document, targetPath);
 
@@ -1181,6 +1167,8 @@ public sealed class TaskNoteSession : IDisposable
             {
                 _saveState = TaskNoteSaveState.Failed;
                 _lastSaveError = error.Message;
+                if (error is TaskNoteConcurrencyException)
+                    _hasExternalConflict = true;
             }
             // Ensure pending edits are safely stored in recovery when the primary save fails.
             _store.TrySaveRecovery(Document, targetPath);
@@ -1197,9 +1185,11 @@ public sealed class TaskNoteSession : IDisposable
     {
         var path = FilePath ?? _store.GetPath(Document.Id);
         var diskDoc = _store.Load(path);
+        TaskNoteDocument? recoveryToClear;
 
         lock (_stateLock)
         {
+            recoveryToClear = _document.Equals(_lastSavedDocument) ? null : _document;
             if (!_document.Equals(diskDoc))
             {
                 PushUndoLocked(_document);
@@ -1212,7 +1202,9 @@ public sealed class TaskNoteSession : IDisposable
             _lastSaveError = null;
             _saveState = TaskNoteSaveState.Saved;
         }
-        _store.ClearRecovery(diskDoc.Id);
+        if (recoveryToClear != null)
+            _store.ClearMatchingRecovery(recoveryToClear);
+        CheckForExistingRecovery();
         NotifyChanged(source);
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,8 @@ using System.Text.Json.Serialization;
 using MaestriniDev.Models;
 
 namespace MaestriniDev.Services;
+
+public sealed class TaskNoteConcurrencyException(string message) : IOException(message);
 
 public sealed record TaskNoteStoredEntry(string FilePath, TaskNoteDocument Document);
 public sealed record TaskNoteUnreadableEntry(string FilePath, string ErrorMessage);
@@ -83,7 +86,7 @@ public sealed class TaskNoteStore(string? directory = null)
     public TaskNoteDocument Load(string path)
     {
         var fullPath = DocumentPath(path);
-        using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         if (stream.Length == 0 || stream.Length > MaximumFileBytes)
             throw new InvalidDataException("A nota está vazia ou excede o limite de 16 MiB.");
         return ParseAndValidate(stream);
@@ -156,12 +159,90 @@ public sealed class TaskNoteStore(string? directory = null)
         return path;
     }
 
-    public void Save(string path, TaskNoteDocument document)
+    public void Save(string path, TaskNoteDocument document) =>
+        SaveIfUnchanged(path, document, expectedOnDisk: null, forceOverwrite: true);
+
+    internal void SaveIfUnchanged(
+        string path,
+        TaskNoteDocument document,
+        TaskNoteDocument? expectedOnDisk,
+        bool forceOverwrite,
+        CancellationToken cancellationToken = default)
     {
         Validate(document);
         var fullPath = DocumentPath(path);
         var bytes = SerializeAndVerifyBytes(document);
+
+        using var writeLock = AcquireWriteLock(fullPath, cancellationToken);
+        if (!forceOverwrite)
+            EnsureDestinationUnchanged(fullPath, document, expectedOnDisk);
+
+        cancellationToken.ThrowIfCancellationRequested();
         WriteBytesAtomically(fullPath, bytes, invokeInterceptor: true);
+    }
+
+    private void EnsureDestinationUnchanged(string path, TaskNoteDocument document, TaskNoteDocument? expectedOnDisk)
+    {
+        TaskNoteDocument? current;
+        try
+        {
+            current = Load(path);
+        }
+        catch (FileNotFoundException)
+        {
+            current = null;
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException(
+                "O arquivo de destino contém dados inválidos e não será sobrescrito automaticamente.", error);
+        }
+
+        if (expectedOnDisk != null)
+        {
+            if (!expectedOnDisk.Equals(current))
+                throw new TaskNoteConcurrencyException(
+                    "A nota foi alterada ou removida no disco. Recarregue o arquivo ou confirme a sobrescrita.");
+        }
+        else if (current != null && !current.Equals(document))
+        {
+            throw new TaskNoteConcurrencyException(
+                "Já existe uma nota diferente no destino. Escolha outro arquivo ou confirme a sobrescrita.");
+        }
+    }
+
+    private static FileStream AcquireWriteLock(string fullPath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+
+        // Keep the small lock file in place so every process locks the same file.
+        // The operating system releases the handle even if a process terminates unexpectedly.
+        var lockPath = fullPath + ".lock";
+        var wait = Stopwatch.StartNew();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error) when (IsLockContention(error))
+            {
+                if (wait.Elapsed >= TimeSpan.FromSeconds(5))
+                    throw new IOException("Outra gravação da nota ainda está em andamento. Tente novamente.", error);
+
+                cancellationToken.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(50));
+            }
+        }
+    }
+
+    private static bool IsLockContention(IOException error)
+    {
+        var code = error.HResult & 0xffff;
+        return OperatingSystem.IsWindows()
+            ? code is 32 or 33 // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+            : code is 11 or 35; // EAGAIN / EWOULDBLOCK on Unix
     }
 
     private static byte[] SerializeAndVerifyBytes(TaskNoteDocument document)
@@ -245,7 +326,9 @@ public sealed class TaskNoteStore(string? directory = null)
         var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
         if (bytes.LongLength > MaximumFileBytes)
             throw new InvalidDataException("O snapshot de recuperação excede o limite de 16 MiB.");
-        WriteBytesAtomically(GetRecoveryPath(document.Id), bytes, invokeInterceptor: false);
+        var recoveryPath = GetRecoveryPath(document.Id);
+        using var writeLock = AcquireWriteLock(recoveryPath);
+        WriteBytesAtomically(recoveryPath, bytes, invokeInterceptor: false);
     }
 
     public bool TrySaveRecovery(TaskNoteDocument document, string? targetPath = null)
@@ -291,7 +374,7 @@ public sealed class TaskNoteStore(string? directory = null)
         if (!File.Exists(recoveryFile)) return null;
         try
         {
-            using var stream = new FileStream(recoveryFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(recoveryFile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (stream.Length == 0 || stream.Length > MaximumFileBytes) return null;
             var snapshot = JsonSerializer.Deserialize<TaskNoteRecoverySnapshot>(stream, JsonOptions);
             if (snapshot?.Document == null || snapshot.NoteId != snapshot.Document.Id) return null;
@@ -304,13 +387,25 @@ public sealed class TaskNoteStore(string? directory = null)
         }
     }
 
-    public void ClearRecovery(Guid noteId)
+    public void ClearRecovery(Guid noteId) => ClearRecovery(noteId, matches: null);
+
+    internal void ClearMatchingRecovery(TaskNoteDocument document) =>
+        ClearRecovery(document.Id, snapshot => snapshot.Document.Equals(document));
+
+    internal void DiscardRecovery(TaskNoteRecoverySnapshot snapshot) =>
+        ClearRecovery(snapshot.NoteId, current => current == snapshot);
+
+    private void ClearRecovery(Guid noteId, Predicate<TaskNoteRecoverySnapshot>? matches)
     {
         if (noteId == Guid.Empty) return;
         var recoveryPath = GetRecoveryPath(noteId);
         try
         {
-            if (File.Exists(recoveryPath))
+            if (!File.Exists(recoveryPath))
+                return;
+
+            using var writeLock = AcquireWriteLock(recoveryPath);
+            if (matches == null || (TryReadRecoveryFile(recoveryPath) is { } current && matches(current)))
                 File.Delete(recoveryPath);
         }
         catch (IOException) { }

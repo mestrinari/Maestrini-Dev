@@ -24,7 +24,7 @@
                             FontSize="10.5" FontWeight="SemiBold"
                             Background="#1E4B38" Foreground="#D4FCE6"
                             BorderBrush="#4EC9B0" BorderThickness="1"
-                            Cursor="Save"
+                            Cursor="Hand"
                             ToolTip="Salvar"/>
                     <Button x:Name="FormatTxtToMarkdownButton"
                             Content="📝 Formatar TXT em Markdown"
