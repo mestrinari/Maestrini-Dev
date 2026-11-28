@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
 using Microsoft.Win32;
@@ -13,7 +14,18 @@ public partial class TaskNotesListWindow : Window
 {
     private readonly TaskNoteStore _store;
     private readonly TaskNotePreferencesStore? _preferencesStore;
+    private readonly CancellationTokenSource _loadLifetime = new();
+    private readonly Dictionary<Window, TaskNoteSession> _trackedWindows = [];
+    private readonly Dictionary<TaskNoteSession, (EventHandler Handler, string? Path)> _trackedSessions = [];
+    private IReadOnlyList<TaskNoteStoredEntry> _diskNotes = [];
     private IReadOnlyList<TaskNoteStoredEntry> _allNotes = [];
+    private Task? _refreshTask;
+    private DispatcherOperation? _liveRefresh;
+    private long _refreshRevision;
+    private string? _loadError;
+    private bool _closed;
+    private bool _rebuildingList;
+    private bool _listPublished;
     private IReadOnlyList<TaskNoteUnreadableEntry> _unreadable = [];
     private Guid? _selectedNoteId;
 
@@ -29,8 +41,9 @@ public partial class TaskNotesListWindow : Window
         _preferencesStore = preferencesStore;
 
         InitializeComponent();
-        Loaded += (_, _) => RefreshNotes();
-        Activated += (_, _) => RefreshNotes();
+        Loaded += (_, _) => _ = RefreshNotesAsync();
+        Activated += (_, _) => _ = RefreshNotesAsync();
+        Closed += OnManagerClosed;
     }
 
     public static TaskNotesListWindow ShowManager(Window? owner = null, TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null)
@@ -77,34 +90,163 @@ public partial class TaskNotesListWindow : Window
             .ToArray();
     }
 
-    public void RefreshNotes()
+    public Task RefreshNotesAsync()
     {
-        var currentSelected = GetSelectedEntry()?.Document.Id ?? _selectedNoteId;
-        (_allNotes, _unreadable) = _store.LoadAll();
+        Dispatcher.VerifyAccess();
+        if (_closed)
+            return Task.CompletedTask;
 
-        // Merge live in-memory state for any note currently open in an active session.
-        var merged = new List<TaskNoteStoredEntry>(_allNotes.Count);
-        foreach (var entry in _allNotes)
-        {
-            var activeSession = TaskNoteSession.TryGetActiveSession(entry.Document.Id);
-            merged.Add(activeSession != null
-                ? entry with { Document = activeSession.Document }
-                : entry);
-        }
-        _allNotes = merged;
+        _refreshRevision++;
+        return _refreshTask ??= LoadNotesAsync(_loadLifetime.Token);
+    }
 
-        if (_unreadable.Count > 0)
+    private async Task LoadNotesAsync(CancellationToken cancellationToken)
+    {
+        await System.Windows.Threading.Dispatcher.Yield();
+        try
         {
-            UnreadableNoticeText.Visibility = Visibility.Visible;
-            UnreadableNoticeText.Text = $"{_unreadable.Count} arquivo(s) .manote inválido(s) ou incompatível(is) não puderam ser lidos e foram preservados intactos.";
-        }
-        else
-        {
-            UnreadableNoticeText.Visibility = Visibility.Collapsed;
-        }
+            while (!_closed)
+            {
+                var revision = _refreshRevision;
+                try
+                {
+                    var (notes, unreadable) = await Task.Run(() => _store.LoadAll(cancellationToken), cancellationToken);
+                    if (_closed)
+                        return;
+                    if (revision != _refreshRevision)
+                        continue;
 
-        _selectedNoteId = currentSelected;
+                    _diskNotes = notes;
+                    _unreadable = unreadable;
+                    _loadError = null;
+                    PublishLiveNotes();
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    if (_closed)
+                        return;
+                    if (revision != _refreshRevision)
+                        continue;
+
+                    _loadError = $"Não foi possível atualizar as notas: {error.Message}";
+                    UpdateReadNotice();
+                }
+                if (revision == _refreshRevision)
+                    return;
+            }
+        }
+        finally
+        {
+            _refreshTask = null;
+        }
+    }
+
+    private void PublishLiveNotes()
+    {
+        // Resolve the live state when publishing, after the disk scan finishes.
+        var liveNotes = _diskNotes.Select(entry =>
+        {
+            var session = TaskNoteSession.TryGetActiveSession(entry.Document.Id);
+            return session != null && string.Equals(entry.FilePath, session.FilePath, StringComparison.OrdinalIgnoreCase)
+                ? entry with { Document = session.Document }
+                : entry;
+        }).ToArray();
+
+        UpdateReadNotice();
+        if (_listPublished && _allNotes.SequenceEqual(liveNotes))
+            return;
+
+        _listPublished = true;
+        _allNotes = liveNotes;
         ApplyFilters();
+    }
+
+    private void UpdateReadNotice()
+    {
+        UnreadableNoticeText.Visibility = _loadError != null || _unreadable.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        UnreadableNoticeText.Text = _loadError ??
+            $"{_unreadable.Count} arquivo(s) .manote inválido(s) ou incompatível(is) não puderam ser lidos e foram preservados intactos.";
+    }
+
+    private void TrackWindow(Window window, TaskNoteSession session)
+    {
+        if (!_trackedWindows.TryAdd(window, session))
+            return;
+
+        window.Closed += OnTrackedWindowClosed;
+        if (!_trackedSessions.ContainsKey(session))
+        {
+            EventHandler handler = (_, _) => OnTrackedNoteChanged(session);
+            _trackedSessions.Add(session, (handler, session.FilePath));
+            session.Changed += handler;
+        }
+
+        QueueLiveRefresh();
+    }
+
+    private void OnTrackedNoteChanged(TaskNoteSession session)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnTrackedNoteChanged(session));
+            return;
+        }
+
+        if (_closed || !_trackedSessions.TryGetValue(session, out var tracked))
+            return;
+
+        var path = session.FilePath;
+        if (!string.Equals(tracked.Path, path, StringComparison.OrdinalIgnoreCase))
+        {
+            _trackedSessions[session] = (tracked.Handler, path);
+            _ = RefreshNotesAsync();
+        }
+
+        QueueLiveRefresh();
+    }
+
+    private void QueueLiveRefresh()
+    {
+        if (_liveRefresh != null)
+            return;
+
+        _liveRefresh = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _liveRefresh = null;
+            if (!_closed)
+                PublishLiveNotes();
+        });
+    }
+
+    private void OnTrackedWindowClosed(object? sender, EventArgs e)
+    {
+        if (sender is not Window window || !_trackedWindows.Remove(window, out var session))
+            return;
+
+        window.Closed -= OnTrackedWindowClosed;
+        if (!_trackedWindows.ContainsValue(session) && _trackedSessions.Remove(session, out var tracked))
+            session.Changed -= tracked.Handler;
+
+        _ = RefreshNotesAsync();
+    }
+
+    private void OnManagerClosed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        _loadLifetime.Cancel();
+        _loadLifetime.Dispose();
+        _liveRefresh?.Abort();
+        foreach (var window in _trackedWindows.Keys)
+            window.Closed -= OnTrackedWindowClosed;
+        foreach (var (session, tracked) in _trackedSessions)
+            session.Changed -= tracked.Handler;
+        _trackedWindows.Clear();
+        _trackedSessions.Clear();
     }
 
     private void ApplyFilters()
@@ -115,21 +257,29 @@ public partial class TaskNotesListWindow : Window
         var statusFilter = GetSelectedStatusFilter();
         var filtered = FilterEntries(_allNotes, SearchTextBox?.Text, statusFilter);
 
-        NotesListBox.Items.Clear();
-        ListBoxItem? itemToSelect = null;
-
-        foreach (var entry in filtered)
+        _rebuildingList = true;
+        try
         {
-            var listItem = CreateNoteListBoxItem(entry);
-            NotesListBox.Items.Add(listItem);
-            if (previousId.HasValue && entry.Document.Id == previousId.Value)
-                itemToSelect = listItem;
+            NotesListBox.Items.Clear();
+            ListBoxItem? itemToSelect = null;
+
+            foreach (var entry in filtered)
+            {
+                var listItem = CreateNoteListBoxItem(entry);
+                NotesListBox.Items.Add(listItem);
+                if (previousId.HasValue && entry.Document.Id == previousId.Value)
+                    itemToSelect = listItem;
+            }
+
+            if (itemToSelect == null && NotesListBox.Items.Count > 0)
+                itemToSelect = NotesListBox.Items[0] as ListBoxItem;
+
+            NotesListBox.SelectedItem = itemToSelect;
         }
-
-        if (itemToSelect == null && NotesListBox.Items.Count > 0)
-            itemToSelect = NotesListBox.Items[0] as ListBoxItem;
-
-        NotesListBox.SelectedItem = itemToSelect;
+        finally
+        {
+            _rebuildingList = false;
+        }
         EmptyListText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CountSummaryText.Text = $"{filtered.Count} de {_allNotes.Count} nota(s) exibida(s)";
         UpdateSelectionAndDetails();
@@ -585,14 +735,10 @@ public partial class TaskNotesListWindow : Window
         try
         {
             var session = TaskNoteSession.OpenShared(entry.FilePath, _store);
-            session.Changed += (_, _) =>
-            {
-                if (IsLoaded) Dispatcher.BeginInvoke(RefreshNotes);
-            };
-            if (floatingCanvas)
-                TaskNoteImageBridge.OpenInFloatingCanvas(session, imageId);
-            else
-                TaskNoteImageBridge.OpenInImageEditor(session, imageId);
+            Window window = floatingCanvas
+                ? TaskNoteImageBridge.OpenInFloatingCanvas(session, imageId)
+                : TaskNoteImageBridge.OpenInImageEditor(session, imageId);
+            TrackWindow(window, session);
         }
         catch (Exception error)
         {
@@ -627,8 +773,13 @@ public partial class TaskNotesListWindow : Window
 
     private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilters();
     private void StatusFilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplyFilters();
-    private void RefreshButton_Click(object sender, RoutedEventArgs e) => RefreshNotes();
-    private void NotesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateSelectionAndDetails();
+    private void RefreshButton_Click(object sender, RoutedEventArgs e) => _ = RefreshNotesAsync();
+
+    private void NotesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_rebuildingList)
+            UpdateSelectionAndDetails();
+    }
 
     private void NotesListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e) => OpenSelectedNote();
     private void OpenSelectedButton_Click(object sender, RoutedEventArgs e) => OpenSelectedNote();
@@ -640,10 +791,7 @@ public partial class TaskNotesListWindow : Window
         try
         {
             var win = TaskNoteWindow.OpenFromFile(selected.FilePath, _store, _preferencesStore);
-            win.Session.Changed += (_, _) =>
-            {
-                if (IsLoaded) Dispatcher.BeginInvoke(RefreshNotes);
-            };
+            TrackWindow(win, win.Session);
         }
         catch (Exception error)
         {
@@ -655,11 +803,7 @@ public partial class TaskNotesListWindow : Window
     private void NewNoteButton_Click(object sender, RoutedEventArgs e)
     {
         var win = TaskNoteWindow.OpenNew(_store, _preferencesStore);
-        win.Session.Changed += (_, _) =>
-        {
-            if (IsLoaded) Dispatcher.BeginInvoke(RefreshNotes);
-        };
-        win.Closed += (_, _) => { if (IsLoaded) RefreshNotes(); };
+        TrackWindow(win, win.Session);
     }
 
     private void OpenExternalButton_Click(object sender, RoutedEventArgs e)
@@ -676,11 +820,8 @@ public partial class TaskNotesListWindow : Window
         try
         {
             var win = TaskNoteWindow.OpenFromFile(dialog.FileName, _store, _preferencesStore);
-            win.Session.Changed += (_, _) =>
-            {
-                if (IsLoaded) Dispatcher.BeginInvoke(RefreshNotes);
-            };
-            RefreshNotes();
+            TrackWindow(win, win.Session);
+            _ = RefreshNotesAsync();
         }
         catch (Exception error)
         {

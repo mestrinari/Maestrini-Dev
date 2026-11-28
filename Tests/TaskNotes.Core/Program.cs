@@ -17,6 +17,7 @@ try
     await AsyncCloseWaitsForActiveSave(Path.Combine(root.FullName, "fechamento"));
     ImageProjectionIsOneNoteMutation(Path.Combine(root.FullName, "projecao"));
     await QueuedSaveUsesTheNewDestination(Path.Combine(root.FullName, "salvar-como"));
+    CancelingNotesScanStopsReading(Path.Combine(root.FullName, "listagem"));
 }
 finally
 {
@@ -376,6 +377,34 @@ static async Task QueuedSaveUsesTheNewDestination(string directory)
           store.Load(originalPath).Notes == "" && note.FilePath == newPath,
         "Salvar após Salvar como deve gravar a revisão nova no destino novo e preservar o original.");
     Console.WriteLine("PASS: salvamento enfileirado usa o destino confirmado por Salvar como.");
+}
+
+static void CancelingNotesScanStopsReading(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    store.Save(TaskNoteDocument.Create("Primeira"));
+    store.Save(TaskNoteDocument.Create("Segunda"));
+
+    using var cancellation = new CancellationTokenSource();
+    var reads = 0;
+    store.ListReadInterceptor = _ =>
+    {
+        reads++;
+        cancellation.Cancel();
+    };
+    try
+    {
+        store.LoadAll(cancellation.Token);
+        throw new InvalidOperationException("A leitura cancelada não deveria publicar resultados.");
+    }
+    catch (OperationCanceledException)
+    {
+        Check(reads == 1, "O cancelamento deve interromper a leitura antes da próxima nota.");
+    }
+
+    store.ListReadInterceptor = null;
+    Check(store.LoadAll().Notes.Count == 2, "Cancelar a leitura deve preservar todos os arquivos.");
+    Console.WriteLine("PASS: cancelar a listagem interrompe novas leituras e preserva os arquivos.");
 }
 
 static void Check(bool condition, string message)

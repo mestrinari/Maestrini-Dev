@@ -48,6 +48,7 @@ internal static class Program
             Test22_LinkedImageSaveFailuresCanBeRetried();
             Test23_ImageThumbnailsAreReusedAndRefreshed();
             Test24_ManualSaveRemainsResponsive();
+            Test25_NoteManagerRefreshPublishesOnlyLatestScan();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -688,7 +689,7 @@ internal static class Program
 
         // 5. Verify selecting a created task in TaskNotesListWindow displays all of its details (Title, Description, Status, Checklist, Notes, ExecutionLog).
         var listWindow = new TaskNotesListWindow(store, prefsStore);
-        listWindow.RefreshNotes();
+        WaitForDispatcherTask(listWindow.RefreshNotesAsync());
         listWindow.SelectNoteById(session.Document.Id);
         Check(listWindow.DetailTitleText.Text == session.Document.Title &&
               listWindow.DetailDescriptionText.Text.Length > 0 &&
@@ -822,7 +823,7 @@ internal static class Program
               "TaskNoteWindow ImagesComponent renders the linked image card");
 
         var listWindow = new TaskNotesListWindow(store, prefsStore);
-        listWindow.RefreshNotes();
+        WaitForDispatcherTask(listWindow.RefreshNotesAsync());
         listWindow.SelectNoteById(noteSession.Document.Id);
         Check(listWindow.DetailImagesPanel.Children.Count == 1 &&
               listWindow.DetailChecklistPanel.Children.Count == 4,
@@ -1353,6 +1354,79 @@ internal static class Program
 
         bool readsSavedBeforeClose() =>
             writes == 1 && note.IsDirty && store.Load(path).Notes == "Versão que será gravada";
+    }
+
+    private static void WaitForDispatcherTask(Task task)
+    {
+        if (!task.IsCompleted)
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var frame = new DispatcherFrame();
+            var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            timeout.Tick += (_, _) => frame.Continue = false;
+            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
+            timeout.Start();
+            try { Dispatcher.PushFrame(frame); }
+            finally { timeout.Stop(); }
+        }
+
+        if (!task.IsCompleted)
+            throw new TimeoutException("The task note manager did not finish refreshing.");
+
+        task.GetAwaiter().GetResult();
+    }
+
+    private static void Test25_NoteManagerRefreshPublishesOnlyLatestScan()
+    {
+        var store = new TaskNoteStore(NewTestDir("t25"));
+        var edited = TaskNoteDocument.Create("Antes");
+        var other = TaskNoteDocument.Create("Nota selecionada durante a atualização");
+        store.Save(edited);
+        store.Save(other);
+
+        var manager = new TaskNotesListWindow(store);
+        WaitForDispatcherTask(manager.RefreshNotesAsync());
+        manager.SelectNoteById(edited.Id);
+
+        using var readOldVersion = new ManualResetEventSlim();
+        using var releaseScan = new ManualResetEventSlim();
+        int scans = 0;
+        store.ListReadInterceptor = entry =>
+        {
+            if (entry.Document.Id != edited.Id || Interlocked.Increment(ref scans) != 1)
+                return;
+
+            readOldVersion.Set();
+            if (!releaseScan.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The dispatcher could not release the note scan.");
+        };
+
+        var first = manager.RefreshNotesAsync();
+        try
+        {
+            // Let the refresh start, then hold the worker after it sees the old document.
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Check(readOldVersion.Wait(TimeSpan.FromSeconds(5)) && !first.IsCompleted,
+                "manager returns to its dispatcher while the disk scan is in flight");
+            manager.SelectNoteById(other.Id);
+            store.Save(edited with { Title = "Depois" });
+            var second = manager.RefreshNotesAsync();
+            var third = manager.RefreshNotesAsync();
+            Check(ReferenceEquals(first, second) && ReferenceEquals(second, third),
+                "multiple refresh requests share a single scan worker");
+        }
+        finally
+        {
+            releaseScan.Set();
+        }
+
+        WaitForDispatcherTask(first);
+        Check(scans == 2 && manager.DetailTitleText.Text == other.Title,
+            "coalesced refresh scans once more and preserves selection changed during the load");
+        manager.SelectNoteById(edited.Id);
+        Check(manager.DetailTitleText.Text == "Depois", "older disk results cannot replace the latest refresh");
+        store.ListReadInterceptor = null;
+        manager.Close();
     }
 
 }
