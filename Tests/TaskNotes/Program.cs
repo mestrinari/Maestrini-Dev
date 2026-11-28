@@ -45,6 +45,7 @@ internal static class Program
             Test19_CSharpLogToJsonAndObjectInitializers();
             Test20_TxtToMarkdownTechnicalReportAndFolding();
             Test21_DefaultRichPasteAcrossTextEditors();
+            Test22_LinkedImageSaveFailuresCanBeRetried();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1178,5 +1179,86 @@ internal static class Program
 
         CloseTaskNoteAndWait(noteWindow);
     }
+    private static void Test22_LinkedImageSaveFailuresCanBeRetried()
+    {
+        var dir = NewTestDir("t22");
+        var store = new TaskNoteStore(dir);
+        using var note = TaskNoteSession.CreateNew(store, "Imagem e checklist");
+        var window = TaskNoteImageBridge.OpenInImageEditor(note);
+        var image = window.Session;
+        var path = note.Document.Images.Single().FilePath;
+        var backup = path + ".original";
+
+        void BlockWrite()
+        {
+            File.Move(path, backup);
+            Directory.CreateDirectory(path);
+        }
+
+        void RestoreDestination()
+        {
+            Directory.Delete(path);
+            File.Move(backup, path);
+        }
+
+        BlockWrite();
+        TaskNoteChecklistItem fromNote;
+        try
+        {
+            fromNote = note.AddChecklistItem("Passo criado na nota");
+            Check(image.Document.Steps.Any(step => step.Id == fromNote.Id.ToString("N")) &&
+                  image.LinkedSyncWarning != null && image.Dirty,
+                "failed image write keeps projected note steps in memory and flags a pending sync");
+        }
+        finally
+        {
+            RestoreDestination();
+        }
+
+        image.NotifyChanged(window);
+        Check(image.LinkedSyncWarning == null && !image.Dirty &&
+              ImageFiles.Load(path).Steps.Any(step => step.Id == fromNote.Id.ToString("N")),
+            "retry persists note steps even when the image projection itself is unchanged");
+
+        var imageStepId = Guid.NewGuid();
+        BlockWrite();
+        try
+        {
+            image.Document.Steps.Add(new ImageStep
+            {
+                Id = imageStepId.ToString("N"), Code = "IMG-NEW", Name = "Passo criado na imagem",
+                Description = "Alteração pendente", Color = "#22C55E"
+            });
+            image.Commit();
+            image.NotifyChanged(window);
+            Check(image.LinkedSyncWarning != null && note.Document.Checklist.All(item => item.Id != imageStepId),
+                "image steps do not reach the checklist before their image is written");
+
+            note.SetNotes("Alteração sem relação com o checklist");
+            Check(image.Document.Steps.Any(step => step.Id == imageStepId.ToString("N")) &&
+                  note.Document.Checklist.All(item => item.Id != imageStepId),
+                "unrelated note events do not replace pending image edits");
+
+            note.AddChecklistItem("Edição independente do checklist");
+        }
+        finally
+        {
+            RestoreDestination();
+        }
+
+        image.NotifyChanged(window);
+        Check(image.LinkedSyncWarning?.Contains("checklist também mudou", StringComparison.Ordinal) == true &&
+              note.Document.Checklist.All(item => item.Id != imageStepId) &&
+              image.Document.Steps.Any(step => step.Id == imageStepId.ToString("N")),
+            "independent checklist changes do not overwrite a pending image edit or publish it automatically");
+
+        Check(note.Undo(), "undo can restore the checklist to the base of the pending image edit");
+        Check(image.LinkedSyncWarning == null &&
+              note.Document.Checklist.Any(item => item.Id == imageStepId) &&
+              ImageFiles.Load(path).Steps.Any(step => step.Id == imageStepId.ToString("N")),
+            "retry after restoring the checklist base saves the image and publishes its step");
+        window.Close();
+    }
+
 }
 

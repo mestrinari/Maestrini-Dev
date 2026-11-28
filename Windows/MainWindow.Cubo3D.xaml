@@ -146,7 +146,7 @@
                                     <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
-                                            <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                            <TextBlock Text="HTTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
                                                        FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0"/>
                                         </StackPanel>
                                     </Button>
