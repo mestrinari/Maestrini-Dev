@@ -102,7 +102,7 @@
                                Foreground="#51D8FF"
                                FontSize="13"
                                FontWeight="Bold"/>
-                    <TextBlock Text="Não rouba o foco · Clique no item para colar ou crie um botão flutuante"
+                    <TextBlock x:Name="EstadoCapturaText"
                                Foreground="#8BA4BC"
                                FontSize="10.5"
                                Margin="0,2,0,0"/>

@@ -27,11 +27,13 @@ public partial class ClipboardCacheWindow : Window
         _service.CacheAlterado += OnCacheAlterado;
         _service.SavesAlterados += OnSavesAlterados;
         _service.AvisoPersistenciaAlterado += OnAvisoPersistenciaAlterado;
+        _service.EstadoCapturaAlterado += AtualizarEstadoCaptura;
         Closed += OnWindowClosed;
 
         AtualizarListaCache();
         AtualizarListaSaves();
         AtualizarStatusPersistencia();
+        AtualizarEstadoCaptura();
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -39,6 +41,7 @@ public partial class ClipboardCacheWindow : Window
         _service.CacheAlterado -= OnCacheAlterado;
         _service.SavesAlterados -= OnSavesAlterados;
         _service.AvisoPersistenciaAlterado -= OnAvisoPersistenciaAlterado;
+        _service.EstadoCapturaAlterado -= AtualizarEstadoCaptura;
     }
 
     private void OnAvisoPersistenciaAlterado() => Dispatcher.BeginInvoke(AtualizarStatusPersistencia);
@@ -68,6 +71,36 @@ public partial class ClipboardCacheWindow : Window
     }
 
     private void Fechar_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void AlternarCaptura_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service.CapturaAtiva || _service.CapturaPausada)
+            _service.DefinirCapturaPausada(!_service.CapturaPausada);
+        else
+            _service.IniciarMonitoramento();
+    }
+
+    private void AtualizarEstadoCaptura()
+    {
+        if (_service.CapturaPausada)
+        {
+            EstadoCapturaText.Text = "Captura pausada nesta sessão";
+            AlternarCapturaButton.Content = "Retomar captura";
+            AlternarCapturaButton.ToolTip = "A captura também volta ao reiniciar o Panda.";
+        }
+        else if (_service.CapturaAtiva)
+        {
+            EstadoCapturaText.Text = "Captura automática ativa";
+            AlternarCapturaButton.Content = "Pausar captura";
+            AlternarCapturaButton.ToolTip = "A pausa dura até retomar a captura ou reiniciar o Panda.";
+        }
+        else
+        {
+            EstadoCapturaText.Text = "Captura automática indisponível";
+            AlternarCapturaButton.Content = "Tentar novamente";
+            AlternarCapturaButton.ToolTip = null;
+        }
+    }
 
     private void AtualizarListaCache()
     {

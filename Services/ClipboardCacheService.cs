@@ -15,7 +15,8 @@ public sealed class ClipboardCacheService : IDisposable
     private const int LimiteItensNaoFixados = 60;
     private const string FormatoColagemDoHistorico = "MaestriniDev.Clipboard.HistoryPaste";
 
-    private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService());
+    private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev")));
     public static ClipboardCacheService Instance => _instance.Value;
     internal static bool IsInstanceCreated => _instance.IsValueCreated;
 
@@ -33,10 +34,12 @@ public sealed class ClipboardCacheService : IDisposable
     public event Action? CacheAlterado;
     public event Action? SavesAlterados;
     public event Action? AvisoPersistenciaAlterado;
+    internal event Action? EstadoCapturaAlterado;
+    internal bool CapturaPausada { get; private set; }
+    internal bool CapturaAtiva => _hwndSource is not null;
 
-    private ClipboardCacheService()
+    internal ClipboardCacheService(string folder)
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev");
         _cacheFile = new(Path.Combine(folder, "clipboard-cache.json"), "histórico do Clipboard", ClipboardJsonStorage.ValidItems);
         _savesFile = new(Path.Combine(folder, "clipboard-saves.json"), "conjuntos do Clipboard",
             saves => saves.All(ClipboardJsonStorage.ValidPack));
@@ -73,9 +76,31 @@ public sealed class ClipboardCacheService : IDisposable
 
     public void IniciarMonitoramento()
     {
-        if (_hwndSource != null || _disposed)
+        if (CapturaAtiva || CapturaPausada || _disposed)
             return;
 
+        try { RegistrarMonitoramento(); }
+        finally { EstadoCapturaAlterado?.Invoke(); }
+    }
+
+    internal void DefinirCapturaPausada(bool pausada)
+    {
+        if (_disposed || CapturaPausada == pausada)
+            return;
+
+        CapturaPausada = pausada;
+        if (!pausada)
+        {
+            IniciarMonitoramento();
+            return;
+        }
+
+        try { PararMonitoramento(); }
+        finally { EstadoCapturaAlterado?.Invoke(); }
+    }
+
+    private void RegistrarMonitoramento()
+    {
         var parametros = new HwndSourceParameters("MaestriniDevClipboardMonitor")
         {
             Width = 0,
@@ -132,7 +157,8 @@ public sealed class ClipboardCacheService : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_CLIPBOARDUPDATE && !_disposed && _capture is { } capture)
+        if (msg == WM_CLIPBOARDUPDATE && !_disposed && !CapturaPausada &&
+            _hwndSource?.Handle == hwnd && _capture is { } capture)
             capture.Signal(CtrlXPressionado());
 
         return IntPtr.Zero;

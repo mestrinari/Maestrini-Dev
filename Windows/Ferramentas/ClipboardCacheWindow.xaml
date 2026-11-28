@@ -92,18 +92,26 @@
 
             <!-- Cabeçalho -->
             <Grid Grid.Row="0" Margin="0,0,0,12" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                <StackPanel>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,10,0">
                     <TextBlock Text="CACHE DE COPIAR / CORTAR &amp; SAVES"
                                Foreground="#51D8FF"
                                FontSize="14"
                                FontWeight="Bold"/>
-                    <TextBlock Text="Captura automática com persistência, ordenação manual e montagem de saves reutilizáveis"
+                    <TextBlock x:Name="EstadoCapturaText"
                                Foreground="#8BA4BC"
                                FontSize="11"
                                Margin="0,2,0,0"/>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button x:Name="AlternarCapturaButton"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource DarkBtn}"
+                            Click="AlternarCaptura_Click"/>
                     <Button Content="📥 Importar Save"
                             Margin="0,0,8,0"
                             Style="{StaticResource DarkBtn}"
