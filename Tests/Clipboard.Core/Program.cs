@@ -6,6 +6,8 @@ try
     LegacyCollectionsRoundTrip();
     InvalidFileRemainsUntouched();
     InterruptedReplacementKeepsPreviousContents();
+    HistoryWriterCombinesPendingWritesAndSavesOnClose();
+    HistoryWriterRetriesLatestSnapshotOnClose();
 }
 finally
 {
@@ -64,6 +66,64 @@ void InterruptedReplacementKeepsPreviousContents()
     Check(file.Save([new() { Texto = "novo" }]) && file.Warning == null && file.Load()?[0].Texto == "novo",
         "Uma nova gravação válida deve remover o aviso.");
     Console.WriteLine("PASS: falha de substituição preserva o arquivo anterior e permite nova tentativa.");
+}
+
+void HistoryWriterCombinesPendingWritesAndSavesOnClose()
+{
+    var path = Path.Combine(root.FullName, "historico-fila.json");
+    var file = CreateCacheFile(path);
+    using var writingStarted = new ManualResetEventSlim();
+    using var allowFirstWrite = new ManualResetEventSlim();
+    var writes = 0;
+    file.BeforeReplace = () =>
+    {
+        if (Interlocked.Increment(ref writes) == 1)
+        {
+            writingStarted.Set();
+            if (!allowFirstWrite.Wait(TimeSpan.FromSeconds(10)))
+                throw new IOException("Tempo limite da gravação sintética.");
+        }
+    };
+    var writer = new ClipboardHistoryWriter(file, () => { });
+    try
+    {
+        writer.Schedule([new() { Texto = "primeiro" }]);
+        Check(writingStarted.Wait(TimeSpan.FromSeconds(10)), "A gravação deve iniciar em segundo plano.");
+        writer.Schedule([new() { Texto = "intermediário" }]);
+        writer.Schedule([new() { Texto = "último" }]);
+        Check(writes == 1 && !File.Exists(path), "As novas alterações devem entrar na fila sem esperar pelo disco.");
+    }
+    finally
+    {
+        allowFirstWrite.Set();
+        writer.Complete();
+    }
+
+    Check(writes == 2 && file.Load()?[0].Texto == "último",
+        "O encerramento deve gravar a versão mais recente e descartar a versão intermediária.");
+    Console.WriteLine("PASS: gravação em segundo plano agrupa alterações e persiste a última versão no encerramento.");
+}
+
+void HistoryWriterRetriesLatestSnapshotOnClose()
+{
+    var path = Path.Combine(root.FullName, "historico-retry.json");
+    var file = CreateCacheFile(path);
+    var warnings = new List<string?>();
+    var attempts = 0;
+    file.BeforeReplace = () =>
+    {
+        if (++attempts == 1)
+            throw new IOException("Falha temporária sintética.");
+    };
+
+    var writer = new ClipboardHistoryWriter(file, () => warnings.Add(file.Warning));
+    writer.Schedule([new() { Texto = "último" }]);
+    writer.Complete();
+
+    Check(attempts == 2 && warnings.Count == 2 && warnings[0] != null && warnings[1] == null,
+        "O encerramento deve repetir a gravação uma vez e informar a falha e a recuperação.");
+    Check(file.Load()?[0].Texto == "último", "A nova tentativa deve persistir a versão mais recente.");
+    Console.WriteLine("PASS: nova tentativa no encerramento recupera falha temporária e limpa o aviso.");
 }
 
 static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(string path) =>

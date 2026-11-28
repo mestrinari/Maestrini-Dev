@@ -71,7 +71,8 @@ namespace Maestrini_Dev
             {
                 try
                 {
-                    ClipboardCacheService.Instance.PararMonitoramento();
+                    if (ClipboardCacheService.IsInstanceCreated)
+                        ClipboardCacheService.Instance.Dispose();
                 }
                 finally
                 {

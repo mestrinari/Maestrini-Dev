@@ -37,6 +37,7 @@ public partial class ClipboardCacheModalWindow : Window
         _service.IniciarMonitoramento();
         _service.CacheAlterado += OnDadosAlterados;
         _service.SavesAlterados += OnDadosAlterados;
+        _service.AvisoPersistenciaAlterado += OnAvisoPersistenciaAlterado;
         Closed += OnWindowClosed;
 
         RecarregarFontesEItens();
@@ -75,7 +76,10 @@ public partial class ClipboardCacheModalWindow : Window
     {
         _service.CacheAlterado -= OnDadosAlterados;
         _service.SavesAlterados -= OnDadosAlterados;
+        _service.AvisoPersistenciaAlterado -= OnAvisoPersistenciaAlterado;
     }
+
+    private void OnAvisoPersistenciaAlterado() => Dispatcher.BeginInvoke(AtualizarStatusPersistencia);
 
     private void OnDadosAlterados()
     {
