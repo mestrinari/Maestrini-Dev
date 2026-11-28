@@ -22,6 +22,7 @@ public partial class TaskNoteWindow : Window
     private bool _autosaveEnabled = true;
     private bool _isClosed;
     private Task<bool>? _closeTask;
+    private Task<bool>? _manualSaveTask;
     private bool _closeApproved;
 
     public TaskNoteSession Session => _session;
@@ -147,7 +148,8 @@ public partial class TaskNoteWindow : Window
         HeaderComponent.CompactToggleRequested += (_, _) => ToggleCompactMode();
         HeaderComponent.CloseRequested += (_, _) => Close();
         HeaderComponent.CommandRequested += (_, command) => ExecuteCommand(command);
-        ToolbarComponent.SaveRequested += (_, _) => SaveNow();
+        ToolbarComponent.SaveRequested += async (_, _) => await SaveNowAsync();
+        ToolbarComponent.OverwriteRequested += async (_, _) => await SaveNowAsync(forceOverwrite: true);
     }
 
     private void RegisterKeyboardShortcuts()
@@ -159,8 +161,8 @@ public partial class TaskNoteWindow : Window
             InputBindings.Add(new KeyBinding(cmd, key, modifiers));
         }
 
-        AddShortcut(Key.S, ModifierKeys.Control, () => SaveNow());
-        AddShortcut(Key.S, ModifierKeys.Control | ModifierKeys.Shift, () => SaveAsDialog());
+        AddShortcut(Key.S, ModifierKeys.Control, async () => await SaveNowAsync());
+        AddShortcut(Key.S, ModifierKeys.Control | ModifierKeys.Shift, async () => await SaveAsDialogAsync());
         AddShortcut(Key.N, ModifierKeys.Control, () => OpenNew(_session.Store, _preferencesStore));
         AddShortcut(Key.O, ModifierKeys.Control, () => OpenNoteDialog());
         AddShortcut(Key.E, ModifierKeys.Control, () => ToggleCompactMode());
@@ -390,6 +392,7 @@ public partial class TaskNoteWindow : Window
         RefreshWindowChrome();
 
         if (_closeTask == null &&
+            _manualSaveTask is not { IsCompleted: false } &&
             _autosaveEnabled &&
             _session.IsDirty &&
             !_session.IsSaving &&
@@ -404,28 +407,21 @@ public partial class TaskNoteWindow : Window
     private async void AutosaveTimer_Tick(object? sender, EventArgs e)
     {
         _autosaveTimer.Stop();
-        if (_isClosed || _closeTask != null || !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
+        if (_isClosed || _closeTask != null || _manualSaveTask is { IsCompleted: false } ||
+            !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
             return;
 
         await _session.SaveAsync(source: this);
     }
 
-    public bool SaveNow()
-    {
-        _autosaveTimer.Stop();
-        if (_session.TrySave(out var error, source: this))
-        {
-            RefreshWindowChrome();
-            return true;
-        }
+    public Task<bool> SaveNowAsync(bool forceOverwrite = false) =>
+        StartManualSave(path: null, forceOverwrite);
 
-        RefreshWindowChrome();
-        FooterStatusText.Text = $"Falha ao salvar: {error}";
-        return false;
-    }
-
-    public bool SaveAsDialog()
+    public Task<bool> SaveAsDialogAsync()
     {
+        if (_isClosed || _closeTask != null || _manualSaveTask is { IsCompleted: false })
+            return Task.FromResult(false);
+
         _autosaveTimer.Stop();
         var suggestedName = SanitizeFileName(_session.Document.Title) + TaskNoteStore.FileExtension;
         var dialog = new SaveFileDialog
@@ -440,18 +436,59 @@ public partial class TaskNoteWindow : Window
                 : _session.Store.DirectoryPath
         };
 
-        if (dialog.ShowDialog(this) != true)
-            return false;
+        if (dialog.ShowDialog(this) == true)
+            return StartManualSave(dialog.FileName, forceOverwrite: true);
 
-        if (_session.TrySave(out var error, path: dialog.FileName, forceOverwrite: true, source: this))
+        HandleSessionChangedOnUiThread();
+        return Task.FromResult(false);
+    }
+
+    private Task<bool> StartManualSave(string? path, bool forceOverwrite)
+    {
+        if (_isClosed || _closeTask != null)
+            return Task.FromResult(false);
+
+        if (_manualSaveTask is { IsCompleted: false } running)
+            return running;
+
+        _autosaveTimer.Stop();
+        return _manualSaveTask = CompleteManualSaveAsync(path, forceOverwrite);
+    }
+
+    private async Task<bool> CompleteManualSaveAsync(string? path, bool forceOverwrite)
+    {
+        var session = _session;
+        string? failure = null;
+        try
         {
-            RefreshWindowChrome();
-            return true;
+            var saved = await session.SaveAsync(path, forceOverwrite, source: this).ConfigureAwait(false);
+            if (!saved)
+                failure = session.LastSaveError ?? "A gravação não foi concluída.";
+            return saved;
         }
+        catch (Exception error)
+        {
+            failure = error.Message;
+            return false;
+        }
+        finally
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _manualSaveTask = null;
+                if (_isClosed)
+                    return;
 
-        MessageBox.Show(this, $"Não foi possível salvar a nota de tarefa.\n{error}",
-            "Nota de Tarefa", MessageBoxButton.OK, MessageBoxImage.Error);
-        return false;
+                HandleSessionChangedOnUiThread();
+                if (failure != null && _closeTask == null && ReferenceEquals(_session, session))
+                {
+                    FooterStatusText.Text = $"Falha ao salvar: {failure}";
+                    if (path != null)
+                        MessageBox.Show(this, $"Não foi possível salvar a nota de tarefa.\n{failure}",
+                            "Nota de Tarefa", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }).Task.ConfigureAwait(false);
+        }
     }
 
     public void OpenNoteDialog()
@@ -537,8 +574,8 @@ public partial class TaskNoteWindow : Window
             case "new-note": OpenNew(_session.Store, _preferencesStore); break;
             case "open-note": OpenNoteDialog(); break;
             case "notes-list": OpenNotesManagerHandler?.Invoke(this); break;
-            case "save": SaveNow(); break;
-            case "save-as": SaveAsDialog(); break;
+            case "save": _ = SaveNowAsync(); break;
+            case "save-as": _ = SaveAsDialogAsync(); break;
             case "export-markdown": ExportMarkdownDialog(); break;
             case "open-image-editor":
                 try
@@ -592,7 +629,10 @@ public partial class TaskNoteWindow : Window
             ? $" · Sincronizada ({_session.AttachedViewCount} janelas)"
             : "";
 
-        FooterStatusText.Text = $"{fileLabel} · {_session.SaveStateText}{sharedSuffix}";
+        FooterStatusText.Text = _session.SaveState == TaskNoteSaveState.Failed &&
+            !string.IsNullOrWhiteSpace(_session.LastSaveError)
+                ? $"Falha ao salvar: {_session.LastSaveError}"
+                : $"{fileLabel} · {_session.SaveStateText}{sharedSuffix}";
         FooterModeText.Text = _isCompact
             ? "Modo Compacto · Ctrl+E para expandir"
             : "Modo Expandido · Ctrl+S para salvar";
@@ -610,7 +650,8 @@ public partial class TaskNoteWindow : Window
         if (e.Cancel)
             return;
 
-        if (_closeApproved || (_closeTask == null && _session.CanCloseWithoutFlush()))
+        if (_closeApproved || (_closeTask == null && _manualSaveTask is not { IsCompleted: false } &&
+            _session.CanCloseWithoutFlush()))
         {
             _autosaveTimer.Stop();
             if (!WindowPip.IsActive(this) && WindowState == WindowState.Normal)
@@ -652,6 +693,9 @@ public partial class TaskNoteWindow : Window
         IsEnabled = false;
         try
         {
+            if (_manualSaveTask is { } manualSave)
+                await manualSave;
+
             var saved = await _session.FlushOnCloseAsync(this);
             if (_isClosed)
                 return true;

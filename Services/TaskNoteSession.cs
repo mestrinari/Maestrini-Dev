@@ -1121,11 +1121,11 @@ public sealed class TaskNoteSession : IDisposable
     /// </summary>
     public string Save(string? path = null, bool forceOverwrite = false, object? source = null)
     {
-        var targetPath = ResolveTargetPath(path);
+        var requestedPath = string.IsNullOrWhiteSpace(path) ? null : TaskNoteStore.NormalizeDocumentPath(path);
         _saveGate.Wait();
         try
         {
-            return ExecuteSaveCore(targetPath, forceOverwrite, source);
+            return ExecuteSaveCore(requestedPath ?? ResolveTargetPath(), forceOverwrite, source);
         }
         finally
         {
@@ -1153,13 +1153,14 @@ public sealed class TaskNoteSession : IDisposable
     /// </summary>
     public Task<bool> SaveAsync(string? path = null, bool forceOverwrite = false, object? source = null, CancellationToken cancellationToken = default)
     {
-        var targetPath = ResolveTargetPath(path);
+        var requestedPath = string.IsNullOrWhiteSpace(path) ? null : TaskNoteStore.NormalizeDocumentPath(path);
+        var turn = _saveGate.WaitAsync(cancellationToken);
         var task = Task.Run(async () =>
         {
-            await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await turn.ConfigureAwait(false);
             try
             {
-                ExecuteSaveCore(targetPath, forceOverwrite, source, cancellationToken);
+                ExecuteSaveCore(requestedPath ?? ResolveTargetPath(), forceOverwrite, source, cancellationToken);
                 return true;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

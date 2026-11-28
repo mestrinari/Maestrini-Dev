@@ -47,6 +47,7 @@ internal static class Program
             Test21_DefaultRichPasteAcrossTextEditors();
             Test22_LinkedImageSaveFailuresCanBeRetried();
             Test23_ImageThumbnailsAreReusedAndRefreshed();
+            Test24_ManualSaveRemainsResponsive();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1297,6 +1298,61 @@ internal static class Program
         Check(refreshed != null && !ReferenceEquals(updated, refreshed),
             "file metadata changes invalidate a previously cached thumbnail");
         CloseTaskNoteAndWait(window);
+    }
+
+    private static void Test24_ManualSaveRemainsResponsive()
+    {
+        var dir = NewTestDir("t24");
+        var store = new TaskNoteStore(dir);
+        var preferences = new TaskNotePreferencesStore(Path.Combine(dir, "prefs.json"));
+        using var note = TaskNoteSession.CreateNew(store, "Salvar enquanto edita");
+        var path = note.Save();
+        note.SetNotes("Versão que será gravada");
+        var window = new TaskNoteWindow(note, preferences) { AutosaveEnabled = false };
+
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var writes = 0;
+        store.WriteInterceptor = (_, _) =>
+        {
+            Interlocked.Increment(ref writes);
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The dispatcher did not release the manual save.");
+        };
+
+        var saving = window.SaveNowAsync();
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(5)) && !saving.IsCompleted,
+                "manual save returns while the disk write is still in flight");
+            Check(ReferenceEquals(saving, window.SaveNowAsync()),
+                "repeated manual save requests share a single disk operation");
+            window.Dispatcher.Invoke(() => note.SetNotes("Edição feita durante a gravação"), DispatcherPriority.ApplicationIdle);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        var frame = new DispatcherFrame();
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        timeout.Tick += (_, _) => frame.Continue = false;
+        _ = saving.ContinueWith(_ => window.Dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
+        timeout.Start();
+        if (!saving.IsCompleted)
+            Dispatcher.PushFrame(frame);
+        timeout.Stop();
+
+        Check(saving.IsCompletedSuccessfully && saving.Result && readsSavedBeforeClose(),
+            "manual save persists its snapshot once and preserves edits made while it was running");
+        store.WriteInterceptor = null;
+        CloseTaskNoteAndWait(window);
+        Check(store.Load(path).Notes == "Edição feita durante a gravação",
+            "the next save on close persists the remaining edit");
+
+        bool readsSavedBeforeClose() =>
+            writes == 1 && note.IsDirty && store.Load(path).Notes == "Versão que será gravada";
     }
 
 }

@@ -16,6 +16,7 @@ try
     CloseDetectsFailureOfBothWrites(Path.Combine(root.FullName, "falha"));
     await AsyncCloseWaitsForActiveSave(Path.Combine(root.FullName, "fechamento"));
     ImageProjectionIsOneNoteMutation(Path.Combine(root.FullName, "projecao"));
+    await QueuedSaveUsesTheNewDestination(Path.Combine(root.FullName, "salvar-como"));
 }
 finally
 {
@@ -337,6 +338,44 @@ static void ImageProjectionIsOneNoteMutation(string directory)
           note.Document.Images.Single().LayerCount == 0,
         "Desfazer deve restaurar o checklist e o link juntos.");
     Console.WriteLine("PASS: passos e metadados da imagem entram na nota em uma única alteração.");
+}
+
+static async Task QueuedSaveUsesTheNewDestination(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    using var note = TaskNoteSession.CreateNew(store, "Salvar em sequência");
+    var originalPath = note.Save();
+    var newPath = Path.Combine(directory, "novo.manote");
+    note.SetNotes("Primeira versão no novo caminho");
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    store.WriteInterceptor = (_, _) =>
+    {
+        if (!started.TrySetResult())
+            return;
+        if (!release.Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("A gravação de teste não foi liberada.");
+    };
+
+    var saveAs = note.SaveAsync(newPath);
+    Task<bool> queuedSave;
+    try
+    {
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        note.SetNotes("Edição enquanto Salvar como gravava");
+        queuedSave = note.SaveAsync();
+    }
+    finally
+    {
+        release.Set();
+    }
+
+    Check(await saveAs.WaitAsync(TimeSpan.FromSeconds(5)) && await queuedSave.WaitAsync(TimeSpan.FromSeconds(5)),
+        "Os dois salvamentos devem terminar.");
+    Check(store.Load(newPath).Notes == "Edição enquanto Salvar como gravava" &&
+          store.Load(originalPath).Notes == "" && note.FilePath == newPath,
+        "Salvar após Salvar como deve gravar a revisão nova no destino novo e preservar o original.");
+    Console.WriteLine("PASS: salvamento enfileirado usa o destino confirmado por Salvar como.");
 }
 
 static void Check(bool condition, string message)
