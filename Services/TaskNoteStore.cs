@@ -42,6 +42,7 @@ public sealed class TaskNoteStore(string? directory = null)
     /// </summary>
     internal Action<string, ReadOnlyMemory<byte>>? WriteInterceptor { get; set; }
     internal Action<TaskNoteRecoverySnapshot>? RecoveryWriteInterceptor { get; set; }
+    internal Action<TaskNoteStoredEntry>? ListReadInterceptor { get; set; }
 
     private static readonly ConcurrentDictionary<int, Func<JsonElement, JsonElement>> SchemaMigrators = new();
 
@@ -287,8 +288,10 @@ public sealed class TaskNoteStore(string? directory = null)
     /// Enumerates all .manote files in <see cref="DirectoryPath"/>, returning valid documents and
     /// preserving any unreadable or invalid files without deleting or modifying them.
     /// </summary>
-    public (IReadOnlyList<TaskNoteStoredEntry> Notes, IReadOnlyList<TaskNoteUnreadableEntry> Unreadable) LoadAll()
+    public (IReadOnlyList<TaskNoteStoredEntry> Notes, IReadOnlyList<TaskNoteUnreadableEntry> Unreadable) LoadAll(
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!Directory.Exists(DirectoryPath))
             return ([], []);
 
@@ -297,12 +300,15 @@ public sealed class TaskNoteStore(string? directory = null)
 
         foreach (var file in Directory.EnumerateFiles(DirectoryPath, "*" + FileExtension, SearchOption.TopDirectoryOnly))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(file);
             if (fileName.StartsWith('.')) continue;
             try
             {
                 var doc = Load(file);
-                notes.Add(new TaskNoteStoredEntry(Path.GetFullPath(file), doc));
+                var entry = new TaskNoteStoredEntry(Path.GetFullPath(file), doc);
+                ListReadInterceptor?.Invoke(entry);
+                notes.Add(entry);
             }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -310,6 +316,7 @@ public sealed class TaskNoteStore(string? directory = null)
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return (notes.OrderByDescending(x => x.Document.UpdatedAt).ToArray(), unreadable);
     }
 
