@@ -389,19 +389,20 @@ public sealed class TaskNoteSession : IDisposable
 
     private void CheckForExistingRecovery()
     {
+        TaskNoteDocument document;
+        string? path;
         lock (_stateLock)
         {
-            var recovery = _store.TryLoadRecovery(_document.Id)
-                ?? (_filePath != null ? _store.TryLoadRecoveryForPath(_filePath) : null);
+            document = _document;
+            path = _filePath;
+        }
 
-            if (recovery != null && !recovery.Document.Equals(_document))
-            {
-                _pendingRecovery = recovery;
-            }
-            else
-            {
-                _pendingRecovery = null;
-            }
+        var recovery = _store.TryLoadRecovery(document.Id)
+            ?? (path != null ? _store.TryLoadRecoveryForPath(path) : null);
+        lock (_stateLock)
+        {
+            if (ReferenceEquals(document, _document) && string.Equals(path, _filePath, StringComparison.OrdinalIgnoreCase))
+                _pendingRecovery = recovery != null && !recovery.Document.Equals(document) ? recovery : null;
         }
     }
 
@@ -1266,13 +1267,62 @@ public sealed class TaskNoteSession : IDisposable
     /// </summary>
     public void ReloadFromDisk(object? source = null)
     {
-        var path = FilePath ?? _store.GetPath(Document.Id);
-        var diskDoc = _store.Load(path);
-        TaskNoteDocument? recoveryToClear;
+        if (!ReloadFromDiskAsync(source).GetAwaiter().GetResult())
+            throw new TaskNoteConcurrencyException("A sessão mudou durante a leitura. Recarregue novamente para confirmar.");
+    }
 
+    public Task<bool> ReloadFromDiskAsync(object? source = null, CancellationToken cancellationToken = default)
+    {
+        TaskNoteDocument original;
+        string targetPath;
         lock (_stateLock)
         {
-            recoveryToClear = _document.Equals(_lastSavedDocument) ? null : _document;
+            original = _document;
+            targetPath = _filePath ?? _store.GetPath(original.Id);
+        }
+
+        // Register in the same queue as saves before moving I/O off the caller's thread.
+        var turn = _saveGate.WaitAsync(cancellationToken);
+        return Task.Run(async () =>
+        {
+            await turn.ConfigureAwait(false);
+            bool applied;
+            try
+            {
+                applied = ReloadIfCurrent(original, targetPath, cancellationToken);
+            }
+            finally
+            {
+                _saveGate.Release();
+            }
+
+            if (applied)
+                NotifyChanged(source);
+
+            return applied;
+        });
+    }
+
+    private bool ReloadIfCurrent(TaskNoteDocument original, string targetPath, CancellationToken cancellationToken)
+    {
+        lock (_stateLock)
+        {
+            if (!IsCurrentReloadLocked(original, targetPath))
+                return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var diskDoc = _store.Load(targetPath);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_stateLock)
+        {
+            if (!IsCurrentReloadLocked(original, targetPath))
+                return false;
+
+            if (diskDoc.Id != original.Id)
+                throw new TaskNoteConcurrencyException("O arquivo agora pertence a outra nota. Abra-o separadamente.");
+
+            var recoveryToClear = _document.Equals(_lastSavedDocument) ? null : _document;
             if (!_document.Equals(diskDoc))
             {
                 PushUndoLocked(_document);
@@ -1289,8 +1339,12 @@ public sealed class TaskNoteSession : IDisposable
         }
         FlushPendingRecovery();
         CheckForExistingRecovery();
-        NotifyChanged(source);
+        return true;
     }
+
+    private bool IsCurrentReloadLocked(TaskNoteDocument original, string targetPath) =>
+        !_disposed && ReferenceEquals(original, _document) &&
+        string.Equals(targetPath, _filePath ?? _store.GetPath(original.Id), StringComparison.OrdinalIgnoreCase);
 
     internal bool CanCloseWithoutFlush()
     {

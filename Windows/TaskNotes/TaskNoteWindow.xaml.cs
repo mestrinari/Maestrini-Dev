@@ -23,6 +23,7 @@ public partial class TaskNoteWindow : Window
     private bool _isClosed;
     private Task<bool>? _closeTask;
     private Task<bool>? _manualSaveTask;
+    private Task<bool>? _reloadTask;
     private bool _closeApproved;
 
     public TaskNoteSession Session => _session;
@@ -150,6 +151,7 @@ public partial class TaskNoteWindow : Window
         HeaderComponent.CommandRequested += (_, command) => ExecuteCommand(command);
         ToolbarComponent.SaveRequested += async (_, _) => await SaveNowAsync();
         ToolbarComponent.OverwriteRequested += async (_, _) => await SaveNowAsync(forceOverwrite: true);
+        ToolbarComponent.ReloadRequested += async (_, _) => await ReloadNoteAsync();
     }
 
     private void RegisterKeyboardShortcuts()
@@ -393,6 +395,7 @@ public partial class TaskNoteWindow : Window
 
         if (_closeTask == null &&
             _manualSaveTask is not { IsCompleted: false } &&
+            _reloadTask is not { IsCompleted: false } &&
             _autosaveEnabled &&
             _session.IsDirty &&
             !_session.IsSaving &&
@@ -408,7 +411,7 @@ public partial class TaskNoteWindow : Window
     {
         _autosaveTimer.Stop();
         if (_isClosed || _closeTask != null || _manualSaveTask is { IsCompleted: false } ||
-            !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
+            _reloadTask is { IsCompleted: false } || !_autosaveEnabled || !_session.IsDirty || _session.IsSaving)
             return;
 
         await _session.SaveAsync(source: this);
@@ -487,6 +490,48 @@ public partial class TaskNoteWindow : Window
                         MessageBox.Show(this, $"Não foi possível salvar a nota de tarefa.\n{failure}",
                             "Nota de Tarefa", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
+            }).Task.ConfigureAwait(false);
+        }
+    }
+
+    internal Task<bool> ReloadNoteAsync()
+    {
+        if (_isClosed || _closeTask != null)
+            return Task.FromResult(false);
+
+        if (_reloadTask is { IsCompleted: false } reading)
+            return reading;
+
+        _autosaveTimer.Stop();
+        return _reloadTask = CompleteReloadAsync(_session);
+    }
+
+    private async Task<bool> CompleteReloadAsync(TaskNoteSession session)
+    {
+        string? failure = null;
+        try
+        {
+            var reloaded = await session.ReloadFromDiskAsync(this).ConfigureAwait(false);
+            if (!reloaded)
+                failure = "A nota mudou durante a leitura. Suas edições foram preservadas.";
+            return reloaded;
+        }
+        catch (Exception error)
+        {
+            failure = $"Não foi possível recarregar a nota: {error.Message}";
+            return false;
+        }
+        finally
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _reloadTask = null;
+                if (_isClosed || !ReferenceEquals(_session, session))
+                    return;
+
+                HandleSessionChangedOnUiThread();
+                if (failure != null && _closeTask == null)
+                    FooterStatusText.Text = failure;
             }).Task.ConfigureAwait(false);
         }
     }
@@ -651,7 +696,7 @@ public partial class TaskNoteWindow : Window
             return;
 
         if (_closeApproved || (_closeTask == null && _manualSaveTask is not { IsCompleted: false } &&
-            _session.CanCloseWithoutFlush()))
+            _reloadTask is not { IsCompleted: false } && _session.CanCloseWithoutFlush()))
         {
             _autosaveTimer.Stop();
             if (!WindowPip.IsActive(this) && WindowState == WindowState.Normal)
@@ -695,6 +740,8 @@ public partial class TaskNoteWindow : Window
         {
             if (_manualSaveTask is { } manualSave)
                 await manualSave;
+            if (_reloadTask is { } reload)
+                await reload;
 
             var saved = await _session.FlushOnCloseAsync(this);
             if (_isClosed)

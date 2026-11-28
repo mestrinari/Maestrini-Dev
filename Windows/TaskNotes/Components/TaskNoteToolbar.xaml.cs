@@ -12,6 +12,7 @@ public partial class TaskNoteToolbar : UserControl
 
     public event EventHandler? SaveRequested;
     public event EventHandler? OverwriteRequested;
+    public event EventHandler? ReloadRequested;
 
     public TaskNoteToolbar()
     {
@@ -182,7 +183,7 @@ public partial class TaskNoteToolbar : UserControl
         }
         else if (_session.HasExternalConflict)
         {
-            _session.ReloadFromDisk(this);
+            ReloadRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 }
