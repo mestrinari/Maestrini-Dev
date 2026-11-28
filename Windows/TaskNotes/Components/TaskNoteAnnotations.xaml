@@ -1,6 +1,7 @@
 <UserControl x:Class="MaestriniDev.Windows.TaskNotes.Components.TaskNoteAnnotations"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit">
     <Border CornerRadius="12" Background="#11192C" BorderBrush="#26334D" BorderThickness="1" Padding="10">
         <Grid>
             <Grid.RowDefinitions>
@@ -42,6 +43,8 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
                            Text="ANOTAÇÕES LIVRES"
@@ -57,27 +60,66 @@
                            Foreground="#64748B"
                            VerticalAlignment="Center"
                            Margin="0"/>
+                <Button x:Name="PlainTextModeButton"
+                        Grid.Column="2"
+                        Content="Texto simples"
+                        Visibility="Collapsed"
+                        Margin="8,0,0,0"
+                        Padding="6,2"
+                        ToolTip="Remover formatação rica e voltar para texto simples"
+                        Click="ConvertToPlainText_Click" />
+                <Button Grid.Column="3" Content="Texto rico…" Margin="6,0,0,0" Padding="6,2"
+                        Click="OpenRichText_Click" />
             </Grid>
 
             <!-- Área de Texto Livre -->
-            <TextBox x:Name="NotesTextBox"
-                     Grid.Row="3"
-                     FontFamily="Consolas"
-                     FontSize="12.5"
-                     Foreground="#F1F5F9"
-                     CaretBrush="#38BDF8"
-                     Background="#0B1120"
-                     BorderBrush="#334155"
-                     BorderThickness="1"
-                     Padding="8,6"
-                     Margin="0"
-                     AcceptsReturn="True"
-                     AcceptsTab="True"
-                     TextWrapping="Wrap"
-                     VerticalScrollBarVisibility="Auto"
-                     HorizontalScrollBarVisibility="Auto"
-                     ToolTip="Área de anotações livres preservada independentemente do checklist"
-                     TextChanged="NotesTextBox_TextChanged"/>
+            <Border Grid.Row="3" Background="#0B1120" BorderBrush="#334155"
+                    BorderThickness="1" Padding="8,6">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="RichNotesErrorText"
+                               Grid.Row="0"
+                               Visibility="Collapsed"
+                               Foreground="#FCA5A5"
+                               FontSize="10.5"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,4"/>
+                    <avalon:TextEditor x:Name="NotesEditor"
+                                   Grid.Row="1"
+                                   FontFamily="Consolas"
+                                   FontSize="12.5"
+                                   Foreground="#F1F5F9"
+                                   Background="Transparent"
+                                   WordWrap="True"
+                                   ShowLineNumbers="True"
+                                   LineNumbersForeground="#94A3B8"
+                                   VerticalScrollBarVisibility="Auto"
+                                   HorizontalScrollBarVisibility="Disabled"
+                                   AutomationProperties.Name="Anotações livres"
+                                   PreviewKeyDown="NotesEditor_PreviewKeyDown"
+                                   TextChanged="NotesEditor_TextChanged"/>
+                    <RichTextBox x:Name="RichNotesPreview"
+                                 Grid.Row="1"
+                                 Visibility="Collapsed"
+                                 IsReadOnly="False"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 Background="Transparent"
+                                 Foreground="#F1F5F9"
+                                 CaretBrush="#38BDF8"
+                                 BorderThickness="0"
+                                 FontFamily="Segoe UI"
+                                 FontSize="12.5"
+                                 Padding="2"
+                                 AcceptsTab="True"
+                                 AutomationProperties.Name="Anotações livres formatadas"
+                                 PreviewKeyDown="RichNotesPreview_PreviewKeyDown"
+                                 TextChanged="RichNotesPreview_TextChanged" />
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </UserControl>

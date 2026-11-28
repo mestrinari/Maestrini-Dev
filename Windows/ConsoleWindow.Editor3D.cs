@@ -69,11 +69,33 @@ public partial class ConsoleWindow
         EditorTextBox.Options.ConvertTabsToSpaces = true;
         UpdateStatus();
     }
-    internal void ChooseFont(string family) { EditorTextBox.FontFamily = new FontFamily(family); EditorTextBox.TextArea.TextView.Redraw(); }
-    internal void ChooseFontSize(double size) { EditorTextBox.FontSize = Math.Clamp(size, 6, 128); EditorTextBox.TextArea.TextView.Redraw(); }
+    internal void ChooseFont(string family)
+    {
+        var font = new FontFamily(family);
+        EditorTextBox.FontFamily = font;
+        RichEditorBox.FontFamily = font;
+        EditorTextBox.TextArea.TextView.Redraw();
+    }
+    internal void ChooseFontSize(double size)
+    {
+        var clamped = Math.Clamp(size, 6, 128);
+        EditorTextBox.FontSize = clamped;
+        RichEditorBox.FontSize = clamped;
+        EditorTextBox.TextArea.TextView.Redraw();
+    }
     internal void ChangeFontSize(double delta) => ChooseFontSize(EditorTextBox.FontSize + delta);
-    internal void ChooseFontWeight(FontWeight weight) { EditorTextBox.FontWeight = weight; EditorTextBox.TextArea.TextView.Redraw(); }
-    internal void ChooseFontColor(Color color) => EditorTextBox.Foreground = new SolidColorBrush(color);
+    internal void ChooseFontWeight(FontWeight weight)
+    {
+        EditorTextBox.FontWeight = weight;
+        RichEditorBox.FontWeight = weight;
+        EditorTextBox.TextArea.TextView.Redraw();
+    }
+    internal void ChooseFontColor(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        EditorTextBox.Foreground = brush;
+        RichEditorBox.Foreground = brush;
+    }
     internal void ChooseEditorOpacity(double opacity) => Opacity = Math.Clamp(opacity, 0.35, 1);
     private Color _editorBackgroundColor = Color.FromRgb(18, 55, 41);
     private double _editorBackgroundOpacity = 0.5;
@@ -82,6 +104,8 @@ public partial class ConsoleWindow
     {
         _editorBackgroundColor = Color.FromRgb(color.R, color.G, color.B);
         RefreshEditorBackground();
+        if (_isRichTextMode)
+            RichClipboardPaste.EnsureReadableContrast(RichEditorBox.Document, _editorBackgroundColor);
     }
 
     internal void ChooseBackgroundOpacity(double opacity)
@@ -145,6 +169,8 @@ public partial class ConsoleWindow
     {
         EditorTextBox.WordWrap = !EditorTextBox.WordWrap;
         EditorTextBox.HorizontalScrollBarVisibility = EditorTextBox.WordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        RichEditorBox.HorizontalScrollBarVisibility = EditorTextBox.WordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        RichEditorBox.Document.PageWidth = EditorTextBox.WordWrap ? double.NaN : 4000;
     }
 
     internal void ExecuteEditorCommand(string command)
@@ -161,10 +187,38 @@ public partial class ConsoleWindow
             case "task-note-save-as": SaveAsTaskNote(); break;
             case "task-note-open": OpenTaskNote(); break;
             case "task-note-list": TaskNotesListWindow.ShowManager(this); break;
-            case "copy": CopyWithHistory(false); break;
-            case "copy-all": CopyWithHistory(true); break;
-            case "cut": CopyWithHistory(false); EditorTextBox.SelectedText = ""; break;
-            case "paste": EditorTextBox.Paste(); break;
+            case "copy":
+                if (_isRichTextMode) { RecordClipboardHistory(RichEditorBox.Selection.Text); RichEditorBox.Copy(); }
+                else CopyWithHistory(false);
+                break;
+            case "copy-all":
+                if (_isRichTextMode) { RecordClipboardHistory(RichClipboardPaste.ExtractPlainText(RichEditorBox.Document)); RichEditorBox.SelectAll(); RichEditorBox.Copy(); }
+                else CopyWithHistory(true);
+                break;
+            case "cut":
+                if (_isRichTextMode) { RecordClipboardHistory(RichEditorBox.Selection.Text); RichEditorBox.Cut(); }
+                else { CopyWithHistory(false); EditorTextBox.SelectedText = ""; }
+                break;
+            case "paste":
+                if (_isRichTextMode) RichEditorBox.Paste();
+                else EditorTextBox.Paste();
+                break;
+            case "paste-plain": PastePlainText(); break;
+            case "convert-plain-text": ConvertToPlainText(); break;
+            case "rich-text":
+            {
+                var currentRtf = _isRichTextMode ? RichClipboardPaste.SaveRtfBase64(RichEditorBox.Document) : null;
+                new RichTextPasteWindow(DocumentText, currentRtf, (plain, rtf) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(rtf))
+                        EnterRichTextModeFromRtfBase64(rtf);
+                    else
+                        DocumentText = plain;
+                    _modified = true;
+                    UpdateStatus();
+                }) { Owner = this }.ShowDialog();
+                break;
+            }
             case "paste-history": OpenClipboardHistory(); break;
             case "format-options": OpenFormattingOptions(); break;
             case "indent-options": OpenFormattingOptions(); break;
@@ -176,10 +230,22 @@ public partial class ConsoleWindow
             case "constant": TransformCase("constant"); break;
             case "title-case": TransformCase("title"); break;
             case "trim-empty": RemoveEmptyLines(); break;
-            case "undo": EditorTextBox.Undo(); break;
-            case "redo": EditorTextBox.Redo(); break;
-            case "select-all": EditorTextBox.SelectAll(); break;
-            case "delete": EditorTextBox.SelectedText = ""; break;
+            case "undo":
+                if (_isRichTextMode) RichEditorBox.Undo();
+                else EditorTextBox.Undo();
+                break;
+            case "redo":
+                if (_isRichTextMode) RichEditorBox.Redo();
+                else EditorTextBox.Redo();
+                break;
+            case "select-all":
+                if (_isRichTextMode) RichEditorBox.SelectAll();
+                else EditorTextBox.SelectAll();
+                break;
+            case "delete":
+                if (_isRichTextMode) RichEditorBox.Selection.Text = "";
+                else EditorTextBox.SelectedText = "";
+                break;
             case "find": OpenFindReplace(false); break;
             case "find-selection": _lastSearch = EditorTextBox.SelectedText; if (_lastSearch.Length > 0) FindNext(_lastSearch); break;
             case "find-next": if (_lastSearch.Length > 0) FindNext(_lastSearch); else OpenFindReplace(false); break;
@@ -217,6 +283,7 @@ public partial class ConsoleWindow
         var menu = new ContextMenu();
         PopulateUnifiedEditorMenu(menu.Items);
         EditorTextBox.ContextMenu = menu;
+        RichEditorBox.ContextMenu = menu;
         ContextMenu = menu;
     }
 
@@ -233,7 +300,7 @@ public partial class ConsoleWindow
         AddMenuItem(taskNotes.Items, "Lista de notas de tarefa…", () => TaskNotesListWindow.ShowManager(this));
         items.Add(taskNotes);
         var edit = new MenuItem { Header = "Edição do texto" };
-        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Formatar Log em C# (C#LogTOJSON)", "format-log-csharp"), ("Formatar TXT em JSON (.json)", "format-txt-json"), ("Formatar TXT em Markdown (.md)", "format-txt-markdown"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
+        AddCommandGroup(edit.Items, new[] { ("Copiar", "copy"), ("Colar (rico em TXT)", "paste"), ("Colar sem estilos (Ctrl+Shift+V)", "paste-plain"), ("Converter para texto simples (TXT)", "convert-plain-text"), ("Colar do histórico (5)", "paste-history"), ("Recortar", "cut"), ("Desfazer", "undo"), ("Refazer", "redo"), ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Pesquisar", "find"), ("Substituir", "replace"), ("Formatar", "format"), ("Formatar Log em C# (C#LogTOJSON)", "format-log-csharp"), ("Formatar TXT em JSON (.json)", "format-txt-json"), ("Formatar TXT em Markdown (.md)", "format-txt-markdown"), ("Recolher blocos", "fold"), ("Expandir blocos", "unfold"), ("Mostrar numeração de linhas", "line-numbers"), ("Quebrar linhas", "wrap") });
         items.Add(edit);
         var searchTools = new MenuItem { Header = "Localizar e navegar" };
         AddCommandGroup(searchTools.Items, new[] { ("Localizar", "find"), ("Próxima ocorrência", "find-next"), ("Ocorrência anterior", "find-previous"), ("Substituir", "replace"), ("Ir para linha", "goto-line"), ("Início do documento", "document-start"), ("Fim do documento", "document-end") });
@@ -253,6 +320,7 @@ public partial class ConsoleWindow
         }
         items.Add(languages);
         var typography = new MenuItem { Header = "Fonte e estilo por tipo" };
+        AddMenuItem(typography.Items, "Editor de texto rico (RTF)…", () => ExecuteEditorCommand("rich-text"));
         AddMenuItem(typography.Items, "Família da fonte...", () => OpenTypographyDialog("family"));
         AddMenuItem(typography.Items, "Peso da fonte...", () => OpenTypographyDialog("weight"));
         AddMenuItem(typography.Items, "Tamanho da fonte...", () => OpenTypographyDialog("size"));

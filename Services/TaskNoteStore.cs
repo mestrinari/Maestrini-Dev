@@ -422,6 +422,8 @@ public sealed class TaskNoteStore(string? directory = null)
         CheckText(document.Title, "Título", 500, required: true);
         CheckText(document.Description, "Descrição", 1_000_000);
         CheckText(document.Notes, "Anotações", 4_000_000);
+        if (document.NotesRtf is { } rtf)
+            CheckText(rtf, "Anotações formatadas", 8_000_000, required: true);
         if (!Enum.IsDefined(document.Status)) throw new InvalidDataException("Status de nota inválido.");
         if (document.CreatedAt == default || document.UpdatedAt == default || document.UpdatedAt < document.CreatedAt)
             throw new InvalidDataException("Datas de criação e atualização inválidas.");

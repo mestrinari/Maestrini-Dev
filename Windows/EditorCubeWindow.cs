@@ -50,7 +50,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         Height = 600;
         MinWidth = 400;
         MinHeight = 460;
-        Background = Brush("#0B1322");
+        Background = Brush("Transparent");
         Foreground = Brushes.White;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = false;
@@ -250,7 +250,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         ["export"] = ("Arquivo", new[] { ("Salvar como...", "save-as"), ("Copiar todo o texto", "copy-all") }),
         ["window"] = ("Janela do editor", new[] { ("Fixar / soltar no topo", "topmost"), ("Exibir cubo", "cube"), ("Fechar editor", "close") }),
         ["help"] = ("Ajuda e atalhos", new[] { ("Localizar  Ctrl+F", "find"), ("Salvar  Ctrl+S", "save"), ("Pesquisar/substituir", "replace") }),
-        ["clipboard"] = ("Área de transferência", new[] { ("Copiar  Ctrl+C", "copy"), ("Colar  Ctrl+V", "paste"), ("Colar do histórico (5)", "paste-history"), ("Recortar  Ctrl+X", "cut"), ("Copiar tudo", "copy-all") }),
+        ["clipboard"] = ("Área de transferência", new[] { ("Copiar  Ctrl+C", "copy"), ("Colar (rico em TXT)  Ctrl+V", "paste"), ("Colar sem estilos  Ctrl+Shift+V", "paste-plain"), ("Converter para texto simples", "convert-plain-text"), ("Colar do histórico (5)", "paste-history"), ("Recortar  Ctrl+X", "cut"), ("Copiar tudo", "copy-all") }),
         ["history"] = ("Histórico", new[] { ("Desfazer  Ctrl+Z", "undo"), ("Refazer  Ctrl+Y", "redo") }),
         ["selection"] = ("Seleção", new[] { ("Selecionar tudo", "select-all"), ("Excluir seleção", "delete"), ("Duplicar seleção / linha", "duplicate-line") }),
         ["lines"] = ("Operações nas linhas", new[] { ("Duplicar linha", "duplicate-line"), ("Excluir linha", "delete-line"), ("Ir para linha...", "goto-line") }),

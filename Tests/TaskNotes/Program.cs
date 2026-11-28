@@ -2,6 +2,8 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Media;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
 using MaestriniDev.Windows;
@@ -41,6 +43,7 @@ internal static class Program
             Test18_ImageIntegrationAndBidirectionalStepSync();
             Test19_CSharpLogToJsonAndObjectInitializers();
             Test20_TxtToMarkdownTechnicalReportAndFolding();
+            Test21_DefaultRichPasteAcrossTextEditors();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -70,6 +73,7 @@ internal static class Program
             throw new Exception("FAIL: " + name);
         _checks++;
         Console.WriteLine("PASS: " + name);
+        Console.Out.Flush();
     }
 
     private static void Test1_CreateAndSaveNote()
@@ -1013,6 +1017,128 @@ internal static class Program
               console.FoldingCount >= 11,
               "ConsoleWindow.FormatTxtToMarkdown formats text, selects TXTToMarkdown and creates collapsible fold regions for header, 7 sections, 3 tables and 3 code blocks");
         console.Close();
+    }
+
+    private static void Test21_DefaultRichPasteAcrossTextEditors()
+    {
+        // 1. ClipboardHtml.Render: nested blocks, white-space: pre, rgba, lists, and tables.
+        var nestedHtml = "<div><div><p>Primeiro parágrafo</p></div></div>";
+        var nestedDoc = ClipboardHtml.Render(nestedHtml);
+        var nestedPlain = RichClipboardPaste.ExtractPlainText(nestedDoc);
+        Check(nestedDoc.Blocks.Count == 1 && nestedPlain == "Primeiro parágrafo",
+              "ClipboardHtml.Render avoids phantom leading blank lines on nested wrapper blocks");
+
+        var codeHtml = "<div style=\"white-space: pre; color: rgba(86, 204, 242, 0.9)\">  if (x &gt; 0)\n    return x;</div>";
+        var codeDoc = ClipboardHtml.Render(codeHtml);
+        var codePlain = RichClipboardPaste.ExtractPlainText(codeDoc);
+        Check(codePlain.Contains("  if (x > 0)", StringComparison.Ordinal) &&
+              codePlain.Contains("    return x;", StringComparison.Ordinal),
+              "ClipboardHtml.Render preserves indentation inside CSS white-space: pre blocks");
+
+        var structuredHtml = """
+            <ul><li>Item A</li><li>Item B</li></ul>
+            <ol><li>Passo 1</li><li>Passo 2</li></ol>
+            <table><tr><th>Coluna</th><th>Valor</th></tr><tr><td>Ok</td><td>10</td></tr></table>
+            """;
+        var structuredDoc = ClipboardHtml.Render(structuredHtml);
+        var lists = structuredDoc.Blocks.OfType<List>().ToList();
+        var tables = structuredDoc.Blocks.OfType<Table>().ToList();
+        Check(lists.Count == 2 &&
+              lists[0].MarkerStyle == TextMarkerStyle.Disc &&
+              lists[1].MarkerStyle == TextMarkerStyle.Decimal &&
+              tables.Count == 1 &&
+              tables[0].RowGroups[0].Rows.Count == 2,
+              "ClipboardHtml.Render builds real WPF List (ul/ol) and Table blocks");
+
+        // 2. RichClipboardPaste.EnsureReadableContrast: dark-on-dark cleared, intentional colors & bg blocks kept.
+        var contrastDoc = new FlowDocument();
+        var p = new Paragraph();
+        var darkText = new Run("Escuro") { Foreground = Brushes.Black };
+        var cyanText = new Run("Ciano") { Foreground = new SolidColorBrush(Color.FromRgb(86, 204, 242)) };
+        var badgeText = new Run("Badge")
+        {
+            Foreground = Brushes.Black,
+            Background = Brushes.White
+        };
+        p.Inlines.Add(darkText);
+        p.Inlines.Add(cyanText);
+        p.Inlines.Add(badgeText);
+        contrastDoc.Blocks.Add(p);
+
+        RichClipboardPaste.EnsureReadableContrast(contrastDoc, Color.FromRgb(11, 17, 32));
+        Check(darkText.ReadLocalValue(TextElement.ForegroundProperty) == DependencyProperty.UnsetValue &&
+              cyanText.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue &&
+              badgeText.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue,
+              "EnsureReadableContrast clears low-contrast foreground on dark surface while preserving readable colors and explicit background blocks");
+
+        // 3. ConsoleWindow: default rich paste in TXT without auto-formatting, explicit opt-in switches back.
+        var console = new ConsoleWindow();
+        Check(console.CurrentLanguage == "TXT" && !console.IsRichTextMode,
+              "ConsoleWindow starts in plain TXT mode");
+
+        var htmlFragment = "<!--StartFragment--><p><b>Título</b> e <span style=\"color: rgba(255, 100, 100, 1)\">destaque</span></p><!--EndFragment-->";
+        var htmlData = new DataObject();
+        htmlData.SetData(DataFormats.Html, htmlFragment);
+        htmlData.SetData(DataFormats.UnicodeText, "Título e destaque");
+
+        var pastedInConsole = console.TryPasteDataObject(htmlData);
+        Check(pastedInConsole &&
+              console.IsRichTextMode &&
+              console.CurrentLanguage == "TXT" &&
+              console.DocumentText.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow automatically enters rich mode on HTML paste in TXT without applying external formatters");
+
+        var convertedSession = console.ConvertCurrentDocumentToTaskNoteSession();
+        Check(!string.IsNullOrWhiteSpace(convertedSession.Document.NotesRtf) &&
+              convertedSession.Document.Notes.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow.ConvertCurrentDocumentToTaskNoteSession preserves NotesRtf from rich mode");
+        convertedSession.Dispose();
+
+        // Explicitly choosing a formatter or code language exits rich mode and formats the text.
+        var mdOut = console.FormatTxtToMarkdown();
+        Check(!console.IsRichTextMode &&
+              console.CurrentLanguage == "TXTToMarkdown" &&
+              mdOut.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow.FormatTxtToMarkdown exits rich mode only when user explicitly invokes formatter");
+
+        // Re-enter rich paste and verify ChooseLanguage("CS") exits rich mode.
+        console.ChooseLanguage("TXT");
+        console.DocumentText = "";
+        Check(console.TryPasteDataObject(htmlData) && console.IsRichTextMode,
+              "ConsoleWindow re-enters rich mode on rich paste after returning to TXT");
+        console.ChooseLanguage("CS");
+        Check(!console.IsRichTextMode && console.CurrentLanguage == "CS",
+              "ConsoleWindow exits rich mode when user explicitly selects a code language");
+        console.Close();
+
+        // 4. TaskNoteAnnotations: inline rich paste by default + explicit ConvertToPlainText().
+        var store = new TaskNoteStore(NewTestDir("t21"));
+        using var noteSession = TaskNoteSession.CreateNew(store, "Nota com colagem rica");
+        var prefsStore = new TaskNotePreferencesStore(Path.Combine(store.DirectoryPath, "prefs.json"));
+        var noteWindow = new TaskNoteWindow(noteSession, prefsStore) { AutosaveEnabled = false };
+        var annotations = noteWindow.AnnotationsComponent;
+
+        Check(!annotations.IsRichMode && !annotations.RichNotesPreview.IsReadOnly,
+              "TaskNoteAnnotations RichNotesPreview is inline-editable");
+
+        var pastedInNotes = annotations.TryPasteDataObject(htmlData);
+        Check(pastedInNotes &&
+              annotations.IsRichMode &&
+              annotations.RichNotesPreview.Visibility == Visibility.Visible &&
+              !annotations.RichNotesPreview.IsReadOnly &&
+              !string.IsNullOrWhiteSpace(noteSession.Document.NotesRtf) &&
+              noteSession.Document.Notes.Contains("Título e destaque", StringComparison.Ordinal),
+              "TaskNoteAnnotations activates inline editable rich mode on rich paste and persists NotesRtf in session");
+
+        annotations.ConvertToPlainText();
+        Check(!annotations.IsRichMode &&
+              noteSession.Document.NotesRtf == null &&
+              annotations.NotesEditor.Visibility == Visibility.Visible &&
+              !annotations.NotesEditor.IsReadOnly &&
+              annotations.NotesEditor.Text.Contains("Título e destaque", StringComparison.Ordinal),
+              "TaskNoteAnnotations.ConvertToPlainText clears NotesRtf and restores editable plain NotesEditor");
+
+        noteWindow.Close();
     }
 }
 

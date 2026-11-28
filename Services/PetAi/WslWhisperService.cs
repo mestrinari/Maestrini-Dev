@@ -15,14 +15,17 @@ internal static class WslWhisperService
         with tempfile.TemporaryFile() as audio:
             shutil.copyfileobj(sys.stdin.buffer, audio)
             audio.seek(0)
-            model = WhisperModel("small", device="cpu", compute_type="int8",
+            model = WhisperModel(sys.argv[1], device="cpu", compute_type="int8",
                 cpu_threads=8, download_root=cache, local_files_only=True)
             segments, _ = model.transcribe(audio, language="pt", beam_size=5, vad_filter=True)
             print(" ".join(segment.text.strip() for segment in segments))
         """;
 
-    public static async Task<string> TranscribeAsync(string wavPath, CancellationToken cancellationToken)
+    public static async Task<string> TranscribeAsync(string wavPath, string model, CancellationToken cancellationToken)
     {
+        if (model is not ("small" or "medium"))
+            throw new ArgumentException("Selecione small ou medium.", nameof(model));
+
         using var wav = File.OpenRead(wavPath);
         var start = new ProcessStartInfo("wsl.exe")
         {
@@ -35,7 +38,7 @@ internal static class WslWhisperService
             StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var argument in new[] { "-d", "Ubuntu", "-u", "mestrinari", "--exec",
-            "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", "-X", "utf8", "-c", PythonCode })
+            "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", "-X", "utf8", "-c", PythonCode, model })
             start.ArgumentList.Add(argument);
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível abrir o Ubuntu.");

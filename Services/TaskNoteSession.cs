@@ -173,10 +173,10 @@ public sealed class TaskNoteSession : IDisposable
     /// Creates a new TaskNoteSession from an existing plain text/code editor document,
     /// preserving 100% of the original content inside <see cref="TaskNoteDocument.Notes"/>.
     /// </summary>
-    public static TaskNoteSession CreateFromTextDocument(TaskNoteStore? store, string? suggestedTitle, string originalText)
+    public static TaskNoteSession CreateFromTextDocument(TaskNoteStore? store, string? suggestedTitle, string originalText, string? notesRtf = null)
     {
         var actualStore = store ?? new TaskNoteStore();
-        var doc = TaskNoteDocument.FromTextContent(suggestedTitle, originalText);
+        var doc = TaskNoteDocument.FromTextContent(suggestedTitle, originalText, notesRtf);
         var session = new TaskNoteSession(actualStore, doc, filePath: null, isAlreadySavedOnDisk: false);
         RegisterShared(session);
         return session;
@@ -465,18 +465,24 @@ public sealed class TaskNoteSession : IDisposable
         }, source);
     }
 
-    public void SetNotes(string notes, object? source = null)
+    public void SetNotes(string notes, object? source = null) => SetNotesContent(notes, null, source);
+
+    public void SetNotesContent(string notes, string? rtf, object? source = null)
     {
         ArgumentNullException.ThrowIfNull(notes);
         if (notes.Length > 4_000_000)
             throw new InvalidDataException("Anotações inválidas: limite de 4.000.000 caracteres.");
+        if (rtf is { Length: > 8_000_000 })
+            throw new InvalidDataException("Anotações formatadas inválidas: limite de 8.000.000 caracteres.");
 
         ApplyMutation(doc =>
         {
-            if (string.Equals(doc.Notes, notes, StringComparison.Ordinal)) return doc;
+            if (string.Equals(doc.Notes, notes, StringComparison.Ordinal) &&
+                string.Equals(doc.NotesRtf, rtf, StringComparison.Ordinal)) return doc;
             return doc with
             {
                 Notes = notes,
+                NotesRtf = rtf,
                 UpdatedAt = NextTimestamp(doc)
             };
         }, source);

@@ -8,6 +8,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using Microsoft.Win32;
 
@@ -20,10 +21,19 @@ public partial class ConsoleWindow : Window
     private readonly DispatcherTimer _foldTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly CancellationTokenSource _lifetime = new();
     private bool _formatting;
+    private bool _isRichTextMode;
+    private bool _forcePlainPaste;
+    private bool _syncingRich;
+    public bool IsRichTextMode => _isRichTextMode;
     public string DocumentText
     {
-        get => EditorTextBox.Text;
-        set => EditorTextBox.Text = value;
+        get => _isRichTextMode ? RichClipboardPaste.ExtractPlainText(RichEditorBox.Document) : EditorTextBox.Text;
+        set
+        {
+            if (_isRichTextMode)
+                ExitRichTextMode(syncTextToAvalon: false);
+            EditorTextBox.Text = value;
+        }
     }
     public string CurrentLanguage => SelectedLanguage;
     private string SelectedLanguage => (LanguageBox?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "TXT";
@@ -59,6 +69,8 @@ public partial class ConsoleWindow : Window
         _foldTimer.Tick += (_, _) => { _foldTimer.Stop(); UpdateFoldings(); };
         EditorTextBox.TextArea.Caret.PositionChanged += (_, _) => UpdateStatus();
         EditorTextBox.Options.ConvertTabsToSpaces = true;
+        PlainTextPaste.PreserveLayout(EditorTextBox.TextArea, () => SelectedLanguage == "TXT", TryPromoteToRichPaste);
+        DataObject.AddPastingHandler(RichEditorBox, RichEditorBox_OnPasting);
         EditorTextBox.Options.IndentationSize = IndentSize;
         var formatCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(formatCommand, async (_, _) => await FormatDocumentAsync()));
@@ -100,7 +112,9 @@ public partial class ConsoleWindow : Window
     {
         try
         {
-            var draft = _draftStore.Save(_draftId, EditorTextBox.Text, SelectedLanguage, IndentSize);
+            var text = DocumentText;
+            var rtf = _isRichTextMode ? RichClipboardPaste.SaveRtfBase64(RichEditorBox.Document) : null;
+            var draft = _draftStore.Save(_draftId, text, SelectedLanguage, IndentSize, rtf);
             _draftId = draft.Id;
             _filePath = null;
             _modified = false;
@@ -139,6 +153,18 @@ public partial class ConsoleWindow : Window
             _draftId = draft.Id;
             ChooseLanguage(draft.Language);
             ChooseIndent(draft.IndentSize);
+            if (!string.IsNullOrWhiteSpace(draft.Rtf) && SelectedLanguage == "TXT")
+            {
+                try
+                {
+                    EnterRichTextModeFromRtfBase64(draft.Rtf);
+                    _modified = false;
+                }
+                catch
+                {
+                    // Preserva o texto simples caso o RTF do rascunho esteja corrompido.
+                }
+            }
         }
         finally { _loading = false; }
         RefreshDrafts();
@@ -175,7 +201,7 @@ public partial class ConsoleWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Filter = "Arquivos de código, texto e notas|*.txt;*.md;*.manote;*.cs;*.js;*.jsx;*.json;*.ts;*.tsx;*.css|Nota de Tarefa (*.manote)|*.manote|Todos os arquivos (*.*)|*.*"
+            Filter = "Arquivos de código, texto e notas|*.txt;*.md;*.rtf;*.manote;*.cs;*.js;*.jsx;*.json;*.ts;*.tsx;*.css|Texto Rico (*.rtf)|*.rtf|Nota de Tarefa (*.manote)|*.manote|Todos os arquivos (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) return;
         if (Path.GetExtension(dialog.FileName).Equals(TaskNoteStore.FileExtension, StringComparison.OrdinalIgnoreCase))
@@ -187,6 +213,34 @@ public partial class ConsoleWindow : Window
         if (!ConfirmDiscard()) return;
         try
         {
+            if (Path.GetExtension(dialog.FileName).Equals(".rtf", StringComparison.OrdinalIgnoreCase))
+            {
+                _loading = true;
+                try
+                {
+                    using var stream = File.OpenRead(dialog.FileName);
+                    var doc = new FlowDocument();
+                    new TextRange(doc.ContentStart, doc.ContentEnd).Load(stream, DataFormats.Rtf);
+                    RichClipboardPaste.EnsureReadableContrast(doc, _editorBackgroundColor);
+                    _syncingRich = true;
+                    try { RichEditorBox.Document = doc; }
+                    finally { _syncingRich = false; }
+                    _isRichTextMode = true;
+                    EditorTextBox.Visibility = Visibility.Collapsed;
+                    RichEditorBox.Visibility = Visibility.Visible;
+                    _filePath = dialog.FileName;
+                    _draftId = null;
+                    ChooseLanguage("TXT");
+                    _encoding = new UTF8Encoding(false);
+                    _modified = false;
+                }
+                finally { _loading = false; }
+                UpdateStatus();
+                RefreshDrafts();
+                RichEditorBox.Focus();
+                return;
+            }
+
             using var reader = new StreamReader(dialog.FileName, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
             var text = reader.ReadToEnd();
             SetDocument(text, dialog.FileName, reader.CurrentEncoding);
@@ -231,7 +285,8 @@ public partial class ConsoleWindow : Window
         var suggestedTitle = !string.IsNullOrWhiteSpace(_filePath)
             ? Path.GetFileNameWithoutExtension(_filePath)
             : null;
-        var session = TaskNoteSession.CreateFromTextDocument(store, suggestedTitle, EditorTextBox.Text);
+        var notesRtf = _isRichTextMode ? RichClipboardPaste.SaveRtfBase64(RichEditorBox.Document) : null;
+        var session = TaskNoteSession.CreateFromTextDocument(store, suggestedTitle, DocumentText, notesRtf);
         if (!string.IsNullOrWhiteSpace(savePath))
         {
             session.Save(savePath, forceOverwrite: true, source: this);
@@ -283,7 +338,12 @@ public partial class ConsoleWindow : Window
         var path = saveAs ? null : _filePath;
         if (path == null)
         {
-            var dialog = new SaveFileDialog { Filter = $"Arquivo {SelectedLanguage}|*.{ExtensionForLanguage(SelectedLanguage)}|Todos os arquivos (*.*)|*.*", DefaultExt = "." + ExtensionForLanguage(SelectedLanguage), AddExtension = true, FileName = "Anotações." + ExtensionForLanguage(SelectedLanguage) };
+            var filter = _isRichTextMode
+                ? "Texto Rico (*.rtf)|*.rtf|Arquivo TXT|*.txt|Todos os arquivos (*.*)|*.*"
+                : $"Arquivo {SelectedLanguage}|*.{ExtensionForLanguage(SelectedLanguage)}|Todos os arquivos (*.*)|*.*";
+            var defaultExt = _isRichTextMode ? ".rtf" : "." + ExtensionForLanguage(SelectedLanguage);
+            var defaultName = _isRichTextMode ? "Anotações.rtf" : "Anotações." + ExtensionForLanguage(SelectedLanguage);
+            var dialog = new SaveFileDialog { Filter = filter, DefaultExt = defaultExt, AddExtension = true, FileName = defaultName };
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
@@ -292,7 +352,15 @@ public partial class ConsoleWindow : Window
         {
             // Write alongside the destination before replacing it to avoid truncating the original on a failed write.
             temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-            File.WriteAllText(temporary, EditorTextBox.Text, _encoding);
+            if (_isRichTextMode && Path.GetExtension(path).Equals(".rtf", StringComparison.OrdinalIgnoreCase))
+            {
+                using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                new TextRange(RichEditorBox.Document.ContentStart, RichEditorBox.Document.ContentEnd).Save(stream, DataFormats.Rtf);
+            }
+            else
+            {
+                File.WriteAllText(temporary, DocumentText, _encoding);
+            }
             File.Move(temporary, path, overwrite: true);
             _filePath = path;
             _draftId = null;
@@ -315,6 +383,8 @@ public partial class ConsoleWindow : Window
 
     private void SetDocument(string text, string? path, Encoding encoding)
     {
+        if (_isRichTextMode)
+            ExitRichTextMode(syncTextToAvalon: false);
         _loading = true;
         try
         {
@@ -335,7 +405,7 @@ public partial class ConsoleWindow : Window
 
     private bool ConfirmDiscard()
     {
-        if (!_modified) return true;
+        if (!_modified || !IsLoaded) return true;
         var choice = MessageBox.Show(this, "Deseja salvar as alterações antes de continuar?", "Bloco de Notas", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         return choice == MessageBoxResult.No || (choice == MessageBoxResult.Yes && SaveCurrentDocument());
     }
@@ -361,21 +431,33 @@ public partial class ConsoleWindow : Window
     private void UpdateStatus()
     {
         if (EditorTextBox == null || StatusPositionText == null || StatusLengthText == null) return;
-        var caret = EditorTextBox.TextArea.Caret;
-        StatusPositionText.Text = $"Ln {caret.Line}, Col {caret.Column}";
-        StatusLengthText.Text = $"{EditorTextBox.Document.TextLength:N0} caracteres";
+        if (_isRichTextMode)
+        {
+            StatusPositionText.Text = "Texto rico";
+            var richLength = RichClipboardPaste.ExtractPlainText(RichEditorBox.Document).Length;
+            StatusLengthText.Text = $"{richLength:N0} caracteres";
+        }
+        else
+        {
+            var caret = EditorTextBox.TextArea.Caret;
+            StatusPositionText.Text = $"Ln {caret.Line}, Col {caret.Column}";
+            StatusLengthText.Text = $"{EditorTextBox.Document.TextLength:N0} caracteres";
+        }
         if (_lastEditorDisplayName != EditorDisplayName)
         {
             _lastEditorDisplayName = EditorDisplayName;
             EditorIdentityChanged?.Invoke(this, EventArgs.Empty);
         }
         Title = $"{(_modified ? "* " : "")}{(_draftId != null ? "Rascunho local" : _filePath == null ? "Sem título" : Path.GetFileName(_filePath))} — Maestrini Dev · Editor";
-        if (CompactTitle != null) CompactTitle.Text = $"{(_modified ? "● " : "")}{(_filePath == null ? "Editor de texto" : Path.GetFileName(_filePath))} · {SelectedLanguage} · clique direito para opções";
+        var modeLabel = _isRichTextMode ? $"{SelectedLanguage} (Rico)" : SelectedLanguage;
+        if (CompactTitle != null) CompactTitle.Text = $"{(_modified ? "● " : "")}{(_filePath == null ? "Editor de texto" : Path.GetFileName(_filePath))} · {modeLabel} · clique direito para opções";
     }
 
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (EditorTextBox == null) return;
+        if (_isRichTextMode && SelectedLanguage != "TXT")
+            ExitRichTextMode(syncTextToAvalon: true);
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
         var highlighting = NoteLanguages.Get(SelectedLanguage).Highlighting;
         EditorTextBox.SyntaxHighlighting = highlighting == null ? null : HighlightingManager.Instance.GetDefinition(highlighting);
@@ -397,6 +479,7 @@ public partial class ConsoleWindow : Window
     {
         try
         {
+            if (_isRichTextMode) ExitRichTextMode(syncTextToAvalon: true);
             var original = EditorTextBox.Text;
             var formatted = CSharpLogFormatter.FormatToCSharp(original);
             ChooseLanguage("C#LogTOJSON");
@@ -424,6 +507,7 @@ public partial class ConsoleWindow : Window
     {
         try
         {
+            if (_isRichTextMode) ExitRichTextMode(syncTextToAvalon: true);
             var original = EditorTextBox.Text;
             var formatted = CSharpLogFormatter.FormatToJson(original);
             ChooseLanguage("C#LogTOJSON");
@@ -450,6 +534,7 @@ public partial class ConsoleWindow : Window
     {
         try
         {
+            if (_isRichTextMode) ExitRichTextMode(syncTextToAvalon: true);
             var original = EditorTextBox.Text;
             var formatted = TxtToMarkdownFormatter.FormatToMarkdown(original);
             ChooseLanguage("TXTToMarkdown");
@@ -476,6 +561,7 @@ public partial class ConsoleWindow : Window
     private async Task FormatDocumentAsync()
     {
         if (_formatting) return;
+        if (_isRichTextMode) ExitRichTextMode(syncTextToAvalon: true);
         _formatting = true; FormatButton.IsEnabled = false;
         var original = EditorTextBox.Text;
         var language = SelectedLanguage;
@@ -658,6 +744,163 @@ public partial class ConsoleWindow : Window
     }
     private void Fold_Click(object sender, RoutedEventArgs e) { UpdateFoldings(); if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = true; }
     private void Unfold_Click(object sender, RoutedEventArgs e) { if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = false; }
+
+    internal bool TryPasteDataObject(IDataObject data, bool forcePlain = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (_isRichTextMode)
+        {
+            var ok = forcePlain
+                ? RichClipboardPaste.PastePlainText(RichEditorBox, data)
+                : RichClipboardPaste.PasteRich(RichEditorBox, data, _editorBackgroundColor);
+            if (ok)
+            {
+                _modified = true;
+                UpdateStatus();
+            }
+            return ok;
+        }
+
+        if (!forcePlain && SelectedLanguage == "TXT" && TryPromoteToRichPaste(data))
+            return true;
+
+        var plain = RichClipboardPaste.TryGetPlainText(data);
+        if (string.IsNullOrEmpty(plain))
+            return false;
+
+        var normalized = PlainTextPaste.NormalizeNewLines(EditorTextBox.Document, EditorTextBox.TextArea.Caret.Line, plain);
+        EditorTextBox.TextArea.Selection.ReplaceSelectionWithText(normalized);
+        EditorTextBox.TextArea.Caret.BringCaretToView();
+        return true;
+    }
+
+    private bool TryPromoteToRichPaste(IDataObject data)
+    {
+        if (_forcePlainPaste || SelectedLanguage != "TXT" || !RichClipboardPaste.HasRichFormat(data))
+            return false;
+
+        var existingText = EditorTextBox.Text;
+        var selStart = EditorTextBox.SelectionStart;
+        var selLength = EditorTextBox.SelectionLength;
+
+        _syncingRich = true;
+        try
+        {
+            var flowDoc = RichClipboardPaste.CreatePlainFlowDocument(existingText);
+            RichEditorBox.Document = flowDoc;
+            var startPtr = RichClipboardPaste.GetTextPointerAtCharOffset(flowDoc, selStart);
+            var endPtr = selLength > 0
+                ? RichClipboardPaste.GetTextPointerAtCharOffset(flowDoc, selStart + selLength)
+                : startPtr;
+            RichEditorBox.Selection.Select(startPtr, endPtr);
+        }
+        finally
+        {
+            _syncingRich = false;
+        }
+
+        _isRichTextMode = true;
+        EditorTextBox.Visibility = Visibility.Collapsed;
+        RichEditorBox.Visibility = Visibility.Visible;
+
+        RichClipboardPaste.PasteRich(RichEditorBox, data, _editorBackgroundColor);
+        RichEditorBox.Focus();
+        _modified = true;
+        UpdateStatus();
+        return true;
+    }
+
+    private void RichEditorBox_OnPasting(object sender, DataObjectPastingEventArgs e)
+    {
+        if (e.DataObject == null) return;
+        e.CancelCommand();
+        var pasted = _forcePlainPaste
+            ? RichClipboardPaste.PastePlainText(RichEditorBox, e.DataObject)
+            : RichClipboardPaste.PasteRich(RichEditorBox, e.DataObject, _editorBackgroundColor);
+        if (pasted)
+        {
+            _modified = true;
+            UpdateStatus();
+        }
+    }
+
+    private void RichEditorBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_loading && !_syncingRich)
+        {
+            _modified = true;
+            UpdateStatus();
+        }
+    }
+
+    private void PastePlainText()
+    {
+        _forcePlainPaste = true;
+        try
+        {
+            if (_isRichTextMode)
+                RichEditorBox.Paste();
+            else
+                EditorTextBox.Paste();
+        }
+        finally
+        {
+            _forcePlainPaste = false;
+        }
+    }
+
+    internal void EnterRichTextModeFromRtfBase64(string base64Rtf)
+    {
+        var doc = RichClipboardPaste.LoadRtfBase64(base64Rtf, _editorBackgroundColor);
+        _syncingRich = true;
+        try
+        {
+            RichEditorBox.Document = doc;
+        }
+        finally
+        {
+            _syncingRich = false;
+        }
+        _isRichTextMode = true;
+        EditorTextBox.Visibility = Visibility.Collapsed;
+        RichEditorBox.Visibility = Visibility.Visible;
+        if (SelectedLanguage != "TXT")
+            ChooseLanguage("TXT");
+        UpdateStatus();
+    }
+
+    public void ConvertToPlainText()
+    {
+        if (!_isRichTextMode) return;
+        ExitRichTextMode(syncTextToAvalon: true);
+        EditorTextBox.Focus();
+    }
+
+    private void ExitRichTextMode(bool syncTextToAvalon = true)
+    {
+        if (!_isRichTextMode) return;
+        var plain = RichClipboardPaste.ExtractPlainText(RichEditorBox.Document);
+        _isRichTextMode = false;
+        RichEditorBox.Visibility = Visibility.Collapsed;
+        EditorTextBox.Visibility = Visibility.Visible;
+
+        if (syncTextToAvalon)
+        {
+            var wasLoading = _loading;
+            _loading = true;
+            try
+            {
+                using (EditorTextBox.Document.RunUpdate())
+                    EditorTextBox.Document.Replace(0, EditorTextBox.Document.TextLength, plain);
+            }
+            finally
+            {
+                _loading = wasLoading;
+            }
+            _modified = true;
+        }
+        UpdateStatus();
+    }
 
     private void ShowError(string action, Exception error) => MessageBox.Show(this, $"Não foi possível {action} o arquivo.\n{error.Message}", "Bloco de Notas", MessageBoxButton.OK, MessageBoxImage.Error);
 }
