@@ -51,6 +51,7 @@ internal static class Program
             Test25_NoteManagerRefreshPublishesOnlyLatestScan();
             Test26_ReloadWindowPreservesNewEdits();
             Test27_MarkdownExportKeepsWindowResponsive();
+            Test28_ClipboardHistoryIgnoresItsOwnPaste();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1523,5 +1524,24 @@ internal static class Program
         CloseTaskNoteAndWait(window);
     }
 
+    private static void Test28_ClipboardHistoryIgnoresItsOwnPaste()
+    {
+        const string text = "Cópia sintética\r\nUnicode: 日本語";
+        var fromHistory = ClipboardCacheService.CriarDadosParaColagemDoHistorico(text);
+        Check(fromHistory.GetData(DataFormats.UnicodeText, autoConvert: false) is string pasted && pasted == text,
+            "clipboard history publishes the complete Unicode text for the target application");
+        Check(ClipboardCacheService.ObterTextoCapturavel(fromHistory) == null &&
+              ClipboardCacheService.ObterTextoCapturavel(fromHistory) == null,
+            "repeated clipboard notifications never recapture a paste from history");
+
+        var copiedAgain = new DataObject(DataFormats.UnicodeText, text);
+        Check(ClipboardCacheService.ObterTextoCapturavel(copiedAgain) == text,
+            "a regular copy of identical text remains capturable");
+        Check(ClipboardCacheService.ObterTextoCapturavel(new DataObject()) == null &&
+              ClipboardCacheService.ObterTextoCapturavel(new DataObject(DataFormats.UnicodeText, " \r\n")) == null,
+            "clipboard capture ignores missing and whitespace-only text");
+        Check(ClipboardCacheService.ObterTextoCapturavel(new DataObject(DataFormats.Text, "ANSI only")) == null,
+            "clipboard capture continues to require Unicode text");
+    }
 }
 
