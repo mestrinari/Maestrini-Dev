@@ -1,16 +1,12 @@
 using System.Windows;
 using Markdig;
+using MaestriniDev.Tipografia.Infraestrutura.Markdown;
 
 namespace MaestriniDev.Windows;
 
 public partial class ConsoleWindow
 {
-    private static readonly MarkdownPipeline LeituraPipeline = new MarkdownPipelineBuilder()
-        .DisableHtml()
-        .UsePipeTables()
-        .Build();
-
-    private bool PodeLerMarkdown => SelectedLanguage is "Markdown" or "TXTToMarkdown";
+    private bool PodeLerMarkdown => MarkdownClassifier.SuportaLinguagem(SelectedLanguage);
 
     private async void MarkdownReading_Click(object sender, RoutedEventArgs e)
     {
@@ -35,7 +31,7 @@ public partial class ConsoleWindow
         MarkdownReadingButton.IsEnabled = false;
         try
         {
-            var html = await Task.Run(() => Markdown.ToHtml(texto, LeituraPipeline), _lifetime.Token);
+            var html = await Task.Run(() => Markdown.ToHtml(texto, ClassificadorMarkdown.Pipeline), _lifetime.Token);
             if (_lifetime.IsCancellationRequested || versao != EditorTextBox.Document.Version
                 || linguagem != SelectedLanguage || _isRichTextMode)
                 return;

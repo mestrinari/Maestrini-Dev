@@ -15,6 +15,8 @@ public enum OrigemClassificacao
     /// <summary>Reservado para evolução futura com SemanticModel / Workspaces do Roslyn.</summary>
     RoslynSemantico = 20,
 
+    MarkdownSintatico = 25,
+
     /// <summary>Regras manuais adicionadas pelo usuário (regex, marcadores, padrões próprios).</summary>
     RegraManual = 30,
 

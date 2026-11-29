@@ -79,7 +79,7 @@ public partial class ConsoleWindow : Window
         var formatCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(formatCommand, async (_, _) => await FormatDocumentAsync()));
         InputBindings.Add(new KeyBinding(formatCommand, Key.F, ModifierKeys.Control | ModifierKeys.Shift));
-        Closed += (_, _) => { EncerrarIntegradorTipografico(); _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); OpenEditors.Remove(this); EditorListChanged?.Invoke(null, EventArgs.Empty); if (OpenEditors.Count == 0 && _sharedEditorCube is { IsLoaded: true }) _sharedEditorCube.Close(); };
+        Closed += (_, _) => { EncerrarIntegradorTipografico(); EncerrarTipografiaMarkdown(); _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); OpenEditors.Remove(this); EditorListChanged?.Invoke(null, EventArgs.Empty); if (OpenEditors.Count == 0 && _sharedEditorCube is { IsLoaded: true }) _sharedEditorCube.Close(); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveCurrentDocument()));
@@ -436,6 +436,7 @@ public partial class ConsoleWindow : Window
     private void EditorTextBox_TextChanged(object? sender, EventArgs e)
     {
         FecharLeituraMarkdown();
+        SolicitarTipografiaMarkdown();
         if (!_loading) _modified = true;
         _foldTimer.Stop(); _foldTimer.Start();
         UpdateStatus();
@@ -479,6 +480,7 @@ public partial class ConsoleWindow : Window
         var highlighting = NoteLanguages.Get(SelectedLanguage).Highlighting;
         EditorTextBox.SyntaxHighlighting = highlighting == null ? null : HighlightingManager.Instance.GetDefinition(highlighting);
         AtualizarIntegradorTipografico();
+        AtualizarTipografiaMarkdown();
         UpdateFoldings();
     }
     private void Indent_Changed(object sender, SelectionChangedEventArgs e)

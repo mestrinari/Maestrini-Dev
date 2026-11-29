@@ -212,6 +212,15 @@ internal static class NotesEditorBaseline
             check(reader.Visibility == Visibility.Collapsed && reader.Document == null
                 && editor.Visibility == Visibility.Visible && window.DocumentText.EndsWith("Nova edição"),
                 "Editing the source releases the stale Markdown preview");
+
+            const string newHeading = "# Título atualizado";
+            editor.AppendText("\n\n" + newHeading);
+            var headingStart = editor.Document.TextLength - newHeading.Length;
+            check(SpinWait.SpinUntil(() => window.ClassificacaoMarkdownAtual?.Trechos.Any(trecho =>
+                trecho.Intervalo.Inicio == headingStart && trecho.Intervalo.Fim == editor.Document.TextLength) == true,
+                TimeSpan.FromSeconds(5)), "Notes reclassifies the current Markdown snapshot after editing");
+            window.ChooseLanguage("TXT");
+            check(window.ClassificacaoMarkdownAtual == null, "Leaving Markdown stops its syntax classification");
         }
         finally
         {
