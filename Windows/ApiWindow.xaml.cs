@@ -65,11 +65,12 @@ public partial class ApiWindow : Window
   {
    var response = await _http.SendAsync(input, pending.Token);
    if (_closed) return;
-   _rawResponse = response.Body; ResponseBox.Text = Pretty(response.Body); ResponseHeadersBox.Text = response.Headers;
+   _rawResponse = response.Body; ResponseBox.Text = response.IsTruncated ? response.Body : Pretty(response.Body); ResponseHeadersBox.Text = response.Headers;
    StatusText.Text = $"{response.Status} {response.StatusText} · {response.DurationMs:N0} ms";
    StatusText.Foreground = response.Status is >= 200 and < 300 ? Brushes.LightGreen : Brushes.Orange;
    FooterText.Text = $"{response.Bytes:N0} bytes · {input.Method} · Transporte .NET";
-   PopulateTree(response.Body);
+   if (response.IsTruncated) FooterText.Text += " · Corpo truncado na prévia";
+   else PopulateTree(response.Body);
   }
   catch (OperationCanceledException) { if (!_closed) StatusText.Text = pending.IsCancellationRequested ? "Cancelado pelo usuário." : "Tempo limite excedido."; }
   catch (Exception error) { if (!_closed) { StatusText.Text = "Não foi possível concluir a chamada: " + error.Message; StatusText.Foreground = Brushes.Salmon; } }

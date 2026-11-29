@@ -8,6 +8,7 @@ using MaestriniDev.Models;
 namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
+ private const int MaxResponsePreviewBytes = 1024 * 1024;
  private readonly string _source = "API " + Guid.NewGuid().ToString("N")[..8];
  private readonly HttpClient _follow = Create(true);
  private readonly HttpClient _manual = Create(false);
@@ -98,10 +99,15 @@ public sealed class NativeApiService : IDisposable
   ApiTrafficMonitor.Prepared(trace, request, input.ApiKeyName);
   if (input.LatencyMs > 0) await Task.Delay(input.LatencyMs, cancellation);
   using var response = await (input.FollowRedirects ? _follow : _manual).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
-  var bytes = await response.Content.ReadAsByteArrayAsync(cancellation);
+  using var body = await response.Content.ReadAsStreamAsync(cancellation);
+  // Read one extra byte to distinguish an exact fit from a truncated preview.
+  var bytes = new byte[MaxResponsePreviewBytes + 1];
+  var read = await body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: cancellation);
+  var previewLength = Math.Min(read, MaxResponsePreviewBytes);
   var encoding = Encoding.UTF8;
   try { if (response.Content.Headers.ContentType?.CharSet is string charset) encoding = Encoding.GetEncoding(charset.Trim('"')); } catch (ArgumentException) { }
-  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), encoding.GetString(bytes), bytes.LongLength, watch.ElapsedMilliseconds);
+  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
+  { IsTruncated = read > previewLength };
  }
  public void Dispose() { _follow.Dispose(); _manual.Dispose(); }
 }
