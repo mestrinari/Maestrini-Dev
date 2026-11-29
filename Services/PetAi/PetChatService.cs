@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -13,9 +14,18 @@ internal sealed record PetReply(
 
 internal static class PetChatService
 {
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(120) };
+    internal const int MaximumResponseBytes = 256 * 1024;
+    private static readonly Uri Endpoint = new("http://127.0.0.1:11434/api/chat");
+    private static readonly HttpClient Client = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false
+    }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public static async Task<PetReply> AskAsync(string text, CancellationToken cancellationToken)
+    public static Task<PetReply> AskAsync(string text, CancellationToken cancellationToken) =>
+        AskAsync(Client, text, TimeSpan.FromSeconds(120), cancellationToken);
+
+    internal static async Task<PetReply> AskAsync(HttpClient client, string text, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var payload = new
         {
@@ -50,11 +60,69 @@ internal static class PetChatService
                 new { role = "user", content = text }
             }
         };
-        using var response = await Client.PostAsJsonAsync("http://127.0.0.1:11434/api/chat", payload, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        using var envelope = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        var content = envelope.RootElement.GetProperty("message").GetProperty("content").GetString();
-        var reply = JsonSerializer.Deserialize<PetReply>(content ?? "");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = JsonContent.Create(payload) };
+        try
+        {
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"O Ollama local respondeu com HTTP {(int)response.StatusCode}.");
+
+            using var envelope = await ReadResponseAsync(response.Content, deadline.Token).ConfigureAwait(false);
+            return ParseReply(envelope.RootElement);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("A consulta ao Ollama excedeu o tempo limite.");
+        }
+        catch (HttpRequestException error)
+        {
+            throw new InvalidOperationException("Não foi possível consultar o Ollama local. Verifique se ele está em execução.", error);
+        }
+        catch (HttpIOException error)
+        {
+            throw new InvalidOperationException("A conexão com o Ollama foi interrompida durante a resposta.", error);
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("O Ollama retornou JSON inválido.", error);
+        }
+    }
+
+    private static async Task<JsonDocument> ReadResponseAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        static InvalidDataException TooLarge() =>
+            new("A resposta do Ollama excedeu o limite de 256 KiB.");
+
+        if (content.Headers.ContentLength > MaximumResponseBytes)
+            throw TooLarge();
+
+        using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                break;
+            if (read > MaximumResponseBytes - buffer.Length)
+                throw TooLarge();
+            buffer.Write(chunk, 0, read);
+        }
+
+        return JsonDocument.Parse(buffer.ToArray());
+    }
+
+    private static PetReply ParseReply(JsonElement envelope)
+    {
+        if (envelope.ValueKind != JsonValueKind.Object ||
+            !envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
+            !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("O Ollama retornou uma resposta sem conteúdo de conversa.");
+
+        var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!);
         if (reply is null || reply.Action is not ("chat" or "create_task") ||
             string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000)
             throw new InvalidOperationException("O Qwen retornou uma resposta inválida.");

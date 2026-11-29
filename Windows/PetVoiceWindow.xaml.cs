@@ -272,6 +272,9 @@ public partial class PetVoiceWindow : Window
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
     {
+        if (_recording || _finalizing || _operation is not null || _closeRequested)
+            return;
+
         var text = Transcript.Text.Trim();
         if (text.Length == 0)
             return;
@@ -284,7 +287,9 @@ public partial class PetVoiceWindow : Window
         {
             var reply = await PetChatService.AskAsync(text, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            Reply.Text = reply.Action == "create_task" ? ConfirmAndCreateTask(reply, text) : reply.Reply;
+            var result = reply.Action == "create_task" ? ConfirmAndCreateTask(reply, text, cancellation.Token) : reply.Reply;
+            cancellation.Token.ThrowIfCancellationRequested();
+            Reply.Text = result;
             Status.Text = "Resposta recebida.";
             if (SpeakAutomatically.IsChecked == true)
                 await SpeakTextAsync(Reply.Text);
@@ -305,7 +310,7 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private string ConfirmAndCreateTask(PetReply reply, string transcript)
+    private string ConfirmAndCreateTask(PetReply reply, string transcript, CancellationToken cancellationToken)
     {
         var steps = string.Join(Environment.NewLine, reply.Steps.Select((step, index) => $"{index + 1}. {step}"));
         var preview = $"{reply.Title}\n\n{steps}\n\nCriar e abrir esta nota de tarefa?";
@@ -314,6 +319,7 @@ public partial class PetVoiceWindow : Window
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return "Criação da tarefa cancelada.";
 
+        cancellationToken.ThrowIfCancellationRequested();
         var document = TaskNoteDocument.Create(reply.Title, notes: transcript) with
         {
             Checklist = reply.Steps.Select(step => new TaskNoteChecklistItem
