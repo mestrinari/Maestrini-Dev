@@ -4,6 +4,12 @@ using System.IO;
 
 namespace MaestriniDev.Services.PetAi;
 
+internal sealed class PetProcessExitException(string provider, int exitCode)
+    : InvalidOperationException($"{provider} encerrou com código {exitCode}.")
+{
+    public int ExitCode { get; } = exitCode;
+}
+
 internal static class PetProcessRunner
 {
     private const int MaximumErrorBytes = 64 * 1024;
@@ -26,7 +32,7 @@ internal static class PetProcessRunner
             deadline.Token.ThrowIfCancellationRequested();
 
             if (process.ExitCode != 0)
-                throw new InvalidOperationException($"{provider} encerrou com código {process.ExitCode}.");
+                throw new PetProcessExitException(provider, process.ExitCode);
             if (await write.ConfigureAwait(false) is { } pipeError)
                 throw new IOException($"Não foi possível enviar os dados completos a {provider}.", pipeError);
         }

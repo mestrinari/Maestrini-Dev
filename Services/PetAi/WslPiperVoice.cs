@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -5,19 +6,42 @@ namespace MaestriniDev.Services.PetAi;
 
 internal static class WslPiperVoice
 {
+    private const int MaximumWaveBytes = 64 * 1024 * 1024;
+    private const int OutputLimitExitCode = 73;
+
     internal static readonly string[] Regions =
         ["Brasil", "Norte", "Nordeste", "Centro-Oeste", "Sudeste", "Sul"];
 
     private const string SynthesisCode = """
-        import io, sys, wave
+        import shutil, sys, tempfile, wave
         from piper import PiperVoice
+
+        maximum_wave_bytes = int(sys.argv[2])
+        output_limit_exit_code = int(sys.argv[3])
+        memory_limit = 1024 * 1024
+
+        class WaveLimitExceeded(Exception):
+            pass
+
+        class LimitedWaveFile(tempfile.SpooledTemporaryFile):
+            def write(self, data):
+                end = self.tell() + len(data)
+                if end > maximum_wave_bytes:
+                    raise WaveLimitExceeded()
+                if end > memory_limit:
+                    self.rollover()
+                return super().write(data)
 
         text = sys.stdin.buffer.read().decode("utf-8")
         voice = PiperVoice.load(sys.argv[1])
-        audio = io.BytesIO()
-        with wave.open(audio, "wb") as wav:
-            voice.synthesize_wav(text, wav)
-        sys.stdout.buffer.write(audio.getbuffer())
+        try:
+            with LimitedWaveFile() as audio:
+                with wave.open(audio, "wb") as wav:
+                    voice.synthesize_wav(text, wav)
+                audio.seek(0)
+                shutil.copyfileobj(audio, sys.stdout.buffer)
+        except WaveLimitExceeded:
+            sys.exit(output_limit_exit_code)
         """;
 
     public static string[] ListModels(string region) => ListModels(region, new PetWslConfiguration());
@@ -49,12 +73,14 @@ internal static class WslPiperVoice
             throw new InvalidOperationException("Selecione um modelo Piper disponível para a região.");
 
         var start = configuration.Piper(SynthesisCode, region, model);
+        start.ArgumentList.Add(MaximumWaveBytes.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(OutputLimitExitCode.ToString(CultureInfo.InvariantCulture));
 
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         var audio = new MemoryStream();
         try
         {
-            await PetProcessRunner.RunAsync(start, input, audio, 64 * 1024 * 1024, "Piper no WSL",
+            await PetProcessRunner.RunAsync(start, input, audio, MaximumWaveBytes, "Piper no WSL",
                 TimeSpan.FromMinutes(2), cancellationToken);
             if (audio.Length <= 44)
                 throw new InvalidOperationException("O Piper não gerou áudio.");
@@ -62,9 +88,12 @@ internal static class WslPiperVoice
             audio.Position = 0;
             return audio;
         }
-        catch
+        catch (Exception error)
         {
             audio.Dispose();
+            if (error is PetProcessExitException { ExitCode: OutputLimitExitCode })
+                throw new InvalidDataException(
+                    $"O áudio gerado pelo Piper excedeu {MaximumWaveBytes / (1024 * 1024)} MiB. Selecione um trecho menor.", error);
             throw;
         }
     }
