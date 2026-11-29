@@ -17,6 +17,7 @@ public enum OrigemClassificacao
 
     MarkdownSintatico = 25,
     JsonLexico = 26,
+    CssLexico = 27,
 
     /// <summary>Regras manuais adicionadas pelo usuário (regex, marcadores, padrões próprios).</summary>
     RegraManual = 30,

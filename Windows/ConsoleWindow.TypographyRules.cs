@@ -185,24 +185,12 @@ public partial class ConsoleWindow
         )
     ];
 
-    private static readonly TypographyRule[] DataTypographyRules =
-    [
-        new(
-            "Variáveis CSS",
-            @"--[A-Za-z_][\w-]*",
-            ["CSS"],
-            priority: 80,
-            region: TypographyRegion.Code
-        )
-    ];
-
     private static readonly TypographyRule[] ManualTypographyRules =
     [
         .. TaskTypographyRules,
         .. MarkdownTypographyRules,
         .. CSharpTypographyRules,
         .. JavaScriptTypographyRules,
-        .. CodeTypographyRules,
-        .. DataTypographyRules,
+        .. CodeTypographyRules
     ];
 }

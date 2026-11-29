@@ -259,6 +259,35 @@ internal static class NotesEditorBaseline
         finally { window.Close(); }
     }
 
+    public static void TestCssTypography(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            const string source = ":root { --tema: 10px; }";
+            window.ChooseLanguage("JSON");
+            window.DocumentText = source;
+            editor.Document.UndoStack.ClearAll();
+            editor.AppendText("\n");
+            editor.Select(8, 6);
+            window.ChooseLanguage("CSS");
+
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "CSS" } result
+                && result.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Variáveis CSS"
+                    && trecho.Intervalo.Inicio == 8 && trecho.Intervalo.Comprimento == 6),
+                TimeSpan.FromSeconds(5)), "Notes applies CSS typography after switching from JSON");
+            check(window.DocumentText == source + "\n" && editor.SelectionStart == 8 && editor.SelectionLength == 6
+                && editor.Document.UndoStack.CanUndo, "CSS typography preserves text, selection and undo");
+            window.ChooseLanguage("JS");
+            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
+                "Leaving CSS restores the existing JavaScript highlighting");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == source, "Undo still restores the original CSS source");
+        }
+        finally { window.Close(); }
+    }
+
     private static bool IsTextOnly(Inline inline) => inline is Run
         || inline is Span span && inline is not Hyperlink && span.Inlines.Cast<Inline>().All(IsTextOnly);
 }

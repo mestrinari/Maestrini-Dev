@@ -70,6 +70,7 @@ internal static class Program
             NotesEditorBaseline.TestCSharpTypography(Check);
             NotesEditorBaseline.TestMarkdownReading(Check, WaitForDispatcherTask);
             NotesEditorBaseline.TestJsonTypography(Check);
+            NotesEditorBaseline.TestCssTypography(Check);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
