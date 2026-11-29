@@ -9,6 +9,7 @@
     <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
     <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />
     <Compile Include="../../Services/SystemNetworkMonitor.cs" Link="SystemNetworkMonitor.cs" />
+    <Compile Include="../../Services/HttpCaptureSession.cs" Link="HttpCaptureSession.cs" />
     <Compile Include="../../Services/HttpCaptureService.cs" Link="HttpCaptureService.cs" />
     <Compile Include="../../Services/SystemProxyLease.cs" Link="SystemProxyLease.cs" />
     <Compile Include="../../Services/TemporaryRootTrust.cs" Link="TemporaryRootTrust.cs" />
