@@ -405,6 +405,44 @@ static async Task TestConnectionHistoryAsync()
         "Clearing a paused view rejects in-flight results from the old generation");
 }
 
+static void TestFlowFilters()
+{
+    var date = DateTimeOffset.UtcNow;
+    ApiTrafficEntry Entry(string state, int? status, string method = "GET", string path = "/ready") =>
+        new(Guid.NewGuid(), date, "Proxy local", method, "http://localhost" + path, state, status,
+            0, 0, "", "", "", "", "");
+    var waiting = Entry("Pendente", null);
+    var receiving = Entry("Recebendo", 200);
+    var successful = Entry("Concluída", 302, "POST", "/tasks");
+    var resultError = Entry("Erro HTTP", 404);
+    var timeout = Entry("Timeout", null);
+    var transportError = Entry("Falha", 200);
+    var canceled = Entry("Cancelada", null);
+    var shutDown = Entry("Captura encerrada", 200);
+    var tunnel = Entry("Túnel solicitado", null);
+    ApiTrafficEntry[] entries = [waiting, receiving, successful, resultError, timeout, transportError, canceled, shutDown, tunnel];
+
+    Check(FlowHistoryFilter.Http(entries, "", FlowHttpFilter.InProgress).SequenceEqual(new[] { waiting, receiving })
+        && entries.Count(FlowHistoryFilter.IsInProgress) == 2, "In-progress filter and count include receiving responses");
+    Check(FlowHistoryFilter.Http(entries, "", FlowHttpFilter.Success).SequenceEqual(new[] { successful }),
+        "A 2xx status does not count as success for incomplete or failed captures");
+    Check(FlowHistoryFilter.Http(entries, "", FlowHttpFilter.Errors).SequenceEqual(new[] { resultError, timeout, transportError }),
+        "Error filter includes HTTP errors, timeouts and request failures");
+    Check(FlowHistoryFilter.Http(entries, "", FlowHttpFilter.Interrupted).SequenceEqual(new[] { canceled, shutDown }),
+        "Interrupted filter includes both canceled requests and ended captures");
+    Check(FlowHistoryFilter.Http(entries, "  TASKS  post 302 ", FlowHttpFilter.Success).SequenceEqual(new[] { successful })
+        && FlowHistoryFilter.Http(entries, "post 404", FlowHttpFilter.All).Length == 0
+        && FlowHistoryFilter.Http(entries, "   ", FlowHttpFilter.All).SequenceEqual(entries),
+        "HTTP search matches all terms across fields and preserves empty-query results");
+
+    var connection = new NetworkConnection(date, date, "TCPv4", 637, "LocalDev",
+        "127.0.0.1:5000", "192.0.2.8:443", "Established", true);
+    Check(FlowHistoryFilter.Connections([connection, connection with { Pid = 82 }], "637 tcpV4 192.0.2.8")
+            .SequenceEqual(new[] { connection })
+        && FlowHistoryFilter.Connections([connection], "LocalDev UDP").Length == 0,
+        "Connection search combines PID, protocol, endpoint and process terms");
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -508,6 +546,7 @@ if (args.Contains("--shutdown-retry"))
     await TestCaptureSessionCompletionAsync();
     await TestFlowExportAsync();
     await TestConnectionHistoryAsync();
+    TestFlowFilters();
     return;
 }
 

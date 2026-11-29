@@ -31,25 +31,23 @@ public partial class WorkflowsWindow : Window
   if (_paused) return;
   var snapshot = ApiTrafficMonitor.Snapshot();
   if (_revision == snapshot.Revision) return;
-  _revision = snapshot.Revision; _snapshot = snapshot.Entries; ApplyFilter();
+  _revision = snapshot.Revision; _snapshot = snapshot.Entries; ApplyHttpFilter();
  }
- private void ApplyFilter()
+ private void ApplyHttpFilter()
  {
   if (RequestsGrid == null || SearchBox == null || StateFilter == null) return;
   var selected = (RequestsGrid.SelectedItem as ApiTrafficEntry)?.Id;
-  var query = SearchBox.Text.Trim();
-  var rows = _snapshot.Where(item => $"{item.Method} {item.Url} {item.StatusLabel} {item.Source} {item.State}".Contains(query, StringComparison.OrdinalIgnoreCase))
-   .Where(item => StateFilter.SelectedIndex switch {
-    1 => item.State == "Pendente", 2 => item.Status is >= 200 and < 400,
-    3 => item.Status >= 400 || item.State is "Falha" or "Timeout", 4 => item.State == "Cancelada", _ => true
-   }).ToArray();
+  var rows = FlowHistoryFilter.Http(_snapshot, SearchBox.Text, (FlowHttpFilter)StateFilter.SelectedIndex);
   RequestsGrid.ItemsSource = rows;
   RequestsGrid.SelectedItem = rows.FirstOrDefault(item => item.Id == selected);
-  CountText.Text = $"{rows.Length} visíveis / {_snapshot.Length} registradas · {_snapshot.Count(item => item.State == "Pendente")} pendentes" + (_paused ? " · Visualização pausada (captura continua)" : " · Ao vivo");
+  CountText.Text = $"{rows.Length} visíveis / {_snapshot.Length} registradas · {_snapshot.Count(FlowHistoryFilter.IsInProgress)} em andamento" + (_paused ? " · Visualização pausada (captura continua)" : " · Ao vivo");
+ }
+ private void Search_Changed(object sender, TextChangedEventArgs e)
+ {
+  ApplyHttpFilter();
   ApplyConnectionFilter();
  }
- private void Search_Changed(object sender, TextChangedEventArgs e) => ApplyFilter();
- private void Filter_Changed(object sender, SelectionChangedEventArgs e) => ApplyFilter();
+ private void Filter_Changed(object sender, SelectionChangedEventArgs e) => ApplyHttpFilter();
  private void Request_Selected(object sender, SelectionChangedEventArgs e)
  {
   if (SummaryBox == null) return;
@@ -61,8 +59,8 @@ public partial class WorkflowsWindow : Window
   ResponseBodyBox.Text = Pretty(item?.ResponseBody ?? "");
  }
  private static string Pretty(string text) { try { using var doc = JsonDocument.Parse(text); return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { return text; } }
- private void Clear_Click(object sender, RoutedEventArgs e) { ApiTrafficMonitor.Clear(); _network.Clear(); _connectionView.Clear(); _snapshot = []; _revision = -1; ApplyFilter(); if (!_paused) Refresh(); }
- private void Pause_Click(object sender, RoutedEventArgs e) { _connectionView.SetPaused(!_paused); PauseButton.Content = _paused ? "Retomar visualização" : "Pausar visualização"; if (!_paused) Refresh(); ApplyFilter(); }
+ private void Clear_Click(object sender, RoutedEventArgs e) { ApiTrafficMonitor.Clear(); _network.Clear(); _connectionView.Clear(); _snapshot = []; _revision = -1; ApplyHttpFilter(); ApplyConnectionFilter(); if (!_paused) Refresh(); }
+ private void Pause_Click(object sender, RoutedEventArgs e) { _connectionView.SetPaused(!_paused); PauseButton.Content = _paused ? "Retomar visualização" : "Pausar visualização"; if (!_paused) Refresh(); ApplyHttpFilter(); ApplyConnectionFilter(); }
 
  private async Task SampleConnections()
  {
@@ -79,10 +77,9 @@ public partial class WorkflowsWindow : Window
  }
  private void ApplyConnectionFilter()
  {
-  if (ConnectionsGrid == null || ConnectionsStatus == null) return;
-  var query = SearchBox.Text.Trim();
+  if (ConnectionsGrid == null || ConnectionsStatus == null || SearchBox == null) return;
   var selected = (ConnectionsGrid.SelectedItem as NetworkConnection)?.Key;
-  var rows = _connectionView.Visible.Where(x => $"{x.Process} {x.Pid} {x.Protocol} {x.Local} {x.Remote} {x.State}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+  var rows = FlowHistoryFilter.Connections(_connectionView.Visible, SearchBox.Text);
   ConnectionsGrid.ItemsSource = rows;
   ConnectionsGrid.SelectedItem = rows.FirstOrDefault(x => x.Key == selected);
   ConnectionsStatus.Text = $"{rows.Length} visíveis / {_connectionView.Visible.Length} registros · {_connectionView.Visible.Count(x => x.Active)} observados · amostra de 1 s · UDP: somente endpoint local";
