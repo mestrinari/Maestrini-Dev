@@ -134,7 +134,7 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                         regra.CategoriaId,
                         intervalo,
                         OrigemClassificacao.RegraManual,
-                        regra.Prioridade));
+                        regra.Prioridade) { RegraId = regra.Id });
 
                     if (trechos.Count == LimiteTrechos)
                     {

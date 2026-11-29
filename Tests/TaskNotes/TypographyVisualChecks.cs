@@ -22,6 +22,7 @@ internal static class TypographyVisualChecks
         TestEditor(check);
         TestConfiguration(check);
         TestGeometryWithoutReclassification(check);
+        TestStyleInspection(check);
     }
 
     public static void TestProfileOverlay(string tempRoot, Action<bool, string> check, Action<Task> wait)
@@ -139,6 +140,30 @@ internal static class TypographyVisualChecks
 
         static bool HasProfile(ConsoleWindow window) => ((TextEditor)window.FindName("EditorTextBox"))
             .TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any();
+    }
+
+    private static void TestStyleInspection(Action<bool, string> check)
+    {
+        var profile = PerfilTipografia.CriarVazio("Inspeção")
+            .AdicionarOuAtualizarCategoria(new("marcador", "Marcador", estiloPadrao: new(corHex: "#133557")))
+            .AdicionarOuAtualizarRegraManual(new("regra-identificada", "marcador", "TODO"));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTeste");
+            editor.Text = "aTODO b\n";
+            editor.Select(1, 5);
+            check(SpinWait.SpinUntil(() => window.InspecionarEstiloTeste(out _)?.Propriedades.Any(item =>
+                item.Nome == "Cor do texto" && item.Valor is "#133557" && item.Fonte?.RegraId == "regra-identificada") == true,
+                TimeSpan.FromSeconds(5)), "Style inspection reports the contributing rule at the start of a selection");
+            var result = window.InspecionarEstiloTeste(out var location);
+            check(result != null && location == "Linha 1 · coluna 2" && editor.Text == "aTODO b\n"
+                && editor.SelectionStart == 1 && editor.SelectionLength == 5,
+                "Style inspection preserves the source and selected range and reports its position");
+            editor.Select(editor.Document.TextLength, 0);
+            check(window.InspecionarEstiloTeste(out _) == null, "Style inspection requires a character on the current line");
+        }
+        finally { window.Close(); }
     }
 
     private static void TestEditor(Action<bool, string> check)

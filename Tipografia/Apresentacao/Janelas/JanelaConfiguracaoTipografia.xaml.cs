@@ -2203,6 +2203,83 @@ public partial class JanelaConfiguracaoTipografia : Window
 
     // --- Eventos do Editor de Teste ---
 
+    internal InspecaoEstiloTipografico? InspecionarEstiloTeste(out string mensagem)
+    {
+        var documento = EditorTeste.Document;
+        var offset = EditorTeste.SelectionLength > 0 ? EditorTeste.SelectionStart : EditorTeste.CaretOffset;
+        var linha = documento.GetLineByOffset(offset);
+        if (linha.Length == 0)
+        {
+            mensagem = "Posicione o cursor em uma linha com texto.";
+            return null;
+        }
+
+        if (documento.TextLength > OpcoesCoordenadorTipografia.Padrao.LimiteCaracteres)
+        {
+            mensagem = "O texto excede o limite de classificação tipográfica.";
+            return null;
+        }
+
+        var coordenador = _integrador?.Coordenador;
+        var resultado = coordenador?.UltimoResultado;
+        if (coordenador is null || resultado is null || ReferenceEquals(resultado, ResultadoClassificacao.Vazio))
+        {
+            mensagem = "Aguarde a classificação do texto para inspecionar o estilo.";
+            return null;
+        }
+
+        offset = Math.Min(offset, linha.EndOffset - 1);
+        mensagem = $"Linha {linha.LineNumber} · coluna {offset - linha.Offset + 1}";
+        return InspecaoEstiloTipografico.Gerar(coordenador.PerfilAtual, resultado, offset);
+    }
+
+    private void AoInspecionarEstiloTeste(object sender, RoutedEventArgs e)
+    {
+        var inspecao = InspecionarEstiloTeste(out var posicao);
+        if (inspecao is null)
+        {
+            ExibirFeedback(posicao, ehErro: false);
+            return;
+        }
+
+        var linhas = inspecao.Propriedades.Select(propriedade =>
+            $"{propriedade.Nome,-15} {FormatarValorInspecionado(propriedade.Valor),-18} {DescreverFonte(propriedade.Fonte)}");
+        var contribuicoes = inspecao.Contribuicoes.Select(DescreverFonte);
+        var texto = string.Join(Environment.NewLine, linhas);
+        if (inspecao.Contribuicoes.Count > 0)
+            texto += Environment.NewLine + Environment.NewLine + "Contribuições da menor para a maior precedência"
+                + Environment.NewLine + string.Join(Environment.NewLine, contribuicoes);
+
+        new Window
+        {
+            Owner = this, Title = $"Estilo do perfil · {posicao}", ShowInTaskbar = false,
+            Width = 720, Height = 440, MinWidth = 420, MinHeight = 260, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new TextBox
+            {
+                Text = texto, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = new SolidColorBrush(Color.FromRgb(14, 23, 38)), Foreground = Brushes.White,
+                FontFamily = new FontFamily("Consolas"), Padding = new Thickness(12)
+            }
+        }.ShowDialog();
+    }
+
+    private static string FormatarValorInspecionado(object? valor) => valor switch
+    {
+        null => "Padrão do editor",
+        true => "Sim",
+        false => "Não",
+        _ => Convert.ToString(valor, CultureInfo.CurrentCulture) ?? string.Empty
+    };
+
+    private static string DescreverFonte(ContribuicaoTipografica? fonte)
+    {
+        if (fonte is null) return string.Empty;
+        if (fonte.Origem == OrigemClassificacao.Base) return "Texto comum";
+        var origem = fonte.RegraId is not null ? $"Regra '{fonte.RegraId}'" : fonte.Origem.ToString();
+        return $"{origem} · {fonte.CategoriaId} · prioridade {fonte.Prioridade}";
+    }
+
     private void AoAlterarLinguagemTeste(object sender, SelectionChangedEventArgs e)
     {
         _integrador?.SolicitarReclassificacao(imediata: true);
