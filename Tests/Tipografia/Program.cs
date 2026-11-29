@@ -16,6 +16,7 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("somente a solicitação mais recente usa seu perfil isolado", ValidarFila),
     ("alterações visuais reaproveitam a análise e mudanças estruturais invalidam o resultado", ProfileInvalidationChecks.RunAsync),
     ("perfis JSON legados, validação e publicação", PerfilJsonChecks.RunAsync),
+    ("composição de perfis por propriedade e precedência", ProfileCompositionChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
     ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run)),

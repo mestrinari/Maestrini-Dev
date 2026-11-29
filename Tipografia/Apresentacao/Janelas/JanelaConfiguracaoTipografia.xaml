@@ -61,6 +61,9 @@
                     <Button Content="Aplicar cores padrão VS (Roslyn)" Click="AoAplicarCoresPadraoVisualStudio" Background="#2B4E75" BorderBrush="#5282B8" Padding="10,5" Margin="0"/>
                     <Button x:Name="BotaoAplicarNoEditor" Content="Aplicar ao editor C#" Click="AoAplicarNoEditor"
                             Visibility="Collapsed" Padding="10,5" Margin="8,0,0,0"/>
+                    <Button x:Name="BotaoSobreporPerfil" Content="Sobrepor perfil JSON…" Click="AoSobreporPerfilJson"
+                            ToolTip="Use o perfil aberto como base. O JSON escolhido prevalece nas propriedades preenchidas."
+                            Padding="10,5" Margin="8,0,0,0"/>
                 </WrapPanel>
             </Grid>
         </Border>

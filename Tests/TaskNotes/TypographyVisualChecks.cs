@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
+using System.IO;
+using System.Text.Json;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Rendering;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
@@ -17,6 +20,42 @@ internal static class TypographyVisualChecks
         TestEditor(check);
         TestConfiguration(check);
         TestGeometryWithoutReclassification(check);
+    }
+
+    public static void TestProfileOverlay(string tempRoot, Action<bool, string> check, Action<Task> wait)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var profile = PerfilTipografia.CriarVazio("Base")
+            .AdicionarOuAtualizarCategoria(new("alvo", "Alvo", estiloPadrao: new(tamanhoFonte: 19, corHex: "#223344")));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            var path = Path.Combine(tempRoot, "tipografia-sobreposicao.json");
+            const string overlay = """
+                {"Nome":"Camada","Categorias":[{"Id":"alvo","NomeExibicao":"Alvo","EstiloPadrao":{"CorHex":"#445566"}}]}
+                """;
+            File.WriteAllText(path, overlay);
+            var applied = window.SobreporPerfilJsonAsync(path);
+            wait(applied);
+            check(applied.Result && window.PerfilAtual.ObterEstiloEfetivo("alvo") is { TamanhoFonte: 19, CorHex: "#445566" }
+                && profile.ObterEstiloEfetivo("alvo")?.CorHex == "#223344" && File.ReadAllText(path) == overlay,
+                "Overlay updates the open profile and preserves the source profile and file");
+
+            var combined = window.PerfilAtual;
+            var invalid = Path.Combine(tempRoot, "tipografia-sobreposicao-invalida.json");
+            File.WriteAllText(invalid, "{");
+            var failed = window.SobreporPerfilJsonAsync(invalid);
+            try { wait(failed); }
+            catch (JsonException) { }
+            check(failed.IsFaulted && ReferenceEquals(window.PerfilAtual, combined),
+                "An invalid overlay leaves the active profile intact");
+        }
+        finally
+        {
+            window.Close();
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
     }
 
     private static void TestEditor(Action<bool, string> check)
