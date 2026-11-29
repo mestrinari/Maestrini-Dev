@@ -58,6 +58,7 @@ internal static class Program
             Test32_ClipboardPackEditingKeepsHistoryIntact();
             Test33_QuickClipboardRefreshesOnlyTheActiveSource();
             Test34_ClipboardHonorsWindowsPrivacyFormats();
+            Test35_PetVoiceHonorsCloseCancellation();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -72,6 +73,25 @@ internal static class Program
             try { app.Shutdown(); } catch { }
             try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true); } catch { }
         }
+    }
+
+    private static void Test35_PetVoiceHonorsCloseCancellation()
+    {
+        var voice = new PetVoiceWindow();
+        var veto = true;
+        var closed = 0;
+        voice.Closing += (_, args) => args.Cancel = veto;
+        voice.Closed += (_, _) => closed++;
+
+        var declined = voice.RequestCloseAsync();
+        Check(declined.IsCompletedSuccessfully && !declined.Result && closed == 0 && voice.CanStartRecording,
+            "Panda Voice stays available when a close request is vetoed");
+
+        veto = false;
+        var accepted = voice.RequestCloseAsync();
+        Check(accepted.IsCompletedSuccessfully && accepted.Result && closed == 1 &&
+              voice.RequestCloseAsync().Result && closed == 1,
+            "Panda Voice reports closure once and accepts repeated close requests");
     }
 
     private static string NewTestDir(string name)
