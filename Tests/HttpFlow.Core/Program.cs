@@ -166,6 +166,12 @@ server.MapMethods("/size-limit", ["GET", "POST"], async (HttpContext context) =>
     return Results.Text($"{context.Request.ContentLength ?? 0}");
 });
 
+server.MapPost("/curl-import", async (HttpContext context) =>
+{
+    using var reader = new StreamReader(context.Request.Body);
+    return Results.Text($"{context.Request.ContentType}|{await reader.ReadToEndAsync()}");
+});
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -440,6 +446,7 @@ finally
 }
 
 await TestSaveResponseAsync();
+await TestCurlImportAsync();
 TestHistoryHeaderPrivacy();
 TestTrafficHistory();
 TestRequestStore();
@@ -805,6 +812,54 @@ async Task TestSaveResponseAsync()
         }
     }
     finally { directory.Delete(recursive: true); }
+}
+
+async Task TestCurlImportAsync()
+{
+    var url = $"{origin}/curl-import";
+    var form = CurlImporter.Parse($"curl --url='{url}' -d '' \\\r\n --data='q=a%2Bb&empty=' --max-time=.125");
+    Check(form.Method == "POST" && form.TimeoutMs == 125 && !form.FollowRedirects
+        && form.Body == "q=a%2Bb&empty=", "cURL handles a leading empty argument without adding a separator and preserves the redirect default");
+    var emptyOnly = CurlImporter.Parse($"curl --data='' '{url}'");
+    Check(emptyOnly.Method == "POST" && emptyOnly.Body.Length == 0 && emptyOnly.Payload == "Texto",
+        "An explicitly empty cURL body still selects POST");
+    var formResponse = await client.SendAsync(form, CancellationToken.None);
+    Check(formResponse.Status == 200 && formResponse.Body == "application/x-www-form-urlencoded|q=a%2Bb&empty=",
+        "cURL form data reaches loopback verbatim without being encoded twice");
+
+    var json = CurlImporter.Parse($$"""curl -XPOST -H'Content-Type: application/json' --data-binary="{\"message\":\"a\tb\"}" '{{url}}'""");
+    var jsonResponse = await client.SendAsync(json, CancellationToken.None);
+    Check(jsonResponse.Status == 200 && jsonResponse.Body == """application/json|{"message":"a\tb"}""",
+        "cURL preserves JSON escapes inside Bash double quotes and the declared media type");
+
+    var raw = CurlImporter.Parse($"curl -L --user='local:example:password' --data-raw='@literal' '{url}'");
+    Check(raw.Body == "@literal" && raw.FollowRedirects && raw.Auth == "Basic"
+        && raw.Username == "local" && raw.Password == "example:password",
+        "cURL preserves literal data, explicit redirects and Basic credentials");
+
+    foreach (var command in new[]
+    {
+        $"curl '{url}' --url='{url}'",
+        $"curl '{url}' --data '@file'",
+        $"curl '{url}' --request=GET --data='payload'",
+        $"curl '{url}' --max-time=invalid",
+        $"curl '{url}' -H 'Accept:'",
+        $"curl '{url}' --unsupported=hidden-option-value",
+        $"curl '{url}' --data \"$VARIABLE\"",
+        $"curl '{url}' --data 'unterminated"
+    })
+    {
+        try
+        {
+            CurlImporter.Parse(command);
+            throw new InvalidOperationException("Expected cURL input to be rejected.");
+        }
+        catch (ArgumentException error)
+        {
+            Check(!error.Message.Contains("hidden-option-value", StringComparison.Ordinal),
+                "Unsupported or malformed cURL input is rejected without echoing option values");
+        }
+    }
 }
 
 static void TestHistoryHeaderPrivacy()
