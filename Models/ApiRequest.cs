@@ -28,4 +28,5 @@ public sealed record ApiResponse(int Status, string StatusText, string Headers, 
     public bool IsBinary { get; init; }
     public bool IsTruncated { get; init; }
     public bool UsedCharsetFallback { get; init; }
+    public string? RedirectNotice { get; init; }
 }

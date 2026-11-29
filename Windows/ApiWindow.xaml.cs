@@ -74,6 +74,7 @@ public partial class ApiWindow : Window
    if (response.IsBinary) FooterText.Text += " · Corpo binário sem prévia textual";
    if (response.IsTruncated) FooterText.Text += " · Corpo truncado na prévia";
    if (response.UsedCharsetFallback) FooterText.Text += " · Charset não suportado, prévia em UTF-8";
+   if (response.RedirectNotice is string redirectNotice) FooterText.Text += " · " + redirectNotice;
    if (_canFormatResponse) PopulateTree(response.Body);
   }
   catch (OperationCanceledException) { if (!_closed) StatusText.Text = pending.IsCancellationRequested ? "Cancelado pelo usuário." : "Tempo limite excedido."; }

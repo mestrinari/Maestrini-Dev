@@ -9,10 +9,9 @@ namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
  private const int MaxResponsePreviewBytes = 1024 * 1024;
+ private const int MaxRedirects = 10;
  private readonly string _source = "API " + Guid.NewGuid().ToString("N")[..8];
- private readonly HttpClient _follow = Create(true);
- private readonly HttpClient _manual = Create(false);
- private static HttpClient Create(bool follow) => new(new HttpClientHandler { AllowAutoRedirect = follow, UseCookies = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
+ private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
  public static IEnumerable<KeyValuePair<string,string>> Pairs(string text, char separator)
  {
   foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -105,7 +104,8 @@ public sealed class NativeApiService : IDisposable
   }
   ApiTrafficMonitor.Prepared(trace, request, input.ApiKeyName);
   if (input.LatencyMs > 0) await Task.Delay(input.LatencyMs, cancellation);
-  using var response = await (input.FollowRedirects ? _follow : _manual).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+  var (result, redirectNotice) = await SendWithRedirectsAsync(request, uri, input.FollowRedirects, cancellation);
+  using var response = result;
   using var body = await response.Content.ReadAsStreamAsync(cancellation);
   // Read one extra byte to distinguish an exact fit from a truncated preview.
   var bytes = new byte[MaxResponsePreviewBytes + 1];
@@ -123,8 +123,61 @@ public sealed class NativeApiService : IDisposable
    }
   }
   return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), isBinary ? "" : encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
-  { IsBinary = isBinary, IsTruncated = read > previewLength, UsedCharsetFallback = usedCharsetFallback };
+  { IsBinary = isBinary, IsTruncated = read > previewLength, UsedCharsetFallback = usedCharsetFallback, RedirectNotice = redirectNotice };
  }
+ private async Task<(HttpResponseMessage Response, string? Notice)> SendWithRedirectsAsync(
+     HttpRequestMessage original, Uri origin, bool follow, CancellationToken cancellation)
+ {
+  var response = await _client.SendAsync(original, HttpCompletionOption.ResponseHeadersRead, cancellation);
+  var currentUri = origin;
+  var method = original.Method;
+  var content = original.Content;
+  var followed = 0;
+  while (follow && (int)response.StatusCode is 300 or 301 or 302 or 303 or 307 or 308
+      && response.Headers.Location is Uri location)
+  {
+   if (!Uri.TryCreate(currentUri, location, out var target)
+       || !string.Equals(target.Scheme, origin.Scheme, StringComparison.OrdinalIgnoreCase)
+       || !string.Equals(target.IdnHost, origin.IdnHost, StringComparison.OrdinalIgnoreCase)
+       || target.Port != origin.Port || target.UserInfo.Length != 0)
+    return (response, "Redirecionamento bloqueado por mudança de origem ou credenciais na URL");
+
+   if (followed == MaxRedirects)
+    return (response, $"Limite de {MaxRedirects} redirecionamentos atingido");
+
+   var status = (int)response.StatusCode;
+   response.Dispose();
+   if (((status is 301 or 302) && method == HttpMethod.Post)
+       || (status == 303 && method != HttpMethod.Head))
+   {
+    method = HttpMethod.Get;
+    content = null;
+   }
+
+   using var next = new HttpRequestMessage(method, target)
+   {
+    Version = original.Version,
+    VersionPolicy = original.VersionPolicy
+   };
+   foreach (var header in original.Headers)
+    next.Headers.TryAddWithoutValidation(header.Key, header.Value);
+   if (content == null) next.Headers.TransferEncodingChunked = null;
+   next.Content = content;
+   try
+   {
+    response = await _client.SendAsync(next, HttpCompletionOption.ResponseHeadersRead, cancellation);
+   }
+   finally
+   {
+    // The original request owns the content and its upload stream.
+    next.Content = null;
+   }
+   currentUri = target;
+   followed++;
+  }
+  return (response, null);
+ }
+
  private static bool IsBinaryMediaType(string? mediaType)
  {
   if (mediaType is null) return false;
@@ -146,5 +199,5 @@ public sealed class NativeApiService : IDisposable
   return content;
  }
 
- public void Dispose() { _follow.Dispose(); _manual.Dispose(); }
+ public void Dispose() => _client.Dispose();
 }

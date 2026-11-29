@@ -10,7 +10,11 @@ using Microsoft.Extensions.Logging;
 const int previewLimit = 1024 * 1024;
 var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders();
-builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Listen(IPAddress.Loopback, 0);
+    options.Listen(IPAddress.Loopback, 0);
+});
 await using var server = builder.Build();
 
 server.MapGet("/preview/{size:int}", async (HttpContext context, int size) =>
@@ -70,8 +74,44 @@ server.MapGet("/slow/{kind}", async (HttpContext context, string kind) =>
     await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
 });
 
+server.MapPost("/redirect/upload/{kind}", (HttpContext context, string kind) =>
+{
+    context.Response.Headers.Location = $"/upload/{kind}";
+    return Results.StatusCode(307);
+});
+
+var redirectHits = 0;
+var loopHits = 0;
+server.MapMethods("/redirect/start/{status:int}", ["GET", "POST"], (HttpContext context, int status) =>
+{
+    context.Response.Headers.Location = "../finish";
+    return Results.StatusCode(status);
+});
+server.MapMethods("/redirect/finish", ["GET", "POST"], async (HttpContext context) =>
+{
+    Interlocked.Increment(ref redirectHits);
+    using var reader = new StreamReader(context.Request.Body);
+    var body = await reader.ReadToEndAsync();
+    return Results.Text($"{context.Request.Method}|{body}|{context.Request.Headers.Authorization}|{context.Request.Headers.Cookie}|{context.Request.Headers["X-Local-Key"]}");
+});
+server.MapGet("/redirect/external/{kind}", (HttpContext context, string kind) =>
+{
+    var current = new Uri($"http://{context.Request.Host}");
+    var other = server.Urls.Select(address => new Uri(address)).Single(uri => uri.Port != current.Port);
+    context.Response.Headers.Location = kind == "scheme"
+        ? $"https://{context.Request.Host}/redirect/finish"
+        : new Uri(other, "/redirect/finish").AbsoluteUri;
+    return Results.StatusCode(302);
+});
+server.MapGet("/redirect/loop", (HttpContext context) =>
+{
+    Interlocked.Increment(ref loopHits);
+    context.Response.Headers.Location = "/redirect/loop";
+    return Results.StatusCode(302);
+});
+
 await server.StartAsync();
-var origin = server.Urls.Single();
+var origin = server.Urls.First();
 using var client = new NativeApiService();
 foreach (var size in new[] { 0, 3, previewLimit, previewLimit + 1 })
 {
@@ -129,6 +169,33 @@ foreach (var (kind, state) in new[] { ("timeout", "Timeout"), ("cancel", "Cancel
     }
 }
 
+const string redirectHeaders = "Cookie: example=local\nX-Local-Key: test-key";
+foreach (var (status, expected) in new[] { (302, "GET||Bearer example|example=local|test-key"),
+                                         (307, "POST|hello|Bearer example|example=local|test-key") })
+{
+    var response = await client.SendAsync(new ApiRequest
+    {
+        Url = $"{origin}/redirect/start/{status}", Method = "POST", Payload = "Texto", Body = "hello",
+        Auth = "Bearer", Token = "example", Headers = redirectHeaders
+    }, CancellationToken.None);
+    Check(response.Status == 200 && response.RedirectNotice is null && response.Body == expected,
+        $"same-origin {status} has the expected method, body and headers");
+}
+var hitsBeforeBlocked = Volatile.Read(ref redirectHits);
+foreach (var kind in new[] { "port", "scheme", "disabled" })
+{
+    var response = await client.SendAsync(new ApiRequest
+    {
+        Url = kind == "disabled" ? $"{origin}/redirect/start/302" : $"{origin}/redirect/external/{kind}",
+        FollowRedirects = kind != "disabled", Auth = "Bearer", Token = "example", Headers = redirectHeaders
+    }, CancellationToken.None);
+    Check(response.Status == 302 && (response.RedirectNotice is null) == (kind == "disabled")
+        && Volatile.Read(ref redirectHits) == hitsBeforeBlocked, $"redirect {kind} returns the original response");
+}
+var loop = await client.SendAsync(new ApiRequest { Url = $"{origin}/redirect/loop" }, CancellationToken.None);
+Check(loop.Status == 302 && loop.RedirectNotice is not null && Volatile.Read(ref loopHits) == 11,
+    "redirect loop stops after ten hops");
+
 var directory = Directory.CreateTempSubdirectory();
 try
 {
@@ -150,6 +217,12 @@ try
             FilePath = path, FileField = "attachment", Body = "mode=test"
         }, CancellationToken.None);
         Check(response.Status == 200 && response.Body == expected, $"{kind} upload preserves file hash");
+        response = await client.SendAsync(new ApiRequest
+        {
+            Url = $"{origin}/redirect/upload/{kind}", Method = "POST", Payload = payload,
+            FilePath = path, FileField = "attachment", Body = "mode=test"
+        }, CancellationToken.None);
+        Check(response.Status == 200 && response.Body == expected, $"{kind} upload preserves file hash after 307");
         using var releasedFile = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
     using (var file = File.OpenWrite(path))
