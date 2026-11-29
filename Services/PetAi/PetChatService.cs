@@ -198,6 +198,14 @@ internal static class PetChatService
         if (envelope.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException(missingContent);
 
+        if (envelope.TryGetProperty("error", out var error))
+        {
+            if (error.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(error.GetString()))
+                throw new InvalidDataException("O Ollama retornou um campo de erro inválido.");
+
+            throw new InvalidOperationException("O Ollama informou uma falha ao gerar a resposta. Tente novamente.");
+        }
+
         if (envelope.TryGetProperty("done_reason", out var reason))
         {
             if (reason.ValueKind != JsonValueKind.String)
