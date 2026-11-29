@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
@@ -8,6 +9,16 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+
+if (args is ["--proxy-lock-probe", var probePath])
+{
+    try { using var lease = ProxySettingsBackup.AcquireLock(probePath); }
+    catch (IOException error) when (error.InnerException is IOException)
+    {
+        Environment.ExitCode = 17;
+    }
+    return;
+}
 
 const int previewLimit = 1024 * 1024;
 var builder = WebApplication.CreateBuilder();
@@ -433,6 +444,54 @@ TestRequestStore();
 TestJsonResponseTree();
 TestProxySettingsRollback();
 TestProxyBackup();
+await TestProxyBackupLockAsync();
+
+static async Task TestProxyBackupLockAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "backup.json");
+        var backup = new ProxySettingsBackup(17, 42, "session-proxy", []);
+        backup.Publish(path);
+        try
+        {
+            using var lease = ProxySettingsBackup.AcquireLock(path);
+            Check(await RunProxyLockProbeAsync(path) == 17 && ProxySettingsBackup.Load(path)?.Pid == backup.Pid,
+                "a competing process cannot access the recovery section while its owner holds the lock");
+            throw new InvalidOperationException("simulated failure during recovery");
+        }
+        catch (InvalidOperationException error) when (error.Message == "simulated failure during recovery") { }
+
+        Check(await RunProxyLockProbeAsync(path) == 0 && ProxySettingsBackup.Load(path)?.Pid == backup.Pid,
+            "a failed recovery releases the lock and preserves the backup for another process");
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
+static async Task<int> RunProxyLockProbeAsync(string path)
+{
+    var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Test executable unavailable.");
+    var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+    if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(System.Reflection.Assembly.GetExecutingAssembly().Location);
+    start.ArgumentList.Add("--proxy-lock-probe");
+    start.ArgumentList.Add(path);
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start proxy lock probe.");
+    try
+    {
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        return process.ExitCode;
+    }
+    finally
+    {
+        if (!process.HasExited)
+        {
+            process.Kill();
+            await process.WaitForExitAsync();
+        }
+    }
+}
 
 static void TestProxyBackup()
 {
@@ -468,7 +527,7 @@ static void TestProxyBackup()
                 owner.Publish(path);
                 published.Add(owner);
             }
-            catch (IOException) when (File.Exists(path)) { }
+            catch (IOException error) when (error.InnerException is IOException || File.Exists(path)) { }
         });
         var winner = published.Single();
         var stored = ProxySettingsBackup.Load(path);

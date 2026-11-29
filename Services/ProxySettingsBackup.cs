@@ -7,6 +7,24 @@ internal sealed record ProxySavedValue(string Name, bool Exists, string? Text, i
 
 internal sealed record ProxySettingsBackup(int Pid, long Started, string Server, ProxySavedValue[] Values)
 {
+    public static FileStream AcquireLock(string path)
+    {
+        var destination = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        // Keep the lock file in place so every process opens the same file.
+        try { return File.Open(destination + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException error) when (IsLockContention(error))
+        {
+            throw new IOException("Outra instância está configurando ou restaurando o proxy do Windows. Tente novamente.", error);
+        }
+    }
+
+    private static bool IsLockContention(IOException error)
+    {
+        var code = error.HResult & 0xffff;
+        return OperatingSystem.IsWindows() ? code is 32 or 33 : code is 11 or 35;
+    }
+
     public static ProxySettingsBackup? Load(string path)
     {
         FileStream stream;
@@ -20,6 +38,13 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
     }
 
     public void Publish(string path)
+    {
+        using var lease = AcquireLock(path);
+        PublishLocked(path);
+    }
+
+    // The caller holds the lock across the registry snapshot and update.
+    public void PublishLocked(string path)
     {
         var destination = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(destination)!;
