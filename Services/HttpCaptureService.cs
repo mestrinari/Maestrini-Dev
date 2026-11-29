@@ -14,12 +14,18 @@ namespace MaestriniDev.Services;
 public sealed class HttpCaptureService : IDisposable
 {
     private ProxyServer? _server;
-    private SystemProxyLease? _lease;
+    private ISystemProxyLease? _lease;
     private X509Certificate2? _root;
     private IDisposable? _trust;
     private readonly Func<X509Certificate2, IDisposable> _trustRoot;
     public HttpCaptureService() : this(certificate => new TemporaryRootTrust(certificate)) { }
-    internal HttpCaptureService(Func<X509Certificate2, IDisposable> trustRoot) => _trustRoot = trustRoot;
+    private readonly Func<ISystemProxyLease> _createLease;
+    internal HttpCaptureService(Func<X509Certificate2, IDisposable> trustRoot,
+        Func<ISystemProxyLease>? createLease = null)
+    {
+        _trustRoot = trustRoot;
+        _createLease = createLease ?? (() => new SystemProxyLease());
+    }
     private readonly ConcurrentDictionary<Guid, Capture> _pending = new();
     private bool _decryptHttps;
     private sealed class Capture(Guid id)
@@ -29,11 +35,12 @@ public sealed class HttpCaptureService : IDisposable
         public bool HasRequestBody;
     }
     public bool Running => _server?.ProxyRunning == true;
+    public bool CleanupPending { get; private set; }
     public int Port { get; private set; }
 
     public void Start(int port, bool decryptHttps, bool systemProxy)
     {
-        if (_server != null) throw new InvalidOperationException("A captura já foi iniciada.");
+        if (_server != null || CleanupPending) throw new InvalidOperationException("A captura já foi iniciada.");
         // The library defaults to trusting a CA: explicitly disable those defaults.
         var server = new ProxyServer(userTrustRootCertificate: false, machineTrustRootCertificate: false, trustRootCertificateAsAdmin: false)
         {
@@ -68,13 +75,17 @@ public sealed class HttpCaptureService : IDisposable
             server.Start(changeSystemProxySettings: false);
             if (systemProxy)
             {
-                _lease = new SystemProxyLease();
+                _lease = _createLease();
                 _lease.Enable(port);
             }
         }
-        catch
+        catch (Exception startError)
         {
-            Dispose();
+            try { Dispose(); }
+            catch (Exception cleanupError)
+            {
+                throw new AggregateException("Falha ao iniciar e encerrar a captura HTTP.", startError, cleanupError);
+            }
             throw;
         }
     }
@@ -131,6 +142,20 @@ public sealed class HttpCaptureService : IDisposable
     }
 
     public void Dispose()
+    {
+        try
+        {
+            StopAndRelease();
+            CleanupPending = false;
+        }
+        catch
+        {
+            CleanupPending = true;
+            throw;
+        }
+    }
+
+    private void StopAndRelease()
     {
         // Restore Windows before stopping the listener. If restoration fails, keep it available for retry.
         _lease?.Dispose();

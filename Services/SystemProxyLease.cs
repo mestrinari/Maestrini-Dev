@@ -5,8 +5,13 @@ using Microsoft.Win32;
 
 namespace MaestriniDev.Services;
 
+internal interface ISystemProxyLease : IDisposable
+{
+    void Enable(int port);
+}
+
 // Persist before changing Windows, so a terminated process can be recovered on next launch.
-public sealed class SystemProxyLease : IDisposable
+public sealed class SystemProxyLease : ISystemProxyLease
 {
     private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private static readonly string BackupPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "network-proxy-backup.json");

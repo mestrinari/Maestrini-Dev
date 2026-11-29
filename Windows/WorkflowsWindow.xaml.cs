@@ -90,15 +90,16 @@ public partial class WorkflowsWindow : Window
  private async void Capture_Click(object sender, RoutedEventArgs e)
  {
   if (_busy) return;
-  if (!_capture.Running && (!int.TryParse(ProxyPort.Text, out var candidate) || candidate is < 1024 or > 65535))
+  var stopping = _capture.Running || _capture.CleanupPending;
+  if (!stopping && (!int.TryParse(ProxyPort.Text, out var candidate) || candidate is < 1024 or > 65535))
   { CaptureStatus.Text = "Escolha uma porta entre 1024 e 65535."; return; }
   _busy = true; CaptureButton.IsEnabled = false;
   try
   {
-   if (_capture.Running)
+   if (stopping)
    {
     await Task.Run(_capture.Dispose);
-    CaptureStatus.Text = "Proxy parado. Configuração anterior restaurada; certificado temporário removido.";
+    CaptureStatus.Text = "Captura HTTP encerrada.";
    }
    else
    {
@@ -109,13 +110,23 @@ public partial class WorkflowsWindow : Window
     CaptureStatus.Text = $"Proxy ativo em 127.0.0.1:{port} · {(system ? "proxy do Windows habilitado" : "configure o proxy nos aplicativos")} · {(decrypt ? "inspeção HTTPS habilitada" : "HTTPS em túnel criptografado")}";
    }
   }
-  catch (Exception ex) { CaptureStatus.Text = "Não foi possível alterar a captura: " + ex.Message; }
+  catch (Exception ex) { ShowCaptureError(ex); }
   finally
   {
    _busy = false; CaptureButton.IsEnabled = true;
-   CaptureButton.Content = _capture.Running ? "Parar proxy" : "Iniciar proxy";
-   ProxyPort.IsEnabled = UseSystemProxy.IsEnabled = DecryptHttps.IsEnabled = !_capture.Running;
+   RefreshCaptureControls();
   }
+ }
+ private void ShowCaptureError(Exception error)
+ {
+  CaptureStatus.Text = _capture.CleanupPending
+      ? "Encerramento do proxy pendente. Clique em Tentar encerrar novamente. " + error.Message
+      : "Não foi possível alterar a captura: " + error.Message;
+ }
+ private void RefreshCaptureControls()
+ {
+  CaptureButton.Content = _capture.CleanupPending ? "Tentar encerrar novamente" : _capture.Running ? "Parar proxy" : "Iniciar proxy";
+  ProxyPort.IsEnabled = UseSystemProxy.IsEnabled = DecryptHttps.IsEnabled = !_capture.Running && !_capture.CleanupPending;
  }
  private async void Packets_Click(object sender, RoutedEventArgs e)
  {
@@ -163,6 +174,8 @@ public partial class WorkflowsWindow : Window
   catch (Exception ex)
   {
    _closing = false; IsEnabled = true;
+   if (_capture.CleanupPending) ShowCaptureError(ex);
+   RefreshCaptureControls();
    MessageBox.Show(this, "Não foi possível encerrar a captura. Tente parar novamente antes de fechar.\n" + ex.Message, "Flow · Network");
   }
  }
