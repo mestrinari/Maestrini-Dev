@@ -72,6 +72,7 @@ internal static class Program
             NotesEditorBaseline.TestJsonTypography(Check);
             NotesEditorBaseline.TestCssTypography(Check);
             NotesEditorBaseline.TestJavaScriptTypography(Check);
+            NotesEditorBaseline.TestJsxTypography(Check);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;

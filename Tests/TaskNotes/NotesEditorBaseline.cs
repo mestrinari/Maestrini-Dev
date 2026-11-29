@@ -250,9 +250,9 @@ internal static class NotesEditorBaseline
             check(window.DocumentText == source + "\n" && editor.SelectionStart == 2 && editor.SelectionLength == 4
                 && editor.Document.UndoStack.CanUndo, "JSON typography preserves text, selection and undo");
 
-            window.ChooseLanguage("JSX");
-            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
-                "Switching from JSON restores the existing JSX highlighting");
+            window.ChooseLanguage("TXT");
+            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting == null,
+                "Switching from JSON to plain text releases syntax classification");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == source, "Undo restores the original source after switching languages");
         }
@@ -279,9 +279,9 @@ internal static class NotesEditorBaseline
                 TimeSpan.FromSeconds(5)), "Notes applies CSS typography after switching from JSON");
             check(window.DocumentText == source + "\n" && editor.SelectionStart == 8 && editor.SelectionLength == 6
                 && editor.Document.UndoStack.CanUndo, "CSS typography preserves text, selection and undo");
-            window.ChooseLanguage("JSX");
-            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
-                "Leaving CSS restores the existing JSX highlighting");
+            window.ChooseLanguage("TXT");
+            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting == null,
+                "Switching from CSS to plain text releases syntax classification");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == source, "Undo still restores the original CSS source");
         }
@@ -311,9 +311,38 @@ internal static class NotesEditorBaseline
             check(window.DocumentText == source + "\n" && editor.SelectionStart == 0 && editor.SelectionLength == 9
                 && editor.Document.UndoStack.CanUndo, "Switching dialect preserves source, selection and undo");
 
+            window.ChooseLanguage("TXT");
+            check(window.ClassificacaoTipograficaAtual == null, "Leaving TypeScript releases syntax classification");
+        }
+        finally { window.Close(); }
+    }
+
+    public static void TestJsxTypography(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            const string source = "const view = <Painel data-id={obj.valor} />;";
+            window.ChooseLanguage("JSX");
+            window.DocumentText = source;
+            editor.Document.UndoStack.ClearAll();
+            editor.AppendText("\n");
+            editor.Select(13, 7);
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "JSX" } jsx
+                && jsx.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Tags JSX"
+                    && trecho.Intervalo.Inicio == 13 && trecho.Intervalo.Comprimento == 7),
+                TimeSpan.FromSeconds(5)), "Notes recognizes a JSX component in the editor");
+
             window.ChooseLanguage("TSX");
-            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
-                "TSX keeps the existing highlighting path");
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "TSX" } tsx
+                && tsx.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Atributos JSX")
+                && tsx.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Propriedades e métodos"),
+                TimeSpan.FromSeconds(5)), "TSX classifies attributes and expressions in the same component");
+            check(window.DocumentText == source + "\n" && editor.SelectionStart == 13 && editor.SelectionLength == 7
+                && editor.Document.UndoStack.CanUndo, "Changing between JSX and TSX preserves text, selection and undo");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == source, "Undo restores the original JSX source");
         }
         finally { window.Close(); }
     }

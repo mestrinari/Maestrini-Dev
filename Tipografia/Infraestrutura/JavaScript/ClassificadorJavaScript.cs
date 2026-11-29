@@ -9,11 +9,11 @@ using MaestriniDev.Tipografia.Dominio.ObjetosValor;
 
 namespace MaestriniDev.Tipografia.Infraestrutura.JavaScript;
 
-internal sealed class ClassificadorJavaScript : IClassificadorCodigo
+internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
 {
     private static readonly HashSet<string> Linguagens = new(StringComparer.OrdinalIgnoreCase)
     {
-        "JS", "TS", "TYPES.TS", "SCHEMA.TS", "STYLES.TS", "TEST.TS", "SPEC.TS", "CONFIG.TS", "D.TS"
+        "JS", "JSX", "TS", "TSX", "TYPES.TS", "SCHEMA.TS", "STYLES.TS", "TEST.TS", "SPEC.TS", "CONFIG.TS", "D.TS"
     };
     private static readonly HashSet<string> PalavrasJavaScript = new(
         "async await break case catch class const continue debugger default delete do else export extends false finally for from function get if import in instanceof let new null of return set static super switch this throw true try typeof undefined var void while with yield".Split(' '),
@@ -29,7 +29,7 @@ internal sealed class ClassificadorJavaScript : IClassificadorCodigo
         |(?<texto>"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*(?:"|\\)?|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n])*(?:'|\\)?)
         |(?<numero>0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*n?|0[bB][01](?:_?[01])*n?|0[oO][0-7](?:_?[0-7])*n?|{{Digitos}}n|(?:{{Digitos}}(?:\.(?:{{Digitos}})?)?|\.{{Digitos}})(?:[eE][+-]?{{Digitos}})?)
         |(?<nome>[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}\u200c\u200d$]*)
-        |(?<operador>\?\.|=>|\+\+|--|[=+*/%!?&|<>^~:-])
+        |(?<operador>\?\.|=>|\+\+|--|<<|>>>?|[=+*/%!?&|<>^~:-])
         |\S
         """,
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.IgnorePatternWhitespace);
@@ -46,10 +46,14 @@ internal sealed class ClassificadorJavaScript : IClassificadorCodigo
             return ([], []);
 
         cancelamento.ThrowIfCancellationRequested();
-        var typescript = !string.Equals(linguagem, "JS", StringComparison.OrdinalIgnoreCase);
+        var typescript = !linguagem.Equals("JS", StringComparison.OrdinalIgnoreCase)
+            && !linguagem.Equals("JSX", StringComparison.OrdinalIgnoreCase);
         var trechos = new List<TrechoClassificado>();
         var regioes = new List<RegiaoSintatica>();
-        var interpolacoes = new Stack<int>();
+        var jsx = linguagem.Equals("JSX", StringComparison.OrdinalIgnoreCase) || linguagem.Equals("TSX", StringComparison.OrdinalIgnoreCase)
+            ? new LeitorJsx(typescript, trechos, regioes)
+            : null;
+        var interpolacoes = new Stack<(int Nivel, Contexto Retorno)>();
         var controles = new Stack<bool>();
         var chaves = 0;
         var esperaExpressao = true;
@@ -58,9 +62,21 @@ internal sealed class ClassificadorJavaScript : IClassificadorCodigo
         var anterior = string.Empty;
         var fim = 0;
 
-        for (var token = Tokens.Match(texto); token.Success; token = Tokens.Match(texto, fim))
+        while (fim < texto.Length)
         {
             cancelamento.ThrowIfCancellationRequested();
+            if (jsx is { Modo: not Contexto.Codigo })
+            {
+                var contexto = jsx.Modo;
+                fim = jsx.Avancar(texto, fim, cancelamento, out var expressaoJsx);
+                if (expressaoJsx) interpolacoes.Push((chaves, contexto));
+                esperaExpressao = expressaoJsx;
+                anterior = string.Empty;
+                continue;
+            }
+
+            var token = Tokens.Match(texto, fim);
+            if (!token.Success) break;
             fim = token.Index + token.Length;
             var valor = token.Value;
             var acessoMembro = anterior is "." or "?.";
@@ -71,13 +87,23 @@ internal sealed class ClassificadorJavaScript : IClassificadorCodigo
                 continue;
             }
 
-            if (valor == "`" || (valor == "}" && interpolacoes.TryPeek(out var nivel) && nivel == chaves))
+            if (valor == "<" && esperaExpressao && jsx is not null
+                && jsx.TentarAbrir(texto, token.Index, cancelamento, out var fimTag))
             {
-                if (valor == "}") interpolacoes.Pop();
-                fim = LerParteTemplate(texto, fim, cancelamento, out var interpolar);
-                AdicionarRegiao("Strings", RegiaoCodigo.TextoLiteral, token.Index);
-                if (interpolar) interpolacoes.Push(chaves);
-                esperaExpressao = interpolar;
+                fim = fimTag;
+                esperaExpressao = false;
+            }
+            else if (valor == "}" && interpolacoes.TryPeek(out var interpolacao) && interpolacao.Nivel == chaves)
+            {
+                interpolacoes.Pop();
+                if (interpolacao.Retorno == Contexto.Template)
+                    ContinuarTemplate(token.Index);
+                else
+                    jsx!.Retomar(interpolacao.Retorno);
+            }
+            else if (valor == "`")
+            {
+                ContinuarTemplate(token.Index);
             }
             else if (token.Groups["texto"].Success)
             {
@@ -142,6 +168,14 @@ internal sealed class ClassificadorJavaScript : IClassificadorCodigo
         {
             Adicionar(categoria, inicio);
             regioes.Add(new(IntervaloTexto.PorLimites(inicio, fim), tipo));
+        }
+
+        void ContinuarTemplate(int inicio)
+        {
+            fim = LerParteTemplate(texto, fim, cancelamento, out var interpolar);
+            AdicionarRegiao("Strings", RegiaoCodigo.TextoLiteral, inicio);
+            if (interpolar) interpolacoes.Push((chaves, Contexto.Template));
+            esperaExpressao = interpolar;
         }
     }
 
