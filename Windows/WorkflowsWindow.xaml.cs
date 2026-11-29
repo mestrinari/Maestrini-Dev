@@ -11,15 +11,17 @@ public partial class WorkflowsWindow : Window
  private ApiTrafficEntry[] _snapshot = [];
  private long _revision = -1;
  private bool _paused => _connectionView.Paused;
- private readonly SystemNetworkMonitor _network = new();
+ private readonly SystemNetworkMonitor _network;
  private readonly HttpCaptureService _capture = new();
  private readonly PacketCaptureService _packets = new();
  private readonly DispatcherTimer _networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
  private readonly ConnectionViewState _connectionView = new();
  private bool _sampling, _closing, _canClose, _busy;
  private CancellationTokenSource? _packetConversion;
- public WorkflowsWindow()
+ public WorkflowsWindow() : this(new SystemNetworkMonitor()) { }
+ internal WorkflowsWindow(SystemNetworkMonitor network)
  {
+  _network = network;
   InitializeComponent();
   _timer.Tick += (_, _) => Refresh();
   _networkTimer.Tick += async (_, _) => await SampleConnections();
@@ -233,6 +235,8 @@ public partial class WorkflowsWindow : Window
   e.Cancel = true;
   if (_closing || _busy) return;
   _closing = true; IsEnabled = false;
+  // Leave the current WPF Closing event before issuing the final Close.
+  await Task.Yield();
   try
   {
    await Task.Run(_capture.Dispose);

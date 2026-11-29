@@ -18,11 +18,13 @@ public partial class ApiWindow : Window
  private ApiRequest? _loadedRequest;
  private string _rawResponse = "";
  private bool _canFormatResponse;
- private readonly NativeRequestStore _requestStore = new(NativeRequestStore.StorePath);
+ private readonly NativeRequestStore _requestStore;
  private List<ApiRequest> _saved = [];
  private static ApiRequest? _sessionAuth;
- public ApiWindow()
+ public ApiWindow() : this(new NativeRequestStore(NativeRequestStore.StorePath)) { }
+ internal ApiWindow(NativeRequestStore requestStore)
  {
+  _requestStore = requestStore;
   InitializeComponent();
   Apply(new ApiRequest());
   try { _saved = _requestStore.Load(); RefreshSaved(); }
