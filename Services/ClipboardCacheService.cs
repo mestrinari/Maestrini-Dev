@@ -23,7 +23,7 @@ public sealed class ClipboardCacheService : IDisposable
     internal static bool IsInstanceCreated => _instance.IsValueCreated;
 
     private readonly List<ClipboardCacheItem> _itens = new();
-    private readonly List<ClipboardSavePack> _saves = new();
+    private List<ClipboardSavePack> _saves = new();
     private readonly object _sync = new();
     private readonly object _saveWrites = new();
     private readonly ClipboardJsonFile<List<ClipboardCacheItem>> _cacheFile;
@@ -484,34 +484,34 @@ public sealed class ClipboardCacheService : IDisposable
             })
             .ToList();
 
-        ClipboardSavePack resultado;
+        ClipboardSavePack save;
         lock (_saveWrites)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            lock (_sync)
+            var propostos = new List<ClipboardSavePack>(_saves);
+            var indice = string.IsNullOrWhiteSpace(idExistente) ? -1 : propostos.FindIndex(s => s.Id == idExistente);
+            var anterior = indice >= 0 ? propostos[indice] : null;
+            var agora = DateTime.Now;
+            save = new ClipboardSavePack
             {
-                var save = string.IsNullOrWhiteSpace(idExistente)
-                    ? null
-                    : _saves.FirstOrDefault(s => s.Id == idExistente);
+                Id = anterior?.Id ?? Guid.NewGuid().ToString("N"),
+                Nome = nomeLimpo,
+                Descricao = descricao?.Trim() ?? string.Empty,
+                CriadoEm = anterior?.CriadoEm ?? agora,
+                AtualizadoEm = agora,
+                Itens = itensClonados
+            };
 
-                if (save is null)
-                {
-                    save = new ClipboardSavePack();
-                    _saves.Insert(0, save);
-                }
+            if (indice >= 0)
+                propostos[indice] = save;
+            else
+                propostos.Insert(0, save);
 
-                save.Nome = nomeLimpo;
-                save.Descricao = descricao?.Trim() ?? string.Empty;
-                save.AtualizadoEm = DateTime.Now;
-                save.Itens = itensClonados;
-                resultado = save.Clonar();
-            }
-
-            PersistirSavesLocked();
+            ConfirmarSavesLocked(propostos);
         }
 
         SavesAlterados?.Invoke();
-        return resultado;
+        return save.Clonar();
     }
 
     public bool CarregarSaveNoCache(string saveId, bool substituirCache)
@@ -557,13 +557,11 @@ public sealed class ClipboardCacheService : IDisposable
         lock (_saveWrites)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            lock (_sync)
-            {
-                if (_saves.RemoveAll(s => s.Id == saveId) == 0)
-                    return;
-            }
+            var propostos = new List<ClipboardSavePack>(_saves);
+            if (propostos.RemoveAll(s => s.Id == saveId) == 0)
+                return;
 
-            PersistirSavesLocked();
+            ConfirmarSavesLocked(propostos);
         }
 
         SavesAlterados?.Invoke();
@@ -572,6 +570,9 @@ public sealed class ClipboardCacheService : IDisposable
     public Task<bool> ExportarSaveParaArquivoAsync(
         string saveId, string caminhoArquivo, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<bool>(cancellationToken);
+
         ClipboardSavePack? save;
         lock (_sync)
             save = _saves.FirstOrDefault(s => s.Id == saveId)?.Clonar();
@@ -588,6 +589,7 @@ public sealed class ClipboardCacheService : IDisposable
 
         return Task.Run(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ClipboardJsonStorage.Write(caminhoArquivo, save, cancellationToken.ThrowIfCancellationRequested);
             return true;
         }, cancellationToken);
@@ -614,10 +616,9 @@ public sealed class ClipboardCacheService : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            lock (_sync)
-                _saves.Insert(0, importado);
-
-            PersistirSavesLocked();
+            var propostos = new List<ClipboardSavePack>(_saves.Count + 1) { importado };
+            propostos.AddRange(_saves);
+            ConfirmarSavesLocked(propostos);
         }
 
         SavesAlterados?.Invoke();
@@ -644,8 +645,13 @@ public sealed class ClipboardCacheService : IDisposable
 
     private void AgendarGravacaoCacheLocked() => _historyWriter.Schedule(_itens.Select(item => item.Clonar()).ToList());
 
-    // All mutations hold _saveWrites, so serialization can run without blocking readers on _sync.
-    private void PersistirSavesLocked() => _savesFile.Save(_saves);
+    // _saveWrites serializes commits. Readers keep seeing the last confirmed collection during disk I/O.
+    private void ConfirmarSavesLocked(List<ClipboardSavePack> propostos)
+    {
+        _savesFile.SaveConfirmed(propostos);
+        lock (_sync)
+            _saves = propostos;
+    }
 
     public void Dispose()
     {

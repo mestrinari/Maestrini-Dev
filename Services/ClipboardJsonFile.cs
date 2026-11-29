@@ -44,7 +44,7 @@ internal sealed class ClipboardJsonFile<T>(
                 UnauthorizedAccessException => "está com acesso negado",
                 _ => "não pôde ser lido"
             };
-            _warning = $"O arquivo de {label} {reason} e foi preservado. Alterações nessa coleção ficam em memória até corrigir o arquivo e reiniciar.";
+            _warning = $"O arquivo de {label} {reason} e foi preservado. Corrija o arquivo e reinicie para voltar a gravar nessa coleção.";
             return null;
         }
     }
@@ -56,10 +56,7 @@ internal sealed class ClipboardJsonFile<T>(
 
         try
         {
-            if (!isValid(value))
-                throw new InvalidDataException("Estrutura do Clipboard inválida.");
-
-            ClipboardJsonStorage.Write(Path, value, BeforeReplace, maximumBytes);
+            WriteValidated(value);
             _warning = null;
             return true;
         }
@@ -69,6 +66,34 @@ internal sealed class ClipboardJsonFile<T>(
             _warning = $"Não foi possível gravar {label}.{reason} A versão anterior foi preservada e as alterações atuais estão em memória.";
             return false;
         }
+    }
+
+    public void SaveConfirmed(T value)
+    {
+        if (_writeBlocked)
+            throw new IOException("A gravação está bloqueada até corrigir o arquivo e reiniciar.");
+
+        try
+        {
+            WriteValidated(value);
+            _warning = null;
+        }
+        catch (ClipboardFileTooLargeException)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"Não foi possível gravar {label}. O arquivo anterior foi preservado.", error);
+        }
+    }
+
+    private void WriteValidated(T value)
+    {
+        if (!isValid(value))
+            throw new InvalidDataException("Estrutura do Clipboard inválida.");
+
+        ClipboardJsonStorage.Write(Path, value, BeforeReplace, maximumBytes);
     }
 }
 

@@ -1659,6 +1659,8 @@ internal static class Program
             }, DispatcherPriority.ApplicationIdle);
             Check(captured?.Texto == "Captura durante a importação" && !import.IsCompleted,
                 "clipboard history remains usable while imported packs are being written");
+            Check(clipboard.ObterSaves().Count == 0,
+                "the imported pack remains hidden until disk confirms it");
         }
         finally
         {
@@ -1672,8 +1674,19 @@ internal static class Program
 
         var destination = Path.Combine(folder, "exportar.json");
         File.WriteAllText(destination, "versão anterior");
-        var canceled = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination, new CancellationToken(canceled: true));
-        Check(canceled.IsCanceled && File.ReadAllText(destination) == "versão anterior",
+        var previousDestination = File.ReadAllBytes(destination);
+        var token = new CancellationToken(canceled: true);
+        var canceled = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination, token);
+        try
+        {
+            WaitForDispatcherTask(canceled);
+            throw new InvalidOperationException("A exportação deveria ter sido cancelada.");
+        }
+        catch (OperationCanceledException error)
+        {
+            Check(error.CancellationToken == token, "clipboard export observes the requested cancellation");
+        }
+        Check(File.ReadAllBytes(destination).SequenceEqual(previousDestination),
             "a canceled clipboard export preserves the destination");
 
         var export = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination);
@@ -1684,7 +1697,13 @@ internal static class Program
 
     private static void Test32_ClipboardPackEditingKeepsHistoryIntact()
     {
-        using var clipboard = new ClipboardCacheService(NewTestDir("clipboard-draft"));
+        var folder = NewTestDir("clipboard-draft");
+        var rejectWrite = false;
+        using var clipboard = new ClipboardCacheService(folder, () =>
+        {
+            if (rejectWrite)
+                throw new IOException("Falha sintética de gravação.");
+        });
         clipboard.DefinirCapturaPausada(true);
         clipboard.AdicionarOuPromover("Histórico anterior");
         var save = clipboard.CriarOuAtualizarSave("Conjunto", "", [new ClipboardCacheItem { Texto = "Item original" }]);
@@ -1711,16 +1730,52 @@ internal static class Program
 
             window.IniciarEdicaoSave(save);
             AddToDraft("Item novo");
+            var savedPath = Path.Combine(folder, "clipboard-saves.json");
+            var previous = File.ReadAllBytes(savedPath);
+            rejectWrite = true;
+            Click("SalvarPacoteButton");
+            var cancelButton = (System.Windows.Controls.Button)window.FindName("CancelarEdicaoSaveBtn");
+            var status = (System.Windows.Controls.TextBlock)window.FindName("StatusFooterText");
+            Check(cancelButton.Visibility == Visibility.Visible &&
+                  status.Text.Contains("Erro ao salvar", StringComparison.Ordinal) &&
+                  clipboard.ObterSaves().Single().Itens.Single().Texto == "Item original" &&
+                  File.ReadAllBytes(savedPath).SequenceEqual(previous),
+                "rejected clipboard pack write leaves the draft open and preserves the last confirmed version");
+
+            rejectWrite = false;
             Click("SalvarPacoteButton");
             var updated = clipboard.ObterSaves().Single();
             Check(updated.Id == save.Id &&
                   updated.Itens.Select(i => i.Texto).SequenceEqual(new[] { "Item novo", "Item original" }) &&
                   clipboard.ObterItens().Select(i => i.Texto).SequenceEqual(new[] { "Nova captura", "Histórico anterior" }),
                 "saving a clipboard pack draft updates only that pack in draft order");
+
+            previous = File.ReadAllBytes(savedPath);
+            rejectWrite = true;
+            var source = Path.Combine(folder, "importar.json");
+            ClipboardJsonStorage.Write(source, updated);
+            ExpectWriteFailure(() => WaitForDispatcherTask(clipboard.ImportarSaveDeArquivoAsync(source)));
+            ExpectWriteFailure(() => clipboard.RemoverSave(updated.Id));
+            Check(clipboard.ObterSaves().Single().Id == updated.Id && File.ReadAllBytes(savedPath).SequenceEqual(previous),
+                "rejected clipboard imports and deletions leave the confirmed list and file intact");
         }
         finally
         {
             window.Close();
+        }
+
+        static void ExpectWriteFailure(Action operation)
+        {
+            try
+            {
+                operation();
+            }
+            catch (IOException)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException("A gravação sintética deveria falhar.");
         }
     }
 }

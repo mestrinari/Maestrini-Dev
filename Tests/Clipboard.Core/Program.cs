@@ -10,6 +10,8 @@ try
     HistoryWriterRetriesLatestSnapshotOnClose();
     ClipboardFilesRejectOversizedReads();
     ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit();
+    ConfirmedWritesReportFailuresAndAllowRetry();
+    CanceledReplacementPreservesDestination();
 }
 finally
 {
@@ -174,6 +176,57 @@ void ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit()
     Check(file.Save([new() { Texto = "recuperado" }]) && file.Warning == null && file.Load()?[0].Texto == "recuperado",
         "Uma versão menor deve voltar a ser gravada normalmente.");
     Console.WriteLine("PASS: gravação acima do limite preserva a versão anterior e permite recuperação.");
+}
+
+void ConfirmedWritesReportFailuresAndAllowRetry()
+{
+    var path = Path.Combine(root.FullName, "gravacao-confirmada.json");
+    var file = CreateCacheFile(path);
+    file.SaveConfirmed([new() { Texto = "versão anterior" }]);
+    var previous = File.ReadAllBytes(path);
+
+    file.BeforeReplace = () => throw new IOException("Falha sintética.");
+    try
+    {
+        file.SaveConfirmed([new() { Texto = "nova versão" }]);
+        throw new InvalidOperationException("Uma gravação rejeitada deve lançar uma exceção.");
+    }
+    catch (IOException error)
+    {
+        Check(error.Message.Contains("arquivo anterior foi preservado") && File.ReadAllBytes(path).SequenceEqual(previous),
+            "A mensagem deve confirmar que o arquivo anterior foi preservado.");
+    }
+
+    file.BeforeReplace = null;
+    file.SaveConfirmed([new() { Texto = "nova versão" }]);
+    Check(file.Load()?[0].Texto == "nova versão", "Uma nova tentativa deve confirmar a gravação.");
+    Console.WriteLine("PASS: gravações confirmadas sinalizam falhas e permitem uma nova tentativa.");
+}
+
+void CanceledReplacementPreservesDestination()
+{
+    var path = Path.Combine(root.FullName, "exportacao-cancelada.json");
+    ClipboardJsonStorage.Write(path, new ClipboardSavePack { Nome = "versão anterior" });
+    var previous = File.ReadAllBytes(path);
+    using var cancellation = new CancellationTokenSource();
+
+    try
+    {
+        ClipboardJsonStorage.Write(path, new ClipboardSavePack { Nome = "nova versão" }, () =>
+        {
+            cancellation.Cancel();
+            cancellation.Token.ThrowIfCancellationRequested();
+        });
+        throw new InvalidOperationException("A substituição deveria ter sido cancelada.");
+    }
+    catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token)
+    {
+        Check(File.ReadAllBytes(path).SequenceEqual(previous) &&
+              !Directory.EnumerateFiles(root.FullName, ".clipboard-*.tmp").Any(),
+            "O cancelamento antes da substituição deve preservar o destino e limpar o temporário.");
+    }
+
+    Console.WriteLine("PASS: exportação cancelada antes da substituição preserva o destino.");
 }
 
 static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(
