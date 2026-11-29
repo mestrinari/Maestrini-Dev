@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace MaestriniDev.Windows;
@@ -60,15 +58,8 @@ internal sealed class ImagePngExport(Action? beforeRender = null)
         cancellationToken.ThrowIfCancellationRequested();
         ImageFiles.CheckDimensions(snapshot.Width, snapshot.Height);
 
-        var bitmaps = new Dictionary<string, BitmapSource>();
-        BitmapSource GetBitmap(string key)
-        {
-            if (!bitmaps.TryGetValue(key, out var bitmap))
-                bitmaps[key] = bitmap = ImageFiles.Decode(snapshot.Assets[key]);
-            return bitmap;
-        }
-
-        var rendered = ImageRenderer.Render(snapshot, GetBitmap, snapshot.IncludeOverlay,
+        var bitmaps = new ImageBitmapCache();
+        var rendered = ImageRenderer.Render(snapshot, key => bitmaps.Get(key, snapshot.Assets[key]), snapshot.IncludeOverlay,
             cancellationToken: cancellationToken);
         ImageFiles.AtomicWrite(path, stream => ImageFiles.WritePng(rendered, stream), cancellationToken);
     }

@@ -361,3 +361,5 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+/installer_output/MaestriniDevSetup.exe
+/installer_output/MaestriniDevSetup_1.0.1.exe

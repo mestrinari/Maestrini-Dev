@@ -26,7 +26,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     internal ImageEditorSession Session => _session;
     private ImageDocument _document { get => _session.Document; set => _session.Document = value; }
     private ImageHistory _history => _session.History;
-    private readonly Dictionary<string, BitmapSource> _bitmaps = [];
+    private readonly ImageBitmapCache _bitmaps = new();
     private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
@@ -896,6 +896,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Surface.Height = _document.Height;
         if (redrawContent || PreviewImage.Source is null)
         {
+            _bitmaps.RetainAssets(_document.Assets);
             double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
             PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay, previewScale);
         }
@@ -947,8 +948,6 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private void Commit()
     {
         _session.Commit();
-        foreach (var key in _bitmaps.Keys.Where(key => !_document.Assets.ContainsKey(key)).ToArray())
-            _bitmaps.Remove(key);
         if (_linkedEditor == null)
         {
             _draftTimer.Stop();
@@ -984,22 +983,13 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Refresh();
     }
 
-    private BitmapSource Bitmap(string key)
-    {
-        if (!_bitmaps.TryGetValue(key, out var image))
-        {
-            image = ImageFiles.Decode(_document.Assets[key]);
-            _bitmaps[key] = image;
-        }
-        return image;
-    }
+    private BitmapSource Bitmap(string key) => _bitmaps.Get(key, _document.Assets[key]);
 
     private string AddAsset(BitmapSource image)
     {
         var bytes = ImageFiles.Png(image);
         var key = Convert.ToHexString(SHA256.HashData(bytes));
         _document.Assets.TryAdd(key, bytes);
-        _bitmaps[key] = image;
         return key;
     }
 
