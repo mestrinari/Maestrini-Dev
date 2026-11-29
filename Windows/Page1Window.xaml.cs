@@ -172,8 +172,9 @@ public partial class Page1Window : Window, IImageEditorHost
         Surface.Cursor = _tool == "Select" ? Cursors.Arrow : Cursors.Cross;
         if (ActiveStep == null) _activeStep = null;
         LoadProperties();
-        Refresh();
-        if (Dirty) { _draftTimer.Stop(); _draftTimer.Start(); }
+        var redrawContent = e is not ImageEditorSession.ViewChanged;
+        Refresh(redrawContent: redrawContent);
+        if (redrawContent && Dirty) { _draftTimer.Stop(); _draftTimer.Start(); }
     }
 
     private void Error(Exception error) { ErrorText.Text = error.Message; ErrorText.Visibility = Visibility.Visible; }
@@ -227,13 +228,13 @@ public partial class Page1Window : Window, IImageEditorHost
                 case "properties": ApplyProperties(); break;
                 case "resizeCanvas": ResizeCanvas(); break;
                 case "crop": ApplyCrop(); break;
-                case "cancel": _crop = null; Refresh(); break;
+                case "cancel": _crop = null; Refresh(redrawContent: false); break;
                 case "zoomIn": SetZoom(_zoom + .1); break;
                 case "zoomOut": SetZoom(_zoom - .1); break;
                 case "fit": Fit(); break;
                 case "stepAdd": SaveStep(false); break;
                 case "stepUpdate": SaveStep(true); break;
-                case "stepOff": _activeStep = null; Refresh(); break;
+                case "stepOff": _activeStep = null; Refresh(redrawContent: false); break;
             }
         }
         catch (Exception error) { Error(error); }
@@ -256,16 +257,20 @@ public partial class Page1Window : Window, IImageEditorHost
         _history.Reset(_document); _selected = null; _activeStep = null; _crop = null;
         _savedRevision = _document.Revision; _bitmaps.Clear(); _draftTimer.Stop(); Refresh(); Fit();
     }
-    private void Refresh(bool lists = true)
+    private void Refresh(bool lists = true, bool redrawContent = true)
     {
         if (!_ready) return;
-        _gesturePreview.Cancel();
+        if (redrawContent)
+            _gesturePreview.Cancel();
         _sync = true;
         try
         {
             Surface.Width = _document.Width; Surface.Height = _document.Height;
-            double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
-            PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, PreviewOverlay.IsChecked == true, previewScale);
+            if (redrawContent || PreviewImage.Source is null)
+            {
+                double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
+                PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, PreviewOverlay.IsChecked == true, previewScale);
+            }
             EmptyHint.Visibility = _document.Items.Count == 0 && _document.BaseAsset == null ? Visibility.Visible : Visibility.Collapsed;
             if (lists)
             {
@@ -295,7 +300,7 @@ public partial class Page1Window : Window, IImageEditorHost
             DrawAdorners();
         }
         finally { _sync = false; }
-        Session.NotifyChanged(this);
+        Session.NotifyChanged(this, redrawContent);
         if (Session.LinkedSyncWarning is { } warning)
             StatusText.Text = warning;
     }
@@ -467,7 +472,7 @@ public partial class Page1Window : Window, IImageEditorHost
         _tool = tool; _crop = null;
         foreach (var button in ToolsPanel.Children.OfType<ToggleButton>()) button.IsChecked = button.Tag.ToString() == tool;
         Surface.Cursor = tool == "Select" ? Cursors.Arrow : Cursors.Cross;
-        if (_ready) { DrawAdorners(); Session.NotifyChanged(this); }
+        if (_ready) { DrawAdorners(); Session.NotifyChanged(this, redrawContent: false); }
     }
     private Point Position(MouseEventArgs e)
     {
@@ -662,7 +667,7 @@ public partial class Page1Window : Window, IImageEditorHost
         _selected = selectedId;
         SetTool("Select");
         LoadProperties();
-        Refresh(false);
+        Refresh(lists: false, redrawContent: false);
     }
     private void LoadProperties()
     {
@@ -721,7 +726,7 @@ public partial class Page1Window : Window, IImageEditorHost
     {
         if (_sync || !_ready) return; _activeStep = (StepsList.SelectedItem as Choice)?.Id;
         if (ActiveStep is { } step) { StepCode.Text = step.Code; StepName.Text = step.Name; StepDescription.Text = step.Description; StepColor.Text = step.Color; ColorInput.Text = step.Color; }
-        Refresh(false);
+        Refresh(lists: false, redrawContent: false);
     }
     internal void ItemStep_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

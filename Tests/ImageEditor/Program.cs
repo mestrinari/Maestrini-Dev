@@ -254,6 +254,7 @@ internal static class Program
         TestGesturePreviewQueue(window.Dispatcher);
         TestGestureCancellation(window);
         TestGestureCompletion(window);
+        TestViewChangesReusePreview(window);
         var document = new ImageDocument { Width = 900, Height = 600 };
         document.Steps.Add(new ImageStep { Code = "PASSO-01", Name = "Validar o formulário", Description = "Confira os campos destacados antes de continuar.", Color = "#0EA5E9" });
         document.Items.Add(Rect(80, 80, 500, 300, "#0EA5E9")); document.Items[0].Opacity = .12; document.Items[0].StepId = document.Steps[0].Id;
@@ -368,5 +369,46 @@ internal static class Program
         ImageGeometry.ApplyItemGesture(stroke, null, "draw", 0, new Point(10, 10), new Point(25, 20), snapRotation: false);
         Check(ImageGeometry.IsCompletedDrawing(stroke) && stroke.Points[^1] == new ImagePoint(25, 20),
             "the mouse release position contributes the last point to a freehand stroke");
+    }
+    private static void TestViewChangesReusePreview(Page1Window editor)
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        static System.Windows.Controls.Image Preview(Window window) =>
+            (System.Windows.Controls.Image)window.GetType().GetProperty("PreviewImage", members)!.GetValue(window)!;
+        static ScaleTransform Zoom(Window window) =>
+            (ScaleTransform)window.GetType().GetProperty("ZoomTransform", members)!.GetValue(window)!;
+
+        var floating = new FloatingCanvasWindow();
+        var session = editor.Session;
+        try
+        {
+            floating.AttachSession(session);
+            var editorPreview = Preview(editor).Source;
+            var floatingPreview = Preview(floating).Source;
+            var oldZoom = Zoom(editor).ScaleX;
+            editor.ExecuteAction("zoomIn");
+            Check(Zoom(editor).ScaleX > oldZoom && ReferenceEquals(editorPreview, Preview(editor).Source) &&
+                  ReferenceEquals(floatingPreview, Preview(floating).Source),
+                "zoom scales the canvas while both views retain their preview bitmaps");
+
+            editor.SelectTool("Pen");
+            var floatingSurface = (Grid)typeof(FloatingCanvasWindow).GetProperty("Surface", members)!.GetValue(floating)!;
+            Check(floatingSurface.Cursor == Cursors.Cross && ReferenceEquals(editorPreview, Preview(editor).Source) &&
+                  ReferenceEquals(floatingPreview, Preview(floating).Source),
+                "tool changes update the linked view without rendering either bitmap again");
+
+            session.Document.Width++;
+            session.Commit();
+            session.NotifyChanged(new object());
+            Check(!ReferenceEquals(editorPreview, Preview(editor).Source) &&
+                  !ReferenceEquals(floatingPreview, Preview(floating).Source),
+                "document changes still render both views");
+            editor.SelectTool("Select");
+        }
+        finally
+        {
+            session.SavedRevision = session.Document.Revision;
+            floating.Close();
+        }
     }
 }

@@ -175,7 +175,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             Dispatcher.BeginInvoke(() => Session_Changed(sender, e));
             return;
         }
-        if (!ReferenceEquals(sender, this) && _ready && !_closed) Refresh();
+        if (!ReferenceEquals(sender, this) && _ready && !_closed)
+            Refresh(redrawContent: e is not ImageEditorSession.ViewChanged);
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -477,7 +478,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         _crop = null;
         UpdateToolToggleState(tool);
         Surface.Cursor = tool == "Select" ? Cursors.Arrow : Cursors.Cross;
-        if (_ready) { DrawAdorners(); _session.NotifyChanged(this); }
+        if (_ready) { DrawAdorners(); _session.NotifyChanged(this, redrawContent: false); }
     }
 
     private void HandleAutonomousAction(string action)
@@ -535,7 +536,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                     }
                     break;
                 case "crop": ApplyCrop(); break;
-                case "cancel": _crop = null; Refresh(); break;
+                case "cancel": _crop = null; Refresh(redrawContent: false); break;
                 case "toggleLock": ToggleLockSelected(); break;
                 case "front": Reorder(true); break;
                 case "back": Reorder(false); break;
@@ -674,7 +675,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         try
         {
             if (redrawContent)
-                Refresh(false);
+                Refresh();
             else
                 DrawAdorners();
         }
@@ -879,23 +880,27 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Adorners.Children.Add(outline);
     }
 
-    private void Refresh(bool reRender = true)
+    private void Refresh(bool redrawContent = true)
     {
         if (!_ready) return;
-        _gesturePreview.Cancel();
+        if (redrawContent)
+            _gesturePreview.Cancel();
         UpdateToolToggleState(_tool);
         Surface.Cursor = _tool == "Select" ? Cursors.Arrow : Cursors.Cross;
         Surface.Width = _document.Width;
         Surface.Height = _document.Height;
-        double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
-        PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay, previewScale);
+        if (redrawContent || PreviewImage.Source is null)
+        {
+            double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
+            PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay, previewScale);
+        }
         EmptyHint.Visibility = _document.Items.Count == 0 && _document.BaseAsset == null ? Visibility.Visible : Visibility.Collapsed;
 
         StatusInfoText.Text = $"{_document.Width} × {_document.Height} px · {_document.Items.Count} camada(s) · Ferramenta: {_tool}";
         ZoomPercentText.Text = $"{_zoom:P0}";
         SyncStepSelector();
         DrawAdorners();
-        _session.NotifyChanged(this);
+        _session.NotifyChanged(this, redrawContent);
         if (_session.LinkedSyncWarning is { } warning)
             StatusInfoText.Text = warning;
     }
