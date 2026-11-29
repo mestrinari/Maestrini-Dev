@@ -22,8 +22,7 @@ public partial class PetVoiceWindow : Window
     private CancellationTokenSource? _operation;
     private object? _speechVoice;
     private CancellationTokenSource? _speechSynthesis;
-    private WaveOutEvent? _piperOutput;
-    private PiperPlaybackAudio? _piperAudio;
+    private PiperPlaybackSession? _piperPlayback;
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
@@ -107,7 +106,8 @@ public partial class PetVoiceWindow : Window
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
-            (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } || _piperOutput is not null);
+            (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
+             _piperPlayback is { StopRequested: false });
     }
 
     internal bool CanStartRecording =>
@@ -433,9 +433,9 @@ public partial class PetVoiceWindow : Window
         {
             StopSpeaking();
             Status.Text = "Leitura interrompida.";
-            UpdateButtons();
         }
-        catch (COMException ex) { Status.Text = $"Não foi possível parar a voz. {ex.Message}"; }
+        catch (Exception ex) { Status.Text = $"Não foi possível parar a voz. {ex.Message}"; }
+        finally { UpdateButtons(); }
     }
 
     private async Task SpeakTextAsync(string text, CancellationToken cancellationToken = default)
@@ -448,6 +448,18 @@ public partial class PetVoiceWindow : Window
             cancellationToken.ThrowIfCancellationRequested();
             PetSpeechText.Validate(text);
             StopSpeaking();
+            if (_piperPlayback is { } previousPlayback)
+            {
+                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                _speechSynthesis = waiting;
+                UpdateButtons();
+                try { await previousPlayback.Completion.WaitAsync(waiting.Token); }
+                finally { _speechSynthesis = null; }
+                waiting.Token.ThrowIfCancellationRequested();
+                if (_closeRequested)
+                    return;
+            }
+
             if (VoiceEngine.SelectedIndex == 1)
             {
                 if (VoiceRegion.SelectedItem is not string region || PiperModel.SelectedItem is not string model)
@@ -513,27 +525,20 @@ public partial class PetVoiceWindow : Window
             if (_closeRequested)
                 return;
 
-            var playback = _piperAudio = prepared;
-            prepared = null;
             var output = new WaveOutEvent();
-            _piperOutput = output;
-            output.PlaybackStopped += (_, args) => Dispatcher.InvokeAsync(() =>
-            {
-                if (_closeRequested || _piperOutput != output)
-                    return;
-                EndSpeechAnimation();
-                ReleasePiperAudio();
-                Status.Text = args.Exception is null ? "Leitura finalizada." : args.Exception.Message;
-                UpdateButtons();
-            });
-            output.Init(playback);
-            output.Play();
+            var audio = prepared;
+            prepared = null;
+            var playback = _piperPlayback = PiperPlaybackSession.Start(output, audio);
+            _ = ObservePiperPlaybackAsync(playback);
+            if (playback.Completion.IsCompleted)
+                return;
+
             BeginSpeechAnimation();
             Status.Text = $"Falando com {model}.";
         }
         catch
         {
-            ReleasePiperAudio();
+            _piperPlayback?.RequestStop();
             cancellation.Token.ThrowIfCancellationRequested();
             throw;
         }
@@ -544,11 +549,32 @@ public partial class PetVoiceWindow : Window
         }
     }
 
+    private async Task ObservePiperPlaybackAsync(PiperPlaybackSession playback)
+    {
+        var error = await playback.Completion;
+        if (_piperPlayback != playback)
+            return;
+
+        _piperPlayback = null;
+        if (!_closeRequested)
+        {
+            if (!playback.StopRequested)
+            {
+                EndSpeechAnimation();
+                Status.Text = error is null ? "Leitura finalizada." : error.Message;
+            }
+            else if (error is not null)
+                Status.Text = $"Não foi possível finalizar a leitura. {error.Message}";
+            UpdateButtons();
+        }
+        FinishDeferredClose();
+    }
+
     private void StopSpeaking()
     {
         EndSpeechAnimation();
         _speechSynthesis?.Cancel();
-        ReleasePiperAudio();
+        _piperPlayback?.RequestStop();
         if (_speechVoice is null)
             return;
         dynamic voice = _speechVoice;
@@ -570,9 +596,9 @@ public partial class PetVoiceWindow : Window
     {
         try
         {
-            if (_piperOutput is { } output && _piperAudio is { } audio)
+            if (_piperPlayback is { StopRequested: false } playback)
             {
-                _speakingPet?.SetSpeechLevel(audio.GetLevel(output.GetPosition()));
+                _speakingPet?.SetSpeechLevel(playback.GetLevel());
                 return;
             }
 
@@ -598,16 +624,6 @@ public partial class PetVoiceWindow : Window
         _speechTimer.Stop();
         _speakingPet?.EndSpeechAnimation();
         _speakingPet = null;
-    }
-
-    private void ReleasePiperAudio()
-    {
-        var output = _piperOutput;
-        var audio = _piperAudio;
-        _piperOutput = null;
-        _piperAudio = null;
-        try { output?.Dispose(); }
-        finally { audio?.Dispose(); }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelOperation();
@@ -648,7 +664,8 @@ public partial class PetVoiceWindow : Window
         return _deferredClose?.Task ?? Task.FromResult(_isClosed);
     }
 
-    private bool CanClose => _operation is null && !_finalizing && !_recording && _speechSynthesis is null;
+    private bool CanClose =>
+        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null;
 
     private void StopWorkForClose()
     {

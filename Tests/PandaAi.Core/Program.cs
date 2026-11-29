@@ -489,6 +489,31 @@ try
         "a preparação da reprodução respeita o cancelamento");
     Check(!canceledSpeech.CanRead && !File.Exists(canceledSpeechPath),
         "cancelar a preparação remove o WAV temporário");
+
+    speechInput.Position = 0;
+    using var stoppedWave = await WslPiperVoice.CaptureWaveAsync(StartChild("echo"), speechInput, default);
+    var stoppedWavePath = stoppedWave.Name;
+    var fakeOutput = new FakeWavePlayer(() => stoppedWave.CanRead);
+    var session = PiperPlaybackSession.Start(fakeOutput, PiperPlaybackAudio.Prepare(stoppedWave, default));
+    session.RequestStop();
+    session.RequestStop();
+    Check(fakeOutput.StopCount == 1 && fakeOutput.DisposeCount == 0 && stoppedWave.CanRead &&
+          !session.Completion.IsCompleted,
+        "pedir a parada mantém o WAV aberto até a confirmação do dispositivo");
+    fakeOutput.SignalStopped();
+    fakeOutput.SignalStopped();
+    Check(await session.Completion == null && fakeOutput.DisposeCount == 1 && fakeOutput.AudioWasOpenAtDisposal &&
+          !stoppedWave.CanRead && !File.Exists(stoppedWavePath),
+        "a confirmação libera o dispositivo antes de eliminar o WAV e é tratada uma única vez");
+
+    using var failedWave = new MemoryStream(originalBytes);
+    var failedOutput = new FakeWavePlayer(() => failedWave.CanRead) { FailToStart = true };
+    await CheckFailure<InvalidOperationException>(() => Task.FromResult(
+        PiperPlaybackSession.Start(failedOutput, PiperPlaybackAudio.Prepare(failedWave, default))),
+        "falha sintética", "uma falha ao iniciar a reprodução chega ao chamador");
+    Check(failedOutput.DisposeCount == 1 && failedOutput.AudioWasOpenAtDisposal && !failedWave.CanRead,
+        "uma falha ao iniciar também libera o dispositivo e o WAV");
+
     await CheckFailure<InvalidDataException>(
         () => WslPiperVoice.CaptureWaveAsync(StartChild("exit-error"), Stream.Null, default),
         "excedeu 64 MiB", "a captura mantém o diagnóstico para o teto do WAV");
@@ -643,6 +668,42 @@ sealed class TrackedWaveStream(byte[] wave, long sampleStart) : MemoryStream(wav
         var read = base.Read(buffer);
         SamplesWereRead |= Position > Math.Max(start, sampleStart);
         return read;
+    }
+}
+
+sealed class FakeWavePlayer(Func<bool> isAudioOpen) : IWavePlayer
+{
+    public int StopCount { get; private set; }
+    public int DisposeCount { get; private set; }
+    public bool AudioWasOpenAtDisposal { get; private set; }
+    public bool FailToStart { get; init; }
+    public float Volume { get; set; }
+    public PlaybackState PlaybackState { get; private set; }
+    public WaveFormat OutputWaveFormat { get; private set; } = null!;
+    public event EventHandler<StoppedEventArgs>? PlaybackStopped;
+
+    public void Init(IWaveProvider waveProvider) => OutputWaveFormat = waveProvider.WaveFormat;
+
+    public void Play()
+    {
+        if (FailToStart)
+            throw new InvalidOperationException("falha sintética ao iniciar");
+        PlaybackState = PlaybackState.Playing;
+    }
+
+    public void Pause() => PlaybackState = PlaybackState.Paused;
+    public void Stop() => StopCount++;
+
+    public void SignalStopped()
+    {
+        PlaybackState = PlaybackState.Stopped;
+        PlaybackStopped?.Invoke(this, new StoppedEventArgs());
+    }
+
+    public void Dispose()
+    {
+        DisposeCount++;
+        AudioWasOpenAtDisposal = isAudioOpen();
     }
 }
 

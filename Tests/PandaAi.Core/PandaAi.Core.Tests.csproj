@@ -18,6 +18,7 @@
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
     <Compile Include="../../Services/PetAi/RecordingWaveFile.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackAudio.cs" />
+    <Compile Include="../../Services/PetAi/PiperPlaybackSession.cs" />
     <Compile Include="../../Services/PetAi/PetWslConfiguration.cs" />
     <Compile Include="../../Services/PetAi/PetSpeechText.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
