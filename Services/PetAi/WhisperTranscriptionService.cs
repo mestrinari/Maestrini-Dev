@@ -82,6 +82,7 @@ public sealed class WhisperTranscriptionService : IDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (_cachedFactory is null || !string.Equals(_cachedModelPath, modelPath, StringComparison.OrdinalIgnoreCase))
             {
                 progress?.Report($"Carregando modelo {Path.GetFileName(modelPath)} na memória...");
@@ -93,6 +94,7 @@ public sealed class WhisperTranscriptionService : IDisposable
                 _cachedModelPath = modelPath;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"Transcrevendo áudio em PT-BR com {Path.GetFileName(modelPath)}...");
             var sw = Stopwatch.StartNew();
 
@@ -107,11 +109,13 @@ public sealed class WhisperTranscriptionService : IDisposable
             var segments = new List<string>();
             await foreach (var segment in processor.ProcessAsync(wavStream, cancellationToken))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var text = segment.Text?.Trim();
                 if (!string.IsNullOrEmpty(text))
                     segments.Add(text);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             sw.Stop();
             var transcript = string.Join(" ", segments);
             return new WhisperTranscriptionReport(transcript, Path.GetFileName(modelPath), sw.Elapsed);

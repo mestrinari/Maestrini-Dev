@@ -133,6 +133,28 @@ Check(document is { Title: "Organizar testes", Notes: transcript } &&
     "a confirmação cria a nota com os mesmos campos normalizados da prévia");
 Check(proposal.Confirm(9, default) == null, "uma proposta aceita só pode produzir uma nota");
 
+var completed = await PetOperationDeadline.RunAsync(_ => Task.FromResult("concluída"), TimeSpan.FromSeconds(5),
+    "Prazo da transcrição.", default);
+Check(completed == "concluída", "uma operação concluída dentro do prazo entrega o resultado");
+
+await CheckFailure<TimeoutException>(() => PetOperationDeadline.RunAsync(async token =>
+{
+    try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    return "resultado atrasado";
+}, TimeSpan.FromMilliseconds(100), "Prazo da transcrição.", default),
+    "Prazo da transcrição", "o prazo rejeita até um resultado que chega após o cancelamento interno");
+
+using (var userCancellation = new CancellationTokenSource())
+{
+    await CheckFailure<OperationCanceledException>(() => PetOperationDeadline.RunAsync(_ =>
+    {
+        userCancellation.Cancel();
+        return Task.FromResult("resultado cancelado");
+    }, TimeSpan.FromSeconds(5), "Prazo da transcrição.", userCancellation.Token),
+        "", "cancelamento solicitado pelo usuário permanece distinto de tempo esgotado");
+}
+
 var waveDirectory = Directory.CreateTempSubdirectory("panda-wave-test-");
 try
 {
