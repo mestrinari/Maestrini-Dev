@@ -452,7 +452,10 @@ static async Task TestProxyBackupLockAsync()
     try
     {
         var path = Path.Combine(directory.FullName, "backup.json");
-        var backup = new ProxySettingsBackup(17, 42, "session-proxy", []);
+        var server = ProxySettingsBackup.ServerForPort(8123);
+        var values = ProxySettingsRollback.InstalledValues(server)
+            .Select(entry => ProxySavedValue.Capture(entry.Key, entry.Value)).ToArray();
+        var backup = new ProxySettingsBackup(17, 42, server, values);
         backup.Publish(path);
         try
         {
@@ -500,17 +503,25 @@ static void TestProxyBackup()
     {
         var path = Path.Combine(directory.FullName, "backup.json");
         Check(ProxySettingsBackup.Load(path) is null, "missing proxy backup is recognized");
-        const string legacy = """{"Pid":17,"Started":42,"Server":"legacy","Values":[{"Name":"ProxyEnable","Exists":true,"Text":null,"Number":0}]}""";
+        const string legacy = """
+            {"Pid":17,"Started":42,"Server":"http=127.0.0.1:8123;https=127.0.0.1:8123","Values":[
+              {"Name":"ProxyEnable","Exists":true,"Text":null,"Number":0},
+              {"Name":"ProxyServer","Exists":true,"Text":"original-proxy","Number":null},
+              {"Name":"ProxyOverride","Exists":false,"Text":null,"Number":null},
+              {"Name":"AutoConfigURL","Exists":false,"Text":null,"Number":null}
+            ]}
+            """;
         File.WriteAllText(path, legacy);
         var previous = ProxySettingsBackup.Load(path);
-        Check(previous is { Pid: 17, Started: 42, Server: "legacy" } && Equals(previous.Values.Single().ToRegistryValue(), 0),
+        Check(previous is { Pid: 17, Started: 42 }
+            && Equals(previous.Values.Single(value => value.Name == "ProxyEnable").ToRegistryValue(), 0),
             "proxy backup keeps the previous JSON schema");
         var expandable = new ProxyExpandableString("%TEMP%/proxy.pac");
         var candidate = previous! with
         {
             Pid = 18,
-            Server = "candidate",
-            Values = [ProxySavedValue.Capture("AutoConfigURL", expandable)]
+            Server = ProxySettingsBackup.ServerForPort(8124),
+            Values = [.. previous.Values.Where(value => value.Name != "AutoConfigURL"), ProxySavedValue.Capture("AutoConfigURL", expandable)]
         };
         try
         {
@@ -524,7 +535,7 @@ static void TestProxyBackup()
         }
 
         File.Delete(path);
-        var owners = new[] { candidate, candidate with { Pid = 19, Server = "other" } };
+        var owners = new[] { candidate, candidate with { Pid = 19, Server = ProxySettingsBackup.ServerForPort(8125) } };
         var published = new System.Collections.Concurrent.ConcurrentBag<ProxySettingsBackup>();
         Parallel.ForEach(owners, owner =>
         {
@@ -540,8 +551,34 @@ static void TestProxyBackup()
         Check(stored?.Pid == winner.Pid && stored.Server == winner.Server && stored.Values.SequenceEqual(winner.Values)
             && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
             "competing proxy backup writers publish exactly one complete recovery file");
-        Check(Equals(stored!.Values.Single().ToRegistryValue(), expandable),
+        Check(Equals(stored!.Values.Single(value => value.Name == "AutoConfigURL").ToRegistryValue(), expandable),
             "proxy backup round-trips expandable registry values without expanding variables");
+
+        foreach (var (scenario, invalid) in new[]
+        {
+            ("invalid owner", candidate with { Pid = 0 }),
+            ("invalid address", candidate with { Server = "http=127.0.0.1:70000;https=127.0.0.1:70000" }),
+            ("mismatched ports", candidate with { Server = "http=127.0.0.1:8124;https=127.0.0.1:8125" }),
+            ("missing setting", candidate with { Values = candidate.Values[..^1] }),
+            ("duplicate setting", candidate with { Values = [.. candidate.Values[..^1], candidate.Values[0]] }),
+            ("inconsistent value", candidate with
+            {
+                Values = [.. candidate.Values[..^1], new ProxySavedValue("AutoConfigURL", false, "value", null)]
+            })
+        })
+        {
+            var json = JsonSerializer.Serialize(invalid);
+            File.WriteAllText(path, json);
+            try
+            {
+                ProxySettingsBackup.Load(path);
+                throw new InvalidOperationException($"FAIL: invalid proxy backup accepted ({scenario})");
+            }
+            catch (InvalidDataException)
+            {
+                Check(File.ReadAllText(path) == json, $"proxy backup rejects {scenario} and leaves the file intact");
+            }
+        }
     }
     finally { directory.Delete(recursive: true); }
 }

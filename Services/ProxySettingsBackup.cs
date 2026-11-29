@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -28,6 +29,35 @@ internal sealed record ProxySavedValue(string Name, bool Exists, string? Text, i
 
 internal sealed record ProxySettingsBackup(int Pid, long Started, string Server, ProxySavedValue[] Values)
 {
+    private const string ServerPrefix = "http=127.0.0.1:";
+
+    public static string ServerForPort(int port) =>
+        FormattableString.Invariant($"{ServerPrefix}{port};https=127.0.0.1:{port}");
+
+    private void Validate()
+    {
+        if (Pid <= 0 || Started <= 0 || Started > DateTime.MaxValue.Ticks)
+            throw new InvalidDataException("Backup de proxy tem um identificador de processo inválido.");
+
+        var separator = Server?.IndexOf(';') ?? -1;
+        if (separator <= ServerPrefix.Length || !Server!.StartsWith(ServerPrefix, StringComparison.Ordinal)
+            || !int.TryParse(Server.AsSpan(ServerPrefix.Length, separator - ServerPrefix.Length),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port is < 1 or > 65535 || Server != ServerForPort(port))
+            throw new InvalidDataException("Backup de proxy tem um endereço de sessão inválido.");
+
+        var expected = ProxySettingsRollback.InstalledValues(Server).Keys.ToHashSet(StringComparer.Ordinal);
+        if (Values is null || Values.Length != expected.Count)
+            throw new InvalidDataException("Backup de proxy tem configurações incompletas.");
+
+        foreach (var value in Values)
+        {
+            if (value is null || !expected.Remove(value.Name))
+                throw new InvalidDataException("Backup de proxy tem configurações desconhecidas ou repetidas.");
+            _ = value.ToRegistryValue();
+        }
+    }
+
     public static FileStream AcquireLock(string path)
     {
         var destination = Path.GetFullPath(path);
@@ -54,8 +84,12 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
         catch (DirectoryNotFoundException) { return null; }
 
         using (stream)
-            return JsonSerializer.Deserialize<ProxySettingsBackup>(stream)
+        {
+            var backup = JsonSerializer.Deserialize<ProxySettingsBackup>(stream)
                 ?? throw new InvalidDataException("Backup de proxy inválido.");
+            backup.Validate();
+            return backup;
+        }
     }
 
     public void Publish(string path)
@@ -67,6 +101,7 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
     // The caller holds the lock across the registry snapshot and update.
     public void PublishLocked(string path)
     {
+        Validate();
         var destination = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(destination)!;
         Directory.CreateDirectory(directory);

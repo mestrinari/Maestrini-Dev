@@ -18,7 +18,7 @@ public sealed class SystemProxyLease : IDisposable
         RecoverOrphanedLocked();
         if (File.Exists(BackupPath)) throw new InvalidOperationException("Outro monitor está usando o proxy do Windows.");
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Configurações de proxy indisponíveis.");
-        var server = $"http=127.0.0.1:{port};https=127.0.0.1:{port}";
+        var server = ProxySettingsBackup.ServerForPort(port);
         var installed = ProxySettingsRollback.InstalledValues(server);
         var saved = installed.Keys.Select(name => ProxySavedValue.Capture(name, ReadValue(key, name))).ToArray();
         using var process = Process.GetCurrentProcess();
