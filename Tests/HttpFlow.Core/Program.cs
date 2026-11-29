@@ -175,6 +175,19 @@ server.MapPost("/curl-import", async (HttpContext context) =>
 server.MapGet("/query-editor", (HttpContext context) =>
     Results.Text(context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.RawTarget));
 
+var formRequests = 0;
+server.MapPost("/form-fields", async (HttpContext context) =>
+{
+    Interlocked.Increment(ref formRequests);
+    var form = await context.Request.ReadFormAsync();
+    return Results.Text(JsonSerializer.Serialize(new
+    {
+        Tag = form["tag"].ToArray(), Memo = form["memo"].ToString(),
+        Empty = form.ContainsKey("empty") && form["empty"].ToString().Length == 0,
+        Flag = form.ContainsKey("flag") && form["flag"].ToString().Length == 0
+    }));
+});
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -451,6 +464,7 @@ finally
 await TestSaveResponseAsync();
 await TestCurlImportAsync();
 await TestQueryParameterEditorAsync();
+await TestFormFieldsAsync();
 TestHistoryHeaderPrivacy();
 TestTrafficHistory();
 TestRequestStore();
@@ -816,6 +830,50 @@ async Task TestSaveResponseAsync()
         }
     }
     finally { directory.Delete(recursive: true); }
+}
+
+async Task TestFormFieldsAsync()
+{
+    foreach (var payload in new[] { "Form URL Encoded", "Multipart" })
+    {
+        var result = await client.SendAsync(new ApiRequest
+        {
+            Url = $"{origin}/form-fields", Method = "POST", Payload = payload,
+            Body = " tag=first\r\nmemo=  a=b  \n\ntag=second\nempty=\nflag"
+        }, CancellationToken.None);
+        Check(result.Status == 200 && result.Body == """{"Tag":["first","second"],"Memo":"  a=b  ","Empty":true,"Flag":true}""",
+            $"{payload} preserves repeated fields, significant spaces and empty values");
+    }
+
+    foreach (var (payload, body) in new[] { ("Form URL Encoded", "=no-name"), ("Multipart", "field=one\rtwo") })
+    {
+        try
+        {
+            await client.SendAsync(new ApiRequest
+            {
+                Url = $"{origin}/form-fields", Method = "POST", Payload = payload, Body = body
+            }, CancellationToken.None);
+            throw new InvalidOperationException("Expected malformed form input to fail.");
+        }
+        catch (ArgumentException error) when (error.Message.Contains("linha 1", StringComparison.Ordinal))
+        {
+            Check(Volatile.Read(ref formRequests) == 2, $"{payload} rejects malformed field syntax before sending");
+        }
+    }
+
+    try
+    {
+        await client.SendAsync(new ApiRequest
+        {
+            Url = $"{origin}/form-fields", Method = "POST", Payload = "Multipart",
+            FilePath = "unopened.etl", FileField = " "
+        }, CancellationToken.None);
+        throw new InvalidOperationException("Expected invalid multipart file field to fail.");
+    }
+    catch (ArgumentException error) when (error.Message.Contains("campo do arquivo", StringComparison.Ordinal))
+    {
+        Check(Volatile.Read(ref formRequests) == 2, "Multipart validates file field names before opening or sending files");
+    }
 }
 
 async Task TestQueryParameterEditorAsync()

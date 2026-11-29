@@ -16,7 +16,7 @@
      <TextBlock Text="Parâmetros da URL · um por linha, em formato codificado"/><TextBox x:Name="QueryBox" ToolTip="Use %20 para espaço, %26 para &amp; e %23 para # em nomes ou valores." Height="85" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextChanged="Query_Changed"/>
      <TextBlock Text="Headers · Nome: Valor por linha"/><TextBox x:Name="HeadersBox" Height="100" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
      <TextBlock Text="Payload"/><ComboBox x:Name="PayloadBox" SelectedIndex="0"><ComboBoxItem>Sem body</ComboBoxItem><ComboBoxItem>JSON</ComboBoxItem><ComboBoxItem>Texto</ComboBoxItem><ComboBoxItem>Form URL Encoded</ComboBoxItem><ComboBoxItem>Multipart</ComboBoxItem><ComboBoxItem>GraphQL</ComboBoxItem><ComboBoxItem>Binário</ComboBoxItem></ComboBox>
-     <TextBox x:Name="BodyBox" Height="190" AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+     <TextBox x:Name="BodyBox" ToolTip="Para formulários, use nome=valor por linha. Espaços no valor são preservados." Height="190" AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
      <WrapPanel><Button Content="Formatar JSON" Click="FormatBody_Click"/><Button Content="Selecionar arquivo" Click="File_Click"/><Button Content="Remover arquivo" Click="RemoveFile_Click"/></WrapPanel>
      <TextBox x:Name="FileBox" IsReadOnly="True" ToolTip="Arquivo para multipart ou binário"/><TextBlock Text="Campo do arquivo multipart"/><TextBox x:Name="FileFieldBox" Text="file"/>
     </StackPanel></ScrollViewer></TabItem>

@@ -17,15 +17,27 @@ public sealed class NativeApiService : IDisposable
  private const int MaxRedirects = 10;
  private readonly string _source = "API " + Guid.NewGuid().ToString("N")[..8];
  private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
- public static IEnumerable<KeyValuePair<string,string>> Pairs(string text, char separator)
+ private static IEnumerable<KeyValuePair<string, string>> ParseFormFields(string text)
  {
-  foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+  var lines = text.Split('\n');
+  for (var index = 0; index < lines.Length; index++)
   {
-   var index = line.IndexOf(separator);
-   var key = (index < 0 ? line : line[..index]).Trim();
-   if (key.Length > 0) yield return new(key, index < 0 ? "" : line[(index + 1)..].Trim());
+   var line = lines[index];
+   if (index < lines.Length - 1 && line.EndsWith('\r')) line = line[..^1];
+   if (string.IsNullOrWhiteSpace(line)) continue;
+
+   var separator = line.IndexOf('=');
+   var name = (separator < 0 ? line : line[..separator]).Trim(' ', '\t');
+   var value = separator < 0 ? "" : line[(separator + 1)..];
+   if (!IsFormFieldName(name) || HttpHeaderSyntax.HasControlCharacter(value))
+    throw new ArgumentException($"Campo de formulário inválido na linha {index + 1}.");
+   yield return new(name, value);
   }
  }
+
+ private static bool IsFormFieldName(string name) =>
+     !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl);
+
  private static IEnumerable<KeyValuePair<string, string>> ParseHeaders(string text)
  {
   var lines = text.Split('\n');
@@ -102,13 +114,13 @@ public sealed class NativeApiService : IDisposable
   {
    switch (input.Payload)
    {
-    case "Form URL Encoded": request.Content = new FormUrlEncodedContent(Pairs(input.Body, '=')); break;
+    case "Form URL Encoded": request.Content = new FormUrlEncodedContent(ParseFormFields(input.Body)); break;
     case "Multipart":
      var form = new MultipartFormDataContent(); request.Content = form;
-     foreach (var pair in Pairs(input.Body, '=')) form.Add(new StringContent(pair.Value), pair.Key);
+     foreach (var pair in ParseFormFields(input.Body)) form.Add(new StringContent(pair.Value), pair.Key);
      if (!string.IsNullOrWhiteSpace(input.FilePath))
      {
-      if (string.IsNullOrWhiteSpace(input.FileField)) throw new ArgumentException("Informe o campo do arquivo.");
+      if (!IsFormFieldName(input.FileField)) throw new ArgumentException("Informe um nome válido para o campo do arquivo.");
       var data = OpenUpload(input.FilePath, cancellation);
       try
       {
