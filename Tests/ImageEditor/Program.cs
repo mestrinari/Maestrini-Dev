@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -191,9 +192,65 @@ internal static class Program
         public void Dispose() => _directory.Delete(recursive: true);
     }
 
+    private static void TestGestureCancellation(Page1Window editor)
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var session = editor.Session;
+        var selected = Rect(10, 10, 40, 30, "Red");
+        session.Document.Items.Add(selected);
+        session.SelectedId = selected.Id;
+        session.History.Reset(session.Document);
+        session.SavedRevision = session.Document.Revision;
+
+        void BeginProvisionalEdit(Window view)
+        {
+            view.GetType().GetProperty("_beforeGesture", members)!.SetValue(view, session.Document.Clone());
+            session.Document.Items[0].X = 70;
+            session.SelectedId = null;
+        }
+
+        static void RaiseCaptureLoss(UIElement source) =>
+            source.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+
+        bool Restored() => !session.HasPendingGesture && !session.Dirty && !session.History.CanUndo &&
+                           session.Document.Items[0].X == 10 && session.SelectedId == selected.Id;
+
+        var surface = (Grid)typeof(Page1Window).GetProperty("Surface", members)!.GetValue(editor)!;
+        BeginProvisionalEdit(editor);
+        var child = new Border();
+        surface.Children.Add(child);
+        RaiseCaptureLoss(child);
+        surface.Children.Remove(child);
+        Check(session.HasPendingGesture && session.Document.Items[0].X == 70,
+            "capture loss from a child control does not cancel a canvas gesture");
+
+        RaiseCaptureLoss(surface);
+        Check(Restored(), "editor canvas capture loss restores document and selection without adding undo");
+
+        var floating = new FloatingCanvasWindow();
+        try
+        {
+            floating.AttachSession(session);
+            BeginProvisionalEdit(floating);
+            var floatingSurface = (Grid)typeof(FloatingCanvasWindow).GetProperty("Surface", members)!.GetValue(floating)!;
+            RaiseCaptureLoss(floatingSurface);
+            Check(Restored(), "floating canvas capture loss restores the shared document without adding undo");
+
+            BeginProvisionalEdit(floating);
+            editor.SelectTool("Pen");
+            Check(Restored() && session.Tool == "Pen", "tool changes cancel the other view's pending gesture");
+            editor.SelectTool("Select");
+        }
+        finally
+        {
+            floating.Close();
+        }
+    }
+
     private static void TestWindow()
     {
-        var app = new Application(); var window = new Page1Window();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var window = new Page1Window();
+        TestGestureCancellation(window);
         var document = new ImageDocument { Width = 900, Height = 600 };
         document.Steps.Add(new ImageStep { Code = "PASSO-01", Name = "Validar o formulário", Description = "Confira os campos destacados antes de continuar.", Color = "#0EA5E9" });
         document.Items.Add(Rect(80, 80, 500, 300, "#0EA5E9")); document.Items[0].Opacity = .12; document.Items[0].StepId = document.Steps[0].Id;

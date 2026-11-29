@@ -35,14 +35,23 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private string _gesture = "";
     private Point _start;
     private ImageDocument? _gestureSnapshot;
+    private string? _selectionBeforeGesture;
     private ImageDocument? _beforeGesture
     {
         get => _gestureSnapshot;
         set
         {
-            if (value != null) _session.BeginGesture(this, CancelGesture);
+            if (value != null)
+            {
+                _session.BeginGesture(this, CancelGesture);
+                _selectionBeforeGesture = _selected;
+            }
             _gestureSnapshot = value;
-            if (value == null) _session.EndGesture(this);
+            if (value == null)
+            {
+                _selectionBeforeGesture = null;
+                _session.EndGesture(this);
+            }
         }
     }
     private ImageItem? _original;
@@ -111,6 +120,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         if (target == null || ReferenceEquals(target, _linkedEditor)) return;
         // Never replace a standalone document implicitly.
         if (_session.Dirty || _document.Items.Count > 0 || _path != null) return;
+        if (_beforeGesture != null) CancelGesture();
         if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
         _session.Changed -= Session_Changed;
         _linkedEditor = target;
@@ -131,6 +141,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             Fit();
             return;
         }
+        if (_beforeGesture != null) CancelGesture();
         if (_linkedEditor != null)
         {
             _linkedEditor.Closed -= LinkedEditor_Closed;
@@ -458,7 +469,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private void SetTool(string tool)
     {
-        if (_beforeGesture != null) CancelGesture();
+        _session.CancelPendingGesture();
         _tool = tool;
         _crop = null;
         UpdateToolToggleState(tool);
@@ -606,10 +617,14 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 _gesture = "draw";
             }
 
-            if (_gesture.Length > 0)
-                Surface.CaptureMouse();
-            else
+            if (_gesture.Length == 0)
                 _beforeGesture = null;
+            else if (!Surface.CaptureMouse())
+            {
+                CancelGesture();
+                e.Handled = true;
+                return;
+            }
 
             Refresh();
             e.Handled = true;
@@ -758,11 +773,17 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     private void CancelGesture()
     {
-        if (_beforeGesture != null) _document = _beforeGesture;
+        if (_beforeGesture is { } before)
+        {
+            _document = before;
+            _selected = _selectionBeforeGesture;
+        }
         _beforeGesture = null;
+        _original = null;
         _gesture = "";
         _crop = null;
-        Surface.ReleaseMouseCapture();
+        if (Surface.IsMouseCaptured)
+            Surface.ReleaseMouseCapture();
         Refresh();
     }
 

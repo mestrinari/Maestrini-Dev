@@ -150,6 +150,9 @@ public class EditorControl : UserControl
 
     protected void Surface_LostCapture(object sender, MouseEventArgs e)
     {
+        if (!ReferenceEquals(e.OriginalSource, sender))
+            return;
+
         if (FloatingCanvas != null) FloatingCanvas.HandleSurfaceLostCapture(e);
         else Editor?.Surface_LostCapture(sender, e);
     }
