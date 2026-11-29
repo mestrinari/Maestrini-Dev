@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tipografia/Dominio/**/*.cs"
+             Exclude="../../Tipografia/Dominio/QuebraCabecaRegex/**/*.cs" />
+    <Compile Include="../../Tipografia/Aplicacao/Coordenadores/*.cs" />
+    <Compile Include="../../Tipografia/Aplicacao/Modelos/*.cs" />
+    <Compile Include="../../Tipografia/Aplicacao/Servicos/ServicoClassificacaoTipografia.cs" />
+    <Compile Include="../../Tipografia/Infraestrutura/RegrasManuais/*.cs" />
+    <Compile Include="../../Tipografia/Infraestrutura/Persistencia/RepositorioPerfilTipografiaJson.cs" />
+  </ItemGroup>
+</Project>

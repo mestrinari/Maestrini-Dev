@@ -99,18 +99,11 @@ public sealed class ResultadoClassificacao
         if (encontrados == null)
             return [];
 
-        encontrados.Sort(static (a, b) =>
-        {
-            var comparacaoOrigem = ((int)a.Origem).CompareTo((int)b.Origem);
-            if (comparacaoOrigem != 0) return comparacaoOrigem;
-
-            var comparacaoPrioridade = a.Prioridade.CompareTo(b.Prioridade);
-            if (comparacaoPrioridade != 0) return comparacaoPrioridade;
-
-            return a.Intervalo.Inicio.CompareTo(b.Intervalo.Inicio);
-        });
-
-        return encontrados;
+        // Stable ordering keeps profile order when rules overlap with identical precedence and start.
+        return encontrados.OrderBy(trecho => trecho.Origem)
+            .ThenBy(trecho => trecho.Prioridade)
+            .ThenBy(trecho => trecho.Intervalo.Inicio)
+            .ToArray();
     }
 }
 

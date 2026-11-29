@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -20,13 +19,26 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
 {
     private static readonly TimeSpan TempoLimiteRegex = TimeSpan.FromMilliseconds(150);
 
-    private readonly ConcurrentDictionary<(string Padrao, bool IgnorarMaiusculas), Regex> _cacheRegex = new();
+    internal const int LimiteCacheRegex = 128;
+    private readonly object _travaCache = new();
+    private readonly Dictionary<(string Padrao, bool IgnorarMaiusculas), Regex> _cacheRegex = new();
+    private readonly Queue<(string Padrao, bool IgnorarMaiusculas)> _ordemCache = new();
+    private readonly Func<Regex, string, IEnumerable<Match>> _encontrar;
+
+    public MotorRegrasManuaisRegex() : this(static (regex, texto) => regex.Matches(texto)) { }
+
+    internal MotorRegrasManuaisRegex(Func<Regex, string, IEnumerable<Match>> encontrar) => _encontrar = encontrar;
+
+    internal int QuantidadeExpressoesEmCache
+    {
+        get { lock (_travaCache) return _cacheRegex.Count; }
+    }
 
     public IReadOnlyList<TrechoClassificado> Aplicar(
         string texto,
         string linguagem,
         PerfilTipografia perfil,
-        IReadOnlyList<RegiaoSintatica> regioes,
+        IReadOnlyList<RegiaoSintatica>? regioes,
         CancellationToken cancelamento = default)
     {
         ArgumentNullException.ThrowIfNull(perfil);
@@ -50,6 +62,12 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             if (cancelamento.IsCancellationRequested)
                 return [];
 
+            if (regioes == null && regra.Regiao != RegiaoCodigo.Qualquer)
+            {
+                Debug.WriteLine($"[Tipografia.RegraManual] Regiões indisponíveis em '{regra.Id}' para '{linguagem}'.");
+                continue;
+            }
+
             Regex expressao;
             try
             {
@@ -61,9 +79,10 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                 continue;
             }
 
+            var primeiroTrechoDaRegra = trechos.Count;
             try
             {
-                foreach (Match correspondencia in expressao.Matches(texto))
+                foreach (var correspondencia in _encontrar(expressao, texto))
                 {
                     if (cancelamento.IsCancellationRequested)
                         return [];
@@ -85,15 +104,13 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                         continue;
 
                     var intervalo = new IntervaloTexto(inicio, comprimento);
-                    if (!PermitidoNaRegiao(regra.Regiao, intervalo, regioes))
+                    var limites = ObterLimites(regra.Regiao, intervalo, regioes ?? [], texto.Length);
+                    if (limites is not IntervaloTexto regiao)
                         continue;
 
-                    if (regra.MargemCaracteresAntes > 0 || regra.MargemCaracteresDepois > 0)
-                    {
-                        var inicioExpandido = Math.Max(0, intervalo.Inicio - regra.MargemCaracteresAntes);
-                        var fimExpandido = Math.Min(texto.Length, intervalo.Fim + regra.MargemCaracteresDepois);
-                        intervalo = IntervaloTexto.PorLimites(inicioExpandido, fimExpandido);
-                    }
+                    var inicioExpandido = intervalo.Inicio - Math.Min(regra.MargemCaracteresAntes, intervalo.Inicio - regiao.Inicio);
+                    var fimExpandido = intervalo.Fim + Math.Min(regra.MargemCaracteresDepois, regiao.Fim - intervalo.Fim);
+                    intervalo = IntervaloTexto.PorLimites(inicioExpandido, fimExpandido);
 
                     trechos.Add(new TrechoClassificado(
                         regra.CategoriaId,
@@ -104,6 +121,7 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             }
             catch (RegexMatchTimeoutException erro)
             {
+                trechos.RemoveRange(primeiroTrechoDaRegra, trechos.Count - primeiroTrechoDaRegra);
                 Debug.WriteLine($"[Tipografia.RegraManual] Timeout em '{regra.Id}': {erro.Message}");
             }
         }
@@ -111,63 +129,65 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
         return trechos;
     }
 
-    private Regex ObterOuCompilar(string padrao, bool ignorarMaiusculas) =>
-        _cacheRegex.GetOrAdd((padrao, ignorarMaiusculas), static chave =>
+    private Regex ObterOuCompilar(string padrao, bool ignorarMaiusculas)
+    {
+        var chave = (padrao, ignorarMaiusculas);
+        lock (_travaCache)
         {
+            if (_cacheRegex.TryGetValue(chave, out var existente)) return existente;
+
             var opcoes = RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline;
-            if (chave.IgnorarMaiusculas)
-                opcoes |= RegexOptions.IgnoreCase;
+            if (ignorarMaiusculas) opcoes |= RegexOptions.IgnoreCase;
+            var expressao = new Regex(padrao, opcoes, TempoLimiteRegex);
 
-            return new Regex(chave.Padrao, opcoes, TempoLimiteRegex);
-        });
-
-    private static bool PermitidoNaRegiao(
-        RegiaoCodigo regiaoExigida,
-        IntervaloTexto candidato,
-        IReadOnlyList<RegiaoSintatica> regioes)
-    {
-        if (regiaoExigida == RegiaoCodigo.Qualquer)
-            return true;
-
-        return regiaoExigida switch
-        {
-            RegiaoCodigo.Comentario => EstaContidoEm(candidato, RegiaoCodigo.Comentario, regioes),
-            RegiaoCodigo.TextoLiteral => EstaContidoEm(candidato, RegiaoCodigo.TextoLiteral, regioes),
-            RegiaoCodigo.Codigo => !CruzaAlgumaRegiaoNaoCodigo(candidato, regioes),
-            _ => false
-        };
-    }
-
-    private static bool EstaContidoEm(
-        IntervaloTexto candidato,
-        RegiaoCodigo tipoEsperado,
-        IReadOnlyList<RegiaoSintatica> regioes)
-    {
-        for (var i = 0; i < regioes.Count; i++)
-        {
-            var regiao = regioes[i];
-            if (regiao.Tipo == tipoEsperado && regiao.Intervalo.Contem(candidato))
-                return true;
+            if (_cacheRegex.Count == LimiteCacheRegex)
+                _cacheRegex.Remove(_ordemCache.Dequeue());
+            _cacheRegex.Add(chave, expressao);
+            _ordemCache.Enqueue(chave);
+            return expressao;
         }
-
-        return false;
     }
 
-    private static bool CruzaAlgumaRegiaoNaoCodigo(
+    private static IntervaloTexto? ObterLimites(
+        RegiaoCodigo tipo,
         IntervaloTexto candidato,
-        IReadOnlyList<RegiaoSintatica> regioes)
+        IReadOnlyList<RegiaoSintatica> regioes,
+        int comprimentoTexto)
     {
-        for (var i = 0; i < regioes.Count; i++)
+        if (tipo == RegiaoCodigo.Qualquer)
+            return new IntervaloTexto(0, comprimentoTexto);
+
+        if (tipo is RegiaoCodigo.Comentario or RegiaoCodigo.TextoLiteral)
         {
-            var regiao = regioes[i];
-            if (regiao.Tipo is RegiaoCodigo.Comentario or RegiaoCodigo.TextoLiteral &&
-                regiao.Intervalo.Cruza(candidato.Inicio, candidato.Fim))
+            foreach (var regiao in regioes)
             {
-                return true;
+                if (regiao.Tipo == tipo && regiao.Intervalo.Contem(candidato))
+                    return regiao.Intervalo;
             }
+
+            return null;
         }
 
-        return false;
+        if (tipo != RegiaoCodigo.Codigo)
+            return null;
+
+        var inicio = 0;
+        var fim = comprimentoTexto;
+        foreach (var regiao in regioes)
+        {
+            if (regiao.Tipo is not (RegiaoCodigo.Comentario or RegiaoCodigo.TextoLiteral))
+                continue;
+
+            var intervalo = regiao.Intervalo;
+            if (intervalo.Cruza(candidato.Inicio, candidato.Fim))
+                return null;
+
+            if (intervalo.Fim <= candidato.Inicio)
+                inicio = Math.Max(inicio, intervalo.Fim);
+            else if (intervalo.Inicio >= candidato.Fim)
+                fim = Math.Min(fim, intervalo.Inicio);
+        }
+
+        return IntervaloTexto.PorLimites(inicio, fim);
     }
 }
-

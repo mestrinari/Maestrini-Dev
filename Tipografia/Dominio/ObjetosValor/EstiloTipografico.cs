@@ -13,12 +13,36 @@ public sealed record EstiloTipografico
         @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    private double? _tamanhoFonte;
+    private string? _corHex;
+
     public static EstiloTipografico Vazio { get; } = new();
 
     public string? FamiliaFonte { get; init; }
-    public double? TamanhoFonte { get; init; }
+    public double? TamanhoFonte
+    {
+        get => _tamanhoFonte;
+        init
+        {
+            if (value is double tamanho && (!double.IsFinite(tamanho) || tamanho is < 6 or > 128))
+                throw new ArgumentOutOfRangeException(nameof(TamanhoFonte), "O tamanho da fonte deve estar entre 6 e 128.");
+
+            _tamanhoFonte = value;
+        }
+    }
     public string? PesoFonte { get; init; }
-    public string? CorHex { get; init; }
+    public string? CorHex
+    {
+        get => _corHex;
+        init
+        {
+            var cor = value?.Trim();
+            if (!string.IsNullOrEmpty(cor) && !RegexCorHex.IsMatch(cor))
+                throw new ArgumentException("A cor deve estar no formato hexadecimal #RRGGBB ou #AARRGGBB.", nameof(CorHex));
+
+            _corHex = string.IsNullOrEmpty(cor) ? null : cor.ToUpperInvariant();
+        }
+    }
     public bool? Italico { get; init; }
     public bool? Sublinhado { get; init; }
 
@@ -32,16 +56,10 @@ public sealed record EstiloTipografico
         bool? italico = null,
         bool? sublinhado = null)
     {
-        if (tamanhoFonte is < 6 or > 128)
-            throw new ArgumentOutOfRangeException(nameof(tamanhoFonte), "O tamanho da fonte deve estar entre 6 e 128.");
-
-        if (!string.IsNullOrWhiteSpace(corHex) && !RegexCorHex.IsMatch(corHex.Trim()))
-            throw new ArgumentException("A cor deve estar no formato hexadecimal #RRGGBB ou #AARRGGBB.", nameof(corHex));
-
         FamiliaFonte = string.IsNullOrWhiteSpace(familiaFonte) ? null : familiaFonte.Trim();
         TamanhoFonte = tamanhoFonte;
         PesoFonte = string.IsNullOrWhiteSpace(pesoFonte) ? null : pesoFonte.Trim();
-        CorHex = string.IsNullOrWhiteSpace(corHex) ? null : corHex.Trim().ToUpperInvariant();
+        CorHex = corHex;
         Italico = italico;
         Sublinhado = sublinhado;
     }

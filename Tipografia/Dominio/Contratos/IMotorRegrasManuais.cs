@@ -7,7 +7,8 @@ namespace MaestriniDev.Tipografia.Dominio.Contratos;
 
 /// <summary>
 /// Contrato de domínio para aplicar regras manuais (regex) sobre o texto,
-/// respeitando as regiões reais (comentários, strings, código) detectadas no documento.
+/// respeitando as regiões reais detectadas no documento. Uma lista vazia indica
+/// uma análise sem regiões especiais. Null indica que a informação não existe.
 /// </summary>
 public interface IMotorRegrasManuais
 {
@@ -15,7 +16,7 @@ public interface IMotorRegrasManuais
         string texto,
         string linguagem,
         PerfilTipografia perfil,
-        IReadOnlyList<RegiaoSintatica> regioes,
+        IReadOnlyList<RegiaoSintatica>? regioes,
         CancellationToken cancelamento = default);
 }
 
