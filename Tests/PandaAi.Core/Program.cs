@@ -253,6 +253,21 @@ using (var client = Respond(OllamaReply("""{"action":"create_task","reply":"Prop
 await Expect<InvalidOperationException>(new StringContent("ignorado"),
     "HTTP 503", "um erro HTTP tem diagnóstico próprio", HttpStatusCode.ServiceUnavailable);
 
+await Expect<InvalidOperationException>(new StringContent("""{"error":"model 'qwen3:4b' not found"}"""),
+    "modelo qwen3:4b", "a resposta de modelo ausente identifica o modelo configurado", HttpStatusCode.NotFound);
+var missingCustomModel = JsonSerializer.Serialize(new { error = $"model \"{configuredOllama.Model}\" not found, try pulling it first" });
+using (var client = Respond(new StringContent(missingCustomModel), HttpStatusCode.NotFound))
+{
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", configuredOllama, default),
+        "MAESTRINI_OLLAMA_MODEL", "a resposta de modelo ausente orienta a revisar a configuração local");
+}
+await Expect<InvalidOperationException>(new StringContent("404 page not found"),
+    "HTTP 404", "um 404 sem o erro de modelo conserva o diagnóstico HTTP", HttpStatusCode.NotFound);
+await Expect<InvalidOperationException>(new StringContent("""{"error":"model 'outro' not found"}"""),
+    "HTTP 404", "um erro referente a outro modelo conserva o diagnóstico HTTP", HttpStatusCode.NotFound);
+await Expect<InvalidOperationException>(new ByteArrayContent(new byte[PetChatService.MaximumResponseBytes + 1]),
+    "HTTP 404", "um corpo 404 grande demais conserva o diagnóstico HTTP", HttpStatusCode.NotFound);
+
 using (var client = new HttpClient(new FakeHandler(_ => throw new HttpRequestException("falha sintética"))))
 {
     await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),

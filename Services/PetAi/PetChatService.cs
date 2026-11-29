@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
@@ -77,18 +78,23 @@ internal static class PetChatService
             }
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint) { Content = JsonContent.Create(payload) };
-        return await PetOperationDeadline.RunAsync(token => SendAsync(client, request, token), configuration.Timeout,
+        return await PetOperationDeadline.RunAsync(token => SendAsync(client, request, configuration.Model, token), configuration.Timeout,
             "A consulta ao Ollama excedeu o tempo limite.", cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<PetReply> SendAsync(
-        HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
+        HttpClient client, HttpRequestMessage request, string model, CancellationToken cancellationToken)
     {
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (response.StatusCode == HttpStatusCode.NotFound &&
+                await IsMissingModelAsync(response.Content, model, cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException(
+                    $"O Ollama não encontrou o modelo {model}. Confira os modelos instalados e MAESTRINI_OLLAMA_MODEL.");
+
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"O Ollama local respondeu com HTTP {(int)response.StatusCode}.");
 
@@ -110,6 +116,32 @@ internal static class PetChatService
         {
             cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidDataException("O Ollama retornou JSON inválido ou fora do formato esperado.", error);
+        }
+    }
+
+    private static async Task<bool> IsMissingModelAsync(
+        HttpContent content, string model, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var envelope = await ReadResponseAsync(content, cancellationToken).ConfigureAwait(false);
+            var root = envelope.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.String)
+                return false;
+
+            var message = error.GetString()!;
+            const string legacyHint = ", try pulling it first";
+            if (message.EndsWith(legacyHint, StringComparison.Ordinal))
+                message = message[..^legacyHint.Length];
+
+            return message == $"model '{model}' not found" || message == $"model \"{model}\" not found";
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            // A 404 from another endpoint may have no Ollama error body.
+            cancellationToken.ThrowIfCancellationRequested();
+            return false;
         }
     }
 
