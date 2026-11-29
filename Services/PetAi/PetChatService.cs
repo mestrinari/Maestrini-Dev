@@ -76,33 +76,39 @@ internal static class PetChatService
                 new { role = "user", content = text }
             }
         };
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(configuration.Timeout);
         using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint) { Content = JsonContent.Create(payload) };
+        return await PetOperationDeadline.RunAsync(token => SendAsync(client, request, token), configuration.Timeout,
+            "A consulta ao Ollama excedeu o tempo limite.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<PetReply> SendAsync(
+        HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"O Ollama local respondeu com HTTP {(int)response.StatusCode}.");
 
-            using var envelope = await ReadResponseAsync(response.Content, deadline.Token).ConfigureAwait(false);
+            using var envelope = await ReadResponseAsync(response.Content, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             return ParseReply(envelope.RootElement);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException("A consulta ao Ollama excedeu o tempo limite.");
         }
         catch (HttpRequestException error)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidOperationException("Não foi possível consultar o Ollama local. Verifique se ele está em execução.", error);
         }
         catch (HttpIOException error)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidOperationException("A conexão com o Ollama foi interrompida durante a resposta.", error);
         }
         catch (JsonException error)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidDataException("O Ollama retornou JSON inválido ou fora do formato esperado.", error);
         }
     }
@@ -121,6 +127,7 @@ internal static class PetChatService
         while (true)
         {
             var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (read == 0)
                 break;
             if (read > MaximumResponseBytes - buffer.Length)
