@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -62,7 +63,7 @@ internal static class WslPiperVoice
             .ToArray();
     }
 
-    public static async Task<MemoryStream> SynthesizeAsync(
+    public static async Task<Stream> SynthesizeAsync(
         string text, string region, string model, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -77,11 +78,20 @@ internal static class WslPiperVoice
         start.ArgumentList.Add(OutputLimitExitCode.ToString(CultureInfo.InvariantCulture));
 
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
-        var audio = new MemoryStream();
+        return await CaptureWaveAsync(start, input, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<FileStream> CaptureWaveAsync(
+        ProcessStartInfo start, Stream input, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var path = Path.Combine(Path.GetTempPath(), $"maestrini-piper-{Path.GetRandomFileName()}.wav");
+        var audio = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            bufferSize: 8192, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         try
         {
             await PetProcessRunner.RunAsync(start, input, audio, MaximumWaveBytes, "Piper no WSL",
-                TimeSpan.FromMinutes(2), cancellationToken);
+                TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
             if (audio.Length <= 44)
                 throw new InvalidOperationException("O Piper não gerou áudio.");
 

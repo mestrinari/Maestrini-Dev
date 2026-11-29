@@ -446,17 +446,28 @@ try
         Check(source.Position == 0 && source.ReadByte() == (byte)'R', "a transcrição no Ubuntu recebe o WAV validado desde o cabeçalho");
     Check(File.ReadAllBytes(originalWave).SequenceEqual(originalBytes), "finalizar a preparação preserva o arquivo fornecido");
 
-    var speechStream = new MemoryStream(originalBytes);
+    using var speechInput = new MemoryStream(originalBytes, writable: false);
+    using var speechStream = await WslPiperVoice.CaptureWaveAsync(StartChild("echo"), speechInput, default);
+    var speechPath = speechStream.Name;
+    Check(speechStream.Length == originalBytes.Length && speechStream.Position == 0,
+        "a captura do Piper entrega o WAV em disco, inteiro e rebobinado");
     using (var playback = PiperPlaybackAudio.Prepare(speechStream, default))
         Check(playback.Levels is [0d] && playback.Reader.Position == 0 && speechStream.CanRead,
             "a leitura em voz alta calcula a animação e rebobina o áudio para reprodução");
-    Check(!speechStream.CanRead, "finalizar a reprodução libera o leitor e o áudio em memória");
+    Check(!speechStream.CanRead && !File.Exists(speechPath),
+        "finalizar a reprodução fecha o leitor e remove o WAV temporário");
 
-    var canceledSpeech = new MemoryStream(originalBytes);
+    speechInput.Position = 0;
+    using var canceledSpeech = await WslPiperVoice.CaptureWaveAsync(StartChild("echo"), speechInput, default);
+    var canceledSpeechPath = canceledSpeech.Name;
     await CheckFailure<OperationCanceledException>(() => Task.FromResult(
         PiperPlaybackAudio.Prepare(canceledSpeech, new CancellationToken(canceled: true))), "",
         "a preparação da reprodução respeita o cancelamento");
-    Check(!canceledSpeech.CanRead, "cancelar a preparação libera o áudio sintetizado");
+    Check(!canceledSpeech.CanRead && !File.Exists(canceledSpeechPath),
+        "cancelar a preparação remove o WAV temporário");
+    await CheckFailure<InvalidDataException>(
+        () => WslPiperVoice.CaptureWaveAsync(StartChild("exit-error"), Stream.Null, default),
+        "excedeu 64 MiB", "a captura mantém o diagnóstico para o teto do WAV");
 
     var longWave = Path.Combine(waveDirectory.FullName, "longo.wav");
     using (var writer = new WaveFileWriter(longWave, new WaveFormat(1, 8, 1)))
@@ -488,7 +499,10 @@ finally
     waveDirectory.Delete(recursive: true);
 }
 
-static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default)
+static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default) =>
+    PetProcessRunner.RunAsync(StartChild(mode), input, output, limit, "Provedor sintético", timeout, token);
+
+static ProcessStartInfo StartChild(string mode)
 {
     var executable = Environment.ProcessPath!;
     var start = new ProcessStartInfo(executable)
@@ -503,7 +517,7 @@ static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSp
         start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
     start.ArgumentList.Add("--child");
     start.ArgumentList.Add(mode);
-    return PetProcessRunner.RunAsync(start, input, output, limit, "Provedor sintético", timeout, token);
+    return start;
 }
 
 static StringContent OllamaReply(string content) => new(JsonSerializer.Serialize(new { message = new { content } }));
