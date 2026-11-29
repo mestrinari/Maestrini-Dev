@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
     <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />
+    <Compile Include="../../Services/FlowHistoryExport.cs" Link="FlowHistoryExport.cs" />
     <Compile Include="../../Services/SystemNetworkMonitor.cs" Link="SystemNetworkMonitor.cs" />
     <Compile Include="../../Services/HttpCaptureSession.cs" Link="HttpCaptureSession.cs" />
     <Compile Include="../../Services/HttpCaptureService.cs" Link="HttpCaptureService.cs" />
