@@ -74,6 +74,7 @@ internal static class Program
             NotesEditorBaseline.TestJavaScriptTypography(Check);
             NotesEditorBaseline.TestJsxTypography(Check);
             TypographyVisualChecks.Run(Check);
+            TypographyVisualChecks.TestProfileOverlay(_tempRoot, Check, WaitForDispatcherTask);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;

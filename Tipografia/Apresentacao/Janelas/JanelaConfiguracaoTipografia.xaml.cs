@@ -855,6 +855,51 @@ public partial class JanelaConfiguracaoTipografia : Window
         }
     }
 
+    private async void AoSobreporPerfilJson(object sender, RoutedEventArgs e)
+    {
+        if (_carregandoPerfilPadrao)
+        {
+            ExibirFeedback("Aguarde o carregamento do perfil salvo.", ehErro: true);
+            return;
+        }
+
+        var dialogo = new OpenFileDialog
+        {
+            Title = "Selecionar o perfil com maior precedência",
+            Filter = "Arquivos JSON (*.json)|*.json"
+        };
+        if (dialogo.ShowDialog(this) != true) return;
+
+        BotaoSobreporPerfil.IsEnabled = false;
+        try
+        {
+            if (!await SobreporPerfilJsonAsync(dialogo.FileName) && _integrador is not null)
+                ExibirFeedback("O perfil aberto mudou durante a leitura. Selecione novamente o JSON.", ehErro: true);
+        }
+        catch (Exception erro)
+        {
+            if (_integrador is not null)
+                ExibirFeedback($"Não foi possível sobrepor o perfil: {erro.Message}", ehErro: true);
+        }
+        finally
+        {
+            BotaoSobreporPerfil.IsEnabled = true;
+        }
+    }
+
+    internal async Task<bool> SobreporPerfilJsonAsync(string caminho)
+    {
+        var perfilBase = _perfil;
+        var camada = await _repositorio.CarregarAsync(caminho)
+            ?? throw new IOException("O arquivo selecionado não está disponível.");
+        if (_integrador is null || !ReferenceEquals(_perfil, perfilBase)) return false;
+
+        _perfil = CompositorPerfisTipografia.Sobrepor(perfilBase, camada);
+        AtualizarInterfaceCompleta();
+        ExibirFeedback($"Perfil '{camada.Nome}' sobreposto ao perfil aberto.", ehErro: false);
+        return true;
+    }
+
     private async void AoExportarPerfilJson(object sender, RoutedEventArgs e)
     {
         var dialogo = new SaveFileDialog
