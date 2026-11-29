@@ -41,6 +41,8 @@ public partial class ConsoleWindow : Window
     private int IndentSize => _customIndentSize;
     private int _customIndentSize = 2;
     private string? _filePath;
+    private string? _fileVersion;
+    private readonly NoteFileStore _fileStore = new();
     private bool _modified;
     private bool _loading;
     private Encoding _encoding = new UTF8Encoding(false);
@@ -130,6 +132,7 @@ public partial class ConsoleWindow : Window
                 _activeDraft = SaveSnapshot(null);
             }
             _filePath = null;
+            _fileVersion = null;
             _modified = false;
             RefreshDrafts();
             UpdateStatus();
@@ -226,12 +229,13 @@ public partial class ConsoleWindow : Window
         if (!ConfirmDiscard()) return;
         try
         {
+            var snapshot = NoteFileStore.Read(dialog.FileName);
+            using var stream = new MemoryStream(snapshot.Bytes, writable: false);
             if (Path.GetExtension(dialog.FileName).Equals(".rtf", StringComparison.OrdinalIgnoreCase))
             {
                 _loading = true;
                 try
                 {
-                    using var stream = File.OpenRead(dialog.FileName);
                     var doc = new FlowDocument();
                     new TextRange(doc.ContentStart, doc.ContentEnd).Load(stream, DataFormats.Rtf);
                     RichClipboardPaste.EnsureReadableContrast(doc, _editorBackgroundColor);
@@ -242,6 +246,7 @@ public partial class ConsoleWindow : Window
                     EditorTextBox.Visibility = Visibility.Collapsed;
                     RichEditorBox.Visibility = Visibility.Visible;
                     _filePath = dialog.FileName;
+                    _fileVersion = snapshot.Version;
                     _activeDraft = null;
                     ChooseLanguage("TXT");
                     _encoding = new UTF8Encoding(false);
@@ -254,9 +259,9 @@ public partial class ConsoleWindow : Window
                 return;
             }
 
-            using var reader = new StreamReader(dialog.FileName, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
             var text = reader.ReadToEnd();
-            SetDocument(text, dialog.FileName, reader.CurrentEncoding);
+            SetDocument(text, dialog.FileName, reader.CurrentEncoding, snapshot.Version);
         }
         catch (Exception error) { ShowError("abrir", error); }
     }
@@ -360,22 +365,25 @@ public partial class ConsoleWindow : Window
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
-        string? temporary = null;
         try
         {
-            // Write alongside the destination before replacing it to avoid truncating the original on a failed write.
-            temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-            if (_isRichTextMode && Path.GetExtension(path).Equals(".rtf", StringComparison.OrdinalIgnoreCase))
+            var expectedVersion = _filePath is not null
+                && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_filePath), StringComparison.OrdinalIgnoreCase)
+                ? _fileVersion : NoteFileStore.GetVersion(path);
+            var savedVersion = _fileStore.Save(path, expectedVersion, stream =>
             {
-                using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                new TextRange(RichEditorBox.Document.ContentStart, RichEditorBox.Document.ContentEnd).Save(stream, DataFormats.Rtf);
-            }
-            else
-            {
-                File.WriteAllText(temporary, DocumentText, _encoding);
-            }
-            File.Move(temporary, path, overwrite: true);
+                if (_isRichTextMode && Path.GetExtension(path).Equals(".rtf", StringComparison.OrdinalIgnoreCase))
+                {
+                    new TextRange(RichEditorBox.Document.ContentStart, RichEditorBox.Document.ContentEnd).Save(stream, DataFormats.Rtf);
+                }
+                else
+                {
+                    using var writer = new StreamWriter(stream, _encoding, leaveOpen: true);
+                    writer.Write(DocumentText);
+                }
+            });
             _filePath = path;
+            _fileVersion = savedVersion;
             _activeDraft = null;
             _modified = false;
             RefreshDrafts();
@@ -383,18 +391,9 @@ public partial class ConsoleWindow : Window
             return true;
         }
         catch (Exception error) { ShowError("salvar", error); return false; }
-        finally
-        {
-            if (temporary != null)
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
     }
 
-    private void SetDocument(string text, string? path, Encoding encoding)
+    private void SetDocument(string text, string? path, Encoding encoding, string? fileVersion = null)
     {
         if (_isRichTextMode)
             ExitRichTextMode(syncTextToAvalon: false);
@@ -405,6 +404,7 @@ public partial class ConsoleWindow : Window
             EditorTextBox.Document.UndoStack.ClearAll();
             EditorTextBox.CaretOffset = 0;
             _filePath = path;
+            _fileVersion = fileVersion;
             _activeDraft = null;
             ChooseLanguage(NoteLanguages.FromPath(path).Id);
             _encoding = encoding;

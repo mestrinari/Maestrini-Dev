@@ -25,6 +25,7 @@ try
     await MarkdownExportUsesConfirmedSnapshot(Path.Combine(root.FullName, "markdown"));
     await MarkdownExportPreservesExistingFilesOnFailure(Path.Combine(root.FullName, "markdown-falha"));
     NoteDraftBaseline.Run(Path.Combine(root.FullName, "editor-drafts"));
+    NoteFileSafetyChecks.Run(Path.Combine(root.FullName, "editor-files"));
 }
 finally
 {
