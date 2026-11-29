@@ -222,7 +222,8 @@ public partial class PetVoiceWindow : Window
             {
                 var model = ((ComboBoxItem)UbuntuModel.SelectedItem).Tag.ToString()!;
                 Status.Text = $"Transcrevendo com faster-whisper {model} no Ubuntu…";
-                transcript = await WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token);
+                transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token),
+                    cancellation.Token);
             }
             else
                 transcript = await TranscribeLocallyAsync(audioPath, cancellation);
@@ -265,7 +266,7 @@ public partial class PetVoiceWindow : Window
 
         var report = await Task.Run(async () =>
         {
-            using var temporary = new TempWav(audioPath, cancellation.Token);
+            using var temporary = PreparedWaveInput.PrepareForWhisper(audioPath, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             return await whisper.TranscribeWithModelAsync(
                 temporary.Path, BaseModel, modelPath, progress, cancellation.Token);
@@ -606,47 +607,5 @@ public partial class PetVoiceWindow : Window
     {
         if (_closeRequested)
             Close();
-    }
-
-    private sealed class TempWav : IDisposable
-    {
-        private readonly string? _temporaryPath;
-        public string Path { get; }
-
-        public TempWav(string source, CancellationToken cancellationToken)
-        {
-            using var reader = new WaveFileReader(source);
-            var format = reader.WaveFormat;
-            Path = source;
-            if (format.Encoding == WaveFormatEncoding.Pcm && format.SampleRate == 16000 &&
-                format.BitsPerSample == 16 && format.Channels == 1)
-                return;
-
-            _temporaryPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"maestrini-{Guid.NewGuid():N}.wav");
-            Path = _temporaryPath;
-            try
-            {
-                using var resampler = new MediaFoundationResampler(reader, new WaveFormat(16000, 16, 1));
-                using var writer = new WaveFileWriter(Path, resampler.WaveFormat);
-                var buffer = new byte[32768];
-                int bytesRead;
-                while ((bytesRead = resampler.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    writer.Write(buffer, 0, bytesRead);
-                }
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_temporaryPath is not null)
-                File.Delete(_temporaryPath);
-        }
     }
 }

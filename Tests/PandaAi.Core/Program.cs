@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using MaestriniDev.Services.PetAi;
+using NAudio.Wave;
 
 if (args is ["--child", var mode])
 {
@@ -132,6 +133,49 @@ Check(document is { Title: "Organizar testes", Notes: transcript } &&
     "a confirmação cria a nota com os mesmos campos normalizados da prévia");
 Check(proposal.Confirm(9, default) == null, "uma proposta aceita só pode produzir uma nota");
 
+var waveDirectory = Directory.CreateTempSubdirectory("panda-wave-test-");
+try
+{
+    var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
+    using (var writer = new WaveFileWriter(originalWave, new WaveFormat(16000, 16, 1)))
+        writer.Write(new byte[32], 0, 32);
+    var originalBytes = File.ReadAllBytes(originalWave);
+    using (var prepared = PreparedWaveInput.PrepareForWhisper(originalWave, default))
+        Check(prepared.Path == originalWave, "um WAV compatível é usado diretamente");
+    using (var source = PreparedWaveInput.OpenForTranscription(originalWave, default))
+        Check(source.Position == 0 && source.ReadByte() == (byte)'R', "a transcrição no Ubuntu recebe o WAV validado desde o cabeçalho");
+    Check(File.ReadAllBytes(originalWave).SequenceEqual(originalBytes), "finalizar a preparação preserva o arquivo fornecido");
+
+    var longWave = Path.Combine(waveDirectory.FullName, "longo.wav");
+    using (var writer = new WaveFileWriter(longWave, new WaveFormat(1, 8, 1)))
+        writer.Write(new byte[901], 0, 901);
+    await CheckFailure<InvalidDataException>(() => Task.FromResult(PreparedWaveInput.OpenForTranscription(longWave, default)),
+        "15 minutos", "o limite de duração é aplicado antes da transcrição");
+
+    var largeWave = Path.Combine(waveDirectory.FullName, "grande.wav");
+    using (var file = File.Create(largeWave))
+        file.SetLength(PreparedWaveInput.MaximumFileBytes + 1);
+    await CheckFailure<InvalidDataException>(() => Task.FromResult(PreparedWaveInput.OpenForTranscription(largeWave, default)),
+        "256 MiB", "o limite de bytes é aplicado antes de ler o cabeçalho");
+
+    var incompatible = Path.Combine(waveDirectory.FullName, "converter.wav");
+    using (var writer = new WaveFileWriter(incompatible, new WaveFormat(22050, 16, 1)))
+        writer.Write(new byte[32], 0, 32);
+    var incompatibleBytes = File.ReadAllBytes(incompatible);
+    using var cancellation = new CancellationTokenSource();
+    var fileCount = waveDirectory.EnumerateFiles().Count();
+    await CheckFailure<OperationCanceledException>(() => Task.FromResult(PreparedWaveInput.PrepareForWhisper(
+        incompatible, cancellation.Token, waveDirectory.FullName, _ => new SyntheticResampler(cancellation.Cancel))),
+        "", "o cancelamento é observado durante a conversão do WAV");
+    Check(waveDirectory.EnumerateFiles().Count() == fileCount &&
+          File.ReadAllBytes(incompatible).SequenceEqual(incompatibleBytes),
+        "a conversão cancelada remove o temporário e preserva o original");
+}
+finally
+{
+    waveDirectory.Delete(recursive: true);
+}
+
 static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default)
 {
     var executable = Environment.ProcessPath!;
@@ -226,5 +270,17 @@ sealed class SignallingOutput : MemoryStream
         var write = base.WriteAsync(buffer, cancellationToken);
         _received.TrySetResult();
         return write;
+    }
+}
+
+sealed class SyntheticResampler(Action cancel) : IWaveProvider
+{
+    private int _reads;
+    public WaveFormat WaveFormat { get; } = new(16000, 16, 1);
+    public int Read(byte[] buffer, int offset, int count)
+    {
+        if (++_reads == 2)
+            cancel();
+        return 2;
     }
 }

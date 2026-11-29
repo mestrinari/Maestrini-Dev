@@ -26,7 +26,7 @@ internal static class WslWhisperService
         if (model is not ("small" or "medium"))
             throw new ArgumentException("Selecione small ou medium.", nameof(model));
 
-        using var wav = File.OpenRead(wavPath);
+        using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
         var start = new ProcessStartInfo("wsl.exe")
         {
             UseShellExecute = false,
