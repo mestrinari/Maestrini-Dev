@@ -11,9 +11,14 @@ using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
 using System.Windows.Threading;
+using MaestriniDev.Tipografia.Aplicacao.Coordenadores;
+using MaestriniDev.Tipografia.Aplicacao.Modelos;
+using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Tipografia.Apresentacao.Janelas;
 using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Infraestrutura.Markdown;
+using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
 
 namespace MaestriniDev.Windows;
 
@@ -36,6 +41,10 @@ public partial class ConsoleWindow
     private TokenTypographyTransformer? _typographyTransformer;
     private PerfilTipografia? _perfilTipograficoCSharp;
     private IntegradorEditorAvalonEdit? _integradorTipografia;
+    private static readonly ClassificadorMarkdown MarkdownClassifier = new();
+    private CoordenadorTipografiaDocumento? _coordenadorMarkdown;
+    private long _versaoTipografiaMarkdown;
+    internal ResultadoClassificacao? ClassificacaoMarkdownAtual => _coordenadorMarkdown?.UltimoResultado;
     private Window? _typographyDialog;
     private static readonly string TypographyPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -111,7 +120,7 @@ public partial class ConsoleWindow
     [
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
         "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
-        "Atributos JSX", "Cabeçalhos Markdown", "Links Markdown", "Código Markdown",
+        "Atributos JSX", ClassificadorMarkdown.CategoriaCabecalho, ClassificadorMarkdown.CategoriaLink, ClassificadorMarkdown.CategoriaCodigo,
         .. ManualTypographyRules
             .Select(rule => rule.Category)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -166,6 +175,53 @@ public partial class ConsoleWindow
     {
         _integradorTipografia?.Dispose();
         _integradorTipografia = null;
+    }
+
+    private void AtualizarTipografiaMarkdown()
+    {
+        if (!PodeLerMarkdown)
+        {
+            EncerrarTipografiaMarkdown();
+            return;
+        }
+
+        if (_coordenadorMarkdown is not null)
+        {
+            SolicitarTipografiaMarkdown();
+            return;
+        }
+
+        var servico = new ServicoClassificacaoTipografia([MarkdownClassifier], new MotorRegrasManuaisRegex());
+        _coordenadorMarkdown = new CoordenadorTipografiaDocumento(servico, PerfilTipografia.CriarVazio("Markdown"));
+        _coordenadorMarkdown.ClassificacaoAtualizada += AoClassificarMarkdown;
+        SolicitarTipografiaMarkdown(imediata: true);
+    }
+
+    private void SolicitarTipografiaMarkdown(bool imediata = false)
+    {
+        if (_coordenadorMarkdown is null) return;
+        var tinhaClassificacao = _coordenadorMarkdown.UltimoResultado.Trechos.Count > 0;
+        _coordenadorMarkdown.SolicitarAtualizacao(
+            new InstantaneoDocumento(EditorTextBox.Text, SelectedLanguage, ++_versaoTipografiaMarkdown), imediata);
+        if (tinhaClassificacao) EditorTextBox.TextArea.TextView.Redraw();
+    }
+
+    private void AoClassificarMarkdown(object? sender, ResultadoClassificacao resultado)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            if (sender is CoordenadorTipografiaDocumento coordenador && ReferenceEquals(_coordenadorMarkdown, coordenador)
+                && coordenador.EhResultadoAtual(resultado))
+                EditorTextBox.TextArea.TextView.Redraw();
+        });
+    }
+
+    private void EncerrarTipografiaMarkdown()
+    {
+        if (_coordenadorMarkdown is null) return;
+        _coordenadorMarkdown.ClassificacaoAtualizada -= AoClassificarMarkdown;
+        _coordenadorMarkdown.Dispose();
+        _coordenadorMarkdown = null;
     }
 
     internal void ClearSelectionStyle()
@@ -470,8 +526,6 @@ public partial class ConsoleWindow
     {
         private static readonly Regex CodeTokens = new(
             @"(?<Comentários>//[^\r\n]*|/\*.*?\*/)|(?<Strings>""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(?<Números>\b\d+(?:\.\d+)?\b)|(?<PalavrasChave>\b(?:public|private|protected|internal|class|interface|struct|record|return|new|using|namespace|const|static|async|await|void|if|else|switch|case|default|for|foreach|while|break|continue|var|let|function|import|export|from|extends|implements|readonly|true|false|null|undefined|try|catch|finally|throw|this|typeof)\b)|(?<Tipos>\b[A-Z][A-Za-z_0-9]*\b)|(?<Operadores>[=+*/%!?&|<>-]+)", RegexOptions.Compiled);
-        private static readonly Regex MarkdownTokens = new(
-            @"(?<Cabeçalhos>^\s*#{1,6}\s+[^\r\n]+)|(?<Links>\[[^\]]+\]\([^)]*\))|(?<Codigo>`[^`]+`)", RegexOptions.Compiled);
         private static readonly Regex MemberTokens = new(@"\b[a-zA-Z_][\w]*(?=\s*\()|(?<=\.)[a-zA-Z_][\w]*", RegexOptions.Compiled);
         private static readonly Regex JsxTokens = new(@"(?<Tags></?[A-Za-z][\w.:-]*)|(?<Atributos>\b[a-zA-Z][\w-]*(?=\s*=))", RegexOptions.Compiled);
 
@@ -485,7 +539,6 @@ public partial class ConsoleWindow
             }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var isMarkdown = language is "Markdown" or "TXTToMarkdown" or ".md";
             var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
@@ -514,26 +567,14 @@ public partial class ConsoleWindow
                     }
                 }
             }
-            else if (isMarkdown)
+            else if (editor.ClassificacaoMarkdownAtual is { } markdown)
             {
-                foreach (Match match in MarkdownTokens.Matches(text))
+                foreach (var trecho in markdown.ObterTrechosNoIntervalo(line.Offset, line.EndOffset))
                 {
-                    var category = match.Groups["Cabeçalhos"].Success
-                        ? "Cabeçalhos Markdown"
-                        : match.Groups["Links"].Success
-                            ? "Links Markdown"
-                            : "Código Markdown";
-
-                    if (editor._tokenStyles.TryGetValue(category, out var custom))
-                    {
-                        ApplyRange(
-                            line.Offset + match.Index,
-                            line.Offset + match.Index + match.Length,
-                            custom
-                        );
-                    }
+                    if (editor._tokenStyles.TryGetValue(trecho.CategoriaId.Valor, out var custom)
+                        && trecho.Intervalo.Recortar(line.Offset, line.EndOffset) is { } intervalo)
+                        ApplyRange(intervalo.Inicio, intervalo.Fim, custom);
                 }
-
             }
             ApplyManualTypographyRules(line, text, language);
             ApplySelectionStyles(line);

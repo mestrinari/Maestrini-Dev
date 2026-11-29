@@ -66,7 +66,8 @@ public sealed class ServicoClassificacaoTipografia
                 if (resultadoClassificador.Trechos.Count > 0)
                     trechos.AddRange(resultadoClassificador.Trechos);
 
-                regioes = resultadoClassificador.Regioes;
+                if (classificador.IdentificaRegioesSintaticas)
+                    regioes = resultadoClassificador.Regioes;
 
                 break;
             }

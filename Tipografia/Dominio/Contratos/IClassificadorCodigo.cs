@@ -13,6 +13,9 @@ public interface IClassificadorCodigo
 {
     bool SuportaLinguagem(string linguagem);
 
+    /// <summary>Indica se o provedor distingue código, comentários e literais.</summary>
+    bool IdentificaRegioesSintaticas => true;
+
     (IReadOnlyList<TrechoClassificado> Trechos, IReadOnlyList<RegiaoSintatica> Regioes) Classificar(
         string texto,
         string linguagem,
