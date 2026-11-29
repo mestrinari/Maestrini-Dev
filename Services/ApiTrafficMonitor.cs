@@ -29,33 +29,39 @@ public static class ApiTrafficMonitor
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit] + "\n… [prévia limitada a 32 Ki caracteres]";
     private static bool Secret(string name) =>
         Regex.IsMatch(name, "authorization|cookie|token|secret|password|senha|api[-_]?key", RegexOptions.IgnoreCase);
+    private static bool Sensitive(string name, string? customKey) =>
+        Secret(name) || string.Equals(name, customKey, StringComparison.OrdinalIgnoreCase);
+
+    private static string BodyNotice(bool hasBody) => hasBody ? "[corpo omitido no histórico]" : "";
+
     public static string Headers(string text, string? customKey = null) => Clip(string.Join("\n",
         text.Split('\n').Select(line =>
         {
             var index = line.IndexOf(':');
             if (index < 0) return line;
             var key = line[..index].Trim();
-            return Secret(key) || string.Equals(key, customKey, StringComparison.OrdinalIgnoreCase) ? key + ": [oculto]" : line;
+            return Sensitive(key, customKey) || key.Equals("Location", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("Referer", StringComparison.OrdinalIgnoreCase) ? key + ": [oculto]" : line;
         })));
-    private static string SafeUrl(string value)
+    private static string SafeUrl(string value, string? customKey)
     {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return "[URL inválida]";
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return "[URL inválida]";
         var builder = new UriBuilder(uri) { UserName = "", Password = "", Fragment = "" };
         builder.Query = string.Join("&", uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(pair =>
         {
             var key = pair.Split('=', 2)[0];
-            return Secret(Uri.UnescapeDataString(key)) ? key + "=[oculto]" : pair;
+            return Sensitive(Uri.UnescapeDataString(key.Replace('+', ' ')), customKey) ? key + "=[oculto]" : pair;
         }));
         return Clip(builder.Uri.AbsoluteUri);
     }
     public static Guid Begin(ApiRequest input, string source)
     {
         var id = Guid.NewGuid();
-        var body = input.Method is "GET" or "HEAD" || input.Payload == "Sem body" ? ""
-            : input.Payload == "Binário" ? "[arquivo binário; conteúdo não capturado]"
-            : Clip(input.Body + (input.Payload == "Multipart" && input.FilePath.Length > 0 ? "\n[arquivo multipart; conteúdo não capturado]" : ""));
-        var entry = new ApiTrafficEntry(id, DateTimeOffset.Now, source, input.Method, SafeUrl(input.Url),
-            "Pendente", null, 0, 0, Headers(input.Headers, input.ApiKeyName), body, "", "", "");
+        var hasBody = input.Method is not ("GET" or "HEAD") && input.Payload != "Sem body"
+            && (!string.IsNullOrEmpty(input.Body)
+                || ((input.Payload is "Binário" or "Multipart") && !string.IsNullOrWhiteSpace(input.FilePath)));
+        var entry = new ApiTrafficEntry(id, DateTimeOffset.Now, source, input.Method, SafeUrl(input.Url, input.ApiKeyName),
+            "Pendente", null, 0, 0, Headers(input.Headers, input.ApiKeyName), BodyNotice(hasBody), "", "", "");
         lock (Gate)
         {
             Entries.Insert(0, entry);
@@ -75,19 +81,19 @@ public static class ApiTrafficMonitor
     }
     public static void Prepared(Guid id, HttpRequestMessage request, string key) =>
         Update(id, item => item with { RequestHeaders = Headers(request.Headers + "\n" + request.Content?.Headers, key) });
-    public static void Complete(Guid id, ApiResponse response, long elapsed) =>
+    public static void Complete(Guid id, ApiResponse response, long elapsed, string? customKey) =>
         Update(id, item => item with { State = response.Status >= 400 ? "Erro HTTP" : "Concluída",
             Status = response.Status, DurationMs = elapsed, Bytes = response.Bytes,
-            ResponseHeaders = Headers(response.Headers), ResponseBody = Clip(response.Body) });
+            ResponseHeaders = Headers(response.Headers, customKey), ResponseBody = BodyNotice(!response.IsBinary && response.Body.Length > 0) });
     public static void Fail(Guid id, string state, long elapsed, string error) =>
         Update(id, item => item with { State = state, DurationMs = elapsed, Error = error });
 
     public static Guid BeginExternal(string method, string url, string source, string headers) =>
         Begin(new ApiRequest { Method = method, Url = url, Headers = headers }, source);
 
-    public static void ExternalDetails(Guid id, string requestBody, string responseHeaders, string responseBody,
+    public static void ExternalDetails(Guid id, bool hasRequestBody, string responseHeaders, bool hasResponseBody,
         int? status, long bytes, long elapsed, string state, string error = "") =>
-        Update(id, item => item with { RequestBody = Clip(requestBody), ResponseHeaders = Headers(responseHeaders),
-            ResponseBody = Clip(responseBody), Status = status, Bytes = bytes, DurationMs = elapsed,
+        Update(id, item => item with { RequestBody = BodyNotice(hasRequestBody), ResponseHeaders = Headers(responseHeaders),
+            ResponseBody = BodyNotice(hasResponseBody), Status = status, Bytes = bytes, DurationMs = elapsed,
             State = state, Error = error });
 }
