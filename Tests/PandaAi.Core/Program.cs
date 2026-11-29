@@ -348,6 +348,30 @@ Check(!oversizedTranscript.TryAppend(new string('é', expectedTranscriptLimit / 
 await CheckFailure<TimeoutException>(() => RunChild("wait", Stream.Null, Stream.Null, 1024, TimeSpan.FromMilliseconds(250)),
     "tempo limite", "o tempo limite interrompe um processo local ocupado");
 
+foreach (var (failure, description) in new (Exception, string)[]
+{
+    (new ObjectDisposedException("saída de teste"), "falha inesperada na saída encerra o processo e preserva a causa"),
+    (new OperationCanceledException("cancelamento da saída"), "cancelamento da saída permanece distinto do prazo do processo")
+})
+{
+    using var cancellation = new CancellationTokenSource();
+    using var output = new FailingProcessOutput(failure);
+    var pending = RunChild("cancel", Stream.Null, output, 1024, TimeSpan.FromSeconds(30), cancellation.Token);
+    Exception? observed = null;
+    try { await pending.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (Exception error) { observed = error; }
+    finally
+    {
+        if (!pending.IsCompleted)
+        {
+            cancellation.Cancel();
+            try { await pending.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception) { /* The first observation is what the test checks. */ }
+        }
+    }
+    Check(ReferenceEquals(failure, observed), description);
+}
+
 using (var output = new SignallingOutput())
 using (var cancellation = new CancellationTokenSource())
 {
@@ -891,6 +915,12 @@ sealed class SignallingOutput : MemoryStream
         _received.TrySetResult();
         return write;
     }
+}
+
+sealed class FailingProcessOutput(Exception error) : MemoryStream
+{
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+        ValueTask.FromException(error);
 }
 
 sealed class TrackedWaveStream(byte[] wave, long sampleStart) : MemoryStream(wave, writable: false)

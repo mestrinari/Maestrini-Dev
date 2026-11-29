@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.ExceptionServices;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -18,27 +19,39 @@ internal static class PetProcessRunner
         int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout);
+        using var deadline = new CancellationTokenSource(timeout);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         using var process = StartProcess(start, provider);
-        using var stopOnCancellation = deadline.Token.Register(() => TryKill(process));
+        using var stopOnCancellation = stop.Token.Register(() => TryKill(process));
+        ExceptionDispatchInfo? firstStreamFailure = null;
+        void StopForStreamFailure(Exception error)
+        {
+            if (!stop.IsCancellationRequested &&
+                Interlocked.CompareExchange(ref firstStreamFailure, ExceptionDispatchInfo.Capture(error), null) is null)
+                stop.Cancel();
+        }
+
         try
         {
-            var write = WriteInputAsync(process.StandardInput.BaseStream, input, deadline.Token);
-            var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, deadline);
-            var errors = DrainAsync(process.StandardError.BaseStream, Stream.Null, MaximumErrorBytes, provider, deadline);
-            var exit = process.WaitForExitAsync(deadline.Token);
+            var write = WriteInputAsync(process.StandardInput.BaseStream, input, stop.Token, StopForStreamFailure);
+            var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure);
+            var errors = DrainAsync(process.StandardError.BaseStream, Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
+            var exit = process.WaitForExitAsync(stop.Token);
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
-            deadline.Token.ThrowIfCancellationRequested();
+            stop.Token.ThrowIfCancellationRequested();
 
             if (process.ExitCode != 0)
                 throw new PetProcessExitException(provider, process.ExitCode);
             if (await write.ConfigureAwait(false) is { } pipeError)
                 throw new IOException($"Não foi possível enviar os dados completos a {provider}.", pipeError);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error)
         {
-            throw new TimeoutException($"{provider} excedeu o tempo limite.");
+            Volatile.Read(ref firstStreamFailure)?.Throw();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (deadline.IsCancellationRequested)
+                throw new TimeoutException($"{provider} excedeu o tempo limite.", error);
+            throw;
         }
         finally
         {
@@ -58,7 +71,8 @@ internal static class PetProcessRunner
         }
     }
 
-    private static async Task<IOException?> WriteInputAsync(Stream pipe, Stream input, CancellationToken cancellationToken)
+    private static async Task<IOException?> WriteInputAsync(
+        Stream pipe, Stream input, CancellationToken cancellationToken, Action<Exception> onFailure)
     {
         try
         {
@@ -68,12 +82,18 @@ internal static class PetProcessRunner
         }
         catch (IOException error)
         {
+            // A closed stdin may be the consequence of a provider error. Read its exit code first.
             return error;
+        }
+        catch (Exception error)
+        {
+            onFailure(error);
+            throw;
         }
     }
 
     private static async Task DrainAsync(Stream pipe, Stream destination, int maximumBytes, string provider,
-        CancellationTokenSource deadline)
+        CancellationToken cancellationToken, Action<Exception> onFailure)
     {
         var buffer = new byte[8192];
         var remaining = maximumBytes;
@@ -81,19 +101,19 @@ internal static class PetProcessRunner
         {
             while (true)
             {
-                int read = await pipe.ReadAsync(buffer.AsMemory(), deadline.Token).ConfigureAwait(false);
+                int read = await pipe.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     return;
                 if (read > remaining)
                     throw new InvalidDataException($"{provider} excedeu o limite de saída.");
 
                 remaining -= read;
-                await destination.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (Exception error) when (error is IOException or InvalidDataException)
+        catch (Exception error)
         {
-            deadline.Cancel();
+            onFailure(error);
             throw;
         }
     }
