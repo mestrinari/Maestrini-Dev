@@ -29,7 +29,7 @@ public sealed class WhisperTranscriptionService : IDisposable
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WhisperFactory? _cachedFactory;
-    private string? _cachedModelPath;
+    private WhisperLocalModel? _cachedModel;
     private bool _disposed;
 
     public static IReadOnlyList<WhisperModelOption> SupportedModels { get; } =
@@ -42,26 +42,12 @@ public sealed class WhisperTranscriptionService : IDisposable
         new("Whisper Tiny", "ggml-tiny.bin", GgmlType.Tiny)
     ];
 
-    public string ModelsFolder { get; }
-
-    public WhisperTranscriptionService()
-    {
-        ModelsFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaestriniDev",
-            "PetAi",
-            "Models");
-        Directory.CreateDirectory(ModelsFolder);
-    }
+    public string ModelsFolder { get; } = WhisperLocalModel.DefaultDirectory;
 
     public string GetModelFilePath(WhisperModelOption option) =>
         Path.Combine(ModelsFolder, option.FileName);
 
-    public bool IsModelDownloaded(WhisperModelOption option)
-    {
-        var path = GetModelFilePath(option);
-        return File.Exists(path) && new FileInfo(path).Length > 0;
-    }
+    public bool IsModelDownloaded(WhisperModelOption option) => WhisperLocalModel.IsAvailable(GetModelFilePath(option));
 
     public async Task<WhisperTranscriptionReport> TranscribeWithModelAsync(
         string wavPath,
@@ -77,21 +63,23 @@ public sealed class WhisperTranscriptionService : IDisposable
         if (!File.Exists(wavPath))
             throw new FileNotFoundException("Arquivo WAV para transcrição não encontrado.", wavPath);
 
-        var modelPath = await ResolveModelPathAsync(selectedOption, customModelFilePath, progress, cancellationToken);
-
         await _gate.WaitAsync(cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_cachedFactory is null || !string.Equals(_cachedModelPath, modelPath, StringComparison.OrdinalIgnoreCase))
+            var model = WhisperLocalModel.Read(string.IsNullOrWhiteSpace(customModelFilePath)
+                ? GetModelFilePath(selectedOption)
+                : customModelFilePath);
+            var modelPath = model.FullPath;
+            if (_cachedFactory is null || _cachedModel is not { } cached || !cached.IsSameFileVersion(model))
             {
                 progress?.Report($"Carregando modelo {Path.GetFileName(modelPath)} na memória...");
                 _cachedFactory?.Dispose();
                 _cachedFactory = null;
-                _cachedModelPath = null;
+                _cachedModel = null;
 
                 _cachedFactory = WhisperFactory.FromPath(modelPath);
-                _cachedModelPath = modelPath;
+                _cachedModel = model;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -123,59 +111,6 @@ public sealed class WhisperTranscriptionService : IDisposable
         finally
         {
             _gate.Release();
-        }
-    }
-
-    private async Task<string> ResolveModelPathAsync(
-        WhisperModelOption selectedOption,
-        string? customModelFilePath,
-        IProgress<string>? progress,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(customModelFilePath))
-        {
-            if (!File.Exists(customModelFilePath))
-                throw new FileNotFoundException("Modelo GGML local selecionado não encontrado.", customModelFilePath);
-
-            return customModelFilePath;
-        }
-
-        var modelPath = GetModelFilePath(selectedOption);
-        if (IsModelDownloaded(selectedOption))
-            return modelPath;
-
-        Directory.CreateDirectory(ModelsFolder);
-        var tempPath = modelPath + ".downloading";
-        try
-        {
-            progress?.Report($"Baixando modelo {selectedOption.FileName} (1ª execução)...");
-            await using var downloadStream = await WhisperGgmlDownloader.GetGgmlModelAsync(
-                selectedOption.GgmlType,
-                selectedOption.Quantization,
-                cancellationToken);
-            await using (var fileStream = File.Create(tempPath))
-            {
-                await downloadStream.CopyToAsync(fileStream, cancellationToken);
-            }
-
-            File.Move(tempPath, modelPath, overwrite: true);
-            return modelPath;
-        }
-        catch
-        {
-            if (File.Exists(tempPath))
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch
-                {
-                    // Ignore cleanup errors.
-                }
-            }
-
-            throw;
         }
     }
 
