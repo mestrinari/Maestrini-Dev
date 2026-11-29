@@ -191,12 +191,36 @@ public partial class ApiWindow : Window
   var node = new TreeViewItem { Header = container ? $"{label} {(value.ValueKind == JsonValueKind.Array ? "[]" : "{}")}" : $"{label}: {value.GetRawText()}" };
   if (!container) return node;
   node.Items.Add(new TreeViewItem { Header = "..." });
-  bool loaded = false;
-  node.Expanded += (_, e) => {
-   if (loaded || e.OriginalSource != node) return; loaded = true; node.Items.Clear();
-   if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject()) node.Items.Add(Node(property.Name, property.Value));
-   else { int index = 0; foreach (var item in value.EnumerateArray()) node.Items.Add(Node((index++).ToString(), item)); }
-  };
+  node.Expanded += LoadFirstPage;
   return node;
+
+  void LoadFirstPage(object sender, RoutedEventArgs e)
+  {
+   if (e.OriginalSource != node) return;
+   node.Expanded -= LoadFirstPage;
+   node.Items.Clear();
+   var pages = JsonResponseTree.Pages(value).GetEnumerator();
+   var hasPage = pages.MoveNext();
+   var more = new Button { Content = "Mostrar mais itens" };
+   var moreItem = new TreeViewItem { Header = more };
+   more.Click += (_, _) =>
+   {
+    node.Items.Remove(moreItem);
+    AppendPage();
+   };
+   AppendPage();
+
+   void AppendPage()
+   {
+    if (hasPage)
+    {
+     foreach (var (childLabel, childValue) in pages.Current)
+      node.Items.Add(Node(childLabel, childValue));
+     hasPage = pages.MoveNext();
+    }
+    if (hasPage) node.Items.Add(moreItem);
+    else pages.Dispose();
+   }
+  }
  }
 }
