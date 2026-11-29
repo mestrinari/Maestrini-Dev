@@ -31,6 +31,12 @@ if (args is ["--child", var mode])
         case "exit-error":
             Environment.ExitCode = 73;
             return;
+        case "exit-whisper-model":
+            Environment.ExitCode = 74;
+            return;
+        case "exit-whisper-runtime":
+            Environment.ExitCode = 75;
+            return;
     }
 
     await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -286,6 +292,25 @@ catch (PetProcessExitException error)
     Check(error.ExitCode == 73 && error.Message.Contains("Provedor sintético", StringComparison.Ordinal),
         "a falha do processo preserva o código de saída e o nome do provedor");
 }
+
+using (var wav = new MemoryStream(new byte[128 * 1024], writable: false))
+{
+    await CheckFailure<InvalidOperationException>(
+        () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-model"), wav, "medium", default),
+        "O modelo medium não foi encontrado no cache local", "o faster-whisper identifica o modelo ausente mesmo com um WAV pendente");
+}
+await CheckFailure<InvalidOperationException>(
+    () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-runtime"), Stream.Null, "small", default),
+    "MAESTRINI_WHISPER_PYTHON", "a falha de importação orienta a verificar o Python do WSL");
+await CheckFailure<PetProcessExitException>(
+    () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-error"), Stream.Null, "small", default),
+    "código 73", "outros erros do faster-whisper preservam o código de saída");
+using (var wav = new MemoryStream(Encoding.UTF8.GetBytes("\uFEFF transcrição de teste\r\n")))
+{
+    var text = await WslWhisperService.RunTranscriptionAsync(StartChild("echo"), wav, "small", default);
+    Check(text == "transcrição de teste", "o faster-whisper continua devolvendo o texto UTF-8 sem bordas em branco");
+}
+
 await CheckFailure<TimeoutException>(() => RunChild("wait", Stream.Null, Stream.Null, 1024, TimeSpan.FromMilliseconds(250)),
     "tempo limite", "o tempo limite interrompe um processo local ocupado");
 
