@@ -63,15 +63,22 @@ public sealed class NativeApiService : IDisposable
      if (!string.IsNullOrWhiteSpace(input.FilePath))
      {
       if (string.IsNullOrWhiteSpace(input.FileField)) throw new ArgumentException("Informe o campo do arquivo.");
-      var data = new ByteArrayContent(await File.ReadAllBytesAsync(input.FilePath, cancellation));
-      data.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-      form.Add(data, input.FileField, Path.GetFileName(input.FilePath));
+      var data = OpenUpload(input.FilePath, cancellation);
+      try
+      {
+       form.Add(data, input.FileField, Path.GetFileName(input.FilePath));
+      }
+      catch
+      {
+       data.Dispose();
+       throw;
+      }
      }
      break;
     case "Binário":
      if (string.IsNullOrWhiteSpace(input.FilePath)) throw new ArgumentException("Selecione um arquivo.");
-     request.Content = new ByteArrayContent(await File.ReadAllBytesAsync(input.FilePath, cancellation));
-     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream"); break;
+     request.Content = OpenUpload(input.FilePath, cancellation);
+     break;
     default:
      if (input.Payload == "JSON") { using var json = System.Text.Json.JsonDocument.Parse(input.Body); }
      request.Content = new StringContent(input.Body, Encoding.UTF8, input.Payload == "JSON" ? "application/json" : input.Payload == "GraphQL" ? "application/graphql" : "text/plain"); break;
@@ -109,5 +116,15 @@ public sealed class NativeApiService : IDisposable
   return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
   { IsTruncated = read > previewLength };
  }
+ private static StreamContent OpenUpload(string path, CancellationToken cancellation)
+ {
+  cancellation.ThrowIfCancellationRequested();
+  var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+      bufferSize: 4096, options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+  var content = new StreamContent(stream);
+  content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+  return content;
+ }
+
  public void Dispose() { _follow.Dispose(); _manual.Dispose(); }
 }
