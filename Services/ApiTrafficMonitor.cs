@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text;
 using System.Text.RegularExpressions;
 using MaestriniDev.Models;
 
@@ -40,23 +41,50 @@ public static class ApiTrafficMonitor
             _revision++;
         }
     }
-    private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit] + "\n… [prévia limitada a 32 Ki caracteres]";
-    private static bool Secret(string name) =>
-        Regex.IsMatch(name, "authorization|cookie|token|secret|password|senha|api[-_]?key", RegexOptions.IgnoreCase);
-    private static bool Sensitive(string name, string? customKey) =>
-        Secret(name) || string.Equals(name, customKey, StringComparison.OrdinalIgnoreCase);
+    private const string PreviewLimitNotice = "\n… [prévia limitada a 32 Ki caracteres]";
+    private static readonly Regex SecretName = new(
+        "authorization|cookie|token|secret|password|passwd|senha|credential|api[-_ ]?key|session[-_ ]?id",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit] + PreviewLimitNotice;
+    private static bool Sensitive(ReadOnlySpan<char> name, string? customKey) =>
+        SecretName.IsMatch(name) || (!string.IsNullOrEmpty(customKey) && name.Equals(customKey, StringComparison.OrdinalIgnoreCase));
 
     private static string BodyNotice(bool hasBody) => hasBody ? "[corpo omitido no histórico]" : "";
 
-    public static string Headers(string text, string? customKey = null) => Clip(string.Join("\n",
-        text.Split('\n').Select(line =>
+    public static string Headers(string text, string? customKey = null)
+    {
+        var raw = text.AsSpan();
+        var result = new StringBuilder(Math.Min(raw.Length, 1024));
+        foreach (var range in raw.Split('\n'))
         {
-            var index = line.IndexOf(':');
-            if (index < 0) return line;
-            var key = line[..index].Trim();
-            return Sensitive(key, customKey) || key.Equals("Location", StringComparison.OrdinalIgnoreCase)
-                || key.Equals("Referer", StringComparison.OrdinalIgnoreCase) ? key + ": [oculto]" : line;
-        })));
+            var line = raw[range];
+            if (line.EndsWith("\r")) line = line[..^1];
+
+            // Omit continuation and malformed lines before retaining any values.
+            var separator = line.IndexOf(':');
+            if (separator < 1 || !HttpHeaderSyntax.IsName(line[..separator])
+                || HttpHeaderSyntax.HasControlCharacter(line[(separator + 1)..]))
+                continue;
+
+            var name = line[..separator];
+            var masked = Sensitive(name, customKey)
+                || name.Equals("Location", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Content-Location", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Referer", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Link", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Refresh", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Proxy-Authenticate", StringComparison.OrdinalIgnoreCase);
+            ReadOnlySpan<char> value = masked ? " [oculto]" : line[(separator + 1)..];
+            var separatorLength = result.Length == 0 ? 0 : 1;
+            if ((long)result.Length + separatorLength + name.Length + 1 + value.Length > TextLimit)
+                return result.Append(PreviewLimitNotice).ToString();
+
+            if (separatorLength != 0) result.Append('\n');
+            result.Append(name).Append(':').Append(value);
+        }
+        return result.ToString();
+    }
     private static string SafeUrl(string value, string? customKey)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return "[URL inválida]";

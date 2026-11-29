@@ -440,6 +440,7 @@ finally
 }
 
 await TestSaveResponseAsync();
+TestHistoryHeaderPrivacy();
 TestTrafficHistory();
 TestRequestStore();
 TestJsonResponseTree();
@@ -804,6 +805,30 @@ async Task TestSaveResponseAsync()
         }
     }
     finally { directory.Delete(recursive: true); }
+}
+
+static void TestHistoryHeaderPrivacy()
+{
+    const string rawHeaders = "Authorization: first-private\r\n second-private\r\n"
+        + "\tFollow-on: folded-private\nmissing-separator-private\nInvalid Name: invalid-private\n"
+        + "X-Local-Key: key-private\nX-Trace: safe-value\nLink: <http://localhost/url-private>\n";
+    var headers = ApiTrafficMonitor.Headers(rawHeaders, "x-local-key");
+    Check(headers == "Authorization: [oculto]\nX-Local-Key: [oculto]\nX-Trace: safe-value\nLink: [oculto]",
+        "history masks credentials and URI headers and omits malformed and continuation lines");
+
+    var clipped = ApiTrafficMonitor.Headers("X-Trace: safe\nX-Huge: " + new string('a', 32768) + "\nX-Later: value");
+    Check(clipped.StartsWith("X-Trace: safe\n", StringComparison.Ordinal) && clipped.Contains("32 Ki")
+        && !clipped.Contains("X-Huge") && !clipped.Contains("X-Later"),
+        "history bounds the sanitized header preview without exposing partial lines");
+
+    var id = ApiTrafficMonitor.BeginExternal("GET",
+        "http://localhost/resource?Session%5FId=session-private&api+key=api-private&userCredential=credential-private&page=3",
+        "test", rawHeaders.Replace("X-Local-Key", "X-Api-Key", StringComparison.Ordinal));
+    ApiTrafficMonitor.ExternalDetails(id, false, "WWW-Authenticate: challenge-private\nContent-Location: /other-private", false,
+        401, 0, 1, "Erro HTTP");
+    var entry = ApiTrafficMonitor.Snapshot().Entries.First();
+    Check(entry.Id == id && entry.Url.Contains("page=3") && !JsonSerializer.Serialize(entry).Contains("-private"),
+        "history removes recognized query, header and challenge secrets from serialized records");
 }
 
 static void TestTrafficHistory()

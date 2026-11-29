@@ -48,12 +48,10 @@ public sealed class NativeApiService : IDisposable
 
  private static void ValidateHeader(string name, string value, string field)
  {
-  const string tokenPunctuation = "!#$%&'*+-.^_\x60|~";
-  if (name.Length == 0 || name.Any(character => !char.IsAsciiLetterOrDigit(character)
-      && !tokenPunctuation.Contains(character)))
+  if (!HttpHeaderSyntax.IsName(name))
    throw new ArgumentException($"Nome inválido no {field}.");
 
-  if (value.Any(character => char.IsControl(character) && character != '\t'))
+  if (HttpHeaderSyntax.HasControlCharacter(value))
    throw new ArgumentException($"Caractere de controle no valor do {field}.");
  }
 
