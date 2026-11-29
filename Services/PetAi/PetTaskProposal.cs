@@ -1,3 +1,4 @@
+using System.IO;
 using MaestriniDev.Models;
 
 namespace MaestriniDev.Services.PetAi;
@@ -51,8 +52,17 @@ internal sealed class PetTaskProposal
             return null;
 
         var path = store.GetPath(_document.Id);
-        await Task.Run(() => store.SaveIfUnchanged(path, _document, expectedOnDisk: null, forceOverwrite: false,
-            cancellationToken: cancellationToken), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => store.SaveIfUnchanged(path, _document, expectedOnDisk: null, forceOverwrite: false,
+                cancellationToken: cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is IOException or UnauthorizedAccessException)
+        {
+            Volatile.Write(ref _confirmationHandled, 0);
+            throw;
+        }
+
         return (path, _document.Title);
     }
 }

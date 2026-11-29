@@ -565,12 +565,24 @@ try
     Check(await canceledProposal.SaveConfirmedAsync(store, 7, default) == null && store.LoadAll().Notes.Count == 0,
         "uma confirmação cancelada ou obsoleta não produz arquivo");
 
-    store.WriteInterceptor = (_, _) => throw new IOException("falha de gravação sintética");
+    var retryStore = new TaskNoteStore(Path.Combine(notesDirectory.FullName, "retry"));
+    string? failedPath = null;
+    retryStore.WriteInterceptor = (path, _) =>
+    {
+        failedPath = path;
+        throw new IOException("falha de gravação sintética");
+    };
     var failingProposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 8);
-    await CheckFailure<IOException>(() => failingProposal.SaveConfirmedAsync(store, 8, default),
+    await CheckFailure<IOException>(() => failingProposal.SaveConfirmedAsync(retryStore, 8, default),
         "falha de gravação sintética", "a falha de escrita chega ao chamador");
-    Check(store.LoadAll().Notes.Count == 0 && !notesDirectory.EnumerateFiles("*.tmp").Any(),
+    Check(retryStore.LoadAll().Notes.Count == 0 && !Directory.EnumerateFiles(retryStore.DirectoryPath, "*.tmp").Any(),
         "uma falha de escrita não publica a nota e remove o temporário");
+    retryStore.WriteInterceptor = null;
+    var recovered = await failingProposal.SaveConfirmedAsync(retryStore, 8, default);
+    Check(recovered is { } savedRetry && savedRetry.Path == failedPath && retryStore.Load(savedRetry.Path).Notes == transcript,
+        "tentar novamente salva a proposta original no mesmo destino");
+    Check(await failingProposal.SaveConfirmedAsync(retryStore, 8, default) == null && retryStore.LoadAll().Notes.Count == 1,
+        "uma tentativa bem-sucedida consome a proposta e impede duplicatas");
 
     using var lateCancellation = new CancellationTokenSource();
     store.WriteInterceptor = (_, _) => lateCancellation.Cancel();
