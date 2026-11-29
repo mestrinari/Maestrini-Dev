@@ -20,16 +20,19 @@ public sealed class ResultadoClassificacao
     public string Linguagem { get; }
     public IReadOnlyList<TrechoClassificado> Trechos => _trechosOrdenados;
     public IReadOnlyList<RegiaoSintatica> Regioes { get; }
+    public IReadOnlyList<DiagnosticoRegraManual> DiagnosticosRegras { get; }
 
     public ResultadoClassificacao(
         long versao,
         string linguagem,
         IEnumerable<TrechoClassificado> trechos,
-        IEnumerable<RegiaoSintatica> regioes)
+        IEnumerable<RegiaoSintatica> regioes,
+        IEnumerable<DiagnosticoRegraManual>? diagnosticosRegras = null)
     {
         Versao = versao;
         Linguagem = linguagem ?? string.Empty;
         Regioes = regioes.ToArray();
+        DiagnosticosRegras = diagnosticosRegras?.ToArray() ?? [];
 
         _trechosOrdenados = trechos
             .Where(t => !t.Intervalo.EhVazio)

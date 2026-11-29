@@ -684,15 +684,15 @@
                                 ToolTip="Mostra o estilo do caractere no cursor ou no início da seleção."/>
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Editor de Teste ao Vivo" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF" Margin="0,0,12,0"/>
-                        <TextBlock x:Name="TextoStatusAnalise"
-                                   Text="Aguardando classificação..."
-                                   Foreground="#8DE6A6"
-                                   FontSize="12"
-                                   VerticalAlignment="Center"
-                                   Margin="0"/>
-                    </StackPanel>
+                    <TextBlock Text="Editor de Teste ao Vivo" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <Button x:Name="BotaoDiagnosticosRegras" DockPanel.Dock="Right" Content="Diagnósticos"
+                            Click="AoMostrarDiagnosticosRegras" Visibility="Collapsed" Padding="8,3" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="TextoStatusAnalise" Text="Aguardando classificação…" Foreground="#8DE6A6"
+                               FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
 
                 <avalonEdit:TextEditor x:Name="EditorTeste"

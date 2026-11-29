@@ -18,5 +18,13 @@ public interface IMotorRegrasManuais
         PerfilTipografia perfil,
         IReadOnlyList<RegiaoSintatica>? regioes,
         CancellationToken cancelamento = default);
+
+    ResultadoRegrasManuais AplicarComDiagnosticos(
+        string texto,
+        string linguagem,
+        PerfilTipografia perfil,
+        IReadOnlyList<RegiaoSintatica>? regioes,
+        CancellationToken cancelamento = default) =>
+        new(Aplicar(texto, linguagem, perfil, regioes, cancelamento), []);
 }
 
