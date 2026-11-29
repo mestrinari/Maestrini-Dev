@@ -119,9 +119,12 @@ public partial class WorkflowsWindow : Window
  }
  private void ShowCaptureError(Exception error)
  {
+  var details = error is AggregateException aggregate
+      ? string.Join(" ", aggregate.Flatten().InnerExceptions.Select(cause => cause.Message))
+      : error.Message;
   CaptureStatus.Text = _capture.CleanupPending
-      ? "Encerramento do proxy pendente. Clique em Tentar encerrar novamente. " + error.Message
-      : "Não foi possível alterar a captura: " + error.Message;
+      ? "Encerramento do proxy pendente. Clique em Tentar encerrar novamente. " + details
+      : "Não foi possível alterar a captura: " + details;
  }
  private void RefreshCaptureControls()
  {

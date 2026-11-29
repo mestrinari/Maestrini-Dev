@@ -49,6 +49,39 @@ if (args.Contains("--shutdown-retry"))
     using var probe = new TcpListener(IPAddress.Loopback, capturePort);
     probe.Start();
     Check(true, "Retry releases the local port");
+
+    foreach (var failFirstRestore in new[] { false, true })
+    {
+        var startupLease = new RetryProxyLease(failActivation: true, failFirstRestore: failFirstRestore);
+        var startupPort = FreePort();
+        using var startupCapture = new HttpCaptureService(
+            _ => throw new InvalidOperationException("Unexpected trust setup."), () => startupLease);
+        try
+        {
+            startupCapture.Start(startupPort, decryptHttps: false, systemProxy: true);
+            throw new InvalidOperationException("Expected simulated activation failure.");
+        }
+        catch (IOException error) when (!failFirstRestore && error.Message == RetryProxyLease.ActivationFailure)
+        {
+            Check(!startupCapture.CleanupPending && !startupCapture.Running && startupLease.Attempts == 1,
+                "Activation failure cleans up and surfaces the original error");
+        }
+        catch (AggregateException error) when (failFirstRestore)
+        {
+            Check(error.InnerExceptions.Select(cause => cause.Message)
+                    .SequenceEqual(new[] { RetryProxyLease.ActivationFailure, RetryProxyLease.Failure })
+                && startupCapture.CleanupPending && startupCapture.Running && startupLease.Attempts == 1,
+                "Activation and rollback failure retain both errors and leave cleanup pending");
+            startupCapture.Dispose();
+            Check(!startupCapture.CleanupPending && !startupCapture.Running && startupLease.Attempts == 2,
+                "Retry completes cleanup after a failed activation and rollback");
+        }
+
+        using var startupProbe = new TcpListener(IPAddress.Loopback, startupPort);
+        startupProbe.Start();
+        Check(true, "Failed activation releases the port after cleanup");
+    }
+
     return;
 }
 
@@ -179,13 +212,19 @@ sealed class NoopDisposable : IDisposable { public void Dispose() { } }
 
 
 
-sealed class RetryProxyLease : ISystemProxyLease
+sealed class RetryProxyLease(bool failActivation = false, bool failFirstRestore = true) : ISystemProxyLease
 {
     public const string Failure = "Simulated proxy restore failure.";
     public int Attempts { get; private set; }
-    public void Enable(int port) { }
+    public const string ActivationFailure = "Simulated proxy activation failure.";
+    public void Enable(int port)
+    {
+        if (failActivation) throw new IOException(ActivationFailure);
+    }
+
     public void Dispose()
     {
-        if (++Attempts == 1) throw new IOException(Failure);
+        Attempts++;
+        if (failFirstRestore && Attempts == 1) throw new IOException(Failure);
     }
 }
