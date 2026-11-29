@@ -10,6 +10,7 @@
     <Compile Include="../../Services/TaskNoteSession.cs" />
     <Compile Include="../../Services/TaskNoteStore.cs" />
     <Compile Include="../../Services/NoteDraftStore.cs" />
+    <Compile Include="../../Services/NoteFileStore.cs" />
     <Compile Include="../../Services/RecoveryJournalFile.cs" />
   </ItemGroup>
 </Project>
