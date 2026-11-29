@@ -31,6 +31,8 @@ if (args is ["--child", var mode])
         case "exit-error":
             Environment.ExitCode = 73;
             return;
+        case "exit-without-reading":
+            return;
         case "exit-whisper-model":
             Environment.ExitCode = 74;
             return;
@@ -275,12 +277,13 @@ using (var client = Respond(new StreamContent(blocked)))
         "tempo limite", "o prazo configurado também cobre a leitura do corpo");
 }
 
-using (var input = new MemoryStream(Encoding.UTF8.GetBytes("áudio sintético")))
+var processInputBytes = Encoding.UTF8.GetBytes(new string('á', 40 * 1024));
+using (var input = new MemoryStream(processInputBytes))
 using (var output = new MemoryStream())
 {
-    await RunChild("echo", input, output, 1024, TimeSpan.FromSeconds(5));
-    Check(Encoding.UTF8.GetString(output.ToArray()) == "áudio sintético",
-        "o processo recebe a entrada e drena a saída e os diagnósticos");
+    await RunChild("echo", input, output, processInputBytes.Length, TimeSpan.FromSeconds(5));
+    Check(output.ToArray().SequenceEqual(processInputBytes),
+        "o processo recebe vários blocos intactos enquanto drena a saída e os diagnósticos");
 }
 foreach (var channel in new[] { "overflow", "error-overflow" })
 {
@@ -298,6 +301,33 @@ catch (PetProcessExitException error)
 {
     Check(error.ExitCode == 73 && error.Message.Contains("Provedor sintético", StringComparison.Ordinal),
         "a falha do processo preserva o código de saída e o nome do provedor");
+}
+
+using (var input = new MemoryStream(new byte[2 * 1024 * 1024], writable: false))
+{
+    await CheckFailure<IOException>(
+        () => RunChild("exit-without-reading", input, Stream.Null, 1024, TimeSpan.FromSeconds(5)),
+        "Não foi possível enviar os dados completos", "um processo que sai sem ler a entrada inteira ainda produz erro de envio");
+}
+
+using (var cancellation = new CancellationTokenSource())
+using (var input = new FailingProcessInput())
+{
+    var pending = RunChild("wait", input, Stream.Null, 1024, TimeSpan.FromSeconds(30), cancellation.Token);
+    try
+    {
+        await CheckFailure<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)),
+            "Não foi possível ler a entrada", "falha de leitura da entrada encerra o processo e tem diagnóstico próprio");
+    }
+    finally
+    {
+        if (!pending.IsCompleted)
+        {
+            cancellation.Cancel();
+            try { await pending.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception) { /* The test asserted the result before cleanup. */ }
+        }
+    }
 }
 
 using (var wav = new MemoryStream(new byte[128 * 1024], writable: false))
@@ -921,6 +951,14 @@ sealed class FailingProcessOutput(Exception error) : MemoryStream
 {
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
         ValueTask.FromException(error);
+}
+
+sealed class FailingProcessInput() : MemoryStream(new byte[64], writable: false)
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        Position < Length
+            ? base.ReadAsync(buffer, cancellationToken)
+            : ValueTask.FromException<int>(new IOException("falha sintética ao ler áudio"));
 }
 
 sealed class TrackedWaveStream(byte[] wave, long sampleStart) : MemoryStream(wave, writable: false)

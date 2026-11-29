@@ -33,7 +33,7 @@ internal static class PetProcessRunner
 
         try
         {
-            var write = WriteInputAsync(process.StandardInput.BaseStream, input, stop.Token, StopForStreamFailure);
+            var write = WriteInputAsync(process.StandardInput.BaseStream, input, provider, stop.Token, StopForStreamFailure);
             var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure);
             var errors = DrainAsync(process.StandardError.BaseStream, Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
             var exit = process.WaitForExitAsync(stop.Token);
@@ -72,13 +72,32 @@ internal static class PetProcessRunner
     }
 
     private static async Task<IOException?> WriteInputAsync(
-        Stream pipe, Stream input, CancellationToken cancellationToken, Action<Exception> onFailure)
+        Stream pipe, Stream input, string provider, CancellationToken cancellationToken, Action<Exception> onFailure)
     {
         try
         {
             using (pipe)
-                await input.CopyToAsync(pipe, cancellationToken).ConfigureAwait(false);
-            return null;
+            {
+                var buffer = new byte[64 * 1024];
+                while (true)
+                {
+                    int read;
+                    try
+                    {
+                        read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (IOException error)
+                    {
+                        onFailure(new IOException($"Não foi possível ler a entrada para {provider}.", error));
+                        return null;
+                    }
+
+                    if (read == 0)
+                        return null;
+
+                    await pipe.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                }
+            }
         }
         catch (IOException error)
         {
