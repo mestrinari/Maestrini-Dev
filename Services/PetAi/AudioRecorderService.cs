@@ -13,9 +13,13 @@ public sealed class AudioRecorderService : IDisposable
     private WaveFileWriter? _writer;
     private TaskCompletionSource<string>? _recordingStoppedTcs;
     private string? _currentOutputPath;
+    private PcmRecordingLimit? _lengthLimit;
+    private bool _stopRequested;
     private bool _disposed;
 
     public bool IsRecording { get; private set; }
+    internal bool ReachedDurationLimit => _lengthLimit?.Reached == true;
+    internal Task<string>? RecordingCompletion => _recordingStoppedTcs?.Task;
 
     public event Action<double>? AudioLevelChanged;
 
@@ -37,11 +41,11 @@ public sealed class AudioRecorderService : IDisposable
 
     public void StartRecording(string outputPath, int deviceIndex = 0)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
 
         lock (_sync)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (IsRecording)
                 throw new InvalidOperationException("Já existe uma gravação em andamento.");
 
@@ -65,6 +69,8 @@ public sealed class AudioRecorderService : IDisposable
                 _writer = writer;
                 _currentOutputPath = outputPath;
                 _recordingStoppedTcs = tcs;
+                _lengthLimit = new PcmRecordingLimit(waveIn.WaveFormat, PreparedWaveInput.MaximumDuration);
+                _stopRequested = false;
 
                 waveIn.DataAvailable += OnDataAvailable;
                 waveIn.RecordingStopped += OnRecordingStopped;
@@ -85,7 +91,9 @@ public sealed class AudioRecorderService : IDisposable
         }
     }
 
-    public Task<string> StopRecordingAsync()
+    public Task<string> StopRecordingAsync() => StopRecordingAsync(expected: null);
+
+    private Task<string> StopRecordingAsync(WaveInEvent? expected)
     {
         TaskCompletionSource<string>? tcs;
         WaveInEvent? waveIn;
@@ -93,30 +101,41 @@ public sealed class AudioRecorderService : IDisposable
 
         lock (_sync)
         {
-            if (!IsRecording || _waveIn is null)
+            if (!IsRecording || _waveIn is null || _stopRequested ||
+                (expected is not null && !ReferenceEquals(expected, _waveIn)))
                 return _recordingStoppedTcs?.Task ?? Task.FromResult(_currentOutputPath ?? string.Empty);
 
+            _stopRequested = true;
             waveIn = _waveIn;
             tcs = _recordingStoppedTcs;
             fallbackPath = _currentOutputPath ?? string.Empty;
         }
 
-        waveIn.StopRecording();
+        try { waveIn.StopRecording(); }
+        catch (Exception error) { OnRecordingStopped(waveIn, new StoppedEventArgs(error)); }
         return tcs?.Task ?? Task.FromResult(fallbackPath);
     }
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
         double level;
+        bool limitReached;
         lock (_sync)
         {
-            if (_writer is null || e.BytesRecorded <= 0)
+            if (!ReferenceEquals(sender, _waveIn) || _writer is null || _lengthLimit is null || e.BytesRecorded <= 0)
                 return;
 
-            _writer.Write(e.Buffer, 0, e.BytesRecorded);
-            level = ComputePeakLevel(e.Buffer, e.BytesRecorded);
+            int bytes = _lengthLimit.Take(e.BytesRecorded);
+            if (bytes == 0)
+                return;
+
+            _writer.Write(e.Buffer, 0, bytes);
+            level = ComputePeakLevel(e.Buffer, bytes);
+            limitReached = _lengthLimit.Reached;
         }
 
+        if (limitReached && sender is WaveInEvent recorder)
+            _ = StopRecordingAsync(recorder);
         AudioLevelChanged?.Invoke(level);
     }
 
@@ -124,40 +143,46 @@ public sealed class AudioRecorderService : IDisposable
     {
         TaskCompletionSource<string>? tcs;
         string outputPath;
+        var error = e.Exception;
 
         lock (_sync)
         {
-            CleanupRecorderHandles();
+            if (!ReferenceEquals(sender, _waveIn))
+                return;
+
+            try { CleanupRecorderHandles(); }
+            catch (Exception cleanupError) { error ??= cleanupError; }
             IsRecording = false;
             tcs = _recordingStoppedTcs;
             outputPath = _currentOutputPath ?? string.Empty;
         }
 
-        AudioLevelChanged?.Invoke(0);
-
-        if (tcs is null)
-            return;
-
-        if (e.Exception is not null)
-            tcs.TrySetException(e.Exception);
+        if (error is not null)
+            tcs?.TrySetException(error);
         else
-            tcs.TrySetResult(outputPath);
+            tcs?.TrySetResult(outputPath);
+
+        AudioLevelChanged?.Invoke(0);
     }
 
     private void CleanupRecorderHandles()
     {
-        if (_waveIn is not null)
+        var waveIn = _waveIn;
+        var writer = _writer;
+        _waveIn = null;
+        _writer = null;
+        try
         {
-            _waveIn.DataAvailable -= OnDataAvailable;
-            _waveIn.RecordingStopped -= OnRecordingStopped;
-            _waveIn.Dispose();
-            _waveIn = null;
+            if (waveIn is not null)
+            {
+                waveIn.DataAvailable -= OnDataAvailable;
+                waveIn.RecordingStopped -= OnRecordingStopped;
+                waveIn.Dispose();
+            }
         }
-
-        if (_writer is not null)
+        finally
         {
-            _writer.Dispose();
-            _writer = null;
+            writer?.Dispose();
         }
     }
 

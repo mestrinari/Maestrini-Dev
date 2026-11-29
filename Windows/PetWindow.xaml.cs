@@ -523,6 +523,7 @@ public partial class PetWindow : Window
         }
 
         _heldVoice = voice ?? new PetVoiceWindow();
+        _heldVoice.RecordingFinished += HeldVoice_RecordingFinished;
         _heldVoice.StartRecording();
         if (_heldVoice.IsRecording)
             RecordingBadge.Visibility = Visibility.Visible;
@@ -543,12 +544,17 @@ public partial class PetWindow : Window
         }).ToArray();
     }
 
+    private void HeldVoice_RecordingFinished(object? sender, EventArgs e) =>
+        RecordingBadge.Visibility = Visibility.Collapsed;
+
     private PetVoiceWindow? ClearBellyPress()
     {
         _holdTimer.Stop();
         _bellyPress = null;
         var voice = _heldVoice;
         _heldVoice = null;
+        if (voice is not null)
+            voice.RecordingFinished -= HeldVoice_RecordingFinished;
         _transformationIndex = -1;
         _transformationPulse = 0;
         TransformationImage.Visibility = Visibility.Collapsed;

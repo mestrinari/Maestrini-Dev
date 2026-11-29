@@ -136,6 +136,24 @@ Check(proposal.Confirm(9, default) == null, "uma proposta aceita só pode produz
 var waveDirectory = Directory.CreateTempSubdirectory("panda-wave-test-");
 try
 {
+    var recordingPath = Path.Combine(waveDirectory.FullName, "gravado.wav");
+    var recordingFormat = new WaveFormat(16000, 16, 1);
+    var recordingDuration = TimeSpan.FromMilliseconds(7);
+    var limit = new PcmRecordingLimit(recordingFormat, recordingDuration);
+    var samples = new byte[512];
+    using (var writer = new WaveFileWriter(recordingPath, recordingFormat))
+    {
+        var first = limit.Take(101);
+        var final = limit.Take(samples.Length);
+        Check(first == 100 && final == 124 && limit.Reached && limit.Take(2) == 0,
+            "o limite corta o último bloco em uma amostra completa e rejeita bytes extras");
+        writer.Write(samples, 0, first);
+        writer.Write(samples, 0, final);
+    }
+    using (var recording = new WaveFileReader(recordingPath))
+        Check(recording.Length == 224 && recording.TotalTime == recordingDuration,
+            "a gravação limitada é finalizada com cabeçalho e duração coerentes");
+
     var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
     using (var writer = new WaveFileWriter(originalWave, new WaveFormat(16000, 16, 1)))
         writer.Write(new byte[32], 0, 32);
