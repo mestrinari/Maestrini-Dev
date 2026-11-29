@@ -14,16 +14,17 @@ public partial class ApiWindow : Window
  private bool _closed;
  private bool _sync;
  private bool _storeAvailable = true;
- private Guid? _selectedId;
+ private ApiRequest? _loadedRequest;
  private string _rawResponse = "";
  private bool _canFormatResponse;
+ private readonly NativeRequestStore _requestStore = new(NativeRequestStore.StorePath);
  private List<ApiRequest> _saved = [];
  private static ApiRequest? _sessionAuth;
  public ApiWindow()
  {
   InitializeComponent();
   Apply(new ApiRequest());
-  try { _saved = NativeRequestStore.Load(); RefreshSaved(); }
+  try { _saved = _requestStore.Load(); RefreshSaved(); }
   catch (Exception error) { _storeAvailable = false; StatusText.Text = "Não foi possível ler as chamadas. O arquivo existente será preservado: " + error.Message; }
   Closed += (_, _) => { _closed = true; _cancellation?.Cancel(); _http.Dispose(); };
  }
@@ -38,7 +39,7 @@ public partial class ApiWindow : Window
   if (!int.TryParse(TimeoutBox.Text, out var timeout) || timeout < 0) throw new ArgumentException("Timeout deve ser um inteiro não negativo.");
   if (!int.TryParse(LatencyBox.Text, out var latency) || latency < 0) throw new ArgumentException("Latência deve ser um inteiro não negativo.");
   return new ApiRequest {
-   Id = _selectedId ?? Guid.NewGuid(), Name = NameBox.Text.Trim(), Description = DescriptionBox.Text,
+   Id = _loadedRequest?.Id ?? Guid.NewGuid(), Name = NameBox.Text.Trim(), Description = DescriptionBox.Text,
    Method = Selected(MethodBox), Url = UrlBox.Text.Trim(), Headers = HeadersBox.Text,
    Auth = Selected(AuthBox), Token = TokenBox.Password, Username = UsernameBox.Text, Password = PasswordInput.Password,
    ApiKeyName = KeyNameBox.Text, ApiKey = KeyValueBox.Password, Payload = Selected(PayloadBox), Body = BodyBox.Text,
@@ -115,7 +116,7 @@ public partial class ApiWindow : Window
  private void PasteCurl_Click(object sender, RoutedEventArgs e) { try { CurlBox.Text = Clipboard.GetText(); } catch (Exception error) { StatusText.Text = "Falha ao colar: " + error.Message; } }
  private void ImportCurl_Click(object sender, RoutedEventArgs e)
  {
-  try { var request = CurlImporter.Parse(CurlBox.Text); if (!MethodBox.Items.Cast<ComboBoxItem>().Any(item => item.Content.ToString() == request.Method)) throw new ArgumentException("Método HTTP não suportado pela interface."); Apply(request); _selectedId = null; StatusText.Text = "cURL importado. Revise os campos antes de enviar."; }
+  try { var request = CurlImporter.Parse(CurlBox.Text); if (!MethodBox.Items.Cast<ComboBoxItem>().Any(item => item.Content.ToString() == request.Method)) throw new ArgumentException("Método HTTP não suportado pela interface."); Apply(request); _loadedRequest = null; StatusText.Text = "cURL importado. Revise os campos antes de enviar."; }
   catch (Exception error) { StatusText.Text = error.Message; }
  }
  private void SaveAuth_Click(object sender, RoutedEventArgs e) { _sessionAuth = new ApiRequest { Auth = Selected(AuthBox), Token = TokenBox.Password, Username = UsernameBox.Text, Password = PasswordInput.Password, ApiKeyName = KeyNameBox.Text, ApiKey = KeyValueBox.Password }; StatusText.Text = "Auth guardada apenas na memória desta sessão."; }
@@ -130,22 +131,43 @@ public partial class ApiWindow : Window
  {
   try {
    if (!_storeAvailable) throw new InvalidOperationException("Armazenamento indisponível; corrija o arquivo antes de salvar.");
-   if (update && !_selectedId.HasValue) throw new ArgumentException("Abra uma chamada salva antes de atualizar.");
+   if (update && _loadedRequest == null) throw new ArgumentException("Abra uma chamada salva antes de atualizar.");
    var request = Capture(); if (string.IsNullOrWhiteSpace(request.Name)) throw new ArgumentException("Informe o nome da chamada.");
    if (!update) request.Id = Guid.NewGuid();
-   var next = _saved.Where(item => item.Id != request.Id).Append(request).ToList();
-   NativeRequestStore.Save(next); _saved = next; _selectedId = request.Id; RefreshSaved();
+   _saved = update
+       ? _requestStore.Update(_loadedRequest!, request)
+       : _requestStore.Add(request);
+   _loadedRequest = request; RefreshSaved();
    StatusText.Text = "Chamada salva. Tokens, senha e valor da API Key dos campos de auth não são gravados no arquivo.";
-  } catch (Exception error) { StatusText.Text = "Falha ao salvar: " + error.Message; }
+  } catch (NativeRequestConflictException error) { RefreshAfterConflict(error); }
+  catch (Exception error) { StatusText.Text = "Falha ao salvar: " + error.Message; }
  }
  private void SaveNew_Click(object sender, RoutedEventArgs e) => Save(false);
  private void Update_Click(object sender, RoutedEventArgs e) => Save(true);
- private void Load_Click(object sender, RoutedEventArgs e) { if (SavedList.SelectedItem is ApiRequest request) { Apply(request); _selectedId = request.Id; StatusText.Text = "Chamada carregada: " + request.Name; } }
+ private void Load_Click(object sender, RoutedEventArgs e) { if (SavedList.SelectedItem is ApiRequest request) { Apply(request); _loadedRequest = request; StatusText.Text = "Chamada carregada: " + request.Name; } }
  private void Delete_Click(object sender, RoutedEventArgs e)
  {
   if (SavedList.SelectedItem is not ApiRequest request) return;
-  try { var next = _saved.Where(item => item.Id != request.Id).ToList(); NativeRequestStore.Save(next); _saved = next; if (_selectedId == request.Id) _selectedId = null; RefreshSaved(); StatusText.Text = "Chamada excluída."; }
+  try
+  {
+   _saved = _requestStore.Delete(request);
+   if (_loadedRequest?.Id == request.Id) _loadedRequest = null;
+   RefreshSaved();
+   StatusText.Text = "Chamada excluída.";
+  }
+  catch (NativeRequestConflictException error) { RefreshAfterConflict(error); }
   catch (Exception error) { StatusText.Text = "Falha ao excluir: " + error.Message; }
+ }
+ private void RefreshAfterConflict(NativeRequestConflictException error)
+ {
+  _loadedRequest = null;
+  try
+  {
+   _saved = _requestStore.Load();
+   RefreshSaved();
+   StatusText.Text = error.Message + " Abra a versão atual ou salve a edição como nova chamada.";
+  }
+  catch (Exception reloadError) { StatusText.Text = error.Message + " Falha ao recarregar: " + reloadError.Message; }
  }
  private void PopulateTree(string body)
  {

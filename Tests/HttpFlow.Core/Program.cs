@@ -295,6 +295,68 @@ finally
     directory.Delete(recursive: true);
 }
 
+TestRequestStore();
+
+static void TestRequestStore()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "requests.json");
+        var first = new NativeRequestStore(path);
+        var second = new NativeRequestStore(path);
+        Check(first.Load().Count == 0, "missing request store loads an empty collection");
+
+        var legacyId = Guid.NewGuid();
+        File.WriteAllText(path, $$"""[{"Id":"{{legacyId}}","Name":"Legacy","Token":"legacy-secret"}]""");
+        var stale = first.Load().Single();
+        Check(stale.Id == legacyId && stale.Name == "Legacy" && stale.Token == "", "legacy JSON array still loads");
+
+        var added = new ApiRequest { Name = "Independent", Token = "new-secret" };
+        var updated = new ApiRequest { Id = legacyId, Name = "Updated" };
+        Parallel.Invoke(() => second.Add(added), () => first.Update(stale, updated));
+        Check(first.Load().Select(request => request.Name).Order().SequenceEqual(new[] { "Independent", "Updated" }),
+            "concurrent mutations preserve both identities");
+        var saved = File.ReadAllText(path);
+        Check(!saved.Contains("-secret", StringComparison.Ordinal), "auth token fields stay out of saved JSON");
+
+        ExpectConflict(() => second.Update(stale, new ApiRequest { Id = legacyId, Name = "Stale" }));
+        ExpectConflict(() => second.Delete(stale));
+        ExpectConflict(() => second.Add(added));
+        Check(File.ReadAllText(path) == saved && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+            "conflicts leave the saved file untouched");
+        second.Delete(second.Load().Single(request => request.Id == legacyId));
+        ExpectConflict(() => first.Update(updated, new ApiRequest { Id = legacyId }));
+        Check(first.Load().Single().Id == added.Id, "a stale update cannot recreate a deleted identity");
+
+        const string invalidJson = "{broken";
+        File.WriteAllText(path, invalidJson);
+        try
+        {
+            first.Add(new ApiRequest());
+            throw new InvalidOperationException("FAIL: corrupt request store must reject mutations");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Check(File.ReadAllText(path) == invalidJson, "corrupt request store is preserved");
+        }
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+}
+
+static void ExpectConflict(Action operation)
+{
+    try
+    {
+        operation();
+        throw new InvalidOperationException("FAIL: stale request mutation should conflict");
+    }
+    catch (NativeRequestConflictException) { }
+}
+
 static void Check(bool condition, string name)
 {
     if (!condition)
