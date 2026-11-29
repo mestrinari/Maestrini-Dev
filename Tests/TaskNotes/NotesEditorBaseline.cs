@@ -139,4 +139,87 @@ internal static class NotesEditorBaseline
         finally { window.Close(); }
         check(!renderers.OfType<TransformadorTipografiaAvalonEdit>().Any(), "Closing Notes releases the C# renderer");
     }
+
+    public static void TestMarkdownReading(Action<bool, string> check, Action<Task> wait)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var window = new ConsoleWindow();
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            var button = (Button)window.FindName("MarkdownReadingButton");
+            var reader = (FlowDocumentScrollViewer)window.FindName("MarkdownReadingView");
+            const string source = """
+                # Título Markdown
+
+                - Item da lista
+
+                | Campo | Valor |
+                | --- | --- |
+                | CPU | 42 |
+
+                ```cs
+                Console.WriteLine("olá");
+                ```
+
+                <b>HTML literal</b>
+
+                [Link externo](https://example.invalid/) ![Imagem](https://example.invalid/img.png)
+                """;
+            window.ChooseLanguage("TXT");
+            check(button.Visibility == Visibility.Collapsed, "Notes hides Markdown reading for plain text");
+            window.ChooseLanguage("Markdown");
+            window.DocumentText = source;
+            editor.Document.UndoStack.ClearAll();
+            editor.Document.Insert(editor.Document.TextLength, "\n\nEdição pendente");
+            editor.Select(2, 6);
+            var editedSource = window.DocumentText;
+
+            check(button.Visibility == Visibility.Visible, "Notes offers reading for Markdown");
+            wait(window.AlternarLeituraMarkdownAsync());
+            var rendered = reader.Document;
+            check(reader.Visibility == Visibility.Visible && editor.Visibility == Visibility.Collapsed && rendered != null,
+                "Notes opens the native Markdown reader");
+            var renderedText = RichClipboardPaste.ExtractPlainText(rendered!);
+            check(rendered!.Blocks.OfType<List>().Any() && rendered.Blocks.OfType<Table>().Any()
+                && renderedText.Contains("Título Markdown") && renderedText.Contains("CPU")
+                && renderedText.Contains("Console.WriteLine(\"olá\");"),
+                "Notes renders Markdown headings, lists, tables and code");
+            var externalContent = rendered.Blocks.OfType<Paragraph>().Single(paragraph =>
+                new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Contains("Link externo"));
+            check(renderedText.Contains("<b>HTML literal</b>") && !renderedText.Contains("example.invalid")
+                && externalContent.Inlines.Cast<Inline>().All(IsTextOnly),
+                "Notes displays raw HTML literally and creates no navigable link or image");
+
+            wait(window.AlternarLeituraMarkdownAsync());
+            check(reader.Visibility == Visibility.Collapsed && reader.Document == null && editor.Visibility == Visibility.Visible
+                && window.DocumentText == editedSource && editor.SelectionStart == 2 && editor.SelectionLength == 6
+                && editor.Document.UndoStack.CanUndo, "Leaving Markdown reading preserves source, selection and undo history");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == source, "Undo still restores the original Markdown source after reading");
+
+            window.ChooseLanguage("TXTToMarkdown");
+            wait(window.AlternarLeituraMarkdownAsync());
+            check(reader.Visibility == Visibility.Visible, "Notes opens generated Markdown reports in the reader");
+            window.ChooseLanguage("TXT");
+            check(reader.Visibility == Visibility.Collapsed && reader.Document == null && editor.Visibility == Visibility.Visible,
+                "Changing language releases the Markdown preview and restores the editor");
+
+            window.ChooseLanguage("Markdown");
+            wait(window.AlternarLeituraMarkdownAsync());
+            editor.AppendText("\n\nNova edição");
+            check(reader.Visibility == Visibility.Collapsed && reader.Document == null
+                && editor.Visibility == Visibility.Visible && window.DocumentText.EndsWith("Nova edição"),
+                "Editing the source releases the stale Markdown preview");
+        }
+        finally
+        {
+            window.Close();
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private static bool IsTextOnly(Inline inline) => inline is Run
+        || inline is Span span && inline is not Hyperlink && span.Inlines.Cast<Inline>().All(IsTextOnly);
 }

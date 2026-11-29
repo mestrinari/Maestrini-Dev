@@ -435,6 +435,7 @@ public partial class ConsoleWindow : Window
 
     private void EditorTextBox_TextChanged(object? sender, EventArgs e)
     {
+        FecharLeituraMarkdown();
         if (!_loading) _modified = true;
         _foldTimer.Stop(); _foldTimer.Start();
         UpdateStatus();
@@ -469,6 +470,9 @@ public partial class ConsoleWindow : Window
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (EditorTextBox == null) return;
+        FecharLeituraMarkdown();
+        if (MarkdownReadingButton != null)
+            MarkdownReadingButton.Visibility = PodeLerMarkdown ? Visibility.Visible : Visibility.Collapsed;
         if (_isRichTextMode && SelectedLanguage != "TXT")
             ExitRichTextMode(syncTextToAvalon: true);
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }

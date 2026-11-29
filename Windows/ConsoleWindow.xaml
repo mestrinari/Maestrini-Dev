@@ -35,6 +35,9 @@
                             BorderBrush="#B388FF" BorderThickness="1"
                             Cursor="Hand"
                             ToolTip="Converter relatório técnico em TXT para Markdown (.md) com títulos, tabelas, código, indentação e seções recolhíveis"/>
+                    <Button x:Name="MarkdownReadingButton" Content="Ler Markdown"
+                            Click="MarkdownReading_Click" Visibility="Collapsed"
+                            Padding="6,2" Margin="0,0,10,0" FontSize="10.5"/>
                     <Button x:Name="FoldAllButton"
                             Content="▾ Recolher"
                             Click="Fold_Click"
@@ -71,6 +74,9 @@
                     Padding="4,2" AcceptsTab="True"
                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     TextChanged="RichEditorBox_TextChanged" PreviewKeyDown="RichEditorBox_PreviewKeyDown"/>
+                <FlowDocumentScrollViewer x:Name="MarkdownReadingView" Visibility="Collapsed"
+                    IsToolBarVisible="False" VerticalScrollBarVisibility="Auto"
+                    Background="#101B2B" Foreground="#F2F6FF" FontSize="15"/>
             </Grid>
             <Grid x:Name="HiddenLegacyControls" Visibility="Collapsed" IsHitTestVisible="False">
                 <ComboBox x:Name="LanguageBox" SelectionChanged="Language_Changed"/>
