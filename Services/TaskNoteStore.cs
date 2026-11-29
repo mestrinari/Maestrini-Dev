@@ -167,6 +167,17 @@ public sealed class TaskNoteStore(string? directory = null)
     public void Save(string path, TaskNoteDocument document) =>
         SaveIfUnchanged(path, document, expectedOnDisk: null, forceOverwrite: true);
 
+    internal string SaveNew(TaskNoteDocument document, CancellationToken cancellationToken)
+    {
+        Validate(document);
+        var path = GetPath(document.Id);
+        var bytes = SerializeAndVerifyBytes(document);
+        using var writeLock = AcquireWriteLock(path, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        WriteBytesAtomically(path, bytes, invokeInterceptor: true, overwrite: false);
+        return path;
+    }
+
     internal void SaveIfUnchanged(
         string path,
         TaskNoteDocument document,
@@ -262,7 +273,7 @@ public sealed class TaskNoteStore(string? directory = null)
         return bytes;
     }
 
-    private void WriteBytesAtomically(string fullPath, byte[] bytes, bool invokeInterceptor)
+    private void WriteBytesAtomically(string fullPath, byte[] bytes, bool invokeInterceptor, bool overwrite = true)
     {
         var parent = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(parent);
@@ -277,7 +288,11 @@ public sealed class TaskNoteStore(string? directory = null)
                 stream.Flush(flushToDisk: true);
             }
             // The temporary file is on the same volume. The destination is never truncated first.
-            File.Move(temporary, fullPath, overwrite: true);
+            try { File.Move(temporary, fullPath, overwrite); }
+            catch (IOException) when (!overwrite && File.Exists(fullPath))
+            {
+                throw new TaskNoteConcurrencyException("Já existe um arquivo no destino da nova tarefa.");
+            }
         }
         finally
         {

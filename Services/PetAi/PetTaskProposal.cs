@@ -51,18 +51,16 @@ internal sealed class PetTaskProposal
         if (currentRevision != _transcriptRevision)
             return null;
 
-        var path = store.GetPath(_document.Id);
         try
         {
-            await Task.Run(() => store.SaveIfUnchanged(path, _document, expectedOnDisk: null, forceOverwrite: false,
-                cancellationToken: cancellationToken), cancellationToken).ConfigureAwait(false);
+            var path = await Task.Run(() => store.SaveNew(_document, cancellationToken), cancellationToken).ConfigureAwait(false);
+            return (path, _document.Title);
         }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
+            (error is IOException and not TaskNoteConcurrencyException or UnauthorizedAccessException))
         {
             Volatile.Write(ref _confirmationHandled, 0);
             throw;
         }
-
-        return (path, _document.Title);
     }
 }
