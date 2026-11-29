@@ -29,6 +29,7 @@ public partial class PetVoiceWindow : Window
     private string? _audioPath;
     private string? _modelPath;
     private long _transcriptRevision;
+    private (int Start, int Length) _transcriptSelection;
     private bool _recording;
     private bool _finalizing;
     private bool _closeRequested;
@@ -64,7 +65,21 @@ public partial class PetVoiceWindow : Window
     private void Transcript_Changed(object sender, TextChangedEventArgs e)
     {
         _transcriptRevision++;
+        TranscriptRequestRevision++;
         UpdateButtons();
+    }
+
+    private void Transcript_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        var transcript = (TextBox)sender;
+        var selection = transcript.SelectionLength > 0
+            ? (transcript.SelectionStart, transcript.SelectionLength)
+            : default;
+        if (selection == _transcriptSelection)
+            return;
+
+        _transcriptSelection = selection;
+        TranscriptRequestRevision++;
     }
 
     private void RefreshMicrophones()
@@ -325,7 +340,7 @@ public partial class PetVoiceWindow : Window
             return;
         }
 
-        var revision = _transcriptRevision;
+        var revision = TranscriptRequestRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -334,9 +349,9 @@ public partial class PetVoiceWindow : Window
         {
             var reply = await PetChatService.AskAsync(text, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            if (revision != _transcriptRevision)
+            if (revision != TranscriptRequestRevision)
             {
-                Status.Text = "A transcrição mudou durante a consulta. Envie o texto atualizado.";
+                Status.Text = "O texto ou a seleção mudou durante a consulta. Envie o trecho atualizado.";
                 return;
             }
 
@@ -375,8 +390,8 @@ public partial class PetVoiceWindow : Window
 
         var store = new TaskNoteStore();
         Status.Text = "Salvando tarefa…";
-        if (await proposal.SaveConfirmedAsync(store, _transcriptRevision, cancellationToken) is not { } saved)
-            return "A transcrição mudou. Envie uma nova consulta para criar a tarefa.";
+        if (await proposal.SaveConfirmedAsync(store, TranscriptRequestRevision, cancellationToken) is not { } saved)
+            return "O texto ou a seleção mudou. Envie uma nova consulta para criar a tarefa.";
 
         if (_closeRequested || cancellationToken.IsCancellationRequested)
             return $"A tarefa {saved.Title} foi salva em {saved.Path}.";
@@ -426,6 +441,7 @@ public partial class PetVoiceWindow : Window
     private async void Speak_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(Reply.Text);
 
     internal string TranscriptExcerpt => Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text;
+    internal long TranscriptRequestRevision { get; private set; }
 
     private async void ReadTranscript_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(TranscriptExcerpt);
 

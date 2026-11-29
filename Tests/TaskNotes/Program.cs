@@ -104,12 +104,23 @@ internal static class Program
             const string excerpt = "trecho com acento e ação";
             var prefix = new string('a', 8193);
             transcript.Text = prefix + " " + excerpt + " fim";
+            var fullRevision = voice.TranscriptRequestRevision;
             transcript.Select(prefix.Length + 1, excerpt.Length);
             Check(voice.TranscriptExcerpt == excerpt && transcript.Text == prefix + " " + excerpt + " fim",
                 "Panda Voice uses the selection without changing a long transcript");
+            var excerptRevision = voice.TranscriptRequestRevision;
+            Check(excerptRevision != fullRevision, "selecting an excerpt invalidates a request for the full transcript");
 
             transcript.Select(0, 0);
             Check(voice.TranscriptExcerpt == transcript.Text, "Panda Voice uses the full transcript when there is no selection");
+            var clearedRevision = voice.TranscriptRequestRevision;
+            transcript.Select(2, 0);
+            Check(clearedRevision != excerptRevision && voice.TranscriptRequestRevision == clearedRevision,
+                "clearing the selection invalidates the request while moving only the caret keeps it valid");
+
+            transcript.Select(prefix.Length + 1, excerpt.Length);
+            Check(voice.TranscriptExcerpt == excerpt && voice.TranscriptRequestRevision != excerptRevision,
+                "reselecting the original range does not revive the earlier request");
         }
         finally
         {
