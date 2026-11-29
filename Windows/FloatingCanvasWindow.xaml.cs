@@ -963,7 +963,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     {
         var bytes = ImageFiles.Png(image);
         var key = Convert.ToHexString(SHA256.HashData(bytes));
-        _document.Assets[key] = bytes;
+        _document.Assets.TryAdd(key, bytes);
         _bitmaps[key] = image;
         return key;
     }

@@ -7,5 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Windows/Editor/ImageProjectArchive.cs" />
+    <Compile Include="../../Windows/Editor/ImageDocument.cs" />
+    <Compile Include="../../Windows/Editor/ImageHistory.cs" />
+    <Compile Include="../../Windows/Editor/ImageItem.cs" />
+    <Compile Include="../../Windows/Editor/ImagePoint.cs" />
+    <Compile Include="../../Windows/Editor/ImageStep.cs" />
   </ItemGroup>
 </Project>

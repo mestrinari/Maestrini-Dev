@@ -278,7 +278,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private string AddAsset(BitmapSource image)
     {
         var bytes = ImageFiles.Png(image); var key = Convert.ToHexString(SHA256.HashData(bytes));
-        _document.Assets[key] = bytes; _bitmaps[key] = image; return key;
+        _document.Assets.TryAdd(key, bytes); _bitmaps[key] = image; return key;
     }
     private void ImportFiles()
     {
