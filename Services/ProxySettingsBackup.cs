@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -65,29 +63,7 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
         }
     }
 
-    public bool IsOwnerRunning()
-    {
-        Process owner;
-        try { owner = Process.GetProcessById(Pid); }
-        catch (ArgumentException) { return false; } // The PID no longer exists.
-
-        using (owner)
-            return MatchesRunningOwner(Started, () => owner.HasExited, () => owner.StartTime.ToUniversalTime().Ticks);
-    }
-
-    internal static bool MatchesRunningOwner(long expectedStart, Func<bool> hasExited, Func<long> readStart)
-    {
-        if (hasExited()) return false;
-
-        long actualStart;
-        try { actualStart = readStart(); }
-        catch (Exception error) when ((error is InvalidOperationException or Win32Exception) && hasExited())
-        {
-            // The process may exit after the first liveness check.
-            return false;
-        }
-        return actualStart == expectedStart && !hasExited();
-    }
+    public bool IsOwnerRunning() => ProcessIdentity.IsRunning(Pid, Started);
 
     public static FileStream AcquireLock(string path)
     {

@@ -456,14 +456,14 @@ static void TestProxyOwner()
         "matching PID with a different process start time is orphaned");
 
     var exited = false;
-    Check(!ProxySettingsBackup.MatchesRunningOwner(started, () => exited, () =>
+    Check(!ProcessIdentity.MatchesRunningOwner(started, () => exited, () =>
     {
         exited = true;
         throw new InvalidOperationException("process exited while reading its start time");
     }), "proxy recovery recognizes an owner that exits during the start time query");
 
     exited = false;
-    Check(!ProxySettingsBackup.MatchesRunningOwner(started, () => exited, () =>
+    Check(!ProcessIdentity.MatchesRunningOwner(started, () => exited, () =>
     {
         exited = true;
         return started;
@@ -472,7 +472,7 @@ static void TestProxyOwner()
     var denied = new System.ComponentModel.Win32Exception(5);
     try
     {
-        ProxySettingsBackup.MatchesRunningOwner(started, () => false, () => throw denied);
+        ProcessIdentity.MatchesRunningOwner(started, () => false, () => throw denied);
         throw new InvalidOperationException("FAIL: access denial could trigger unsafe proxy recovery");
     }
     catch (System.ComponentModel.Win32Exception error) when (ReferenceEquals(error, denied))
