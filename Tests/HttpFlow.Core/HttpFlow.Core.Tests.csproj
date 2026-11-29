@@ -10,6 +10,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../Models/ApiRequest.cs" Link="ApiRequest.cs" />
     <Compile Include="../../Services/HttpHeaderSyntax.cs" Link="HttpHeaderSyntax.cs" />
+    <Compile Include="../../Services/CurlImporter.cs" Link="CurlImporter.cs" />
     <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />
     <Compile Include="../../Services/NativeApiService.cs" Link="NativeApiService.cs" />
     <Compile Include="../../Services/JsonResponseTree.cs" Link="JsonResponseTree.cs" />
