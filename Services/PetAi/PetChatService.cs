@@ -194,10 +194,29 @@ internal static class PetChatService
 
     private static PetReply ParseReply(JsonElement envelope)
     {
-        if (envelope.ValueKind != JsonValueKind.Object ||
-            !envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
+        const string missingContent = "O Ollama retornou uma resposta sem conteúdo de conversa.";
+        if (envelope.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException(missingContent);
+
+        if (envelope.TryGetProperty("done_reason", out var reason))
+        {
+            if (reason.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("O Ollama retornou um motivo de encerramento inválido.");
+            if (reason.ValueEquals("length"))
+                throw new InvalidDataException("O Ollama atingiu o limite de tokens da resposta. Envie um pedido mais curto ou divida-o em partes.");
+        }
+
+        if (envelope.TryGetProperty("done", out var done))
+        {
+            if (done.ValueKind == JsonValueKind.False)
+                throw new InvalidDataException("O Ollama retornou uma resposta incompleta. Tente novamente.");
+            if (done.ValueKind != JsonValueKind.True)
+                throw new InvalidDataException("O Ollama retornou um indicador de conclusão inválido.");
+        }
+
+        if (!envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
             !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException("O Ollama retornou uma resposta sem conteúdo de conversa.");
+            throw new InvalidDataException(missingContent);
 
         var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!, ReplyJsonOptions);
         if (reply is null || reply.Action is not ("chat" or "create_task") ||

@@ -236,8 +236,26 @@ await Expect<InvalidOperationException>(
     OllamaReply("""{"action":"chat","reply":"Olá","title":"","steps":["Etapa"]}"""),
     "campos de tarefa", "uma conversa com itens de tarefa é rejeitada");
 
-using (var client = Respond(OllamaReply(
-    """{"action":"create_task","reply":"Proposta","title":"Preparar entrega","steps":["Revisar"]}""")))
+const string taskContent = """{"action":"create_task","reply":"Proposta","title":"Preparar entrega","steps":["Revisar"]}""";
+foreach (var content in new[] { taskContent, "{\"action\":\"create_task\"" })
+    await Expect<InvalidDataException>(new StringContent(JsonSerializer.Serialize(new
+    {
+        done = true, done_reason = "length", message = new { content }
+    })), "limite de tokens", "uma resposta que atingiu o limite de tokens é descartada mesmo quando o JSON parece válido");
+
+await Expect<InvalidDataException>(new StringContent(JsonSerializer.Serialize(new
+{
+    done = false, message = new { content = taskContent }
+})), "resposta incompleta", "uma geração inacabada não pode se tornar uma proposta de tarefa");
+await Expect<InvalidDataException>(new StringContent("""{"done":"true"}"""),
+    "indicador de conclusão inválido", "o indicador de conclusão deve ser booleano quando presente");
+await Expect<InvalidDataException>(new StringContent("""{"done_reason":1}"""),
+    "motivo de encerramento inválido", "o motivo de encerramento deve ser texto quando presente");
+
+using (var client = Respond(new StringContent(JsonSerializer.Serialize(new
+{
+    done = true, done_reason = "stop", message = new { content = taskContent }
+}))))
 {
     var reply = await PetChatService.AskAsync(client, "Teste", defaultOllama, default);
     Check(reply is { Action: "create_task", Title: "Preparar entrega", Steps: ["Revisar"] },
