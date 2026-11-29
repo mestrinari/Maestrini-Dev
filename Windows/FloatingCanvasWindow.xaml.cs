@@ -102,6 +102,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             _exportOnClose.Dispose();
             _gesturePreview.Dispose();
             _draftTimer.Stop();
+            _session.Drafts.FinishPendingWrites();
             _session.Changed -= Session_Changed;
             if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
             _bitmaps.Clear();
@@ -955,18 +956,22 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Refresh();
     }
 
-    private void SaveDraft()
+    private async void SaveDraft()
     {
         if (_linkedEditor != null || _session.HasPendingGesture || _capturing) return;
         _draftTimer.Stop();
+        if (!_session.Dirty) return;
+
+        var session = _session;
+        var revision = _document.Revision;
         try
         {
-            if (_session.Dirty)
-                _session.Drafts.Save(_document);
+            await session.Drafts.SaveAsync(_document);
         }
         catch (Exception error)
         {
-            StatusInfoText.Text = "Não foi possível salvar o rascunho: " + error.Message;
+            if (!_closed && ReferenceEquals(_session, session) && _document.Revision == revision && _session.Dirty)
+                StatusInfoText.Text = "Não foi possível salvar o rascunho: " + error.Message;
         }
     }
 
@@ -1104,6 +1109,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
+        _session.Drafts.FinishBeforeProjectSave(path);
         ImageFiles.Save(path, _document);
         _path = path;
         _session.SavedRevision = _document.Revision;
