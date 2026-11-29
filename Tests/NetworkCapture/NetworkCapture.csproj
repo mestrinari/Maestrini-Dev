@@ -13,5 +13,6 @@
     <Compile Include="../../Services/SystemProxyLease.cs" Link="SystemProxyLease.cs" />
     <Compile Include="../../Services/TemporaryRootTrust.cs" Link="TemporaryRootTrust.cs" />
     <Compile Include="../../Models/ApiRequest.cs" Link="ApiRequest.cs" />
+    <Compile Include="../../Services/ProxySettingsRollback.cs" Link="ProxySettingsRollback.cs" />
   </ItemGroup>
 </Project>

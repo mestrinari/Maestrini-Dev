@@ -64,11 +64,11 @@ async Task<string> RoundTrip(string responseBody, bool chunked = false)
 }
 Check(await RoundTrip("{\"ok\":true}") == "{\"ok\":true}", "HTTP response forwarded intact");
 var entry = ApiTrafficMonitor.Snapshot().Entries.First(x => x.Method == "GET");
-Check(entry.Status == 200 && entry.State == "Concluída" && entry.ResponseBody == "{\"ok\":true}", "HTTP status and body recorded");
+Check(entry.Status == 200 && entry.State == "Concluída" && entry.ResponseBody.Contains("corpo omitido"), "HTTP status recorded and body omitted");
 Check(!entry.RequestHeaders.Contains("private") && !entry.Url.Contains("private") && !entry.ResponseHeaders.Contains("secret=value"), "Authorization, URL token and cookie masked");
 var large = new string('a', 100_000);
 Check(await RoundTrip(large) == large, "Large body forwarded without truncation");
-Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Contains("não armazenado"), "Large preview bounded");
+Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Contains("corpo omitido"), "Large response body omitted from history");
 Check(await RoundTrip("{\"stream\":true}", chunked: true) == "{\"stream\":true}", "Chunked response forwarded intact");
 
 // A real TLS handshake through CONNECT must remain end-to-end when inspection is off.

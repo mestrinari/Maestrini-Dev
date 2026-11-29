@@ -11,7 +11,6 @@ public sealed class SystemProxyLease : IDisposable
 {
     private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private static readonly string BackupPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "network-proxy-backup.json");
-    private static readonly string[] Names = ["ProxyEnable", "ProxyServer", "ProxyOverride", "AutoConfigURL"];
     public sealed record SavedValue(string Name, bool Exists, string? Text, int? Number);
     public sealed record Backup(int Pid, long Started, string Server, SavedValue[] Values);
     private bool _active;
@@ -21,14 +20,15 @@ public sealed class SystemProxyLease : IDisposable
         RecoverOrphaned();
         if (File.Exists(BackupPath)) throw new InvalidOperationException("Outro monitor está usando o proxy do Windows.");
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Configurações de proxy indisponíveis.");
-        var saved = Names.Select(name =>
+        var server = $"http=127.0.0.1:{port};https=127.0.0.1:{port}";
+        var installed = ProxySettingsRollback.InstalledValues(server);
+        var saved = installed.Keys.Select(name =>
         {
             var value = key.GetValue(name);
             if (value is not null and not int and not string) throw new InvalidDataException("Tipo de configuração de proxy não suportado: " + name);
             return new SavedValue(name, value != null, value as string, value is int number ? number : null);
         }).ToArray();
         using var process = Process.GetCurrentProcess();
-        var server = $"http=127.0.0.1:{port};https=127.0.0.1:{port}";
         var backup = new Backup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved);
         Directory.CreateDirectory(Path.GetDirectoryName(BackupPath)!);
         using (var file = new FileStream(BackupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -36,10 +36,9 @@ public sealed class SystemProxyLease : IDisposable
         _active = true;
         try
         {
-            key.SetValue("ProxyServer", server);
-            key.SetValue("ProxyEnable", 1);
-            key.SetValue("ProxyOverride", "<-loopback>");
-            key.DeleteValue("AutoConfigURL", false);
+            WriteValue(key, "ProxyServer", server);
+            foreach (var (name, value) in installed)
+                if (name != "ProxyServer") WriteValue(key, name, value);
             Refresh();
         }
         catch { Dispose(); throw; }
@@ -61,18 +60,17 @@ public sealed class SystemProxyLease : IDisposable
     private static void Restore(Backup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Não foi possível restaurar o proxy do Windows.");
-        // Do not overwrite a proxy subsequently selected by the user or another application.
-        if (string.Equals(key.GetValue("ProxyServer") as string, backup.Server, StringComparison.Ordinal))
-        {
-            foreach (var value in backup.Values)
-            {
-                if (!value.Exists) key.DeleteValue(value.Name, false);
-                else if (value.Number is int number) key.SetValue(value.Name, number, RegistryValueKind.DWord);
-                else key.SetValue(value.Name, value.Text ?? "", RegistryValueKind.String);
-            }
-            Refresh();
-        }
+        var saved = backup.Values.ToDictionary(value => value.Name,
+            value => value.Exists ? (object?)value.Number ?? value.Text ?? "" : null, StringComparer.Ordinal);
+        ProxySettingsRollback.Restore(backup.Server, saved, name => key.GetValue(name),
+            (name, value) => WriteValue(key, name, value), Refresh);
         File.Delete(BackupPath);
+    }
+
+    private static void WriteValue(RegistryKey key, string name, object? value)
+    {
+        if (value is null) key.DeleteValue(name, false);
+        else key.SetValue(name, value, value is int ? RegistryValueKind.DWord : RegistryValueKind.String);
     }
 
     public void Dispose()
