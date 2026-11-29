@@ -498,9 +498,9 @@ static async Task TestPacketCaptureRecoveryAsync()
                     if (convertAttempts > 3) File.WriteAllText(args[^1], "synthetic PCAPNG");
                     break;
             }
-        }, () => true);
+        }, () => true, Path.Combine(directory.FullName, "capture"));
 
-        var denied = new PacketCaptureService((_, _) => throw new Exception("Command must not run without privilege."), () => false);
+        var denied = new PacketCaptureService((_, _) => throw new Exception("Command must not run without privilege."), () => false, Path.Combine(directory.FullName, "capture"));
         try
         {
             await denied.StartAsync(etl);
@@ -583,7 +583,7 @@ static async Task TestConvertExistingEtlAsync()
             if (calls.Count == 1 || args[1] == other) throw new IOException("simulated conversion failure");
             File.WriteAllText(args[^1], "converted");
             return Task.CompletedTask;
-        }, () => throw new Exception("Offline conversion must not require capture privileges."));
+        }, () => throw new Exception("Offline conversion must not require capture privileges."), Path.Combine(directory.FullName, "capture"));
 
         try
         {
@@ -640,13 +640,13 @@ static async Task TestPacketConversionCancellationAsync()
     try
     {
         var etl = Path.Combine(directory.FullName, "capture.etl");
-        File.WriteAllText(etl, "synthetic ETL");
         var stopped = 0;
         var conversions = 0;
         var converting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var service = new PacketCaptureService(async (args, token) =>
         {
-            if (args[0] == "stop")
+            if (args[0] == "start") File.WriteAllText(etl, "synthetic ETL");
+            else if (args[0] == "stop")
             {
                 Check(!token.CanBeCanceled, "Stopping capture is independent of conversion cancellation");
                 stopped++;
@@ -660,7 +660,7 @@ static async Task TestPacketConversionCancellationAsync()
                     await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 }
             }
-        }, () => true);
+        }, () => true, Path.Combine(directory.FullName, "capture"));
         await service.StartAsync(etl);
 
         using var skipped = new CancellationTokenSource();
@@ -696,6 +696,69 @@ static async Task TestPacketConversionCancellationAsync()
             "Canceling conversion allows a successful retry without a second stop");
     }
     finally { directory.Delete(recursive: true); }
+}
+
+static async Task TestPacketCaptureOwnershipAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var lockPath = Path.Combine(directory.FullName, "capture");
+        var existing = Path.Combine(directory.FullName, "existing.etl");
+        var firstPath = Path.Combine(directory.FullName, "first.etl");
+        var secondPath = Path.Combine(directory.FullName, "second.etl");
+        File.WriteAllText(existing, "previous capture");
+        var failStart = true;
+        var failStop = true;
+        var firstCommands = 0;
+        var secondCommands = 0;
+        var first = new PacketCaptureService((args, _) =>
+        {
+            firstCommands++;
+            if (args[0] == "start" && failStart) throw new IOException("simulated start failure");
+            if (args[0] == "stop" && failStop) throw new IOException("simulated stop failure");
+            return Task.CompletedTask;
+        }, () => true, lockPath);
+        var second = new PacketCaptureService((args, _) =>
+        {
+            secondCommands++;
+            if (args[0] == "etl2pcap") File.WriteAllText(args[^1], "converted");
+            return Task.CompletedTask;
+        }, () => true, lockPath);
+
+        await ExpectIo(() => first.StartAsync(existing));
+        await ExpectIo(() => first.StartAsync(Path.ChangeExtension(existing, ".txt")));
+        Check(firstCommands == 0 && File.ReadAllText(existing) == "previous capture",
+            "An existing ETL or invalid extension is rejected before Pktmon runs");
+        await ExpectIo(() => first.StartAsync(firstPath));
+        using (RecoveryJournalFile.AcquireLock(lockPath, "busy"))
+            Check(!first.Running && first.FilePath is null, "Start failure releases ownership");
+
+        failStart = false;
+        await first.StartAsync(firstPath);
+        await ExpectIo(() => second.StartAsync(secondPath));
+        await ExpectIo(first.StopAsync);
+        await ExpectIo(() => second.StartAsync(secondPath));
+        Check(first.Running && secondCommands == 0, "A competing instance remains blocked until a successful stop");
+
+        failStop = false;
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        try { await first.StopAsync(canceled.Token); }
+        catch (OperationCanceledException) { }
+        await second.StartAsync(secondPath);
+        await second.StopAsync();
+        Check(first.ConversionPending && !second.Running && secondCommands == 3,
+            "A stopped capture releases ownership even with conversion pending");
+    }
+    finally { directory.Delete(recursive: true); }
+
+    static async Task ExpectIo(Func<Task> action)
+    {
+        try { await action(); }
+        catch (IOException) { return; }
+        throw new InvalidOperationException("Expected the packet command to fail.");
+    }
 }
 
 static async Task TestPacketCommandDeadlineAsync()
@@ -866,6 +929,7 @@ if (args.Contains("--shutdown-retry"))
     await TestPacketCommandDeadlineAsync();
     await TestPacketConversionCancellationAsync();
     await TestConvertExistingEtlAsync();
+    await TestPacketCaptureOwnershipAsync();
     return;
 }
 
