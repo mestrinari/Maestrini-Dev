@@ -14,6 +14,7 @@ $projects = @(
     'TaskNotes.Core/TaskNotes.Core.Tests.csproj'
     'ImageEditor.Core/ImageEditor.Core.Tests.csproj'
     'PandaAi.Core/PandaAi.Core.Tests.csproj'
+    'HttpFlow.Core/HttpFlow.Core.Tests.csproj'
 )
 
 $typographyProject = 'Tipografia/Tipografia.Tests.csproj'
