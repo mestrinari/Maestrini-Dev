@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Titanium.Web.Proxy" Version="7.0.27" />
+    <Compile Include="../../Services/HttpHeaderSyntax.cs" Link="HttpHeaderSyntax.cs" />
     <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />
     <Compile Include="../../Services/ConnectionViewState.cs" Link="ConnectionViewState.cs" />
     <Compile Include="../../Services/FlowHistoryFilter.cs" Link="FlowHistoryFilter.cs" />

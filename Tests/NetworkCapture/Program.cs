@@ -273,7 +273,7 @@ static async Task TestFlowExportAsync()
     {
         var date = DateTimeOffset.UtcNow;
         var id = ApiTrafficMonitor.BeginExternal("GET", "http://localhost/private-path?token=auth-secret",
-            "source-private", "Authorization: Bearer auth-secret");
+            "source-private", "Authorization: Bearer auth-secret\r\n folded-secret\nX-Trace: visible");
         ApiTrafficMonitor.ExternalDetails(id, false, "Set-Cookie: auth-secret", false, 200, 25, 4, "Concluída");
         var entry = ApiTrafficMonitor.Snapshot().Entries.Single(item => item.Id == id) with
         {
@@ -302,7 +302,8 @@ static async Task TestFlowExportAsync()
         await FlowHistoryExport.WriteAsync(path, [entry], [connection], includeDetails: true);
         var details = File.ReadAllText(path);
         Check(details.Contains("private-path") && details.Contains("app-private") && details.Contains("192.0.2.8")
-            && details.Contains("Authorization") && !details.Contains("auth-secret") && !details.Contains("payload-private"),
+            && details.Contains("Authorization") && details.Contains("X-Trace") && !details.Contains("auth-secret")
+            && !details.Contains("folded-secret") && !details.Contains("payload-private"),
             "Detailed export includes opted-in metadata while keeping masked fields and suppressing raw bodies");
 
         using var canceled = new CancellationTokenSource();
