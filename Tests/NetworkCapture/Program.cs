@@ -944,6 +944,51 @@ static void TestWindowsNetworkTables()
     }
 }
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static void TestNativeRegistryRollback()
+{
+    const string expanded = "%TEMP%/local-test.pac";
+    const string originalServer = "original.example:8080";
+    const string otherServer = "external.example:8081";
+    var path = $@"Software\MaestriniDev-Validation-{Guid.NewGuid():N}";
+    try
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path)
+            ?? throw new InvalidOperationException("Could not create the isolated test registry key.");
+        key.SetValue("ProxyServer", originalServer, Microsoft.Win32.RegistryValueKind.String);
+        key.SetValue("ProxyEnable", 0, Microsoft.Win32.RegistryValueKind.DWord);
+        key.SetValue("AutoConfigURL", expanded, Microsoft.Win32.RegistryValueKind.ExpandString);
+
+        var server = ProxySettingsBackup.ServerForPort(8123);
+        var installed = ProxySettingsRollback.InstalledValues(server);
+        var saved = SystemProxyLease.ReadSettings(key, installed.Keys);
+        Check(Equals(saved.Single(value => value.Name == "AutoConfigURL").ToRegistryValue(), new ProxyExpandableString(expanded))
+            && !saved.Single(value => value.Name == "ProxyOverride").Exists, "Native registry captures the original expandable and absent values");
+
+        var backup = new ProxySettingsBackup(Environment.ProcessId, DateTime.UtcNow.Ticks, server, saved);
+        key.SetValue("ProxyServer", server);
+        key.SetValue("ProxyEnable", 1);
+        key.SetValue("ProxyOverride", "<-loopback>");
+        key.DeleteValue("AutoConfigURL");
+
+        var refreshes = 0;
+        SystemProxyLease.RestoreSettings(key, backup, () => refreshes++);
+        Check(Equals(key.GetValue("ProxyServer"), originalServer) && Equals(key.GetValue("ProxyEnable"), 0)
+            && key.GetValueKind("ProxyEnable") == Microsoft.Win32.RegistryValueKind.DWord
+            && key.GetValue("ProxyOverride") is null && refreshes == 1, "Native registry restores previous values and removes values that were absent");
+        Check(key.GetValueKind("AutoConfigURL") == Microsoft.Win32.RegistryValueKind.ExpandString
+            && Equals(key.GetValue("AutoConfigURL", null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames), expanded),
+            "Native registry restores REG_EXPAND_SZ without expanding the stored text");
+
+        key.SetValue("ProxyServer", otherServer);
+        key.SetValue("ProxyEnable", 1);
+        SystemProxyLease.RestoreSettings(key, backup, () => refreshes++);
+        Check(Equals(key.GetValue("ProxyServer"), otherServer) && Equals(key.GetValue("ProxyEnable"), 1) && refreshes == 1,
+            "Native registry rollback preserves a proxy chosen externally");
+    }
+    finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(path, throwOnMissingSubKey: false); }
+}
+
 static void TestNativeNetworkTables()
 {
     using var tcp = new TcpListener(IPAddress.Loopback, 0);
@@ -1128,8 +1173,12 @@ if (validateLocal || args.Contains("--shutdown-retry"))
     TestWindowsNetworkTables();
     if (validateLocal)
     {
-        if (OperatingSystem.IsWindows()) TestNativeNetworkTables();
-        else Console.WriteLine("SKIP: native IP Helper tables require Windows.");
+        if (OperatingSystem.IsWindows())
+        {
+            TestNativeNetworkTables();
+            TestNativeRegistryRollback();
+        }
+        else Console.WriteLine("SKIP: native IP Helper tables and registry rollback require Windows.");
 
         using var localOrigin = new TcpListener(IPAddress.Loopback, 0);
         localOrigin.Start();
