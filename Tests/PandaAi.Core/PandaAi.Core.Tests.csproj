@@ -14,6 +14,7 @@
     <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
+    <Compile Include="../../Services/PetAi/RecordingWaveFile.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackAudio.cs" />
     <Compile Include="../../Services/PetAi/PetWslConfiguration.cs" />
     <Compile Include="../../Services/PetAi/WhisperLocalModel.cs" />

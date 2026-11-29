@@ -246,18 +246,43 @@ try
     var recordingDuration = TimeSpan.FromMilliseconds(7);
     var limit = new PcmRecordingLimit(recordingFormat, recordingDuration);
     var samples = new byte[512];
-    using (var writer = new WaveFileWriter(recordingPath, recordingFormat))
+    using (var writer = new RecordingWaveFile(recordingPath, recordingFormat))
     {
         var first = limit.Take(101);
         var final = limit.Take(samples.Length);
         Check(first == 100 && final == 124 && limit.Reached && limit.Take(2) == 0,
             "o limite corta o último bloco em uma amostra completa e rejeita bytes extras");
-        writer.Write(samples, 0, first);
-        writer.Write(samples, 0, final);
+        writer.Write(samples, first);
+        writer.Write(samples, final);
+        Check(!File.Exists(recordingPath), "o WAV definitivo só aparece após finalizar a captura");
+        writer.Publish();
     }
     using (var recording = new WaveFileReader(recordingPath))
         Check(recording.Length == 224 && recording.TotalTime == recordingDuration,
             "a gravação limitada é finalizada com cabeçalho e duração coerentes");
+
+    var savedRecording = File.ReadAllBytes(recordingPath);
+    using (var abandoned = new RecordingWaveFile(recordingPath, recordingFormat))
+        abandoned.Write(samples, 32);
+    Check(File.ReadAllBytes(recordingPath).SequenceEqual(savedRecording) &&
+          !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
+        "descartar a captura preserva o WAV anterior e remove o temporário");
+
+    var blockedRecordingPath = Directory.CreateDirectory(Path.Combine(waveDirectory.FullName, "bloqueado.wav")).FullName;
+    var publishFailed = false;
+    try
+    {
+        using var blocked = new RecordingWaveFile(blockedRecordingPath, recordingFormat);
+        blocked.Write(samples, 32);
+        blocked.Publish();
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+        publishFailed = true;
+    }
+    Check(publishFailed && Directory.Exists(blockedRecordingPath) &&
+          !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
+        "uma falha ao publicar preserva o destino e remove o temporário");
 
     var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
     using (var writer = new WaveFileWriter(originalWave, new WaveFormat(16000, 16, 1)))
