@@ -216,17 +216,47 @@ internal static class NotesEditorBaseline
             const string newHeading = "# Título atualizado";
             editor.AppendText("\n\n" + newHeading);
             var headingStart = editor.Document.TextLength - newHeading.Length;
-            check(SpinWait.SpinUntil(() => window.ClassificacaoMarkdownAtual?.Trechos.Any(trecho =>
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual?.Trechos.Any(trecho =>
                 trecho.Intervalo.Inicio == headingStart && trecho.Intervalo.Fim == editor.Document.TextLength) == true,
                 TimeSpan.FromSeconds(5)), "Notes reclassifies the current Markdown snapshot after editing");
             window.ChooseLanguage("TXT");
-            check(window.ClassificacaoMarkdownAtual == null, "Leaving Markdown stops its syntax classification");
+            check(window.ClassificacaoTipograficaAtual == null, "Leaving Markdown stops its syntax classification");
         }
         finally
         {
             window.Close();
             SynchronizationContext.SetSynchronizationContext(previous);
         }
+    }
+
+    public static void TestJsonTypography(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        try
+        {
+            const string source = "{\"item\": -12.5}";
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            window.ChooseLanguage("Markdown");
+            window.DocumentText = source;
+            editor.Document.UndoStack.ClearAll();
+            editor.AppendText("\n");
+            editor.Select(2, 4);
+
+            window.ChooseLanguage("JSON");
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "JSON" } result
+                && result.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Propriedades JSON"
+                    && trecho.Intervalo.Inicio == 1 && trecho.Intervalo.Comprimento == 6),
+                TimeSpan.FromSeconds(5)), "Notes applies specialized JSON typography after switching from Markdown");
+            check(window.DocumentText == source + "\n" && editor.SelectionStart == 2 && editor.SelectionLength == 4
+                && editor.Document.UndoStack.CanUndo, "JSON typography preserves text, selection and undo");
+
+            window.ChooseLanguage("JS");
+            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
+                "Switching from JSON restores the existing JavaScript highlighting");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == source, "Undo restores the original source after switching languages");
+        }
+        finally { window.Close(); }
     }
 
     private static bool IsTextOnly(Inline inline) => inline is Run

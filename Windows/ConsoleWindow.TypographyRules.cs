@@ -188,13 +188,6 @@ public partial class ConsoleWindow
     private static readonly TypographyRule[] DataTypographyRules =
     [
         new(
-            "Propriedades JSON",
-            @"(?<chave>""(?:\\.|[^""\\])*"")(?=\s*:)",
-            ["JSON"],
-            priority: 85,
-            captureGroup: "chave"
-        ),
-        new(
             "Variáveis CSS",
             @"--[A-Za-z_][\w-]*",
             ["CSS"],
