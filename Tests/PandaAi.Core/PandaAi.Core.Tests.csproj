@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Models/TaskNoteDocument.cs" />
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
+    <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
   </ItemGroup>
 </Project>
