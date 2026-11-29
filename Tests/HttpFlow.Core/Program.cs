@@ -520,6 +520,7 @@ static void TestProxyBackup()
         var candidate = previous! with
         {
             Pid = 18,
+            SessionId = Guid.NewGuid(),
             Server = ProxySettingsBackup.ServerForPort(8124),
             Values = [.. previous.Values.Where(value => value.Name != "AutoConfigURL"), ProxySavedValue.Capture("AutoConfigURL", expandable)]
         };
@@ -554,9 +555,36 @@ static void TestProxyBackup()
         Check(Equals(stored!.Values.Single(value => value.Name == "AutoConfigURL").ToRegistryValue(), expandable),
             "proxy backup round-trips expandable registry values without expanding variables");
 
+        var owned = ProxySettingsBackup.LoadOwned(path, winner);
+        Check(owned.SessionId == winner.SessionId && owned.Values.SequenceEqual(winner.Values),
+            "active session can reload its own backup");
+        foreach (var (scenario, different) in new[]
+        {
+            ("another session on the same process and port", winner with { SessionId = Guid.NewGuid() }),
+            ("changed settings under the same session ID", winner with
+            {
+                Values = [.. winner.Values[..^1], ProxySavedValue.Capture("AutoConfigURL", "different")]
+            }),
+            ("legacy backup without a session ID", winner with { SessionId = null })
+        })
+        {
+            var contents = JsonSerializer.Serialize(different);
+            File.WriteAllText(path, contents);
+            try
+            {
+                ProxySettingsBackup.LoadOwned(path, winner);
+                throw new InvalidOperationException($"FAIL: expected ownership rejection ({scenario})");
+            }
+            catch (IOException)
+            {
+                Check(File.ReadAllText(path) == contents, $"active recovery refuses {scenario} and keeps the file");
+            }
+        }
+
         foreach (var (scenario, invalid) in new[]
         {
             ("invalid owner", candidate with { Pid = 0 }),
+            ("empty session ID", candidate with { SessionId = Guid.Empty }),
             ("invalid address", candidate with { Server = "http=127.0.0.1:70000;https=127.0.0.1:70000" }),
             ("mismatched ports", candidate with { Server = "http=127.0.0.1:8124;https=127.0.0.1:8125" }),
             ("missing setting", candidate with { Values = candidate.Values[..^1] }),

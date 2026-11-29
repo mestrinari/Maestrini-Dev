@@ -29,6 +29,8 @@ internal sealed record ProxySavedValue(string Name, bool Exists, string? Text, i
 
 internal sealed record ProxySettingsBackup(int Pid, long Started, string Server, ProxySavedValue[] Values)
 {
+    public Guid? SessionId { get; init; }
+
     private const string ServerPrefix = "http=127.0.0.1:";
 
     public static string ServerForPort(int port) =>
@@ -38,6 +40,9 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
     {
         if (Pid <= 0 || Started <= 0 || Started > DateTime.MaxValue.Ticks)
             throw new InvalidDataException("Backup de proxy tem um identificador de processo inválido.");
+
+        if (SessionId == Guid.Empty)
+            throw new InvalidDataException("Backup de proxy tem um identificador de sessão inválido.");
 
         var separator = Server?.IndexOf(';') ?? -1;
         if (separator <= ServerPrefix.Length || !Server!.StartsWith(ServerPrefix, StringComparison.Ordinal)
@@ -90,6 +95,16 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
             backup.Validate();
             return backup;
         }
+    }
+
+    public static ProxySettingsBackup LoadOwned(string path, ProxySettingsBackup expected)
+    {
+        var current = Load(path) ?? throw new IOException("Backup ativo de proxy não encontrado.");
+        if (expected.SessionId is null || current.SessionId != expected.SessionId
+            || current.Pid != expected.Pid || current.Started != expected.Started || current.Server != expected.Server
+            || !current.Values.SequenceEqual(expected.Values))
+            throw new IOException("O backup do proxy mudou desde a ativação. A restauração foi interrompida.");
+        return current;
     }
 
     public void Publish(string path)

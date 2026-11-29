@@ -10,7 +10,7 @@ public sealed class SystemProxyLease : IDisposable
 {
     private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private static readonly string BackupPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "network-proxy-backup.json");
-    private bool _active;
+    private ProxySettingsBackup? _activeBackup;
 
     public void Enable(int port)
     {
@@ -22,9 +22,12 @@ public sealed class SystemProxyLease : IDisposable
         var installed = ProxySettingsRollback.InstalledValues(server);
         var saved = installed.Keys.Select(name => ProxySavedValue.Capture(name, ReadValue(key, name))).ToArray();
         using var process = Process.GetCurrentProcess();
-        var backup = new ProxySettingsBackup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved);
+        var backup = new ProxySettingsBackup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved)
+        {
+            SessionId = Guid.NewGuid()
+        };
         backup.PublishLocked(BackupPath);
-        _active = true;
+        _activeBackup = backup;
         try
         {
             WriteValue(key, "ProxyServer", server);
@@ -91,16 +94,15 @@ public sealed class SystemProxyLease : IDisposable
 
     public void Dispose()
     {
-        if (!_active) return;
+        if (_activeBackup is null) return;
         using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
-        if (!_active) return;
-        RestoreActive(ProxySettingsBackup.Load(BackupPath) ?? throw new IOException("Backup ativo de proxy não encontrado."));
+        if (_activeBackup is { } backup) RestoreActive(backup);
     }
 
     private void RestoreActive(ProxySettingsBackup backup)
     {
-        Restore(backup);
-        _active = false;
+        Restore(ProxySettingsBackup.LoadOwned(BackupPath, backup));
+        _activeBackup = null;
     }
 
     private static void Refresh()
