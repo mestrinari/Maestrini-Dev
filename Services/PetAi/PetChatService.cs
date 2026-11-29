@@ -222,8 +222,22 @@ internal static class PetChatService
                 throw new InvalidDataException("O Ollama retornou um indicador de conclusão inválido.");
         }
 
-        if (!envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
-            !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
+        if (!envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException(missingContent);
+
+        if (message.TryGetProperty("role", out var role) &&
+            (role.ValueKind != JsonValueKind.String || !role.ValueEquals("assistant")))
+            throw new InvalidDataException("O Ollama retornou uma mensagem com papel inesperado.");
+
+        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind != JsonValueKind.Null)
+        {
+            if (calls.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("O Ollama retornou um campo de chamadas de ferramenta inválido.");
+            if (calls.GetArrayLength() > 0)
+                throw new InvalidOperationException("O Ollama retornou uma chamada de ferramenta. O Panda aceita apenas conversa e propostas de tarefa.");
+        }
+
+        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
             throw new InvalidDataException(missingContent);
 
         var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!, ReplyJsonOptions);

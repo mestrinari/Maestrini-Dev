@@ -272,14 +272,33 @@ await Expect<InvalidDataException>(new StringContent("""{"done":"true"}"""),
 await Expect<InvalidDataException>(new StringContent("""{"done_reason":1}"""),
     "motivo de encerramento inválido", "o motivo de encerramento deve ser texto quando presente");
 
-using (var client = Respond(new StringContent(JsonSerializer.Serialize(new
+await Expect<InvalidOperationException>(new StringContent(JsonSerializer.Serialize(new
 {
-    done = true, done_reason = "stop", message = new { content = taskContent }
-}))))
+    done = true,
+    message = new
+    {
+        role = "assistant", content = taskContent,
+        tool_calls = new[] { new { function = new { name = "consultar_catalogo" } } }
+    }
+})), "retornou uma chamada de ferramenta", "uma chamada de ferramenta invalida até uma proposta bem formada");
+await Expect<InvalidOperationException>(new StringContent("""{"message":{"role":"assistant","tool_calls":[{}]}}"""),
+    "retornou uma chamada de ferramenta", "uma mensagem que só contém ferramenta tem diagnóstico próprio");
+await Expect<InvalidDataException>(new StringContent("""{"message":{"role":"assistant","tool_calls":{}}}"""),
+    "campo de chamadas de ferramenta inválido", "o campo de ferramentas deve ser uma lista quando preenchido");
+await Expect<InvalidDataException>(new StringContent(JsonSerializer.Serialize(new
 {
+    done = true, message = new { role = "tool", content = taskContent }
+})), "papel inesperado", "um resultado de ferramenta não pode virar proposta de tarefa");
+
+foreach (var toolCalls in new object?[] { Array.Empty<object>(), null })
+{
+    using var client = Respond(new StringContent(JsonSerializer.Serialize(new
+    {
+        done = true, done_reason = "stop", message = new { role = "assistant", content = taskContent, tool_calls = toolCalls }
+    })));
     var reply = await PetChatService.AskAsync(client, "Teste", defaultOllama, default);
     Check(reply is { Action: "create_task", Title: "Preparar entrega", Steps: ["Revisar"] },
-        "uma proposta bem formada chega à etapa de confirmação");
+        "uma proposta do assistente sem chamadas de ferramenta chega à confirmação");
 }
 
 using (var client = Respond(OllamaReply("""{"action":"create_task","reply":"Proposta","title":" ","steps":[]}""")))
