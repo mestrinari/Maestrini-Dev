@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -26,21 +25,11 @@ internal static class WslWhisperService
         if (model is not ("small" or "medium"))
             throw new ArgumentException("Selecione small ou medium.", nameof(model));
 
+        var start = new PetWslConfiguration().Whisper(PythonCode, model);
         using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var argument in new[] { "-d", "Ubuntu", "-u", "mestrinari", "--exec",
-            "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", "-X", "utf8", "-c", PythonCode, model })
-            start.ArgumentList.Add(argument);
 
         using var output = new MemoryStream();
-        await PetProcessRunner.RunAsync(start, wav, output, 1024 * 1024, "faster-whisper no Ubuntu",
+        await PetProcessRunner.RunAsync(start, wav, output, 1024 * 1024, "faster-whisper no WSL",
             TimeSpan.FromMinutes(10), cancellationToken);
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();
     }

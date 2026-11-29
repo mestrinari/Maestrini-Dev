@@ -32,6 +32,40 @@ if (args is ["--child", var mode])
     return;
 }
 
+var defaultWsl = new PetWslConfiguration(_ => null);
+var defaultWhisper = defaultWsl.Whisper("script sintético", "small");
+var defaultPiper = defaultWsl.Piper("script sintético", "/modelos/voz.onnx");
+Check(defaultWhisper.ArgumentList[1] == "Ubuntu" && defaultWhisper.ArgumentList[3] == "mestrinari" &&
+      defaultWhisper.ArgumentList[5] == "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python" &&
+      defaultPiper.ArgumentList[5] == "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python",
+    "a configuração padrão conserva a distribuição e os ambientes Python existentes");
+
+var options = new Dictionary<string, string>
+{
+    ["MAESTRINI_WSL_DISTRO"] = "Ubuntu Teste",
+    ["MAESTRINI_WSL_USER"] = "panda",
+    ["MAESTRINI_WHISPER_PYTHON"] = "/home/panda/ambiente de transcrição/bin/python",
+    ["MAESTRINI_PIPER_PYTHON"] = "/home/panda/ambiente de voz/bin/python"
+};
+var configuredWsl = new PetWslConfiguration(name => options.GetValueOrDefault(name));
+var configuredWhisper = configuredWsl.Whisper("script sintético", "medium");
+var configuredPiper = configuredWsl.Piper("script sintético", "/modelos de voz/voz.onnx");
+Check(configuredWhisper.ArgumentList.SequenceEqual(new[]
+    {
+        "-d", "Ubuntu Teste", "-u", "panda", "--exec", options["MAESTRINI_WHISPER_PYTHON"],
+        "-X", "utf8", "-c", "script sintético", "medium"
+    }) && configuredPiper.ArgumentList[5] == options["MAESTRINI_PIPER_PYTHON"] &&
+    configuredPiper.ArgumentList[^1] == "/modelos de voz/voz.onnx" &&
+    !configuredWhisper.UseShellExecute && configuredWhisper.RedirectStandardInput,
+    "os dois motores recebem caminhos com espaços como argumentos separados");
+
+options["MAESTRINI_WHISPER_PYTHON"] = "python";
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small")),
+    "MAESTRINI_WHISPER_PYTHON", "um executável sem caminho absoluto é rejeitado antes de iniciar o WSL");
+options["MAESTRINI_WSL_DISTRO"] = "--help";
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "/voz.onnx")),
+    "MAESTRINI_WSL_DISTRO", "um nome de distribuição inválido gera um diagnóstico específico");
+
 var valid = JsonSerializer.Serialize(new
 {
     message = new { content = """{"action":"chat","reply":"Resposta sintética","title":"","steps":[]}""" }
