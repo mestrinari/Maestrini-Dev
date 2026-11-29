@@ -126,8 +126,8 @@ public partial class ConsoleWindow
     private static string[] TypographyTypes =>
     [
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
-        "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
-        "Atributos JSX", ClassificadorMarkdown.CategoriaCabecalho, ClassificadorMarkdown.CategoriaLink, ClassificadorMarkdown.CategoriaCodigo,
+        "Comentários", "Operadores", "Propriedades e métodos", ClassificadorJavaScript.CategoriaTag,
+        ClassificadorJavaScript.CategoriaAtributo, ClassificadorMarkdown.CategoriaCabecalho, ClassificadorMarkdown.CategoriaLink, ClassificadorMarkdown.CategoriaCodigo,
         ClassificadorJson.CategoriaPropriedade, ClassificadorCss.CategoriaVariavel,
         .. ManualTypographyRules
             .Select(rule => rule.Category)
@@ -536,7 +536,6 @@ public partial class ConsoleWindow
         private static readonly Regex CodeTokens = new(
             @"(?<Comentários>//[^\r\n]*|/\*.*?\*/)|(?<Strings>""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(?<Números>\b\d+(?:\.\d+)?\b)|(?<PalavrasChave>\b(?:public|private|protected|internal|class|interface|struct|record|return|new|using|namespace|const|static|async|await|void|if|else|switch|case|default|for|foreach|while|break|continue|var|let|function|import|export|from|extends|implements|readonly|true|false|null|undefined|try|catch|finally|throw|this|typeof)\b)|(?<Tipos>\b[A-Z][A-Za-z_0-9]*\b)|(?<Operadores>[=+*/%!?&|<>-]+)", RegexOptions.Compiled);
         private static readonly Regex MemberTokens = new(@"\b[a-zA-Z_][\w]*(?=\s*\()|(?<=\.)[a-zA-Z_][\w]*", RegexOptions.Compiled);
-        private static readonly Regex JsxTokens = new(@"(?<Tags></?[A-Za-z][\w.:-]*)|(?<Atributos>\b[a-zA-Z][\w-]*(?=\s*=))", RegexOptions.Compiled);
 
         protected override void ColorizeLine(DocumentLine line)
         {
@@ -548,7 +547,7 @@ public partial class ConsoleWindow
             }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var usesLegacyCodeTokens = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JSX" or "TSX";
+            var usesLegacyCodeTokens = language is "CS" or "C#" or ".cs" or "C#LogTOJSON";
             var analysis = editor.ClassificacaoTipograficaAtual;
             var classified = analysis?.ObterTrechosNoIntervalo(line.Offset, line.EndOffset) ?? [];
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
@@ -568,15 +567,6 @@ public partial class ConsoleWindow
                 if (editor._tokenStyles.TryGetValue("Propriedades e métodos", out var members))
                     foreach (Match match in MemberTokens.Matches(text))
                         ApplyRange(line.Offset + match.Index, line.Offset + match.Index + match.Length, members);
-                if (language is "JSX" or "TSX")
-                {
-                    foreach (Match match in JsxTokens.Matches(text))
-                    {
-                        var category = match.Groups["Tags"].Success ? "Tags JSX" : "Atributos JSX";
-                        if (editor._tokenStyles.TryGetValue(category, out var custom))
-                            ApplyRange(line.Offset + match.Index, line.Offset + match.Index + match.Length, custom);
-                    }
-                }
             }
             else
             {

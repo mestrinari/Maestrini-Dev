@@ -52,8 +52,9 @@ internal static class JavaScriptChecks
             && resultado.Trechos.Count(trecho => trecho.Origem == OrigemClassificacao.RegraManual) == 1,
             "Marcadores de comentários não devem ser detectados em strings, templates ou Regex.");
         Verificar(classificador.Classificar("interface", "JS", perfil).Trechos.Count == 0
-            && !classificador.SuportaLinguagem("JSX") && !classificador.SuportaLinguagem("TSX"),
-            "A classificação deve distinguir os dialetos e preservar os provedores de JSX/TSX.");
+            && classificador.Classificar("interface", "JSX", perfil).Trechos.Count == 0
+            && classificador.Classificar("interface", "TSX", perfil).Trechos.Single().CategoriaId.Valor == "Palavras-chave",
+            "Palavras-chave TypeScript devem ser classificadas somente nos dialetos TypeScript.");
         Verificar(classificador.Classificar("/* aberto\n42", "JS", perfil).Trechos.Single().CategoriaId.Valor == "Comentários",
             "Um comentário aberto deve cobrir o restante do rascunho.");
         const string templateAberto = "`prévia\n// 42";
