@@ -431,6 +431,63 @@ finally
 await TestSaveResponseAsync();
 TestRequestStore();
 TestJsonResponseTree();
+TestProxySettingsRollback();
+
+static void TestProxySettingsRollback()
+{
+    const string server = "session-proxy";
+    var saved = new Dictionary<string, object?>
+    {
+        ["ProxyServer"] = "original-proxy",
+        ["ProxyEnable"] = 0,
+        ["ProxyOverride"] = null,
+        ["AutoConfigURL"] = "original-config"
+    };
+    var current = ProxySettingsRollback.InstalledValues(server);
+    current["ProxyOverride"] = "external-bypass";
+    var refreshes = 0;
+    ProxySettingsRollback.Restore(server, saved, name => current[name],
+        (name, value) => current[name] = value, () => refreshes++);
+    Check(Equals(current["ProxyOverride"], "external-bypass") && Equals(current["ProxyServer"], "original-proxy")
+        && Equals(current["ProxyEnable"], 0) && Equals(current["AutoConfigURL"], "original-config") && refreshes == 1,
+        "proxy recovery preserves an externally changed field and restores session values");
+
+    current = ProxySettingsRollback.InstalledValues(server);
+    current["ProxyServer"] = "external-proxy";
+    ProxySettingsRollback.Restore(server, saved, name => current[name],
+        (_, _) => throw new InvalidOperationException("FAIL: recovery modified external proxy settings"), () => refreshes++);
+    Check(refreshes == 1 && Equals(current["ProxyServer"], "external-proxy"), "external proxy ownership prevents rollback");
+
+    current = ProxySettingsRollback.InstalledValues(server);
+    try
+    {
+        ProxySettingsRollback.Restore(server, saved, name => current[name], (name, value) =>
+        {
+            if (name == "AutoConfigURL") throw new IOException("simulated registry failure");
+            current[name] = value;
+        }, () => refreshes++);
+        throw new InvalidOperationException("FAIL: expected a simulated registry failure");
+    }
+    catch (IOException)
+    {
+        Check(Equals(current["ProxyServer"], server), "partial restoration retains the session marker for retry");
+    }
+
+    try
+    {
+        ProxySettingsRollback.Restore(server, saved, name => current[name],
+            (name, value) => current[name] = value, () => throw new IOException("simulated refresh failure"));
+        throw new InvalidOperationException("FAIL: expected a simulated refresh failure");
+    }
+    catch (IOException)
+    {
+        Check(saved.All(pair => Equals(current[pair.Key], pair.Value)), "retry restores all fields before refreshing Windows");
+    }
+
+    ProxySettingsRollback.Restore(server, saved, name => current[name],
+        (_, _) => throw new InvalidOperationException("FAIL: refresh retry rewrote restored settings"), () => refreshes++);
+    Check(refreshes == 2, "recovery retries the notification after all fields are restored");
+}
 
 static void TestJsonResponseTree()
 {
