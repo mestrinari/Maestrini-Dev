@@ -136,6 +136,14 @@ server.MapPost("/privacy", async (HttpContext context) =>
     return Results.Text(payload, "application/json");
 });
 
+var headerRequests = 0;
+server.MapPost("/headers", (HttpContext context) =>
+{
+    Interlocked.Increment(ref headerRequests);
+    var values = context.Request.Headers["X-Custom"].ToString().Split(',', StringSplitOptions.TrimEntries);
+    return Results.Text($"{string.Join(',', values)}|{context.Request.ContentType}");
+});
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -259,6 +267,40 @@ Check(externalEntry.Id == external && externalEntry.RequestBody == "[corpo omiti
     && externalEntry.ResponseBody == externalEntry.RequestBody
     && !System.Text.Json.JsonSerializer.Serialize(externalEntry).Contains("-secret", StringComparison.Ordinal),
     "external Flow records omit bodies and mask URL credentials and cookies");
+
+var validHeaders = await client.SendAsync(new ApiRequest
+{
+    Url = $"{origin}/headers", Method = "POST", Payload = "Texto", Body = "hello",
+    Headers = "X-Custom: first\r\n\r\nX-Custom: second\nContent-Type: text/custom"
+}, CancellationToken.None);
+Check(validHeaders.Status == 200 && validHeaders.Body == "first,second|text/custom",
+    "LF and CRLF headers preserve repeated custom values and content headers");
+
+foreach (var (name, headers, keyName, keyValue) in new[]
+{
+    ("missing separator", "X-Custom", "", ""),
+    ("invalid name", "X Custom: value", "", ""),
+    ("control character", "X-Custom: value\0", "", ""),
+    ("bare carriage return", "X-Custom: first\rX-Another: second", "", ""),
+    ("API key name", "", "X Key", "value"),
+    ("API key value", "", "X-Key", "value\nsecond")
+})
+{
+    try
+    {
+        await client.SendAsync(new ApiRequest
+        {
+            Url = $"{origin}/headers", Method = "POST", Headers = headers,
+            Auth = keyName.Length > 0 ? "API Key" : "Nenhuma", ApiKeyName = keyName, ApiKey = keyValue
+        }, CancellationToken.None);
+        throw new InvalidOperationException($"FAIL: invalid header reached transport ({name})");
+    }
+    catch (ArgumentException)
+    {
+        Check(ApiTrafficMonitor.Snapshot().Entries.First().State == "Falha"
+            && Volatile.Read(ref headerRequests) == 1, $"rejects {name} before transport");
+    }
+}
 
 var directory = Directory.CreateTempSubdirectory();
 try

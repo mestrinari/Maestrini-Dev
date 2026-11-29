@@ -22,6 +22,37 @@ public sealed class NativeApiService : IDisposable
    if (key.Length > 0) yield return new(key, index < 0 ? "" : line[(index + 1)..].Trim());
   }
  }
+ private static IEnumerable<KeyValuePair<string, string>> ParseHeaders(string text)
+ {
+  var lines = text.Split('\n');
+  for (var index = 0; index < lines.Length; index++)
+  {
+   var line = lines[index];
+   if (index < lines.Length - 1 && line.EndsWith('\r')) line = line[..^1];
+   if (line.Trim(' ', '\t').Length == 0) continue;
+
+   var separator = line.IndexOf(':');
+   if (separator < 1)
+    throw new ArgumentException($"Informe os cabeçalhos no formato Nome: Valor (linha {index + 1}).");
+
+   var name = line[..separator].Trim(' ', '\t');
+   var value = line[(separator + 1)..].Trim(' ', '\t');
+   ValidateHeader(name, value, $"cabeçalho na linha {index + 1}");
+   yield return new(name, value);
+  }
+ }
+
+ private static void ValidateHeader(string name, string value, string field)
+ {
+  const string tokenPunctuation = "!#$%&'*+-.^_\x60|~";
+  if (name.Length == 0 || name.Any(character => !char.IsAsciiLetterOrDigit(character)
+      && !tokenPunctuation.Contains(character)))
+   throw new ArgumentException($"Nome inválido no {field}.");
+
+  if (value.Any(character => char.IsControl(character) && character != '\t'))
+   throw new ArgumentException($"Caractere de controle no valor do {field}.");
+ }
+
  public async Task<ApiResponse> SendAsync(ApiRequest input, CancellationToken token, string? destinationPath = null)
  {
   var trace = ApiTrafficMonitor.Begin(input, _source);
@@ -84,7 +115,7 @@ public sealed class NativeApiService : IDisposable
      request.Content = new StringContent(input.Body, Encoding.UTF8, input.Payload == "JSON" ? "application/json" : input.Payload == "GraphQL" ? "application/graphql" : "text/plain"); break;
    }
   }
-  foreach (var pair in Pairs(input.Headers, ':'))
+  foreach (var pair in ParseHeaders(input.Headers))
   {
    if (pair.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) continue;
    if (input.Payload == "Multipart" && pair.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
@@ -100,6 +131,7 @@ public sealed class NativeApiService : IDisposable
   if (input.Auth == "API Key")
   {
    if (string.IsNullOrWhiteSpace(input.ApiKeyName)) throw new ArgumentException("Informe o nome da API Key.");
+   ValidateHeader(input.ApiKeyName, input.ApiKey, "cabeçalho da API Key");
    request.Headers.Remove(input.ApiKeyName);
    request.Headers.Add(input.ApiKeyName, input.ApiKey);
   }
