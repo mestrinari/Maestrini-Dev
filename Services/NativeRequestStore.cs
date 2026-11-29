@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Security.Cryptography;
 using MaestriniDev.Models;
 
 namespace MaestriniDev.Services;
@@ -9,10 +10,22 @@ public sealed class NativeRequestConflictException(string message) : InvalidOper
 public sealed class NativeRequestStore
 {
     private static readonly object WriteGate = new();
-    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+    private const int CurrentVersion = 1;
     private readonly string _path;
 
-    public NativeRequestStore(string path) => _path = Path.GetFullPath(path);
+    private readonly Func<byte[], byte[]> _protect;
+    private readonly Func<byte[], byte[]> _unprotect;
+
+    public NativeRequestStore(string path) : this(path, ProtectForCurrentUser, UnprotectForCurrentUser) { }
+
+    internal NativeRequestStore(string path, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect)
+    {
+        _path = Path.GetFullPath(path);
+        _protect = protect;
+        _unprotect = unprotect;
+    }
+
+    private sealed record ProtectedRequests(int Version, byte[] Payload);
 
     public static string StorePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "MaestriniDev", "Native", "requests.json");
@@ -26,12 +39,26 @@ public sealed class NativeRequestStore
 
         using (stream)
         {
-            var requests = JsonSerializer.Deserialize<List<ApiRequest>>(stream);
+            using var document = JsonDocument.Parse(stream);
+            var requests = document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.Deserialize<List<ApiRequest>>()
+                : ReadProtected(document.RootElement);
             if (requests is null || requests.Any(request => request is null)
                 || requests.Select(request => request.Id).Distinct().Count() != requests.Count)
                 throw new InvalidDataException("O arquivo de chamadas contém registros inválidos ou duplicados.");
             return requests;
         }
+    }
+
+    private List<ApiRequest>? ReadProtected(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || root.Deserialize<ProtectedRequests>() is not { Version: CurrentVersion, Payload.Length: > 0 } envelope)
+            throw new InvalidDataException("Formato de chamadas protegidas inválido ou incompatível.");
+
+        var plaintext = _unprotect(envelope.Payload);
+        try { return JsonSerializer.Deserialize<List<ApiRequest>>(plaintext); }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
     public List<ApiRequest> Add(ApiRequest request) => Mutate(request.Id, expected: null, replacement: request);
@@ -77,12 +104,17 @@ public sealed class NativeRequestStore
 
     private void WriteAtomically(List<ApiRequest> requests)
     {
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(requests);
+        byte[] encrypted;
+        try { encrypted = _protect(plaintext); }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+
         var temporary = _path + $".{Guid.NewGuid():N}.tmp";
         try
         {
             using (var stream = File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, requests, IndentedJson);
+                JsonSerializer.Serialize(stream, new ProtectedRequests(CurrentVersion, encrypted));
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, _path, overwrite: true);
@@ -93,5 +125,16 @@ public sealed class NativeRequestStore
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+    private static byte[] ProtectForCurrentUser(byte[] plaintext)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("A proteção das chamadas requer Windows.");
+        return ProtectedData.Protect(plaintext, optionalEntropy: null, DataProtectionScope.CurrentUser);
+    }
+
+    private static byte[] UnprotectForCurrentUser(byte[] encrypted)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("A proteção das chamadas requer Windows.");
+        return ProtectedData.Unprotect(encrypted, optionalEntropy: null, DataProtectionScope.CurrentUser);
     }
 }

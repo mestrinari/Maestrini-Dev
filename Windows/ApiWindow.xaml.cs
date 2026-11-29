@@ -138,7 +138,7 @@ public partial class ApiWindow : Window
        ? _requestStore.Update(_loadedRequest!, request)
        : _requestStore.Add(request);
    _loadedRequest = request; RefreshSaved();
-   StatusText.Text = "Chamada salva. Tokens, senha e valor da API Key dos campos de auth não são gravados no arquivo.";
+   StatusText.Text = "Chamada salva e protegida pela conta atual do Windows. Token, senha e valor da API Key ficam na sessão.";
   } catch (NativeRequestConflictException error) { RefreshAfterConflict(error); }
   catch (Exception error) { StatusText.Text = "Falha ao salvar: " + error.Message; }
  }
