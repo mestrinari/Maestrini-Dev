@@ -680,6 +680,8 @@
                                   SelectionChanged="AoAlterarLinguagemTeste"/>
                         <Button Content="Restaurar exemplo C#" Click="AoRestaurarExemploTeste" Padding="10,4" Margin="0,0,6,0"/>
                         <Button Content="Limpar texto" Click="AoLimparTextoTeste" Padding="10,4" Margin="0"/>
+                        <Button Content="Inspecionar estilo…" Click="AoInspecionarEstiloTeste" Padding="10,4" Margin="6,0,0,0"
+                                ToolTip="Mostra o estilo do caractere no cursor ou no início da seleção."/>
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

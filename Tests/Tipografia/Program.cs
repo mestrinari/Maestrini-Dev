@@ -20,6 +20,7 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("composição vinculada e recuperação de referências", LinkedProfileChecks.RunAsync),
     ("perfil padrão C# por escolha explícita", DefaultCSharpProfileChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
+    ("inspeção de estilo mostra a origem de cada propriedade", () => ExecutarSincrono(StyleInspectionChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
     ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run)),
     ("classificação CSS e regiões multilinha", () => ExecutarSincrono(CssChecks.Run)),

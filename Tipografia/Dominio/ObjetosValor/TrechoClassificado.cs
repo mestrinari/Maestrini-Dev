@@ -10,5 +10,8 @@ public readonly record struct TrechoClassificado(
     IntervaloTexto Intervalo,
     OrigemClassificacao Origem,
     int Prioridade = 0
-);
+)
+{
+    public string? RegraId { get; init; }
+}
 
