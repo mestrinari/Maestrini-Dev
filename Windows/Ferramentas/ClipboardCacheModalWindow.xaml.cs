@@ -20,14 +20,20 @@ public partial class ClipboardCacheModalWindow : Window
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int MA_NOACTIVATE = 3;
 
-    private readonly ClipboardCacheService _service = ClipboardCacheService.Instance;
-    private List<FonteOption> _fontes = new();
+    private readonly ClipboardCacheService _service;
     private List<ItemCacheRapidoVm> _itensAtuais = new();
     private bool _isPasting;
+    private bool _atualizandoFontes;
+    private bool _fechada;
     private string _statusBase = string.Empty;
 
-    public ClipboardCacheModalWindow()
+    public ClipboardCacheModalWindow() : this(ClipboardCacheService.Instance)
     {
+    }
+
+    internal ClipboardCacheModalWindow(ClipboardCacheService service)
+    {
+        _service = service;
         InitializeComponent();
         _statusBase = StatusText.Text;
 
@@ -35,13 +41,13 @@ public partial class ClipboardCacheModalWindow : Window
         Topmost = true;
 
         _service.IniciarMonitoramento();
-        _service.CacheAlterado += OnDadosAlterados;
-        _service.SavesAlterados += OnDadosAlterados;
+        _service.CacheAlterado += OnCacheAlterado;
+        _service.SavesAlterados += OnSavesAlterados;
         _service.AvisoPersistenciaAlterado += OnAvisoPersistenciaAlterado;
         _service.EstadoCapturaAlterado += AtualizarEstadoCaptura;
         Closed += OnWindowClosed;
 
-        RecarregarFontesEItens();
+        RecarregarFontes();
         AtualizarStatusPersistencia();
         AtualizarEstadoCaptura();
     }
@@ -76,8 +82,9 @@ public partial class ClipboardCacheModalWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
-        _service.CacheAlterado -= OnDadosAlterados;
-        _service.SavesAlterados -= OnDadosAlterados;
+        _fechada = true;
+        _service.CacheAlterado -= OnCacheAlterado;
+        _service.SavesAlterados -= OnSavesAlterados;
         _service.AvisoPersistenciaAlterado -= OnAvisoPersistenciaAlterado;
         _service.EstadoCapturaAlterado -= AtualizarEstadoCaptura;
     }
@@ -91,59 +98,76 @@ public partial class ClipboardCacheModalWindow : Window
             : _service.CapturaAtiva ? "Captura automática ativa" : "Captura automática indisponível";
     }
 
-    private void OnDadosAlterados()
+    private void OnCacheAlterado()
     {
         Dispatcher.BeginInvoke(() =>
         {
-            RecarregarFontesEItens();
+            if (_fechada)
+                return;
+
+            if (FonteComboBox.SelectedItem is FonteOption { SaveId: null } fonte)
+                CarregarItensDaFonte(fonte);
+
             AtualizarStatusPersistencia();
         });
     }
 
-    private void RecarregarFontesEItens()
+    private void OnSavesAlterados()
     {
-        var fonteSelecionadaId = (FonteComboBox.SelectedItem as FonteOption)?.SaveId;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_fechada)
+                return;
 
+            RecarregarFontes();
+            AtualizarStatusPersistencia();
+        });
+    }
+
+    private void RecarregarFontes()
+    {
+        var anterior = FonteComboBox.SelectedItem as FonteOption;
         var fontes = new List<FonteOption>
         {
             new() { SaveId = null, Titulo = "Cache Atual (Copiar / Cortar)" }
         };
 
-        foreach (var save in _service.ObterSaves())
+        foreach (var save in _service.ObterResumoDosSaves())
         {
             fontes.Add(new FonteOption
             {
                 SaveId = save.Id,
-                Titulo = $"Save: {save.Nome} ({save.Itens.Count})"
+                Titulo = $"Save: {save.Nome} ({save.Quantidade})"
             });
         }
 
-        _fontes = fontes;
-        FonteComboBox.ItemsSource = _fontes;
+        var alvo = fontes.FirstOrDefault(f => f.SaveId == anterior?.SaveId) ?? fontes[0];
+        _atualizandoFontes = true;
+        try
+        {
+            FonteComboBox.ItemsSource = fontes;
+            FonteComboBox.SelectedItem = alvo;
+        }
+        finally
+        {
+            _atualizandoFontes = false;
+        }
 
-        var alvo = _fontes.FirstOrDefault(f => f.SaveId == fonteSelecionadaId) ?? _fontes[0];
-        FonteComboBox.SelectedItem = alvo;
-        CarregarItensDaFonte(alvo);
+        if (anterior is null || anterior.SaveId != null)
+            CarregarItensDaFonte(alvo);
     }
 
     private void FonteComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (FonteComboBox.SelectedItem is FonteOption fonte)
+        if (!_atualizandoFontes && FonteComboBox.SelectedItem is FonteOption fonte)
             CarregarItensDaFonte(fonte);
     }
 
     private void CarregarItensDaFonte(FonteOption fonte)
     {
-        IReadOnlyList<ClipboardCacheItem> lista;
-        if (fonte.SaveId is null)
-        {
-            lista = _service.ObterItens();
-        }
-        else
-        {
-            var save = _service.ObterSaves().FirstOrDefault(s => s.Id == fonte.SaveId);
-            lista = save?.Itens ?? new List<ClipboardCacheItem>();
-        }
+        var lista = fonte.SaveId is null
+            ? _service.ObterItens()
+            : _service.ObterItensDoSave(fonte.SaveId);
 
         _itensAtuais = lista.Select((item, i) => new ItemCacheRapidoVm(item, i + 1)).ToList();
         ItensControl.ItemsSource = _itensAtuais;
