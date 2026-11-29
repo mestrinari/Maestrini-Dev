@@ -643,53 +643,18 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
         try
         {
-            var p = Position(e);
-            var delta = p - _start;
-            var item = Selected;
-
+            var position = Position(e);
             if (_gesture == "crop")
             {
-                _crop = new Rect(_start, p);
+                _crop = new Rect(_start, position);
                 DrawAdorners();
-                return;
             }
-
-            if (item == null) return;
-
-            if (_gesture == "draw")
+            else if (Selected is { } item)
             {
-                if (item.Kind is "Pen" or "Eraser")
-                {
-                    var last = item.Points.Last();
-                    if ((p - new Point(last.X, last.Y)).Length >= 0.5)
-                        item.Points.Add(new ImagePoint(p.X, p.Y));
-                }
-                else
-                {
-                    ImageGeometry.DrawBounds(item, _start, p);
-                }
+                ImageGeometry.ApplyItemGesture(item, _original, _gesture, _handle, _start, position,
+                    Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                Refresh(false);
             }
-            else if (_original != null)
-            {
-                if (_gesture == "move")
-                {
-                    item.X = _original.X + delta.X;
-                    item.Y = _original.Y + delta.Y;
-                    item.Points = _original.Points.Select(q => new ImagePoint(q.X + delta.X, q.Y + delta.Y)).ToList();
-                }
-                else if (_gesture == "rotate")
-                {
-                    var center = ImageGeometry.Center(_original);
-                    double angle = _original.Rotation + (Math.Atan2(p.Y - center.Y, p.X - center.X) - Math.Atan2(_start.Y - center.Y, _start.X - center.X)) * 180 / Math.PI;
-                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) angle = Math.Round(angle / 5) * 5;
-                    item.Rotation = (angle % 360 + 360) % 360;
-                }
-                else if (_gesture == "resize")
-                {
-                    ImageGeometry.Resize(item, _original, _handle, delta);
-                }
-            }
-            Refresh(false);
         }
         catch (Exception error)
         {
@@ -700,42 +665,58 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public void HandleSurfaceUp(MouseButtonEventArgs e)
     {
-
         if (_beforeGesture == null) return;
 
         try
         {
-            var before = _beforeGesture;
-            var gesture = _gesture;
-            _beforeGesture = null;
-            _gesture = "";
-            Surface.ReleaseMouseCapture();
-
-            if (gesture == "crop")
-            {
-                if (_crop?.Width < 50 || _crop?.Height < 50) _crop = null;
-                Refresh();
-                return;
-            }
-
-            if (gesture == "draw" && Selected is { } item && (((item.Kind is "Rectangle" or "Circle" or "Triangle") && (item.Width < 2 || item.Height < 2)) || (item.Kind == "Line" && Math.Max(item.Width, item.Height) < 2) || (item.Kind is "Pen" or "Eraser" && item.Points.Count < 2)))
-            {
-                _document = before;
-                _selected = null;
-                Refresh();
-                return;
-            }
-
-            if (gesture.Length > 0 && (gesture == "draw" || (Position(e) - _start).Length > 0.01))
-                Commit();
-            else
-                Refresh();
+            FinishGesture(Position(e), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         }
         catch (Exception error)
         {
             if (_beforeGesture != null) CancelGesture();
             StatusInfoText.Text = $"Não foi possível concluir a edição: {error.Message}";
         }
+    }
+
+    internal void FinishGesture(Point position, bool snapRotation)
+    {
+        if (_beforeGesture is null)
+            return;
+
+        bool changed = false;
+        bool crop = _gesture == "crop";
+        if (crop)
+        {
+            var bounds = new Rect(_start, position);
+            _crop = bounds.Width >= 50 && bounds.Height >= 50 ? bounds : null;
+        }
+        else if (Selected is { } item)
+        {
+            ImageGeometry.ApplyItemGesture(item, _original, _gesture, _handle, _start, position, snapRotation);
+            if (_gesture == "draw" && !ImageGeometry.IsCompletedDrawing(item))
+            {
+                CancelGesture();
+                return;
+            }
+
+            changed = _gesture == "draw" || ImageGeometry.FinishTransform(item, _original);
+        }
+        else
+        {
+            CancelGesture();
+            return;
+        }
+
+        _beforeGesture = null;
+        _original = null;
+        _gesture = "";
+        if (Surface.IsMouseCaptured)
+            Surface.ReleaseMouseCapture();
+
+        if (changed)
+            Commit();
+        else
+            Refresh();
     }
 
     public void HandleSurfaceLostCapture(MouseEventArgs e)
