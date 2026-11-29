@@ -900,6 +900,21 @@ public partial class JanelaConfiguracaoTipografia : Window
         return true;
     }
 
+    private void AoAbrirComposicoes(object sender, RoutedEventArgs e)
+    {
+        if (_carregandoPerfilPadrao)
+        {
+            ExibirFeedback("Aguarde o carregamento do perfil salvo.", ehErro: true);
+            return;
+        }
+
+        var janela = new JanelaComposicaoTipografica { Owner = this };
+        if (janela.ShowDialog() != true || janela.PerfilResultante is not { } perfil) return;
+        _perfil = perfil;
+        AtualizarInterfaceCompleta();
+        ExibirFeedback("Perfil carregado a partir da composição vinculada.", ehErro: false);
+    }
+
     private async void AoExportarPerfilJson(object sender, RoutedEventArgs e)
     {
         var dialogo = new SaveFileDialog

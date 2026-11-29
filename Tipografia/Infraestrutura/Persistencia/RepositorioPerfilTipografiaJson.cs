@@ -40,6 +40,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         var documento = JsonSerializer.Deserialize<DocumentoPerfilJson>(conteudo, OpcoesJson);
         if (documento == null)
             throw new JsonException("O arquivo não contém um perfil tipográfico.");
+        if (documento.Formato == RepositorioComposicaoTipografiaJson.Formato)
+            throw new JsonException("Selecione um perfil JSON. Composições vinculadas são abertas na janela de composições.");
         if (documento.Versao != VersaoAtual)
             throw new JsonException($"Versão de perfil tipográfico não suportada: {documento.Versao}.");
 
@@ -134,10 +136,6 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
             throw new ArgumentException("O caminho do arquivo não pode ser vazio.", nameof(caminhoArquivo));
 
         cancelamento.ThrowIfCancellationRequested();
-        var destino = Path.GetFullPath(caminhoArquivo);
-        var diretorio = Path.GetDirectoryName(destino)!;
-        Directory.CreateDirectory(diretorio);
-
         var documento = new DocumentoPerfilJson
         {
             Nome = perfil.Nome,
@@ -176,13 +174,22 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
                 par => ConverterParaJson(par.Value))
         };
 
+        await GravarJsonAsync(caminhoArquivo, documento, OpcoesJson, cancelamento).ConfigureAwait(false);
+    }
+
+    internal static async Task GravarJsonAsync<T>(string caminho, T documento, JsonSerializerOptions opcoes, CancellationToken cancelamento)
+    {
+        cancelamento.ThrowIfCancellationRequested();
+        var destino = Path.GetFullPath(caminho);
+        var diretorio = Path.GetDirectoryName(destino)!;
+        Directory.CreateDirectory(diretorio);
         var arquivoTemporario = Path.Combine(diretorio, $".tipografia-{Guid.NewGuid():N}.tmp");
         try
         {
             await using (var stream = new FileStream(arquivoTemporario, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 bufferSize: 4096, options: FileOptions.Asynchronous))
             {
-                await JsonSerializer.SerializeAsync(stream, documento, OpcoesJson, cancelamento).ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(stream, documento, opcoes, cancelamento).ConfigureAwait(false);
                 await stream.FlushAsync(cancelamento).ConfigureAwait(false);
             }
             cancelamento.ThrowIfCancellationRequested();
@@ -226,6 +233,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
 
     private sealed class DocumentoPerfilJson
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Formato { get; set; }
         public int Versao { get; set; } = VersaoAtual;
         public string Nome { get; set; } = string.Empty;
         public string? Descricao { get; set; }

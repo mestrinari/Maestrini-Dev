@@ -12,6 +12,7 @@ using MaestriniDev.Tipografia.Apresentacao.Janelas;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+using MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 
 internal static class TypographyVisualChecks
 {
@@ -50,6 +51,43 @@ internal static class TypographyVisualChecks
             catch (JsonException) { }
             check(failed.IsFaulted && ReferenceEquals(window.PerfilAtual, combined),
                 "An invalid overlay leaves the active profile intact");
+        }
+        finally
+        {
+            window.Close();
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    public static void TestLinkedProfiles(string tempRoot, Action<bool, string> check, Action<Task> wait)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var window = new JanelaComposicaoTipografica();
+        try
+        {
+            var basePath = Path.Combine(tempRoot, "composicao-base.json");
+            var overlayPath = Path.Combine(tempRoot, "composicao-camada.json");
+            var path = Path.Combine(tempRoot, "visual" + RepositorioComposicaoTipografiaJson.Extensao);
+            File.WriteAllText(basePath, """
+                {"Nome":"Base","Categorias":[{"Id":"alvo","NomeExibicao":"Alvo","EstiloPadrao":{"CorHex":"#112233"}}]}
+                """);
+            File.WriteAllText(overlayPath, """
+                {"Nome":"Camada","Categorias":[{"Id":"alvo","NomeExibicao":"Alvo","EstiloPadrao":{"CorHex":"#445566"}}]}
+                """);
+            wait(new RepositorioComposicaoTipografiaJson().SalvarAsync(path, [basePath, overlayPath]));
+            wait(window.AbrirComposicaoAsync(path));
+            var resolution = window.ResolverCamadasAsync();
+            wait(resolution);
+            check(resolution.Result.ObterEstiloEfetivo("alvo")?.CorHex == "#445566",
+                "The linked composition dialog resolves the saved layer order");
+
+            var down = (Button)window.FindName("BotaoDescer");
+            down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            resolution = window.ResolverCamadasAsync();
+            wait(resolution);
+            check(resolution.Result.ObterEstiloEfetivo("alvo")?.CorHex == "#112233",
+                "Moving the selected layer down changes the effective precedence");
         }
         finally
         {
