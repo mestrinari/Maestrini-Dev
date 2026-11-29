@@ -174,7 +174,7 @@ public sealed class TaskNoteStore(string? directory = null)
         var bytes = SerializeAndVerifyBytes(document);
         using var writeLock = AcquireWriteLock(path, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        WriteBytesAtomically(path, bytes, invokeInterceptor: true, overwrite: false);
+        WriteBytesAtomically(path, bytes, invokeInterceptor: true, overwrite: false, cancellationToken: cancellationToken);
         return path;
     }
 
@@ -273,7 +273,8 @@ public sealed class TaskNoteStore(string? directory = null)
         return bytes;
     }
 
-    private void WriteBytesAtomically(string fullPath, byte[] bytes, bool invokeInterceptor, bool overwrite = true)
+    private void WriteBytesAtomically(
+        string fullPath, byte[] bytes, bool invokeInterceptor, bool overwrite = true, CancellationToken cancellationToken = default)
     {
         var parent = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(parent);
@@ -288,6 +289,7 @@ public sealed class TaskNoteStore(string? directory = null)
                 stream.Flush(flushToDisk: true);
             }
             // The temporary file is on the same volume. The destination is never truncated first.
+            cancellationToken.ThrowIfCancellationRequested();
             try { File.Move(temporary, fullPath, overwrite); }
             catch (IOException) when (!overwrite && File.Exists(fullPath))
             {
