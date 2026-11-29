@@ -29,8 +29,7 @@ public partial class WorkflowsWindow : Window
  private void Refresh()
  {
   if (_paused) return;
-  var snapshot = ApiTrafficMonitor.Snapshot();
-  if (_revision == snapshot.Revision) return;
+  if (ApiTrafficMonitor.SnapshotSince(_revision) is not { } snapshot) return;
   _revision = snapshot.Revision; _snapshot = snapshot.Entries; ApplyHttpFilter();
  }
  private void ApplyHttpFilter()

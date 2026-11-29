@@ -440,6 +440,7 @@ finally
 }
 
 await TestSaveResponseAsync();
+TestTrafficHistory();
 TestRequestStore();
 TestJsonResponseTree();
 TestProxySettingsRollback();
@@ -803,6 +804,46 @@ async Task TestSaveResponseAsync()
         }
     }
     finally { directory.Delete(recursive: true); }
+}
+
+static void TestTrafficHistory()
+{
+    ApiTrafficMonitor.Clear();
+    Guid Add() => ApiTrafficMonitor.BeginExternal("GET", "http://localhost/history", "test", "");
+    var before = ApiTrafficMonitor.Snapshot();
+    Check(ApiTrafficMonitor.SnapshotSince(before.Revision) is null, "unchanged Flow revision returns no snapshot");
+
+    var pending = Add();
+    var captured = ApiTrafficMonitor.SnapshotSince(before.Revision)!.Value;
+    Check(captured.Entries.Single().Id == pending && captured.Entries[0].State == "Pendente",
+        "changed revision returns the current immutable entries");
+    ApiTrafficMonitor.Fail(pending, "Timeout", 3, "");
+    Check(captured.Entries[0].State == "Pendente"
+        && ApiTrafficMonitor.SnapshotSince(captured.Revision)!.Value.Entries[0].State == "Timeout",
+        "a published snapshot retains its previous values after a status update");
+
+    var cleared = Add();
+    ApiTrafficMonitor.Clear();
+    var empty = ApiTrafficMonitor.Snapshot();
+    ApiTrafficMonitor.Complete(cleared, new ApiResponse(200, "OK", "", "", 0, 1), 1, null);
+    Check(empty.Entries.Length == 0 && ApiTrafficMonitor.SnapshotSince(empty.Revision) is null,
+        "completion after clearing history cannot recreate a request or advance the revision");
+
+    var oldest = Add();
+    var ids = new Guid[350];
+    Parallel.For(0, ids.Length, index => ids[index] = Add());
+    var full = ApiTrafficMonitor.Snapshot();
+    Check(full.Entries.Length == 300 && full.Entries.Select(entry => entry.Id).Distinct().Count() == 300
+        && full.Entries.All(entry => entry.Id != oldest),
+        "concurrent traffic keeps a bounded, unique history and evicts the oldest row");
+
+    Parallel.ForEach(ids, id => ApiTrafficMonitor.Fail(id, "Timeout", 1, ""));
+    ApiTrafficMonitor.Fail(oldest, "Timeout", 1, "");
+    var updated = ApiTrafficMonitor.Snapshot();
+    Check(updated.Revision == full.Revision + 300 && updated.Entries.All(entry => entry.State == "Timeout")
+        && updated.Entries.Select(entry => entry.Id).SequenceEqual(full.Entries.Select(entry => entry.Id)),
+        "concurrent completion updates only retained rows and preserves insertion order");
+    ApiTrafficMonitor.Clear();
 }
 
 static void TestRequestStore()
