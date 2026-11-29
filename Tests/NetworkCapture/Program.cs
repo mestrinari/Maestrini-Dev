@@ -16,6 +16,42 @@ static int FreePort()
     return ((IPEndPoint)listener.LocalEndpoint).Port;
 }
 
+if (args.Contains("--shutdown-retry"))
+{
+    var fakeLease = new RetryProxyLease();
+    var capturePort = FreePort();
+    using var retryCapture = new HttpCaptureService(_ => throw new InvalidOperationException("Unexpected trust setup."),
+        () => fakeLease);
+    retryCapture.Start(capturePort, decryptHttps: false, systemProxy: true);
+    try
+    {
+        retryCapture.Dispose();
+        throw new InvalidOperationException("Expected simulated recovery failure.");
+    }
+    catch (IOException error) when (error.Message == RetryProxyLease.Failure)
+    {
+        Check(retryCapture.CleanupPending && retryCapture.Running,
+            "A failed restore exposes pending cleanup and keeps the listener available");
+    }
+
+    try
+    {
+        retryCapture.Start(capturePort, decryptHttps: false, systemProxy: true);
+        throw new Exception("Start should reject a pending shutdown.");
+    }
+    catch (InvalidOperationException)
+    {
+        Check(retryCapture.CleanupPending && fakeLease.Attempts == 1, "Pending cleanup prevents an overlapping start");
+    }
+    retryCapture.Dispose();
+    Check(!retryCapture.CleanupPending && !retryCapture.Running && fakeLease.Attempts == 2,
+        "Retry restores the proxy and stops the listener");
+    using var probe = new TcpListener(IPAddress.Loopback, capturePort);
+    probe.Start();
+    Check(true, "Retry releases the local port");
+    return;
+}
+
 using var origin = new TcpListener(IPAddress.Loopback, 0);
 origin.Start();
 var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
@@ -141,3 +177,15 @@ Console.WriteLine("Network capture smoke tests passed. No system proxy or truste
 sealed class NoopDisposable : IDisposable { public void Dispose() { } }
 
 
+
+
+sealed class RetryProxyLease : ISystemProxyLease
+{
+    public const string Failure = "Simulated proxy restore failure.";
+    public int Attempts { get; private set; }
+    public void Enable(int port) { }
+    public void Dispose()
+    {
+        if (++Attempts == 1) throw new IOException(Failure);
+    }
+}
