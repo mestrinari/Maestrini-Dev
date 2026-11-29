@@ -20,6 +20,7 @@ using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
 using MaestriniDev.Tipografia.Infraestrutura.Css;
+using MaestriniDev.Tipografia.Infraestrutura.JavaScript;
 using MaestriniDev.Tipografia.Infraestrutura.Json;
 using MaestriniDev.Tipografia.Infraestrutura.Markdown;
 using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
@@ -46,7 +47,8 @@ public partial class ConsoleWindow
     private PerfilTipografia? _perfilTipograficoCSharp;
     private IntegradorEditorAvalonEdit? _integradorTipografia;
     private static readonly ClassificadorMarkdown MarkdownClassifier = new();
-    private static readonly IClassificadorCodigo[] ClassificadoresTipografia = [MarkdownClassifier, new ClassificadorJson(), new ClassificadorCss()];
+    private static readonly IClassificadorCodigo[] ClassificadoresTipografia =
+        [MarkdownClassifier, new ClassificadorJson(), new ClassificadorCss(), new ClassificadorJavaScript()];
     private CoordenadorTipografiaDocumento? _coordenadorTipografia;
     private long _versaoTipografia;
     internal ResultadoClassificacao? ClassificacaoTipograficaAtual => _coordenadorTipografia?.UltimoResultado;
@@ -546,7 +548,7 @@ public partial class ConsoleWindow
             }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var usesLegacyCodeTokens = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS";
+            var usesLegacyCodeTokens = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JSX" or "TSX";
             var analysis = editor.ClassificacaoTipograficaAtual;
             var classified = analysis?.ObterTrechosNoIntervalo(line.Offset, line.EndOffset) ?? [];
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))

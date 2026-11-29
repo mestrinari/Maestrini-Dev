@@ -18,7 +18,8 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
     ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run)),
-    ("classificação CSS e regiões multilinha", () => ExecutarSincrono(CssChecks.Run))
+    ("classificação CSS e regiões multilinha", () => ExecutarSincrono(CssChecks.Run)),
+    ("classificação JavaScript e TypeScript durante edição", () => ExecutarSincrono(JavaScriptChecks.Run))
 };
 
 foreach (var (nome, executar) in testes)
