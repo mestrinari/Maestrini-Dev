@@ -40,6 +40,10 @@ if (args is ["--child", var mode])
         case "exit-whisper-tokenizer":
             Environment.ExitCode = 76;
             return;
+        case "exit-whisper-output-limit":
+            await output.WriteAsync(Encoding.UTF8.GetBytes("transcrição parcial"));
+            Environment.ExitCode = 77;
+            return;
     }
 
     await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -308,6 +312,9 @@ await CheckFailure<InvalidOperationException>(
 await CheckFailure<InvalidOperationException>(
     () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-tokenizer"), Stream.Null, "small", default),
     "tokenizer.json do modelo small", "um tokenizer ausente ou inválido tem diagnóstico próprio");
+await CheckFailure<InvalidDataException>(
+    () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-output-limit"), Stream.Null, "small", default),
+    "excedeu 1 MiB", "a saída parcial do faster-whisper é descartada ao exceder o limite");
 await CheckFailure<PetProcessExitException>(
     () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-error"), Stream.Null, "small", default),
     "código 73", "outros erros do faster-whisper preservam o código de saída");
