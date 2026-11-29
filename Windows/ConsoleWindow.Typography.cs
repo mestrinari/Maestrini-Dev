@@ -16,8 +16,10 @@ using MaestriniDev.Tipografia.Aplicacao.Modelos;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Tipografia.Apresentacao.Janelas;
+using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+using MaestriniDev.Tipografia.Infraestrutura.Css;
 using MaestriniDev.Tipografia.Infraestrutura.Json;
 using MaestriniDev.Tipografia.Infraestrutura.Markdown;
 using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
@@ -44,7 +46,7 @@ public partial class ConsoleWindow
     private PerfilTipografia? _perfilTipograficoCSharp;
     private IntegradorEditorAvalonEdit? _integradorTipografia;
     private static readonly ClassificadorMarkdown MarkdownClassifier = new();
-    private static readonly ClassificadorJson JsonClassifier = new();
+    private static readonly IClassificadorCodigo[] ClassificadoresTipografia = [MarkdownClassifier, new ClassificadorJson(), new ClassificadorCss()];
     private CoordenadorTipografiaDocumento? _coordenadorTipografia;
     private long _versaoTipografia;
     internal ResultadoClassificacao? ClassificacaoTipograficaAtual => _coordenadorTipografia?.UltimoResultado;
@@ -124,7 +126,7 @@ public partial class ConsoleWindow
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
         "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
         "Atributos JSX", ClassificadorMarkdown.CategoriaCabecalho, ClassificadorMarkdown.CategoriaLink, ClassificadorMarkdown.CategoriaCodigo,
-        ClassificadorJson.CategoriaPropriedade,
+        ClassificadorJson.CategoriaPropriedade, ClassificadorCss.CategoriaVariavel,
         .. ManualTypographyRules
             .Select(rule => rule.Category)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -183,7 +185,8 @@ public partial class ConsoleWindow
 
     private void AtualizarTipografiaEspecializada()
     {
-        if (!PodeLerMarkdown && !JsonClassifier.SuportaLinguagem(SelectedLanguage))
+        var linguagem = SelectedLanguage;
+        if (!ClassificadoresTipografia.Any(classificador => classificador.SuportaLinguagem(linguagem)))
         {
             EncerrarTipografiaEspecializada();
             return;
@@ -195,7 +198,7 @@ public partial class ConsoleWindow
             return;
         }
 
-        var servico = new ServicoClassificacaoTipografia([MarkdownClassifier, JsonClassifier], new MotorRegrasManuaisRegex());
+        var servico = new ServicoClassificacaoTipografia(ClassificadoresTipografia, new MotorRegrasManuaisRegex());
         _coordenadorTipografia = new CoordenadorTipografiaDocumento(servico, PerfilTipografia.CriarVazio("Notes"));
         _coordenadorTipografia.ClassificacaoAtualizada += AoAtualizarClassificacaoTipografica;
         SolicitarTipografiaEspecializada(imediata: true);
@@ -543,12 +546,12 @@ public partial class ConsoleWindow
             }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "CSS";
+            var usesLegacyCodeTokens = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS";
             var analysis = editor.ClassificacaoTipograficaAtual;
             var classified = analysis?.ObterTrechosNoIntervalo(line.Offset, line.EndOffset) ?? [];
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
-            if (isCode)
+            if (usesLegacyCodeTokens)
             {
                 foreach (Match match in CodeTokens.Matches(text))
                 {
@@ -601,24 +604,25 @@ public partial class ConsoleWindow
         private void ApplyManualTypographyRules(DocumentLine line, string text, string language,
             bool hasCurrentAnalysis, IReadOnlyList<TrechoClassificado> classified)
         {
-            var isJson = JsonClassifier.SuportaLinguagem(language);
+            var hasSpecializedRegions = ClassificadoresTipografia.Any(classifier =>
+                classifier.IdentificaRegioesSintaticas && classifier.SuportaLinguagem(language));
             var activeRules = ManualTypographyRules
                 .Where(rule => rule.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
                 .Where(rule => editor._tokenStyles.ContainsKey(rule.Category))
-                .Where(rule => !isJson || hasCurrentAnalysis || rule.Region == TypographyRegion.Any)
+                .Where(rule => !hasSpecializedRegions || hasCurrentAnalysis || rule.Region == TypographyRegion.Any)
                 .OrderBy(rule => rule.Priority)
                 .ToArray();
 
             if (activeRules.Length == 0)
                 return;
 
-            var regions = isJson
-                ? classified.Where(token => token.CategoriaId.Valor is ClassificadorJson.CategoriaTexto or ClassificadorJson.CategoriaComentario)
+            var regions = hasSpecializedRegions
+                ? classified.Where(token => token.CategoriaId.Valor is "Strings" or "Comentários")
                     .Select(token => (
                         Start: token.Intervalo.Inicio - line.Offset,
                         End: token.Intervalo.Fim - line.Offset,
-                        IsComment: token.CategoriaId.Valor == ClassificadorJson.CategoriaComentario,
-                        IsString: token.CategoriaId.Valor == ClassificadorJson.CategoriaTexto
+                        IsComment: token.CategoriaId.Valor == "Comentários",
+                        IsString: token.CategoriaId.Valor == "Strings"
                     ))
                     .ToArray()
                 : CodeTokens.Matches(text)
