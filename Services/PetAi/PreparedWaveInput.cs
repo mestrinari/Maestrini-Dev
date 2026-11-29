@@ -62,23 +62,37 @@ internal sealed class PreparedWaveInput : IDisposable
                 $"maestrini-{Guid.NewGuid():N}.wav");
             var resampler = createResampler?.Invoke(reader) ?? new MediaFoundationResampler(reader, WhisperFormat);
             using var disposableResampler = resampler as IDisposable;
-            using var writer = new WaveFileWriter(temporary, WhisperFormat);
-            var buffer = new byte[32768];
-            long available = (long)(WhisperFormat.AverageBytesPerSecond * MaximumDuration.TotalSeconds);
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int read = resampler.Read(buffer, 0, buffer.Length);
-                if (read == 0)
-                    break;
-                cancellationToken.ThrowIfCancellationRequested();
-                if (read > available)
-                    throw new InvalidDataException("O áudio convertido excede o limite de 15 minutos.");
+            if (!WhisperFormat.Equals(resampler.WaveFormat))
+                throw new InvalidDataException("O conversor não retornou áudio no formato esperado pelo Whisper.");
 
-                writer.Write(buffer, 0, read);
-                available -= read;
+            var buffer = new byte[32768];
+            var maximumBytes = (long)(WhisperFormat.AverageBytesPerSecond * MaximumDuration.TotalSeconds);
+            long bytesWritten = 0;
+            using (var writer = new WaveFileWriter(temporary, WhisperFormat))
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int read = resampler.Read(buffer, 0, buffer.Length);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (read == 0)
+                        break;
+                    if (read < 0 || read > buffer.Length)
+                        throw new InvalidDataException("O conversor retornou um bloco de áudio inválido.");
+                    if (read > maximumBytes - bytesWritten)
+                        throw new InvalidDataException("O áudio convertido excede o limite de 15 minutos.");
+
+                    writer.Write(buffer, 0, read);
+                    bytesWritten += read;
+                }
+
+                if (bytesWritten == 0)
+                    throw new InvalidDataException("A conversão não gerou áudio para transcrever.");
+                if (bytesWritten % WhisperFormat.BlockAlign != 0)
+                    throw new InvalidDataException("O áudio convertido termina com um quadro de áudio incompleto.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             return new PreparedWaveInput(temporary, original: null, temporary: temporary);
         }
         catch

@@ -606,12 +606,39 @@ try
     var incompatibleBytes = File.ReadAllBytes(incompatible);
     using var cancellation = new CancellationTokenSource();
     var fileCount = waveDirectory.EnumerateFiles().Count();
+    foreach (var (resampler, message, description) in new[]
+    {
+        (new SyntheticResampler(), "não gerou áudio", "a conversão vazia é rejeitada"),
+        (new SyntheticResampler(3), "quadro de áudio incompleto", "a conversão recusa um último quadro parcial"),
+        (new SyntheticResampler(-1), "bloco de áudio inválido", "a conversão rejeita uma contagem de bytes inválida"),
+        (new SyntheticResampler(2) { WaveFormat = new(22050, 16, 1) }, "formato esperado",
+            "a conversão recusa áudio que não esteja no formato do Whisper")
+    })
+        await CheckFailure<InvalidDataException>(() =>
+        {
+            using var prepared = PreparedWaveInput.PrepareForWhisper(
+                incompatible, default, waveDirectory.FullName, _ => resampler);
+            return Task.CompletedTask;
+        }, message, description);
+
+    string convertedPath;
+    using (var prepared = PreparedWaveInput.PrepareForWhisper(
+        incompatible, default, waveDirectory.FullName, _ => new SyntheticResampler(1, 3)))
+    {
+        convertedPath = prepared.Path;
+        using var converted = new WaveFileReader(convertedPath);
+        Check(converted.Length == 4 && converted.WaveFormat.Equals(new WaveFormat(16000, 16, 1)),
+            "o WAV convertido contém os quadros completos, mesmo quando um quadro cruza blocos de leitura");
+    }
+    Check(!File.Exists(convertedPath), "o WAV convertido é removido ao liberar a preparação");
+
     await CheckFailure<OperationCanceledException>(() => Task.FromResult(PreparedWaveInput.PrepareForWhisper(
-        incompatible, cancellation.Token, waveDirectory.FullName, _ => new SyntheticResampler(cancellation.Cancel))),
-        "", "o cancelamento é observado durante a conversão do WAV");
+        incompatible, cancellation.Token, waveDirectory.FullName,
+        _ => new SyntheticResampler(2) { OnEndOfInput = cancellation.Cancel })),
+        "", "o cancelamento é observado mesmo quando o conversor retorna o fim do áudio");
     Check(waveDirectory.EnumerateFiles().Count() == fileCount &&
           File.ReadAllBytes(incompatible).SequenceEqual(incompatibleBytes),
-        "a conversão cancelada remove o temporário e preserva o original");
+        "as conversões canceladas ou inválidas removem os temporários e preservam o original");
 }
 finally
 {
@@ -792,14 +819,18 @@ sealed class FakeWaveInput : IWaveIn
     public void SignalStopped() => RecordingStopped?.Invoke(this, new StoppedEventArgs());
 }
 
-sealed class SyntheticResampler(Action cancel) : IWaveProvider
+sealed class SyntheticResampler(params int[] reads) : IWaveProvider
 {
-    private int _reads;
-    public WaveFormat WaveFormat { get; } = new(16000, 16, 1);
+    private int _nextRead;
+    public WaveFormat WaveFormat { get; init; } = new(16000, 16, 1);
+    public Action? OnEndOfInput { get; init; }
+
     public int Read(byte[] buffer, int offset, int count)
     {
-        if (++_reads == 2)
-            cancel();
-        return 2;
+        if (_nextRead < reads.Length)
+            return reads[_nextRead++];
+
+        OnEndOfInput?.Invoke();
+        return 0;
     }
 }
