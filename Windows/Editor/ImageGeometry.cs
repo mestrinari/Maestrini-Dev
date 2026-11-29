@@ -53,6 +53,95 @@ internal static class ImageGeometry
         item.LineReverse = (end.X - start.X) * (end.Y - start.Y) < 0;
     }
 
+    public static void ApplyItemGesture(ImageItem item, ImageItem? original, string gesture, int handle,
+        Point start, Point position, bool snapRotation)
+    {
+        if (gesture == "draw")
+        {
+            if (item.Kind is "Pen" or "Eraser")
+            {
+                var last = item.Points[^1];
+                if ((position - new Point(last.X, last.Y)).Length >= 0.5)
+                    item.Points.Add(new ImagePoint(position.X, position.Y));
+            }
+            else
+            {
+                DrawBounds(item, start, position);
+            }
+
+            return;
+        }
+
+        if (original is null)
+            return;
+
+        var delta = position - start;
+        if (delta.Length <= 0.01)
+        {
+            RestoreTransform(item, original);
+            return;
+        }
+
+        switch (gesture)
+        {
+            case "move":
+                item.X = original.X + delta.X;
+                item.Y = original.Y + delta.Y;
+                if (original.Points.Count > 0)
+                    item.Points = original.Points.Select(point => new ImagePoint(point.X + delta.X, point.Y + delta.Y)).ToList();
+                break;
+            case "rotate":
+                var center = Center(original);
+                var startAngle = Math.Atan2(start.Y - center.Y, start.X - center.X);
+                var endAngle = Math.Atan2(position.Y - center.Y, position.X - center.X);
+                var angle = original.Rotation + (endAngle - startAngle) * 180 / Math.PI;
+                if (snapRotation)
+                    angle = Math.Round(angle / 5) * 5;
+                item.Rotation = (angle % 360 + 360) % 360;
+                break;
+            case "resize":
+                Resize(item, original, handle, delta);
+                break;
+        }
+    }
+
+    public static bool IsCompletedDrawing(ImageItem item) => item.Kind switch
+    {
+        "Rectangle" or "Circle" or "Triangle" => item.Width >= 2 && item.Height >= 2,
+        "Line" => Math.Max(item.Width, item.Height) >= 2,
+        "Pen" or "Eraser" => item.Points.Count >= 2,
+        _ => true
+    };
+
+    public static bool FinishTransform(ImageItem item, ImageItem? original)
+    {
+        if (original is null)
+            return false;
+
+        const double tolerance = 0.000001;
+        if (Math.Abs(item.X - original.X) > tolerance || Math.Abs(item.Y - original.Y) > tolerance ||
+            Math.Abs(Math.IEEERemainder(item.Rotation - original.Rotation, 360)) > tolerance ||
+            Math.Abs(item.FontSize - original.FontSize) > tolerance ||
+            (item.Kind != "Text" && (Math.Abs(item.Width - original.Width) > tolerance ||
+                                     Math.Abs(item.Height - original.Height) > tolerance)))
+            return true;
+
+        RestoreTransform(item, original);
+        return false;
+    }
+
+    private static void RestoreTransform(ImageItem item, ImageItem original)
+    {
+        item.X = original.X;
+        item.Y = original.Y;
+        item.Width = original.Width;
+        item.Height = original.Height;
+        item.Rotation = original.Rotation;
+        item.FontSize = original.FontSize;
+        if (original.Points.Count > 0)
+            item.Points = [.. original.Points];
+    }
+
     public static bool Hit(ImageItem item, Point p, double tolerance)
     {
         if (item.Kind is "Pen" or "Eraser")

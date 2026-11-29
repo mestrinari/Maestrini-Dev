@@ -251,6 +251,7 @@ internal static class Program
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var window = new Page1Window();
         TestGestureCancellation(window);
+        TestGestureCompletion(window);
         var document = new ImageDocument { Width = 900, Height = 600 };
         document.Steps.Add(new ImageStep { Code = "PASSO-01", Name = "Validar o formulário", Description = "Confira os campos destacados antes de continuar.", Color = "#0EA5E9" });
         document.Items.Add(Rect(80, 80, 500, 300, "#0EA5E9")); document.Items[0].Opacity = .12; document.Items[0].StepId = document.Steps[0].Id;
@@ -281,5 +282,61 @@ internal static class Program
         Check(Current().Width == 1000 && Current().Items[0].Width == 500 && Current().Items[0].X == 80, "canvas enlargement does not scale layers");
         window.Session.SavedRevision = Current().Revision;
         window.Close(); app.Shutdown();
+    }
+
+    private static void TestGestureCompletion(Page1Window editor)
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var session = editor.Session;
+        var item = session.Document.Items.Single();
+        var start = new Point(20, 20);
+
+        void BeginMove(Window view)
+        {
+            var type = view.GetType();
+            type.GetProperty("_beforeGesture", members)!.SetValue(view, session.Document.Clone());
+            type.GetField("_gesture", members)!.SetValue(view, "move");
+            type.GetField("_start", members)!.SetValue(view, start);
+            type.GetField("_original", members)!.SetValue(view, item.Clone());
+        }
+
+        BeginMove(editor);
+        item.X = 90; // The last preview was elsewhere before the pointer returned to the origin.
+        editor.FinishGesture(start, snapRotation: false);
+        Check(item.X == 10 && !session.History.CanUndo && !session.Dirty && !session.HasPendingGesture,
+            "releasing at the drag origin restores the item and skips undo history");
+
+        var floating = new FloatingCanvasWindow();
+        try
+        {
+            floating.AttachSession(session);
+            BeginMove(floating);
+            item.X = 15;
+            floating.FinishGesture(new Point(65, 20), snapRotation: false);
+            Check(item.X == 55 && session.Dirty && !session.HasPendingGesture,
+                "floating canvas uses the release position even when the last preview was elsewhere");
+
+            var restored = session.History.Undo();
+            Check(restored?.Items.Single().X == 10 && !session.History.CanUndo && session.History.CanRedo,
+                "a completed drag adds exactly one undo entry");
+            session.Document = restored!;
+        }
+        finally
+        {
+            session.SavedRevision = session.Document.Revision;
+            floating.Close();
+        }
+
+        var original = Rect(10, 10, 40, 30, "Red");
+        var rotating = original.Clone();
+        var center = ImageGeometry.Center(original);
+        ImageGeometry.ApplyItemGesture(rotating, original, "rotate", 8,
+            center + new Vector(30, 0), center + new Vector(30, 1), snapRotation: true);
+        Check(!ImageGeometry.FinishTransform(rotating, original), "rotation that snaps to the same angle creates no change");
+
+        var stroke = new ImageItem { Kind = "Pen", Points = [new(10, 10)] };
+        ImageGeometry.ApplyItemGesture(stroke, null, "draw", 0, new Point(10, 10), new Point(25, 20), snapRotation: false);
+        Check(ImageGeometry.IsCompletedDrawing(stroke) && stroke.Points[^1] == new ImagePoint(25, 20),
+            "the mouse release position contributes the last point to a freehand stroke");
     }
 }
