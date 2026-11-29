@@ -254,6 +254,23 @@ using (var client = Respond(OllamaReply("""{"action":"create_task","reply":"Prop
 await Expect<InvalidOperationException>(new StringContent("ignorado"),
     "HTTP 503", "um erro HTTP tem diagnóstico próprio", HttpStatusCode.ServiceUnavailable);
 
+var busyRequests = 0;
+using (var client = new HttpClient(new FakeHandler(_ =>
+{
+    busyRequests++;
+    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+    {
+        Content = new StringContent("""{"error":"server busy, please try again.  maximum pending requests exceeded"}""")
+    };
+})))
+{
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
+        "fila de consultas do Ollama está cheia", "a fila cheia do Ollama tem um diagnóstico específico");
+    Check(busyRequests == 1, "uma fila cheia deixa a próxima tentativa a cargo do usuário");
+}
+await Expect<InvalidOperationException>(new StringContent("""{"error":"account unavailable"}"""),
+    "respondeu com HTTP 503", "outro erro de indisponibilidade conserva o diagnóstico HTTP", HttpStatusCode.ServiceUnavailable);
+
 await Expect<InvalidOperationException>(new StringContent("""{"error":"model 'qwen3:4b' not found"}"""),
     "modelo qwen3:4b", "a resposta de modelo ausente identifica o modelo configurado", HttpStatusCode.NotFound);
 var missingCustomModel = JsonSerializer.Serialize(new { error = $"model \"{configuredOllama.Model}\" not found, try pulling it first" });

@@ -94,13 +94,22 @@ internal static class PetChatService
                 .ConfigureAwait(false);
             receivedHeaders = true;
             cancellationToken.ThrowIfCancellationRequested();
-            if (response.StatusCode == HttpStatusCode.NotFound &&
-                await IsMissingModelAsync(response.Content, model, cancellationToken).ConfigureAwait(false))
-                throw new InvalidOperationException(
-                    $"O Ollama não encontrou o modelo {model}. Confira os modelos instalados e MAESTRINI_OLLAMA_MODEL.");
-
             if (!response.IsSuccessStatusCode)
+            {
+                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable)
+                {
+                    var message = await ReadOllamaErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.NotFound && IsMissingModel(message, model))
+                        throw new InvalidOperationException(
+                            $"O Ollama não encontrou o modelo {model}. Confira os modelos instalados e MAESTRINI_OLLAMA_MODEL.");
+                    if (response.StatusCode == HttpStatusCode.ServiceUnavailable &&
+                        message is "server busy, please try again.  maximum pending requests exceeded"
+                            or "server busy, please try again. maximum pending requests exceeded")
+                        throw new InvalidOperationException("A fila de consultas do Ollama está cheia (HTTP 503). Aguarde um momento e tente novamente.");
+                }
+
                 throw new InvalidOperationException($"O Ollama local respondeu com HTTP {(int)response.StatusCode}.");
+            }
 
             using var envelope = await ReadResponseAsync(response.Content, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -130,8 +139,7 @@ internal static class PetChatService
         }
     }
 
-    private static async Task<bool> IsMissingModelAsync(
-        HttpContent content, string model, CancellationToken cancellationToken)
+    private static async Task<string?> ReadOllamaErrorAsync(HttpContent content, CancellationToken cancellationToken)
     {
         try
         {
@@ -139,21 +147,24 @@ internal static class PetChatService
             var root = envelope.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.String)
-                return false;
+                return null;
 
-            var message = error.GetString()!;
-            const string legacyHint = ", try pulling it first";
-            if (message.EndsWith(legacyHint, StringComparison.Ordinal))
-                message = message[..^legacyHint.Length];
-
-            return message == $"model '{model}' not found" || message == $"model \"{model}\" not found";
+            return error.GetString();
         }
         catch (Exception error) when (error is JsonException or InvalidDataException)
         {
-            // A 404 from another endpoint may have no Ollama error body.
             cancellationToken.ThrowIfCancellationRequested();
-            return false;
+            return null;
         }
+    }
+
+    private static bool IsMissingModel(string? message, string model)
+    {
+        const string legacyHint = ", try pulling it first";
+        if (message?.EndsWith(legacyHint, StringComparison.Ordinal) == true)
+            message = message[..^legacyHint.Length];
+
+        return message == $"model '{model}' not found" || message == $"model \"{model}\" not found";
     }
 
     private static async Task<JsonDocument> ReadResponseAsync(HttpContent content, CancellationToken cancellationToken)
