@@ -333,6 +333,78 @@ static async Task TestFlowExportAsync()
     finally { directory.Delete(recursive: true); }
 }
 
+static async Task TestConnectionHistoryAsync()
+{
+    var time = new SampleTime();
+    var first = new NetworkConnection(time.UtcNow, time.UtcNow, "TCPv4", 4, "test", "127.0.0.1:8443",
+        "192.0.2.8:443", "Established", true);
+    NetworkConnection[] rows = [first];
+    var fail = false;
+    var monitor = new SystemNetworkMonitor(() => fail ? throw new IOException("sample failed") : rows, time);
+    var original = monitor.Refresh().Single();
+    rows = [];
+    time.UtcNow = time.UtcNow.AddSeconds(1);
+    var missed = monitor.Refresh().Single();
+    Check(!missed.Active && missed.LastSeen == original.LastSeen, "A missing connection becomes inactive without losing its last observation");
+    rows = [first];
+    time.UtcNow = time.UtcNow.AddSeconds(1);
+    Check(monitor.Refresh().Single().FirstSeen == original.FirstSeen, "Briefly missing connections preserve their first observation");
+    time.UtcNow = time.UtcNow.AddSeconds(4);
+    Check(monitor.Refresh().Single().FirstSeen == time.UtcNow, "A connection observed after the continuity window starts a new observation");
+    var beforeFailure = time.UtcNow;
+    time.UtcNow = time.UtcNow.AddSeconds(1);
+    fail = true;
+    try
+    {
+        monitor.Refresh();
+        throw new InvalidOperationException("Expected sample to fail.");
+    }
+    catch (IOException)
+    {
+        fail = false;
+        Check(monitor.Refresh().Single().FirstSeen == beforeFailure, "A failed sample preserves connection history");
+    }
+
+    rows = Enumerable.Range(0, SystemNetworkMonitor.Limit)
+        .Select(index => first with { Local = $"127.0.0.1:{9000 + index}" }).ToArray();
+    var bounded = monitor.Refresh();
+    Check(bounded.Length == SystemNetworkMonitor.Limit && bounded.All(row => row.Active),
+        "Connection history evicts inactive rows before observed rows at its limit");
+
+    using var allowRead = new ManualResetEventSlim();
+    var readEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var readCount = 0;
+    var concurrent = new SystemNetworkMonitor(() =>
+    {
+        if (Interlocked.Increment(ref readCount) != 1) return [];
+        readEntered.SetResult();
+        if (!allowRead.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        return [first];
+    }, time);
+    var sampling = Task.Run(concurrent.Refresh);
+    try
+    {
+        await readEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Run(concurrent.Clear).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+    finally { allowRead.Set(); }
+    Check((await sampling).Length == 0 && concurrent.Refresh().Length == 0,
+        "Clearing while a sample is in progress discards stale history without waiting for native reads");
+
+    var view = new ConnectionViewState();
+    var generation = view.Generation;
+    Check(view.Publish(generation, [original]), "Live connections accept new samples");
+    view.SetPaused(true);
+    Check(!view.Publish(generation, [missed]) && view.Visible.Single() == original,
+        "Paused view stays frozen while collecting new samples");
+    view.SetPaused(false);
+    Check(view.Visible.Single() == missed, "Resuming immediately shows the latest sample");
+    view.SetPaused(true);
+    view.Clear();
+    Check(!view.Publish(generation, [original]) && view.Visible.Length == 0,
+        "Clearing a paused view rejects in-flight results from the old generation");
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -435,6 +507,7 @@ if (args.Contains("--shutdown-retry"))
     await TestCaptureTransitionsAsync();
     await TestCaptureSessionCompletionAsync();
     await TestFlowExportAsync();
+    await TestConnectionHistoryAsync();
     return;
 }
 
@@ -587,4 +660,11 @@ sealed class CallbackProxyLease(Action enable, Action dispose) : ISystemProxyLea
 {
     public void Enable(int port) => enable();
     public void Dispose() => dispose();
+}
+
+
+sealed class SampleTime : TimeProvider
+{
+    public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UnixEpoch;
+    public override DateTimeOffset GetUtcNow() => UtcNow;
 }

@@ -10,12 +10,12 @@ public partial class WorkflowsWindow : Window
  private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
  private ApiTrafficEntry[] _snapshot = [];
  private long _revision = -1;
- private bool _paused;
+ private bool _paused => _connectionView.Paused;
  private readonly SystemNetworkMonitor _network = new();
  private readonly HttpCaptureService _capture = new();
  private readonly PacketCaptureService _packets = new();
  private readonly DispatcherTimer _networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
- private NetworkConnection[] _connections = [];
+ private readonly ConnectionViewState _connectionView = new();
  private bool _sampling, _closing, _canClose, _busy;
  public WorkflowsWindow()
  {
@@ -61,19 +61,20 @@ public partial class WorkflowsWindow : Window
   ResponseBodyBox.Text = Pretty(item?.ResponseBody ?? "");
  }
  private static string Pretty(string text) { try { using var doc = JsonDocument.Parse(text); return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { return text; } }
- private void Clear_Click(object sender, RoutedEventArgs e) { ApiTrafficMonitor.Clear(); _network.Clear(); _connections = []; _snapshot = []; _revision = -1; ApplyFilter(); if (!_paused) Refresh(); }
- private void Pause_Click(object sender, RoutedEventArgs e) { _paused = !_paused; PauseButton.Content = _paused ? "Retomar visualização" : "Pausar visualização"; if (!_paused) Refresh(); ApplyFilter(); }
+ private void Clear_Click(object sender, RoutedEventArgs e) { ApiTrafficMonitor.Clear(); _network.Clear(); _connectionView.Clear(); _snapshot = []; _revision = -1; ApplyFilter(); if (!_paused) Refresh(); }
+ private void Pause_Click(object sender, RoutedEventArgs e) { _connectionView.SetPaused(!_paused); PauseButton.Content = _paused ? "Retomar visualização" : "Pausar visualização"; if (!_paused) Refresh(); ApplyFilter(); }
 
  private async Task SampleConnections()
  {
   if (_sampling || _closing) return;
   _sampling = true;
+  var generation = _connectionView.Generation;
   try
   {
    var rows = await Task.Run(_network.Refresh);
-   if (!_paused && !_closing) { _connections = rows; ApplyConnectionFilter(); }
+   if (!_closing && _connectionView.Publish(generation, rows)) ApplyConnectionFilter();
   }
-  catch (Exception ex) { if (!_closing) ConnectionsStatus.Text = "Falha na amostragem: " + ex.Message; }
+  catch (Exception ex) { if (!_closing && !_paused && generation == _connectionView.Generation) ConnectionsStatus.Text = "Falha na amostragem: " + ex.Message; }
   finally { _sampling = false; }
  }
  private void ApplyConnectionFilter()
@@ -81,10 +82,10 @@ public partial class WorkflowsWindow : Window
   if (ConnectionsGrid == null || ConnectionsStatus == null) return;
   var query = SearchBox.Text.Trim();
   var selected = (ConnectionsGrid.SelectedItem as NetworkConnection)?.Key;
-  var rows = _connections.Where(x => $"{x.Process} {x.Pid} {x.Protocol} {x.Local} {x.Remote} {x.State}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+  var rows = _connectionView.Visible.Where(x => $"{x.Process} {x.Pid} {x.Protocol} {x.Local} {x.Remote} {x.State}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
   ConnectionsGrid.ItemsSource = rows;
   ConnectionsGrid.SelectedItem = rows.FirstOrDefault(x => x.Key == selected);
-  ConnectionsStatus.Text = $"{rows.Length} visíveis / {_connections.Length} registros · {_connections.Count(x => x.Active)} observados · amostra de 1 s · UDP: somente endpoint local";
+  ConnectionsStatus.Text = $"{rows.Length} visíveis / {_connectionView.Visible.Length} registros · {_connectionView.Visible.Count(x => x.Active)} observados · amostra de 1 s · UDP: somente endpoint local";
  }
  private async void Capture_Click(object sender, RoutedEventArgs e)
  {
@@ -167,7 +168,7 @@ public partial class WorkflowsWindow : Window
   _busy = true; ExportButton.IsEnabled = false;
   try
   {
-   await FlowHistoryExport.WriteAsync(dialog.FileName, ApiTrafficMonitor.Snapshot().Entries, _connections, includeDetails);
+   await FlowHistoryExport.WriteAsync(dialog.FileName, _snapshot, _connectionView.Visible, includeDetails);
   }
   catch (Exception ex) { MessageBox.Show(this, ex.Message, "Falha ao exportar"); }
   finally { _busy = false; ExportButton.IsEnabled = true; }

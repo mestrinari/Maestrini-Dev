@@ -22,16 +22,35 @@ public sealed class SystemNetworkMonitor
     private static readonly object ProcessCacheGate = new();
     private const long ProcessCacheTtlMs = 10_000;
     private readonly object _gate = new();
+    private readonly object _sampleGate = new();
+    private readonly Func<NetworkConnection[]> _read;
+    private readonly TimeProvider _time;
+    private long _generation;
     public const int Limit = 5000;
+
+    public SystemNetworkMonitor() : this(ReadConnections, TimeProvider.System) { }
+
+    internal SystemNetworkMonitor(Func<NetworkConnection[]> read, TimeProvider time)
+    {
+        _read = read;
+        _time = time;
+    }
 
     public NetworkConnection[] Refresh()
     {
-        lock (_gate) return RefreshCore();
+        lock (_sampleGate)
+        {
+            long generation;
+            lock (_gate) generation = _generation;
+            var now = _time.GetUtcNow();
+            var current = _read(); // A failed sample does not change the history.
+            lock (_gate)
+                return generation == _generation ? Merge(current, now) : [];
+        }
     }
-    private NetworkConnection[] RefreshCore()
+
+    private NetworkConnection[] Merge(NetworkConnection[] current, DateTimeOffset now)
     {
-        var now = DateTimeOffset.Now;
-        var current = ReadConnections(); // Do not mark rows closed on a failed sample.
         foreach (var key in _history.Keys.ToArray())
             if (_history[key].Active) _history[key] = _history[key] with { Active = false, State = "Não observada" };
         foreach (var row in current)
@@ -46,7 +65,14 @@ public sealed class SystemNetworkMonitor
         return _history.Values.OrderByDescending(x => x.Active).ThenByDescending(x => x.LastSeen).ToArray();
     }
 
-    public void Clear() { lock (_gate) _history.Clear(); }
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _generation++;
+            _history.Clear();
+        }
+    }
 
     public static NetworkConnection[] ReadConnections()
     {
