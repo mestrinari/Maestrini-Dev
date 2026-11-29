@@ -14,6 +14,7 @@ internal sealed class ImageEditorSession
     public ImageDocument Document { get; set; } = new();
     public ImageHistory History { get; } = new();
     public ImagePngExport PngExport { get; } = new();
+    public ImageDraftStore Drafts { get; } = new();
     public string? SelectedId { get; set; }
     public string? ActiveStepId { get; set; }
     public string FontFamily { get; set; } = "Segoe UI";

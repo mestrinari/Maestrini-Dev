@@ -82,12 +82,13 @@ internal static class ImageFiles
             catch (UnauthorizedAccessException) { }
         }
     }
-    public static void Save(string path, ImageDocument document)
+    public static void Save(string path, ImageDocument document, bool notifyProjectSaved = true)
     {
         Validate(document);
         var fullPath = Path.GetFullPath(path);
         AtomicWrite(fullPath, output => WriteProject(output, document));
-        ProjectSaved?.Invoke(fullPath);
+        if (notifyProjectSaved)
+            ProjectSaved?.Invoke(fullPath);
     }
     public static byte[] ProjectBytes(ImageDocument document)
     {

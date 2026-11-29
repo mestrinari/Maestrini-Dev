@@ -30,7 +30,6 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
-    private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => _session.Path; set => _session.Path = value; }
     private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
     private string _tool { get => _session.Tool; set => _session.Tool = value; }
@@ -963,10 +962,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         try
         {
             if (_session.Dirty)
-            {
-                Directory.CreateDirectory(_draftDirectory);
-                ImageFiles.Save(Path.Combine(_draftDirectory, _document.Id + ".maimage"), _document);
-            }
+                _session.Drafts.Save(_document);
         }
         catch (Exception error)
         {
@@ -980,6 +976,12 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         _document = state;
         _selected = null;
         _crop = null;
+        if (_linkedEditor == null)
+        {
+            _draftTimer.Stop();
+            if (_session.Dirty)
+                _draftTimer.Start();
+        }
         Refresh();
     }
 

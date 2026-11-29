@@ -24,7 +24,7 @@ internal static class Program
         {
             Directory.CreateDirectory(Output);
             TestAlphaOrder(); TestTrackingMarkerOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
-            TestManifestValidationBeforeAssets(); TestBitmapCache(); TestPngExport(); TestWindow();
+            TestManifestValidationBeforeAssets(); TestBitmapCache(); TestPngExport(); TestDrafts(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -288,6 +288,45 @@ internal static class Program
         }
         Check(canceled && File.ReadAllBytes(path).SequenceEqual(previous),
             "canceling a PNG write before replacement preserves the destination");
+    }
+
+    private static void TestDrafts()
+    {
+        using var directory = new TemporaryImageFiles();
+        var draftDirectory = Path.Combine(directory.Path, "Drafts");
+        var drafts = new ImageDraftStore(draftDirectory);
+        var document = new ImageDocument { Width = 20, Height = 20 };
+        var draftPath = Path.Combine(draftDirectory, document.Id + ".maimage");
+        var original = document.Clone();
+        var saves = new List<string>();
+        ImageFiles.ProjectSaved += saves.Add;
+        try
+        {
+            File.WriteAllText(draftDirectory, "bloqueio sintético");
+            var failed = false;
+            try { drafts.Save(document); }
+            catch (IOException) { failed = true; }
+            File.Delete(draftDirectory);
+            Check(failed && drafts.Save(document) && ImageFiles.Load(draftPath).Revision == document.Revision,
+                "a failed draft write can retry the same revision");
+            Check(!drafts.Save(document) && saves.Count == 0,
+                "a second view skips the same draft revision and draft saves publish no project event");
+
+            document.Width = 40;
+            document.Revision = Guid.NewGuid().ToString("N");
+            Check(drafts.Save(document) && ImageFiles.Load(draftPath).Width == 40 &&
+                  drafts.Save(original) && ImageFiles.Load(draftPath).Width == 20,
+                "draft recovery follows the latest edit or undo revision");
+
+            var projectPath = Path.Combine(directory.Path, "saved.maimage");
+            ImageFiles.Save(projectPath, document);
+            Check(saves.SequenceEqual(new[] { projectPath }),
+                "explicit project saves still notify linked views");
+        }
+        finally
+        {
+            ImageFiles.ProjectSaved -= saves.Add;
+        }
     }
 
     private sealed class TemporaryImageFiles : IDisposable

@@ -66,7 +66,6 @@ public partial class Page1Window : Window, IImageEditorHost
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
-    private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => Session.Path; set => Session.Path = value; }
     private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
     private string? _savedRevision { get => Session.SavedRevision; set => Session.SavedRevision = value; }
@@ -805,15 +804,16 @@ public partial class Page1Window : Window, IImageEditorHost
 
     private void RecoverDraft()
     {
-        Directory.CreateDirectory(_draftDirectory);
-        var dialog = new OpenFileDialog { Title = "Recuperar documento local", InitialDirectory = _draftDirectory, Filter = "Rascunho de imagem|*.maimage" };
+        var directory = Session.Drafts.DirectoryPath;
+        Directory.CreateDirectory(directory);
+        var dialog = new OpenFileDialog { Title = "Recuperar documento local", InitialDirectory = directory, Filter = "Rascunho de imagem|*.maimage" };
         if (dialog.ShowDialog(this) == true) LoadProject(dialog.FileName, true);
     }
     private void SaveDraft()
     {
         if (Session.HasPendingGesture || _capturing) return;
         _draftTimer.Stop();
-        try { if (Dirty) ImageFiles.Save(Path.Combine(_draftDirectory, _document.Id + ".maimage"), _document); }
+        try { if (Dirty) Session.Drafts.Save(_document); }
         catch (Exception e) { Error(new IOException("Não foi possível salvar o rascunho: " + e.Message)); }
     }
     private void Window_Closing(object? sender, CancelEventArgs e) { if (!_ready) return; try { Session.CancelPendingGesture(); if (!CanReplace()) e.Cancel = true; } catch (Exception error) { Error(error); e.Cancel = true; } }
