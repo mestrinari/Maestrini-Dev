@@ -71,6 +71,7 @@ internal static class Program
             NotesEditorBaseline.TestMarkdownReading(Check, WaitForDispatcherTask);
             NotesEditorBaseline.TestJsonTypography(Check);
             NotesEditorBaseline.TestCssTypography(Check);
+            NotesEditorBaseline.TestJavaScriptTypography(Check);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;

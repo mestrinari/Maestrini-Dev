@@ -250,9 +250,9 @@ internal static class NotesEditorBaseline
             check(window.DocumentText == source + "\n" && editor.SelectionStart == 2 && editor.SelectionLength == 4
                 && editor.Document.UndoStack.CanUndo, "JSON typography preserves text, selection and undo");
 
-            window.ChooseLanguage("JS");
+            window.ChooseLanguage("JSX");
             check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
-                "Switching from JSON restores the existing JavaScript highlighting");
+                "Switching from JSON restores the existing JSX highlighting");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == source, "Undo restores the original source after switching languages");
         }
@@ -279,11 +279,41 @@ internal static class NotesEditorBaseline
                 TimeSpan.FromSeconds(5)), "Notes applies CSS typography after switching from JSON");
             check(window.DocumentText == source + "\n" && editor.SelectionStart == 8 && editor.SelectionLength == 6
                 && editor.Document.UndoStack.CanUndo, "CSS typography preserves text, selection and undo");
-            window.ChooseLanguage("JS");
+            window.ChooseLanguage("JSX");
             check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
-                "Leaving CSS restores the existing JavaScript highlighting");
+                "Leaving CSS restores the existing JSX highlighting");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == source, "Undo still restores the original CSS source");
+        }
+        finally { window.Close(); }
+    }
+
+    public static void TestJavaScriptTypography(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            const string source = "interface Modelo {}\nconst resultado = cliente?.consultar()";
+            window.ChooseLanguage("JS");
+            window.DocumentText = source;
+            editor.Document.UndoStack.ClearAll();
+            editor.AppendText("\n");
+            editor.Select(0, 9);
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "JS" } js
+                && js.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Propriedades e métodos"),
+                TimeSpan.FromSeconds(5)), "Notes classifies member calls in JavaScript");
+            window.ChooseLanguage("D.TS");
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "D.TS" } ts
+                && ts.Trechos.Any(trecho => trecho.CategoriaId.Valor == "Palavras-chave"
+                    && trecho.Intervalo.Inicio == 0 && trecho.Intervalo.Comprimento == 9),
+                TimeSpan.FromSeconds(5)), "Switching to TypeScript declarations updates the dialect and highlights interface");
+            check(window.DocumentText == source + "\n" && editor.SelectionStart == 0 && editor.SelectionLength == 9
+                && editor.Document.UndoStack.CanUndo, "Switching dialect preserves source, selection and undo");
+
+            window.ChooseLanguage("TSX");
+            check(window.ClassificacaoTipograficaAtual == null && editor.SyntaxHighlighting?.Name == "JavaScript",
+                "TSX keeps the existing highlighting path");
         }
         finally { window.Close(); }
     }
