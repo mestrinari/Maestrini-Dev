@@ -444,6 +444,98 @@ static void TestFlowFilters()
         "Connection search combines PID, protocol, endpoint and process terms");
 }
 
+static async Task TestPacketCaptureRecoveryAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var etl = Path.Combine(directory.FullName, "capture.etl");
+        var existing = Path.ChangeExtension(etl, ".pcapng");
+        File.WriteAllText(existing, "previous");
+        var commands = new List<string>();
+        var failStop = true;
+        var convertAttempts = 0;
+        var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new PacketCaptureService(async args =>
+        {
+            commands.Add(args[0]);
+            switch (args[0])
+            {
+                case "start":
+                    File.WriteAllText(etl, "synthetic ETL");
+                    break;
+                case "stop":
+                    if (failStop) throw new IOException("simulated stop failure");
+                    stopEntered.SetResult();
+                    await releaseStop.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    break;
+                case "etl2pcap":
+                    if (++convertAttempts == 1)
+                    {
+                        File.WriteAllText(args[^1], "partial");
+                        throw new IOException("simulated conversion failure");
+                    }
+                    if (convertAttempts > 2) File.WriteAllText(args[^1], "synthetic PCAPNG");
+                    break;
+            }
+        }, () => true);
+
+        var denied = new PacketCaptureService(_ => throw new Exception("Command must not run without privilege."), () => false);
+        try
+        {
+            await denied.StartAsync(etl);
+            throw new Exception("Expected privilege validation.");
+        }
+        catch (InvalidOperationException)
+        {
+            Check(denied.FilePath is null, "Packet capture validates privileges before invoking the command");
+        }
+
+        await service.StartAsync(etl);
+        await ExpectIoAsync(service.StopAsync, "simulated stop failure");
+        Check(service.Running && !service.ConversionPending && commands.SequenceEqual(new[] { "start", "stop" }),
+            "A failed stop leaves the capture active without attempting conversion");
+
+        failStop = false;
+        var stop = service.StopAsync();
+        await stopEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            await service.StartAsync(etl);
+            throw new Exception("Expected overlapping start to be rejected.");
+        }
+        catch (InvalidOperationException) { }
+        finally { releaseStop.SetResult(); }
+        await ExpectIoAsync(() => stop, "simulated conversion failure");
+        Check(!service.Running && service.ConversionPending && File.Exists(etl) && File.ReadAllText(existing) == "previous"
+            && !Directory.EnumerateFiles(directory.FullName, ".pktmon-*.pcapng").Any(),
+            "Conversion failure preserves the ETL and existing export and removes partial output");
+        await ExpectIoAsync(service.StopAsync, "O Pktmon não gerou um arquivo PCAPNG.");
+        Check(service.ConversionPending, "Successful command without output still leaves conversion pending");
+        var saved = await service.StopAsync();
+        Check(!service.ConversionPending && saved != existing && File.ReadAllText(saved) == "synthetic PCAPNG"
+            && File.ReadAllText(existing) == "previous" && File.Exists(etl) && commands.Count(command => command == "stop") == 2,
+            "Conversion retry publishes output without stopping another capture or overwriting existing files");
+
+        using var diagnostic = new StringReader(new string('a', 30_000));
+        var preview = await PacketCaptureService.ReadDiagnosticAsync(diagnostic);
+        Check(preview.Length < 4200 && preview.Contains("saída limitada") && diagnostic.Peek() == -1,
+            "Diagnostic output is bounded while the full stream is drained");
+    }
+    finally { directory.Delete(recursive: true); }
+
+    static async Task ExpectIoAsync(Func<Task<string>> action, string message)
+    {
+        try
+        {
+            await action();
+            throw new InvalidOperationException("Expected packet operation to fail.");
+        }
+        catch (IOException error) when (error.Message == message) { }
+    }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -548,6 +640,7 @@ if (args.Contains("--shutdown-retry"))
     await TestFlowExportAsync();
     await TestConnectionHistoryAsync();
     TestFlowFilters();
+    await TestPacketCaptureRecoveryAsync();
     return;
 }
 
