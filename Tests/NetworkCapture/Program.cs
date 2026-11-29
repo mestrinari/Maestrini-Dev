@@ -462,6 +462,43 @@ static void TestFlowFilters()
         "Connection search combines PID, protocol, endpoint and process terms");
 }
 
+static byte[] PcapngSection() => Convert.FromHexString("0A0D0D0A1C0000004D3C2B1A01000000FFFFFFFFFFFFFFFF1C000000");
+
+static void TestPcapngValidation()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "test.pcapng");
+        var bigEndian = Convert.FromHexString("0A0D0D0A0000001C1A2B3C4D00010000FFFFFFFFFFFFFFFF0000001C");
+        var interfaceBlock = Convert.FromHexString("0000000100000014000100000000FFFF00000014");
+        File.WriteAllBytes(path, [.. PcapngSection(), .. bigEndian, .. interfaceBlock]);
+        PacketCaptureService.ValidatePcapng(path, CancellationToken.None);
+        Check(true, "PCAPNG validates multiple sections with different byte orders");
+
+        foreach (var (label, data) in new (string, byte[])[]
+        {
+            ("missing section header", interfaceBlock),
+            ("partial trailing block", [.. PcapngSection(), .. bigEndian, .. interfaceBlock[..^1]]),
+            ("wrong trailing block length", [.. PcapngSection(), .. bigEndian, .. interfaceBlock[..^1], 0x18]),
+            ("invalid byte-order marker", [.. PcapngSection()[..8], 0, 0, 0, 0, .. PcapngSection()[12..]])
+        })
+        {
+            File.WriteAllBytes(path, data);
+            try
+            {
+                PacketCaptureService.ValidatePcapng(path, CancellationToken.None);
+                throw new InvalidOperationException("Expected invalid PCAPNG to fail.");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, $"PCAPNG validation rejects {label}");
+            }
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 static async Task TestPacketCaptureRecoveryAsync()
 {
     var directory = Directory.CreateTempSubdirectory();
@@ -495,7 +532,8 @@ static async Task TestPacketCaptureRecoveryAsync()
                         if (convertAttempts == 1) throw new TimeoutException("simulated deadline");
                         throw new IOException("simulated conversion failure");
                     }
-                    if (convertAttempts > 3) File.WriteAllText(args[^1], "synthetic PCAPNG");
+                    if (convertAttempts == 4) File.WriteAllBytes(args[^1], PcapngSection()[..^1]);
+                    if (convertAttempts > 4) File.WriteAllBytes(args[^1], PcapngSection());
                     break;
             }
         }, () => true, Path.Combine(directory.FullName, "capture"));
@@ -543,8 +581,19 @@ static async Task TestPacketCaptureRecoveryAsync()
             "Conversion failure preserves the ETL and existing export and removes partial output");
         await ExpectIoAsync(service.StopAsync, "O Pktmon não gerou um arquivo PCAPNG.");
         Check(service.ConversionPending, "Successful command without output still leaves conversion pending");
+        try
+        {
+            await service.StopAsync();
+            throw new InvalidOperationException("Expected invalid converter output.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(service.ConversionPending && File.Exists(etl) && File.ReadAllText(existing) == "previous"
+                && !Directory.EnumerateFiles(directory.FullName, ".pktmon-*.pcapng").Any(),
+                "Invalid converter output preserves ETL and the previous export");
+        }
         var saved = await service.StopAsync();
-        Check(!service.ConversionPending && saved != existing && File.ReadAllText(saved) == "synthetic PCAPNG"
+        Check(!service.ConversionPending && saved != existing && File.ReadAllBytes(saved).SequenceEqual(PcapngSection())
             && File.ReadAllText(existing) == "previous" && File.Exists(etl) && commands.Count(command => command == "stop") == 2,
             "Conversion retry publishes output without stopping another capture or overwriting existing files");
 
@@ -581,7 +630,7 @@ static async Task TestConvertExistingEtlAsync()
             calls.Add(args);
             if (args[0] != "etl2pcap") throw new Exception("Offline conversion must never change capture state.");
             if (calls.Count == 1 || args[1] == other) throw new IOException("simulated conversion failure");
-            File.WriteAllText(args[^1], "converted");
+            File.WriteAllBytes(args[^1], PcapngSection());
             return Task.CompletedTask;
         }, () => throw new Exception("Offline conversion must not require capture privileges."), Path.Combine(directory.FullName, "capture"));
 
@@ -616,7 +665,7 @@ static async Task TestConvertExistingEtlAsync()
         }
 
         var saved = await service.StopAsync();
-        Check(!service.ConversionPending && File.ReadAllText(saved) == "converted" && File.ReadAllText(etl) == "synthetic ETL"
+        Check(!service.ConversionPending && File.ReadAllBytes(saved).SequenceEqual(PcapngSection()) && File.ReadAllText(etl) == "synthetic ETL"
             && calls.Count == 2 && calls.All(args => args[0] == "etl2pcap" && args[1] == etl),
             "Retry converts the original ETL without any capture command or source mutation");
 
@@ -653,7 +702,7 @@ static async Task TestPacketConversionCancellationAsync()
             }
             else if (args[0] == "etl2pcap")
             {
-                File.WriteAllText(args[^1], "synthetic PCAPNG");
+                File.WriteAllBytes(args[^1], PcapngSection());
                 if (++conversions == 1)
                 {
                     converting.SetResult();
@@ -722,7 +771,7 @@ static async Task TestPacketCaptureOwnershipAsync()
         var second = new PacketCaptureService((args, _) =>
         {
             secondCommands++;
-            if (args[0] == "etl2pcap") File.WriteAllText(args[^1], "converted");
+            if (args[0] == "etl2pcap") File.WriteAllBytes(args[^1], PcapngSection());
             return Task.CompletedTask;
         }, () => true, lockPath);
 
@@ -930,6 +979,7 @@ if (args.Contains("--shutdown-retry"))
     await TestPacketConversionCancellationAsync();
     await TestConvertExistingEtlAsync();
     await TestPacketCaptureOwnershipAsync();
+    TestPcapngValidation();
     return;
 }
 
