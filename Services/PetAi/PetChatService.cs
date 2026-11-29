@@ -127,9 +127,7 @@ internal static class PetChatService
             string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000)
             throw new InvalidOperationException("O Qwen retornou uma resposta inválida.");
 
-        if (reply.Action == "create_task" && (string.IsNullOrWhiteSpace(reply.Title) ||
-            reply.Title.Length > 500 || reply.Steps is null || reply.Steps.Length > 30 ||
-            reply.Steps.Any(step => string.IsNullOrWhiteSpace(step) || step.Length > 500)))
+        if (reply.Action == "create_task" && !PetTaskProposal.CanCreate(reply))
             return new PetReply("chat",
                 "Se você queria criar uma tarefa, diga o título e o que deseja registrar. Para ouvir o texto original, use Ler transcrição.",
                 "", []);

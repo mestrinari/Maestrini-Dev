@@ -107,6 +107,31 @@ using (var cancellation = new CancellationTokenSource())
     await CheckFailure<OperationCanceledException>(() => pending, "", "o cancelamento interrompe um processo local em execução");
 }
 
+const string transcript = "Transcrição sintética";
+var suggestion = new PetReply("create_task", "Proposta", "  Organizar testes  ", ["  Conferir saída  ", "Revisar relatórios"]);
+Check(!PetTaskProposal.CanCreate(suggestion with { Action = "chat" }) &&
+      !PetTaskProposal.CanCreate(suggestion with { Steps = [new string('x', 501)] }),
+    "somente propostas de tarefa com campos válidos podem ser confirmadas");
+
+var stale = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 3);
+Check(stale.Confirm(5, default) == null && stale.Confirm(3, default) == null,
+    "editar a transcrição invalida a proposta anterior mesmo se o texto voltar ao original");
+
+var canceledProposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 7);
+await CheckFailure<OperationCanceledException>(
+    () => Task.FromResult(canceledProposal.Confirm(7, new CancellationToken(canceled: true))),
+    "", "cancelar uma confirmação impede a criação do documento");
+Check(canceledProposal.Confirm(7, default) == null, "uma confirmação cancelada não pode ser reutilizada");
+
+var proposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 9);
+suggestion.Steps[0] = "Texto alterado após montar a proposta";
+var document = proposal.Confirm(9, default);
+Check(document is { Title: "Organizar testes", Notes: transcript } &&
+      document.Checklist.Select(step => step.Text).SequenceEqual(new[] { "Conferir saída", "Revisar relatórios" }) &&
+      proposal.Preview.Contains("1. Conferir saída", StringComparison.Ordinal),
+    "a confirmação cria a nota com os mesmos campos normalizados da prévia");
+Check(proposal.Confirm(9, default) == null, "uma proposta aceita só pode produzir uma nota");
+
 static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default)
 {
     var executable = Environment.ProcessPath!;

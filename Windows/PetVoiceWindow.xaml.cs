@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
-using MaestriniDev.Models;
 using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows.TaskNotes;
@@ -32,6 +31,7 @@ public partial class PetVoiceWindow : Window
     private int _windowsSpeechFrame;
     private string? _audioPath;
     private string? _modelPath;
+    private long _transcriptRevision;
     private bool _recording;
     private bool _finalizing;
     private bool _closeRequested;
@@ -62,7 +62,11 @@ public partial class PetVoiceWindow : Window
 
     private void Engine_Changed(object sender, RoutedEventArgs e) => UpdateButtons();
 
-    private void Transcript_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
+    private void Transcript_Changed(object sender, TextChangedEventArgs e)
+    {
+        _transcriptRevision++;
+        UpdateButtons();
+    }
 
     private void RefreshMicrophones()
     {
@@ -279,6 +283,7 @@ public partial class PetVoiceWindow : Window
         if (text.Length == 0)
             return;
 
+        var revision = _transcriptRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -287,7 +292,15 @@ public partial class PetVoiceWindow : Window
         {
             var reply = await PetChatService.AskAsync(text, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            var result = reply.Action == "create_task" ? ConfirmAndCreateTask(reply, text, cancellation.Token) : reply.Reply;
+            if (revision != _transcriptRevision)
+            {
+                Status.Text = "A transcrição mudou durante a consulta. Envie o texto atualizado.";
+                return;
+            }
+
+            var result = reply.Action == "create_task"
+                ? ConfirmAndCreateTask(PetTaskProposal.Create(reply, text, revision), cancellation.Token)
+                : reply.Reply;
             cancellation.Token.ThrowIfCancellationRequested();
             Reply.Text = result;
             Status.Text = "Resposta recebida.";
@@ -310,24 +323,19 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private string ConfirmAndCreateTask(PetReply reply, string transcript, CancellationToken cancellationToken)
+    private string ConfirmAndCreateTask(PetTaskProposal proposal, CancellationToken cancellationToken)
     {
-        var steps = string.Join(Environment.NewLine, reply.Steps.Select((step, index) => $"{index + 1}. {step}"));
-        var preview = $"{reply.Title}\n\n{steps}\n\nCriar e abrir esta nota de tarefa?";
-        Reply.Text = $"{reply.Title}\n\n{steps}";
-        if (MessageBox.Show(this, preview, "Confirmar tarefa", MessageBoxButton.YesNo,
+        var preview = proposal.Preview;
+        Reply.Text = preview;
+        var prompt = $"{preview}\n\nCriar e abrir esta tarefa com a transcrição consultada nas anotações?";
+        if (MessageBox.Show(this, prompt, "Confirmar tarefa", MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return "Criação da tarefa cancelada.";
 
-        cancellationToken.ThrowIfCancellationRequested();
-        var document = TaskNoteDocument.Create(reply.Title, notes: transcript) with
-        {
-            Checklist = reply.Steps.Select(step => new TaskNoteChecklistItem
-            {
-                Id = Guid.NewGuid(),
-                Text = step.Trim()
-            }).ToArray()
-        };
+        var document = proposal.Confirm(_transcriptRevision, cancellationToken);
+        if (document is null)
+            return "A transcrição mudou. Envie uma nova consulta para criar a tarefa.";
+
         var store = new TaskNoteStore();
         var path = store.Save(document);
         try
