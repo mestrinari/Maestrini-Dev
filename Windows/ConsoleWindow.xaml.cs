@@ -100,6 +100,7 @@ public partial class ConsoleWindow : Window
         InputBindings.Add(new KeyBinding(openTaskNoteCommand, Key.O, ModifierKeys.Control | ModifierKeys.Alt));
         Closing += OnClosing;
         Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
+        Loaded += AoCarregarPerfilPadraoCSharp;
         UpdateStatus();
         RefreshDrafts();
     }

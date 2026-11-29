@@ -18,6 +18,7 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("perfis JSON legados, validação e publicação", PerfilJsonChecks.RunAsync),
     ("composição de perfis por propriedade e precedência", ProfileCompositionChecks.RunAsync),
     ("composição vinculada e recuperação de referências", LinkedProfileChecks.RunAsync),
+    ("perfil padrão C# por escolha explícita", DefaultCSharpProfileChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
     ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run)),

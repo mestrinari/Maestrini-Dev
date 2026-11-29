@@ -112,12 +112,48 @@ public partial class JanelaConfiguracaoTipografia : Window
     public event EventHandler<PerfilTipografia>? PerfilSalvo;
     public event EventHandler<PerfilTipografia>? PerfilAplicado;
 
-    internal void HabilitarAplicacaoNoEditor() => BotaoAplicarNoEditor.Visibility = Visibility.Visible;
+    internal void HabilitarAplicacaoNoEditor()
+    {
+        BotaoAplicarNoEditor.Visibility = Visibility.Visible;
+        BotaoDefinirPadraoCSharp.Visibility = Visibility.Visible;
+        BotaoDesativarPadraoCSharp.Visibility = Visibility.Visible;
+    }
 
     private void AoAplicarNoEditor(object sender, RoutedEventArgs e)
     {
         PerfilAplicado?.Invoke(this, _perfil);
         ExibirFeedback("Perfil aplicado aos documentos C# desta janela do editor.", ehErro: false);
+    }
+
+    private async void AoAlterarPadraoCSharp(object sender, RoutedEventArgs e)
+    {
+        var definir = ReferenceEquals(sender, BotaoDefinirPadraoCSharp);
+        if (definir && _carregandoPerfilPadrao)
+        {
+            ExibirFeedback("Aguarde o carregamento do perfil salvo.", ehErro: true);
+            return;
+        }
+
+        var perfil = definir ? _perfil.Clonar(_perfil.Nome) : null;
+        BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadraoCSharp.IsEnabled = BotaoDesativarPadraoCSharp.IsEnabled = false;
+        try
+        {
+            await _repositorio.DefinirPadraoCSharpAsync(RepositorioPerfilTipografiaJson.CaminhoPadraoCSharp, perfil);
+            if (_integrador is null) return;
+            if (perfil is not null) PerfilAplicado?.Invoke(this, perfil);
+            ExibirFeedback(definir
+                ? "Perfil aplicado nesta janela e salvo como padrão para as próximas janelas."
+                : "Padrão C# desativado para as próximas janelas.", ehErro: false);
+        }
+        catch (Exception erro)
+        {
+            if (_integrador is not null)
+                ExibirFeedback($"Não foi possível atualizar o padrão C#: {erro.Message}", ehErro: true);
+        }
+        finally
+        {
+            BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadraoCSharp.IsEnabled = BotaoDesativarPadraoCSharp.IsEnabled = true;
+        }
     }
 
     public PerfilTipografia PerfilAtual => _perfil;

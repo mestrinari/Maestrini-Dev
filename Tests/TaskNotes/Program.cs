@@ -76,6 +76,7 @@ internal static class Program
             TypographyVisualChecks.Run(Check);
             TypographyVisualChecks.TestProfileOverlay(_tempRoot, Check, WaitForDispatcherTask);
             TypographyVisualChecks.TestLinkedProfiles(_tempRoot, Check, WaitForDispatcherTask);
+            TypographyVisualChecks.TestDefaultCSharpProfile(_tempRoot, Check, WaitForDispatcherTask);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
