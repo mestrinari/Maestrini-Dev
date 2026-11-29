@@ -13,7 +13,7 @@
   <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="390"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*" MinWidth="350"/></Grid.ColumnDefinitions>
    <TabControl>
     <TabItem Header="Requisição"><ScrollViewer VerticalScrollBarVisibility="Auto" Foreground="#E8F0FA"><StackPanel>
-     <TextBlock Text="Parâmetros · chave=valor por linha"/><TextBox x:Name="QueryBox" Height="85" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextChanged="Query_Changed"/>
+     <TextBlock Text="Parâmetros da URL · um por linha, em formato codificado"/><TextBox x:Name="QueryBox" ToolTip="Use %20 para espaço, %26 para &amp; e %23 para # em nomes ou valores." Height="85" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextChanged="Query_Changed"/>
      <TextBlock Text="Headers · Nome: Valor por linha"/><TextBox x:Name="HeadersBox" Height="100" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
      <TextBlock Text="Payload"/><ComboBox x:Name="PayloadBox" SelectedIndex="0"><ComboBoxItem>Sem body</ComboBoxItem><ComboBoxItem>JSON</ComboBoxItem><ComboBoxItem>Texto</ComboBoxItem><ComboBoxItem>Form URL Encoded</ComboBoxItem><ComboBoxItem>Multipart</ComboBoxItem><ComboBoxItem>GraphQL</ComboBoxItem><ComboBoxItem>Binário</ComboBoxItem></ComboBox>
      <TextBox x:Name="BodyBox" Height="190" AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>

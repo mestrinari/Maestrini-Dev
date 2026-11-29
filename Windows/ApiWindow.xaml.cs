@@ -13,6 +13,7 @@ public partial class ApiWindow : Window
  private CancellationTokenSource? _cancellation;
  private bool _closed;
  private bool _sync;
+ private string? _queryError;
  private bool _storeAvailable = true;
  private ApiRequest? _loadedRequest;
  private string _rawResponse = "";
@@ -36,6 +37,7 @@ public partial class ApiWindow : Window
  }
  private ApiRequest Capture()
  {
+  if (_queryError is not null) throw new ArgumentException(_queryError);
   if (!int.TryParse(TimeoutBox.Text, out var timeout) || timeout < 0) throw new ArgumentException("Timeout deve ser um inteiro não negativo.");
   if (!int.TryParse(LatencyBox.Text, out var latency) || latency < 0) throw new ArgumentException("Latência deve ser um inteiro não negativo.");
   return new ApiRequest {
@@ -98,24 +100,34 @@ public partial class ApiWindow : Window
  private void Url_Changed(object sender, TextChangedEventArgs e)
  {
   if (_sync || QueryBox == null) return;
-  if (!Uri.TryCreate(UrlBox.Text, UriKind.Absolute, out var uri)) return;
-  try {
+  if (_queryError is not null && StatusText != null) StatusText.Text = "URL atualizada.";
+  _queryError = null;
+  try
+  {
    _sync = true;
-   QueryBox.Text = string.Join("\n", uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(part => {
-    var pair = part.Split('=', 2);
-    return Uri.UnescapeDataString(pair[0].Replace('+', ' ')) + "=" + (pair.Length > 1 ? Uri.UnescapeDataString(pair[1].Replace('+', ' ')) : "");
-   }));
-  } finally { _sync = false; }
+   QueryBox.Text = IsHttpUrl(UrlBox.Text) ? QueryParameterEditor.Read(UrlBox.Text) : "";
+  }
+  finally { _sync = false; }
  }
  private void Query_Changed(object sender, TextChangedEventArgs e)
  {
-  if (_sync || UrlBox == null || !Uri.TryCreate(UrlBox.Text, UriKind.Absolute, out var uri)) return;
-  try {
-   _sync = true; var builder = new UriBuilder(uri);
-   builder.Query = string.Join("&", NativeApiService.Pairs(QueryBox.Text, '=').Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
-   UrlBox.Text = builder.Uri.AbsoluteUri;
-  } finally { _sync = false; }
+  if (_sync || UrlBox == null || !IsHttpUrl(UrlBox.Text)) return;
+  try
+  {
+   _sync = true;
+   UrlBox.Text = QueryParameterEditor.Apply(UrlBox.Text, QueryBox.Text);
+   if (_queryError is not null) StatusText.Text = "Parâmetros atualizados.";
+   _queryError = null;
+  }
+  catch (ArgumentException error)
+  {
+   _queryError = error.Message;
+   StatusText.Text = error.Message;
+  }
+  finally { _sync = false; }
  }
+ private static bool IsHttpUrl(string url) =>
+  Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
  private void File_Click(object sender, RoutedEventArgs e) { var dialog = new OpenFileDialog(); if (dialog.ShowDialog(this) == true) FileBox.Text = dialog.FileName; }
  private void RemoveFile_Click(object sender, RoutedEventArgs e) => FileBox.Clear();
  private void FormatBody_Click(object sender, RoutedEventArgs e) { try { using var doc = JsonDocument.Parse(BodyBox.Text); BodyBox.Text = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { StatusText.Text = "O body não é JSON válido."; } }
