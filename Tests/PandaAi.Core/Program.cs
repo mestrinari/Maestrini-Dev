@@ -394,6 +394,53 @@ try
     Check(!firstModel.IsSameFileVersion(WhisperLocalModel.Read(modelPath)),
         "substituir o modelo no mesmo caminho invalida o cache");
 
+    using (var cache = new WhisperFactoryCache<FakeWhisperFactory>())
+    using (var loadingCancellation = new CancellationTokenSource())
+    {
+        var discarded = new FakeWhisperFactory();
+        var inferenceStarted = false;
+        await CheckFailure<OperationCanceledException>(() => cache.UseAsync(modelPath, _ =>
+        {
+            loadingCancellation.Cancel();
+            return discarded;
+        }, (_, _, _) =>
+        {
+            inferenceStarted = true;
+            return Task.FromResult("resultado");
+        }, loadingCancellation.Token), "", "o cancelamento durante a carga impede a inferência");
+        Check(discarded.DisposeCount == 1 && !inferenceStarted, "o modelo carregado após cancelar é descartado");
+
+        var current = new FakeWhisperFactory();
+        var loadCount = 0;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var used = await cache.UseAsync(modelPath, _ =>
+            {
+                loadCount++;
+                return current;
+            }, (factory, _, _) => Task.FromResult(factory), default);
+            if (!ReferenceEquals(current, used))
+                throw new InvalidOperationException("O cache retornou um modelo diferente do esperado.");
+        }
+        Check(loadCount == 1 && current.DisposeCount == 0, "uma carga bem-sucedida segue reutilizável");
+    }
+
+    using (var cache = new WhisperFactoryCache<FakeWhisperFactory>())
+    {
+        var current = new FakeWhisperFactory();
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = cache.UseAsync(modelPath, _ => current, (_, _, _) => release.Task, default);
+        var waiting = cache.UseAsync<string>(modelPath, _ => throw new InvalidOperationException("carga inesperada"),
+            (_, _, _) => throw new InvalidOperationException("inferência inesperada"), default);
+        cache.Dispose();
+        Check(current.DisposeCount == 0 && !waiting.IsCompleted, "fechar o cache mantém o modelo em uso até a inferência terminar");
+        release.SetResult("concluída");
+        Check(await active.WaitAsync(TimeSpan.FromSeconds(5)) == "concluída", "a inferência em andamento pode terminar com segurança");
+        await CheckFailure<ObjectDisposedException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)), "",
+            "uma transcrição que aguardava o modelo é recusada após o fechamento");
+        Check(current.DisposeCount == 1, "o modelo é liberado uma vez após a última operação");
+    }
+
     var recordingPath = Path.Combine(waveDirectory.FullName, "gravado.wav");
     var recordingFormat = new WaveFormat(16000, 16, 1);
     var recordingDuration = TimeSpan.FromMilliseconds(7);
@@ -802,6 +849,12 @@ sealed class FakeWavePlayer(Func<bool> isAudioOpen) : IWavePlayer
         DisposeCount++;
         AudioWasOpenAtDisposal = isAudioOpen();
     }
+}
+
+sealed class FakeWhisperFactory : IDisposable
+{
+    public int DisposeCount { get; private set; }
+    public void Dispose() => DisposeCount++;
 }
 
 sealed class FakeWaveInput : IWaveIn

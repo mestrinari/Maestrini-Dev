@@ -24,5 +24,6 @@
     <Compile Include="../../Services/PetAi/PetSpeechText.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
     <Compile Include="../../Services/PetAi/WhisperLocalModel.cs" />
+    <Compile Include="../../Services/PetAi/WhisperFactoryCache.cs" />
   </ItemGroup>
 </Project>
