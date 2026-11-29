@@ -288,8 +288,7 @@ public partial class Page1Window : Window, IImageEditorHost
     }
     private void ImportFile(string path)
     {
-        if (new FileInfo(path).Length > 20 * 1024 * 1024) throw new InvalidOperationException("Cada imagem deve ter no máximo 20 MiB.");
-        AddImage(ImageFiles.Decode(File.ReadAllBytes(path)), Path.GetFileName(path));
+        AddImage(ImageFiles.DecodeFile(path), Path.GetFileName(path));
     }
     private void AddImage(BitmapSource image, string name)
     {

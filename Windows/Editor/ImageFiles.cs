@@ -11,13 +11,39 @@ internal static class ImageFiles
     internal static event Action<string>? ProjectSaved;
 
     public const long MaxArchiveBytes = ImageProjectArchive.MaximumExpandedBytes;
+    private const long MaxImportedImageBytes = 20L * 1024 * 1024;
     public static void CheckDimensions(int width, int height) { if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long)width * height > 16777216) throw new InvalidOperationException("Use dimensões de 1 a 8192 px e até 16 megapixels. Reduza imagens maiores antes de importar."); }
     public static BitmapSource Decode(byte[] bytes)
     {
-        using var stream = new MemoryStream(bytes, false);
-        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var frame = decoder.Frames[0]; CheckDimensions(frame.PixelWidth, frame.PixelHeight); frame.Freeze(); return frame;
+        using var stream = new MemoryStream(bytes, writable: false);
+        return Decode(stream);
     }
+
+    public static BitmapSource DecodeFile(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > MaxImportedImageBytes)
+            throw new InvalidOperationException("Cada imagem deve ter no máximo 20 MiB.");
+
+        return Decode(stream);
+    }
+
+    private static BitmapSource Decode(Stream stream)
+    {
+        const BitmapCreateOptions options = BitmapCreateOptions.PreservePixelFormat;
+        var decoder = BitmapDecoder.Create(stream, options | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        if (decoder.Frames.Count == 0)
+            throw new InvalidDataException("O arquivo não contém uma imagem.");
+
+        var frame = decoder.Frames[0];
+        CheckDimensions(frame.PixelWidth, frame.PixelHeight);
+
+        var cached = new CachedBitmap(frame, options, BitmapCacheOption.OnLoad);
+        CheckDimensions(cached.PixelWidth, cached.PixelHeight);
+        cached.Freeze();
+        return cached;
+    }
+
     public static byte[] Png(BitmapSource image) { var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); using var stream = new MemoryStream(); encoder.Save(stream); return stream.ToArray(); }
     public static void AtomicWrite(string path, Action<Stream> write)
     {
