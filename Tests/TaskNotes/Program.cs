@@ -55,6 +55,7 @@ internal static class Program
             Test29_ClipboardCaptureQueue();
             Test30_ClipboardPauseKeepsManualHistoryAvailable();
             Test31_ClipboardPackTransfersKeepHistoryAvailable();
+            Test32_ClipboardPackEditingKeepsHistoryIntact();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1679,6 +1680,48 @@ internal static class Program
         WaitForDispatcherTask(export);
         Check(export.Result && ClipboardJsonStorage.Read<ClipboardSavePack>(destination)?.Itens.Single().Texto == "Item sintético",
             "successful clipboard export keeps the imported content intact");
+    }
+
+    private static void Test32_ClipboardPackEditingKeepsHistoryIntact()
+    {
+        using var clipboard = new ClipboardCacheService(NewTestDir("clipboard-draft"));
+        clipboard.DefinirCapturaPausada(true);
+        clipboard.AdicionarOuPromover("Histórico anterior");
+        var save = clipboard.CriarOuAtualizarSave("Conjunto", "", [new ClipboardCacheItem { Texto = "Item original" }]);
+        var window = new ClipboardCacheWindow(clipboard);
+
+        void Click(string name) =>
+            ((System.Windows.Controls.Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+
+        void AddToDraft(string text)
+        {
+            ((System.Windows.Controls.TextBox)window.FindName("NovoItemTextBox")).Text = text;
+            Click("AdicionarManualButton");
+        }
+
+        try
+        {
+            window.IniciarEdicaoSave(save);
+            AddToDraft("Mudança cancelada");
+            clipboard.AdicionarOuPromover("Nova captura");
+            Click("CancelarEdicaoSaveBtn");
+            Check(clipboard.ObterItens().Select(i => i.Texto).SequenceEqual(new[] { "Nova captura", "Histórico anterior" }) &&
+                  clipboard.ObterSaves().Single().Itens.Single().Texto == "Item original",
+                "canceling a clipboard pack draft preserves the current history and the saved pack");
+
+            window.IniciarEdicaoSave(save);
+            AddToDraft("Item novo");
+            Click("SalvarPacoteButton");
+            var updated = clipboard.ObterSaves().Single();
+            Check(updated.Id == save.Id &&
+                  updated.Itens.Select(i => i.Texto).SequenceEqual(new[] { "Item novo", "Item original" }) &&
+                  clipboard.ObterItens().Select(i => i.Texto).SequenceEqual(new[] { "Nova captura", "Histórico anterior" }),
+                "saving a clipboard pack draft updates only that pack in draft order");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }
 
