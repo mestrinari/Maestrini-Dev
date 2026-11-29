@@ -67,12 +67,13 @@ public partial class ApiWindow : Window
   {
    var response = await _http.SendAsync(input, pending.Token);
    if (_closed) return;
-   _canFormatResponse = !response.IsBinary && !response.IsTruncated;
+   _canFormatResponse = !response.IsBinary && !response.IsTruncated && !response.HasRemainingContentEncoding;
    _rawResponse = response.Body; ResponseBox.Text = _canFormatResponse ? Pretty(response.Body) : response.Body; ResponseHeadersBox.Text = response.Headers;
    StatusText.Text = $"{response.Status} {response.StatusText} · {response.DurationMs:N0} ms";
    StatusText.Foreground = response.Status is >= 200 and < 300 ? Brushes.LightGreen : Brushes.Orange;
    FooterText.Text = $"{response.Bytes:N0} bytes · {input.Method} · Transporte .NET";
    if (response.IsBinary) FooterText.Text += " · Corpo binário sem prévia textual";
+   if (response.HasRemainingContentEncoding) FooterText.Text += " · Codificação HTTP pendente, sem prévia textual";
    if (response.IsTruncated) FooterText.Text += " · Corpo truncado na prévia";
    if (response.UsedCharsetFallback) FooterText.Text += " · Charset não suportado, prévia em UTF-8";
    if (response.RedirectNotice is string redirectNotice) FooterText.Text += " · " + redirectNotice;

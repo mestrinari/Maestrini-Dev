@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using MaestriniDev.Models;
@@ -24,6 +25,15 @@ server.MapGet("/preview/{size:int}", async (HttpContext context, int size) =>
     var buffer = Enumerable.Repeat((byte)'a', 8192).ToArray();
     for (var remaining = size; remaining > 0; remaining -= buffer.Length)
         await context.Response.Body.WriteAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)));
+});
+server.MapGet("/gzip/{size:int}", async (HttpContext context, int size) =>
+{
+    context.Response.ContentType = "text/plain; charset=utf-8";
+    context.Response.Headers.ContentEncoding = context.Request.Query.ContainsKey("opaque") ? "x-opaque, gzip" : "gzip";
+    await using var gzip = new GZipStream(context.Response.Body, CompressionLevel.Fastest, leaveOpen: true);
+    var buffer = Enumerable.Repeat((byte)'g', 8192).ToArray();
+    for (var remaining = size; remaining > 0; remaining -= buffer.Length)
+        await gzip.WriteAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)));
 });
 server.MapGet("/typed/{kind}", (string kind) => kind switch
 {
@@ -133,6 +143,21 @@ foreach (var size in new[] { 0, 3, previewLimit, previewLimit + 1 })
         && response.Body.Length == response.Bytes && response.IsTruncated == (size > previewLimit)
         && !response.IsBinary, $"preview of {size} bytes");
 }
+
+foreach (var size in new[] { 128, previewLimit, previewLimit + 1 })
+{
+    var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/gzip/{size}" }, CancellationToken.None);
+    var expectedLength = Math.Min(size, previewLimit);
+    Check(response.Status == 200 && response.Bytes == expectedLength
+        && response.Body == new string('g', expectedLength)
+        && !response.HasRemainingContentEncoding && response.IsTruncated == (size > previewLimit),
+        $"gzip preview counts {size} decoded bytes against the limit");
+}
+var opaque = await client.SendAsync(new ApiRequest { Url = $"{origin}/gzip/128?opaque" }, CancellationToken.None);
+Check(opaque.Status == 200 && opaque.Bytes == 128 && opaque.HasRemainingContentEncoding
+    && opaque.Body.Length == 0 && !opaque.IsTruncated
+    && opaque.Headers.Contains("x-opaque", StringComparison.Ordinal),
+    "remaining Content-Encoding suppresses text preview after outer gzip decoding");
 
 var binary = await client.SendAsync(new ApiRequest { Url = $"{origin}/typed/binary" }, CancellationToken.None);
 Check(binary.Status == 200 && binary.IsBinary && !binary.IsTruncated && binary.Bytes == 4 && binary.Body.Length == 0,

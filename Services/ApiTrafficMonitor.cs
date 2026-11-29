@@ -84,7 +84,7 @@ public static class ApiTrafficMonitor
     public static void Complete(Guid id, ApiResponse response, long elapsed, string? customKey) =>
         Update(id, item => item with { State = response.Status >= 400 ? "Erro HTTP" : "Concluída",
             Status = response.Status, DurationMs = elapsed, Bytes = response.Bytes,
-            ResponseHeaders = Headers(response.Headers, customKey), ResponseBody = BodyNotice(!response.IsBinary && response.Body.Length > 0) });
+            ResponseHeaders = Headers(response.Headers, customKey), ResponseBody = BodyNotice(!response.IsBinary && response.Bytes > 0) });
     public static void Fail(Guid id, string state, long elapsed, string error) =>
         Update(id, item => item with { State = state, DurationMs = elapsed, Error = error });
 
