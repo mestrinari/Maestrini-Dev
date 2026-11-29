@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -16,6 +17,8 @@ public sealed class ClipboardCacheService : IDisposable
     private const int WM_CLIPBOARDUPDATE = 0x031D;
     private const int LimiteItensNaoFixados = 60;
     private const string FormatoColagemDoHistorico = "MaestriniDev.Clipboard.HistoryPaste";
+    private const string FormatoExcluirDoMonitoramento = "ExcludeClipboardContentFromMonitorProcessing";
+    private const string FormatoPermissaoDeHistorico = "CanIncludeInClipboardHistory";
 
     private static readonly Lazy<ClipboardCacheService> _instance = new(() => new ClipboardCacheService(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev")));
@@ -194,6 +197,8 @@ public sealed class ClipboardCacheService : IDisposable
     internal static string? ObterTextoCapturavel(IDataObject dados)
     {
         if (dados.GetDataPresent(FormatoColagemDoHistorico, autoConvert: false) ||
+            dados.GetDataPresent(FormatoExcluirDoMonitoramento, autoConvert: false) ||
+            !PermiteCapturaNoHistorico(dados) ||
             !dados.GetDataPresent(DataFormats.UnicodeText, autoConvert: false))
             return null;
 
@@ -204,6 +209,35 @@ public sealed class ClipboardCacheService : IDisposable
             texto = dados.GetData(DataFormats.UnicodeText, autoConvert: true) as string;
 
         return string.IsNullOrWhiteSpace(texto) ? null : texto;
+    }
+
+    private static bool PermiteCapturaNoHistorico(IDataObject dados)
+    {
+        if (!dados.GetDataPresent(FormatoPermissaoDeHistorico, autoConvert: false))
+            return true;
+
+        MemoryStream? permissao;
+        if (dados is ITypedDataObject tipado)
+            tipado.TryGetData(FormatoPermissaoDeHistorico, autoConvert: false, out permissao);
+        else
+            permissao = dados.GetData(FormatoPermissaoDeHistorico, autoConvert: false) as MemoryStream;
+
+        if (permissao is null || permissao.Length < sizeof(uint))
+            return false;
+
+        // O Windows usa um DWORD. O bloco nativo pode incluir bytes de alinhamento.
+        Span<byte> valor = stackalloc byte[sizeof(uint)];
+        var posicao = permissao.Position;
+        try
+        {
+            permissao.Position = 0;
+            permissao.ReadExactly(valor);
+            return BinaryPrimitives.ReadUInt32LittleEndian(valor) == 1;
+        }
+        finally
+        {
+            permissao.Position = posicao;
+        }
     }
 
     private static bool CtrlXPressionado()

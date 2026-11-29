@@ -57,6 +57,7 @@ internal static class Program
             Test31_ClipboardPackTransfersKeepHistoryAvailable();
             Test32_ClipboardPackEditingKeepsHistoryIntact();
             Test33_QuickClipboardRefreshesOnlyTheActiveSource();
+            Test34_ClipboardHonorsWindowsPrivacyFormats();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1821,6 +1822,34 @@ internal static class Program
         {
             window.Close();
         }
+    }
+    private static void Test34_ClipboardHonorsWindowsPrivacyFormats()
+    {
+        const string text = "Conteúdo sintético";
+        const string history = "CanIncludeInClipboardHistory";
+        const string exclude = "ExcludeClipboardContentFromMonitorProcessing";
+
+        static DataObject CreateData(string text, string format, byte[] bytes)
+        {
+            var data = new DataObject(DataFormats.UnicodeText, text);
+            data.SetData(format, new MemoryStream(bytes, writable: false), autoConvert: false);
+            return data;
+        }
+
+        var privateData = CreateData(text, exclude, [1]);
+        privateData.SetData(history, new MemoryStream([1, 0, 0, 0]), autoConvert: false);
+        Check(ClipboardCacheService.ObterTextoCapturavel(privateData) == null,
+            "the Windows exclusion marker takes precedence over an explicit allow flag");
+
+        Check(ClipboardCacheService.ObterTextoCapturavel(CreateData(text, history, [0, 0, 0, 0])) == null,
+            "the Windows history opt-out prevents capture");
+        Check(ClipboardCacheService.ObterTextoCapturavel(CreateData(text, history, [1, 0, 0, 0, 0, 0, 0, 0])) == text,
+            "an explicit Windows allow flag permits capture with native clipboard padding");
+        Check(ClipboardCacheService.ObterTextoCapturavel(CreateData(text, history, [1])) == null &&
+              ClipboardCacheService.ObterTextoCapturavel(CreateData(text, history, [2, 0, 0, 0])) == null,
+            "incomplete and unknown clipboard history flags prevent capture");
+        Check(ClipboardCacheService.ObterTextoCapturavel(CreateData(text, "CanUploadToCloudClipboard", [0, 0, 0, 0])) == text,
+            "a cloud-only opt-out does not change local clipboard capture");
     }
 }
 
