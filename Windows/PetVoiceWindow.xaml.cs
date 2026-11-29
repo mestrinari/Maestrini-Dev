@@ -318,9 +318,12 @@ public partial class PetVoiceWindow : Window
         if (!CanStartRecording)
             return;
 
-        var text = Transcript.Text.Trim();
+        var text = TranscriptExcerpt.Trim();
         if (text.Length == 0)
+        {
+            Status.Text = "Selecione um trecho com texto para enviar ao Pet.";
             return;
+        }
 
         var revision = _transcriptRevision;
         using var cancellation = new CancellationTokenSource();
@@ -424,8 +427,9 @@ public partial class PetVoiceWindow : Window
 
     private async void Speak_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(Reply.Text);
 
-    private async void ReadTranscript_Click(object sender, RoutedEventArgs e) =>
-        await SpeakTextAsync(Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text);
+    internal string TranscriptExcerpt => Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text;
+
+    private async void ReadTranscript_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(TranscriptExcerpt);
 
     private void StopSpeaking_Click(object sender, RoutedEventArgs e)
     {

@@ -58,7 +58,8 @@
                 </WrapPanel>
                 <TextBlock x:Name="VoiceAvailability" Margin="0,0,0,6" TextWrapping="Wrap" />
                 <WrapPanel>
-                    <Button x:Name="AskButton" Content="Enviar ao Pet" Padding="8,3" Click="Ask_Click" />
+                    <Button x:Name="AskButton" Content="Enviar ao Pet" Padding="8,3" Click="Ask_Click"
+                            ToolTip="Envia o trecho selecionado ou, sem seleção, a transcrição inteira." />
                     <CheckBox x:Name="SpeakAutomatically" Content="Falar a resposta" Margin="10,0,0,0" VerticalAlignment="Center" />
                     <Button x:Name="SpeakButton" Content="Ouvir" Margin="10,0,0,0" Padding="8,3" Click="Speak_Click" />
                     <Button x:Name="ReadTranscriptButton" Content="Ler transcrição" Margin="6,0,0,0" Padding="8,3"

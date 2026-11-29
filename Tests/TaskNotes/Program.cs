@@ -59,6 +59,7 @@ internal static class Program
             Test33_QuickClipboardRefreshesOnlyTheActiveSource();
             Test34_ClipboardHonorsWindowsPrivacyFormats();
             Test35_PetVoiceHonorsCloseCancellation();
+            Test36_PetVoiceUsesTranscriptSelection();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -92,6 +93,28 @@ internal static class Program
         Check(accepted.IsCompletedSuccessfully && accepted.Result && closed == 1 &&
               voice.RequestCloseAsync().Result && closed == 1,
             "Panda Voice reports closure once and accepts repeated close requests");
+    }
+
+    private static void Test36_PetVoiceUsesTranscriptSelection()
+    {
+        var voice = new PetVoiceWindow();
+        try
+        {
+            var transcript = (System.Windows.Controls.TextBox)voice.FindName("Transcript");
+            const string excerpt = "trecho com acento e ação";
+            var prefix = new string('a', 8193);
+            transcript.Text = prefix + " " + excerpt + " fim";
+            transcript.Select(prefix.Length + 1, excerpt.Length);
+            Check(voice.TranscriptExcerpt == excerpt && transcript.Text == prefix + " " + excerpt + " fim",
+                "Panda Voice uses the selection without changing a long transcript");
+
+            transcript.Select(0, 0);
+            Check(voice.TranscriptExcerpt == transcript.Text, "Panda Voice uses the full transcript when there is no selection");
+        }
+        finally
+        {
+            voice.Close();
+        }
     }
 
     private static string NewTestDir(string name)

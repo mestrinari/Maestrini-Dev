@@ -39,7 +39,7 @@ internal static class PetChatService
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaximumInputBytes || Encoding.UTF8.GetByteCount(text) > MaximumInputBytes)
             throw new InvalidOperationException(
-                $"O texto para o Ollama excede {MaximumInputBytes / 1024} KiB em UTF-8. Envie um trecho menor da transcrição.");
+                $"O texto para o Ollama excede {MaximumInputBytes / 1024} KiB em UTF-8. Selecione um trecho menor da transcrição e tente novamente.");
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Escreva uma pergunta ou envie um trecho da transcrição.", nameof(text));
 
