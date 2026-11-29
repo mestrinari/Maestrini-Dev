@@ -42,6 +42,62 @@ internal static class RegrasRegexChecks
             "Editar padrões repetidamente não deve fazer crescer o cache sem limite.");
         perfilCache.AdicionarOuAtualizarRegraManual(new("regra", "texto", "v0"));
         Verificar(cache.Aplicar("v0", "TXT", perfilCache, []).Count == 1, "Uma expressão removida do cache deve ser recriada.");
+        VerificarOrcamento();
+    }
+
+    private sealed class RelogioTeste : TimeProvider
+    {
+        private long _tempo;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _tempo;
+        public void Avancar(TimeSpan duracao) => _tempo += duracao.Ticks;
+    }
+
+    private static void VerificarOrcamento()
+    {
+        var perfil = PerfilTipografia.CriarVazio("Orçamento");
+        foreach (var id in new[] { "baixa", "media", "alta" })
+            perfil.AdicionarOuAtualizarCategoria(new(id, id));
+        perfil.AdicionarOuAtualizarRegraManual(new("baixa", "baixa", "a", prioridade: 10));
+        perfil.AdicionarOuAtualizarRegraManual(new("media", "media", "b", prioridade: 20));
+        perfil.AdicionarOuAtualizarRegraManual(new("alta", "alta", "c", prioridade: 30));
+        var relogio = new RelogioTeste();
+        var executadas = new List<string>();
+        var resultado = new MotorRegrasManuaisRegex(EncontrarComAtraso, relogio).Aplicar("a bb c", "TXT", perfil, []);
+        Verificar(executadas.SequenceEqual(new[] { "c", "b" })
+            && resultado.Count == 1 && resultado[0].CategoriaId.Valor == "alta",
+            "Orçamento esgotado deve preservar regras prioritárias completas e descartar a regra parcial.");
+
+        IEnumerable<Match> EncontrarComAtraso(Regex regex, string texto)
+        {
+            var padrao = regex.ToString();
+            executadas.Add(padrao);
+            foreach (Match match in regex.Matches(texto))
+            {
+                yield return match;
+                if (padrao == "b") relogio.Avancar(TimeSpan.FromMilliseconds(500));
+            }
+        }
+
+        var repeticoes = new string('c', MotorRegrasManuaisRegex.LimiteTrechos + 1) + "a";
+        var limitado = new MotorRegrasManuaisRegex(static (regex, texto) => regex.Matches(texto), new RelogioTeste())
+            .Aplicar(repeticoes, "TXT", perfil, []);
+        Verificar(limitado.Count == MotorRegrasManuaisRegex.LimiteTrechos
+            && limitado.All(trecho => trecho.CategoriaId.Valor == "alta"), "Limite de resultados deve priorizar as regras mais fortes.");
+
+        using var cancelamento = new CancellationTokenSource();
+        var cancelado = new MotorRegrasManuaisRegex(EncontrarECancelar, new RelogioTeste())
+            .Aplicar("cc", "TXT", perfil, [], cancelamento.Token);
+        Verificar(cancelado.Count == 0, "Cancelar deve descartar todos os resultados da análise.");
+
+        IEnumerable<Match> EncontrarECancelar(Regex regex, string texto)
+        {
+            foreach (Match match in regex.Matches(texto))
+            {
+                yield return match;
+                cancelamento.Cancel();
+            }
+        }
     }
 
     private static IEnumerable<Match> Encontrar(Regex regex, string texto)
