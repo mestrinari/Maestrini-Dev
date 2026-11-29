@@ -41,6 +41,9 @@ internal static class WslPiperVoice
     public static async Task<MemoryStream> SynthesizeAsync(
         string text, string region, string model, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        PetSpeechText.Validate(text);
+
         var configuration = new PetWslConfiguration();
         if (!ListModels(region, configuration).Contains(model))
             throw new InvalidOperationException("Selecione um modelo Piper disponível para a região.");
