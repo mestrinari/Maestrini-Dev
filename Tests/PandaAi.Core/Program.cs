@@ -442,7 +442,8 @@ try
 
     using var lateCancellation = new CancellationTokenSource();
     store.WriteInterceptor = (_, _) => lateCancellation.Cancel();
-    var proposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 9);
+    const string submittedExcerpt = "Trecho enviado\r\nAção com acento.";
+    var proposal = PetTaskProposal.Create(suggestion, submittedExcerpt, transcriptRevision: 9);
     suggestion.Steps[0] = "Texto alterado após montar a proposta";
     var saving = proposal.SaveConfirmedAsync(store, 9, lateCancellation.Token);
     var repeated = proposal.SaveConfirmedAsync(store, 9, default);
@@ -450,10 +451,12 @@ try
     Check(lateCancellation.IsCancellationRequested && saved is { Title: "Organizar testes" },
         "um cancelamento durante a escrita preserva o resultado do salvamento concluído");
     var document = store.Load(saved!.Value.Path);
-    Check(document is { Title: "Organizar testes", Notes: transcript } &&
+    Check(document is { Title: "Organizar testes", Notes: submittedExcerpt } &&
           document.Checklist.Select(step => step.Text).SequenceEqual(new[] { "Conferir saída", "Revisar relatórios" }) &&
           proposal.Preview.Contains("1. Conferir saída", StringComparison.Ordinal),
         "o arquivo salvo contém os mesmos campos normalizados da prévia");
+    Check(proposal.NotesPreview == submittedExcerpt && document.Notes == proposal.NotesPreview,
+        "o texto exibido na confirmação é exatamente o que foi salvo nas anotações");
     Check(await repeated == null && store.LoadAll().Notes.Count == 1,
         "pedidos repetidos de gravação da mesma proposta só produzem uma nota");
 }
