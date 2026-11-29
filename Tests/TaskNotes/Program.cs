@@ -62,6 +62,7 @@ internal static class Program
             Test35_PetVoiceHonorsCloseCancellation();
             Test36_PetVoiceUsesTranscriptSelection();
             Test37_PetVoiceReleasesPendingQuery();
+            Test38_PetVoiceClosesDuringPendingQuery();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -194,6 +195,55 @@ internal static class Program
             firstReply.TrySetCanceled();
             secondReply.TrySetCanceled();
             voice.Close();
+        }
+    }
+
+    private static void Test38_PetVoiceClosesDuringPendingQuery()
+    {
+        var response = new TaskCompletionSource<PetReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken queryToken = default;
+        var voice = new PetVoiceWindow((_, token) =>
+        {
+            queryToken = token;
+            return response.Task;
+        });
+        var veto = true;
+        var closed = 0;
+        voice.Closing += (_, args) => args.Cancel = veto;
+        voice.Closed += (_, _) => closed++;
+
+        try
+        {
+            WaitForDispatcherTask(voice.Dispatcher.InvokeAsync(async () =>
+            {
+                var transcript = (System.Windows.Controls.TextBox)voice.FindName("Transcript");
+                var reply = (System.Windows.Controls.TextBox)voice.FindName("Reply");
+                transcript.Text = "consulta de teste";
+                reply.Text = "resposta anterior";
+                var running = voice.AskAsync();
+
+                var declined = voice.RequestCloseAsync();
+                Check(declined.IsCompletedSuccessfully && !declined.Result && queryToken.CanBeCanceled &&
+                      !queryToken.IsCancellationRequested && closed == 0,
+                    "a vetoed close keeps the pending Ollama query active");
+
+                veto = false;
+                var closing = voice.RequestCloseAsync();
+                Check(closing.IsCompletedSuccessfully && closing.Result && queryToken.IsCancellationRequested &&
+                      !running.IsCompleted && closed == 1,
+                    "closing cancels the HTTP query and closes without waiting for its response");
+
+                response.SetResult(new PetReply("chat", "resposta atrasada", "", []));
+                await running;
+                Check(reply.Text == "resposta anterior" && closed == 1,
+                    "a late response after closing leaves the reply and closure unchanged");
+            }).Task.Unwrap());
+        }
+        finally
+        {
+            response.TrySetCanceled();
+            veto = false;
+            _ = voice.RequestCloseAsync();
         }
     }
 
