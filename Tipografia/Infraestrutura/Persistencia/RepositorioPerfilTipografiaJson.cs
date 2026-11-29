@@ -20,6 +20,10 @@ namespace MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipografia
 {
     private const int VersaoAtual = 1;
+    private static readonly SemaphoreSlim GravacaoPadraoCSharp = new(1, 1);
+    internal static string CaminhoPadraoCSharp { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MaestriniDev", "TipografiaPadraoCSharp.json");
 
     private static readonly JsonSerializerOptions OpcoesJson = new()
     {
@@ -33,6 +37,18 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         string caminhoArquivo,
         CancellationToken cancelamento = default)
     {
+        var documento = await LerDocumentoAsync(caminhoArquivo, cancelamento).ConfigureAwait(false);
+        return documento is null ? null : ConverterParaPerfil(documento);
+    }
+
+    internal async Task<PerfilTipografia?> CarregarPadraoCSharpAsync(string caminho, CancellationToken cancelamento = default)
+    {
+        var documento = await LerDocumentoAsync(caminho, cancelamento).ConfigureAwait(false);
+        return documento is { PadraoCSharpAtivo: true } ? ConverterParaPerfil(documento) : null;
+    }
+
+    private static async Task<DocumentoPerfilJson?> LerDocumentoAsync(string caminhoArquivo, CancellationToken cancelamento)
+    {
         if (string.IsNullOrWhiteSpace(caminhoArquivo) || !File.Exists(caminhoArquivo))
             return null;
 
@@ -45,6 +61,11 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         if (documento.Versao != VersaoAtual)
             throw new JsonException($"Versão de perfil tipográfico não suportada: {documento.Versao}.");
 
+        return documento;
+    }
+
+    private static PerfilTipografia ConverterParaPerfil(DocumentoPerfilJson documento)
+    {
         var perfil = PerfilTipografia.CriarVazio(
             string.IsNullOrWhiteSpace(documento.Nome) ? "Perfil Carregado" : documento.Nome,
             documento.Descricao ?? string.Empty,
@@ -126,10 +147,36 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         return perfil;
     }
 
-    public async Task SalvarAsync(
+    public Task SalvarAsync(
         PerfilTipografia perfil,
         string caminhoArquivo,
-        CancellationToken cancelamento = default)
+        CancellationToken cancelamento = default) =>
+        SalvarPerfilAsync(perfil, caminhoArquivo, padraoCSharpAtivo: null, cancelamento);
+
+    internal async Task DefinirPadraoCSharpAsync(string caminho, PerfilTipografia? perfil, CancellationToken cancelamento = default)
+    {
+        await GravacaoPadraoCSharp.WaitAsync(cancelamento).ConfigureAwait(false);
+        try
+        {
+            if (perfil is not null)
+            {
+                await SalvarPerfilAsync(perfil, caminho, padraoCSharpAtivo: true, cancelamento).ConfigureAwait(false);
+                return;
+            }
+
+            var salvo = await LerDocumentoAsync(caminho, cancelamento).ConfigureAwait(false);
+            if (salvo is not { PadraoCSharpAtivo: true }) return;
+            salvo.PadraoCSharpAtivo = false;
+            await GravarJsonAsync(caminho, salvo, OpcoesJson, cancelamento).ConfigureAwait(false);
+        }
+        finally { GravacaoPadraoCSharp.Release(); }
+    }
+
+    private static async Task SalvarPerfilAsync(
+        PerfilTipografia perfil,
+        string caminhoArquivo,
+        bool? padraoCSharpAtivo,
+        CancellationToken cancelamento)
     {
         ArgumentNullException.ThrowIfNull(perfil);
         if (string.IsNullOrWhiteSpace(caminhoArquivo))
@@ -138,6 +185,7 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         cancelamento.ThrowIfCancellationRequested();
         var documento = new DocumentoPerfilJson
         {
+            PadraoCSharpAtivo = padraoCSharpAtivo,
             Nome = perfil.Nome,
             Descricao = perfil.Descricao,
             UsarAnaliseRoslyn = perfil.UsarAnaliseRoslyn,
@@ -235,6 +283,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Formato { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? PadraoCSharpAtivo { get; set; }
         public int Versao { get; set; } = VersaoAtual;
         public string Nome { get; set; } = string.Empty;
         public string? Descricao { get; set; }

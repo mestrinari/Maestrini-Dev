@@ -13,6 +13,7 @@ using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
 using MaestriniDev.Tipografia.Infraestrutura.Persistencia;
+using MaestriniDev.Windows;
 
 internal static class TypographyVisualChecks
 {
@@ -94,6 +95,50 @@ internal static class TypographyVisualChecks
             window.Close();
             SynchronizationContext.SetSynchronizationContext(previous);
         }
+    }
+
+    public static void TestDefaultCSharpProfile(string tempRoot, Action<bool, string> check, Action<Task> wait)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var editorWindow = new ConsoleWindow();
+        var manualWindow = new ConsoleWindow();
+        try
+        {
+            var path = Path.Combine(tempRoot, "padrao-csharp-teste.json");
+            var profile = PerfilTipografia.CriarVazio("Padrão C#");
+            var repo = new RepositorioPerfilTipografiaJson();
+            wait(repo.DefinirPadraoCSharpAsync(path, profile));
+            editorWindow.ChooseLanguage("TXT");
+            var editor = (TextEditor)editorWindow.FindName("EditorTextBox");
+            editorWindow.DocumentText = "class Exemplo {}";
+            editor.Select(0, 5);
+            wait(editorWindow.CarregarPerfilPadraoCSharpAsync(token => repo.CarregarPadraoCSharpAsync(path, token)));
+            check(!HasProfile(editorWindow), "The default C# profile leaves the plain text editor on its current rendering path");
+            editorWindow.ChooseLanguage("CS");
+            check(HasProfile(editorWindow) && editor.SelectionStart == 0 && editor.SelectionLength == 5
+                && editorWindow.DocumentText == "class Exemplo {}", "The saved profile attaches when C# is selected and preserves the document");
+
+            manualWindow.ChooseLanguage("CS");
+            var pending = new TaskCompletionSource<PerfilTipografia?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var loading = manualWindow.CarregarPerfilPadraoCSharpAsync(_ => pending.Task);
+            manualWindow.DefinirPerfilTipograficoCSharp(null);
+            pending.SetResult(profile);
+            wait(loading);
+            check(!HasProfile(manualWindow), "A manual choice in this window wins over a pending default read");
+
+            wait(repo.DefinirPadraoCSharpAsync(path, null));
+            check(HasProfile(editorWindow), "Disabling the global default does not remove a profile from an open editor");
+        }
+        finally
+        {
+            editorWindow.Close();
+            manualWindow.Close();
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        static bool HasProfile(ConsoleWindow window) => ((TextEditor)window.FindName("EditorTextBox"))
+            .TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any();
     }
 
     private static void TestEditor(Action<bool, string> check)

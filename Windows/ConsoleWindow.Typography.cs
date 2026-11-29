@@ -23,6 +23,7 @@ using MaestriniDev.Tipografia.Infraestrutura.Css;
 using MaestriniDev.Tipografia.Infraestrutura.JavaScript;
 using MaestriniDev.Tipografia.Infraestrutura.Json;
 using MaestriniDev.Tipografia.Infraestrutura.Markdown;
+using MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
 
 namespace MaestriniDev.Windows;
@@ -45,6 +46,7 @@ public partial class ConsoleWindow
     private readonly List<SelectionStyle> _selectionStyles = new();
     private TokenTypographyTransformer? _typographyTransformer;
     private PerfilTipografia? _perfilTipograficoCSharp;
+    private bool _perfilCSharpEscolhidoNestaJanela;
     private IntegradorEditorAvalonEdit? _integradorTipografia;
     private static readonly ClassificadorMarkdown MarkdownClassifier = new();
     private static readonly IClassificadorCodigo[] ClassificadoresTipografia =
@@ -151,7 +153,7 @@ public partial class ConsoleWindow
 
     private void AbrirConfiguracaoTipografica()
     {
-        var janela = new JanelaConfiguracaoTipografia(_perfilTipograficoCSharp?.Clonar()) { Owner = this };
+        var janela = new JanelaConfiguracaoTipografia(_perfilTipograficoCSharp?.Clonar(_perfilTipograficoCSharp.Nome)) { Owner = this };
         janela.HabilitarAplicacaoNoEditor();
         janela.PerfilAplicado += (_, perfil) => DefinirPerfilTipograficoCSharp(perfil);
         janela.Show();
@@ -159,7 +161,40 @@ public partial class ConsoleWindow
 
     internal void DefinirPerfilTipograficoCSharp(PerfilTipografia? perfil)
     {
-        _perfilTipograficoCSharp = perfil?.Clonar();
+        _perfilCSharpEscolhidoNestaJanela = true;
+        AplicarPerfilTipograficoCSharp(perfil);
+    }
+
+    private async void AoCarregarPerfilPadraoCSharp(object sender, RoutedEventArgs e)
+    {
+        Loaded -= AoCarregarPerfilPadraoCSharp;
+        var repositorio = new RepositorioPerfilTipografiaJson();
+        await CarregarPerfilPadraoCSharpAsync(token =>
+            repositorio.CarregarPadraoCSharpAsync(RepositorioPerfilTipografiaJson.CaminhoPadraoCSharp, token));
+    }
+
+    internal async Task CarregarPerfilPadraoCSharpAsync(Func<CancellationToken, Task<PerfilTipografia?>> carregar)
+    {
+        if (_perfilCSharpEscolhidoNestaJanela || _lifetime.IsCancellationRequested) return;
+        PerfilTipografia? perfil;
+        try
+        {
+            perfil = await carregar(_lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+        catch (Exception erro) when (erro is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Erro ao carregar o perfil padrão C#: {erro.Message}");
+            return;
+        }
+
+        if (perfil is not null && !_perfilCSharpEscolhidoNestaJanela && !_lifetime.IsCancellationRequested)
+            AplicarPerfilTipograficoCSharp(perfil);
+    }
+
+    private void AplicarPerfilTipograficoCSharp(PerfilTipografia? perfil)
+    {
+        _perfilTipograficoCSharp = perfil?.Clonar(perfil.Nome);
         AtualizarIntegradorTipografico();
     }
 
