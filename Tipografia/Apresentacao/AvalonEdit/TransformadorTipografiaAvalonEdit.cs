@@ -22,6 +22,7 @@ public sealed record SobreposicaoSelecao(IntervaloTexto Intervalo, EstiloTipogra
 /// </summary>
 public sealed class TransformadorTipografiaAvalonEdit : DocumentColorizingTransformer
 {
+    private static readonly TextDecorationCollection DecoracoesVazias = CriarDecoracoesVazias();
     private readonly Func<PerfilTipografia> _obterPerfil;
     private readonly Func<ResultadoClassificacao> _obterResultado;
     private readonly Func<IReadOnlyList<SobreposicaoSelecao>> _obterSelecoes;
@@ -91,16 +92,20 @@ public sealed class TransformadorTipografiaAvalonEdit : DocumentColorizingTransf
             return;
 
         var pincel = ConversorEstiloWpf.ConverterCor(estilo.CorHex);
+        var fundo = ConversorEstiloWpf.ConverterCor(estilo.CorFundoHex);
         var familia = ConversorEstiloWpf.ConverterFamiliaFonte(estilo.FamiliaFonte);
         var peso = ConversorEstiloWpf.ConverterPesoFonte(estilo.PesoFonte);
         var italico = estilo.Italico;
         var sublinhado = estilo.Sublinhado;
+        var tachado = estilo.Tachado;
         var tamanho = estilo.TamanhoFonte;
 
         ChangeLinePart(inicio, fim, elemento =>
         {
             if (pincel != null)
                 elemento.TextRunProperties.SetForegroundBrush(pincel);
+            if (fundo != null)
+                elemento.BackgroundBrush = fundo.Color.A == 0 ? null : fundo;
 
             if (tamanho.HasValue)
                 elemento.TextRunProperties.SetFontRenderingEmSize(tamanho.Value);
@@ -119,8 +124,44 @@ public sealed class TransformadorTipografiaAvalonEdit : DocumentColorizingTransf
                     tipoAtual.Stretch));
             }
 
-            if (sublinhado == true)
-                elemento.TextRunProperties.SetTextDecorations(TextDecorations.Underline);
+            if (sublinhado is bool mostrarSublinhado)
+                AplicarDecoracao(elemento.TextRunProperties, TextDecorations.Underline, mostrarSublinhado);
+            if (tachado is bool mostrarTachado)
+                AplicarDecoracao(elemento.TextRunProperties, TextDecorations.Strikethrough, mostrarTachado);
         });
+    }
+
+    private static void AplicarDecoracao(VisualLineElementTextRunProperties propriedades,
+        TextDecorationCollection padrao, bool mostrar)
+    {
+        var local = padrao[0].Location;
+        var atuais = propriedades.TextDecorations;
+        if (mostrar)
+        {
+            if (atuais is null || !atuais.Any(item => item.Location == local))
+                propriedades.SetTextDecorations(padrao);
+            return;
+        }
+
+        if (atuais is null || !atuais.Any(item => item.Location == local))
+            return;
+
+        if (atuais.IsFrozen)
+        {
+            // No AvalonEdit, combinar uma coleção existente com uma vazia produz uma cópia mutável.
+            propriedades.SetTextDecorations(DecoracoesVazias);
+            atuais = propriedades.TextDecorations;
+        }
+
+        for (var i = atuais.Count - 1; i >= 0; i--)
+            if (atuais[i].Location == local)
+                atuais.RemoveAt(i);
+    }
+
+    private static TextDecorationCollection CriarDecoracoesVazias()
+    {
+        var decoracoes = new TextDecorationCollection();
+        decoracoes.Freeze();
+        return decoracoes;
     }
 }

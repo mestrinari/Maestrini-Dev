@@ -44,6 +44,13 @@ static void ValidarEstilos()
     Verificar(Rejeita<ArgumentException>(() => _ = estilo with { CorHex = "azul" }), "O with deve validar a cor.");
     var mesclado = estilo.MesclarCom(new EstiloTipografico(sublinhado: false));
     Verificar(mesclado.Sublinhado == false && mesclado.CorHex == estilo.CorHex, "False deve sobrescrever true e preservar a cor herdada.");
+    var decorado = new EstiloTipografico(sublinhado: true, corFundoHex: " #aabbccdd ", tachado: true);
+    var sobreposto = decorado.MesclarCom(new(tachado: false));
+    Verificar(sobreposto.CorFundoHex == "#AABBCCDD" && sobreposto.Sublinhado == true && sobreposto.Tachado == false,
+        "As decorações devem herdar por propriedade e preservar a desativação explícita.");
+    Verificar(decorado.MesclarCom(new(corFundoHex: "#00000000")).CorFundoHex == "#00000000"
+        && Rejeita<ArgumentException>(() => _ = decorado with { CorFundoHex = "#00ZZ99" }),
+        "O fundo transparente deve substituir o anterior e o fundo inválido deve ser recusado.");
 }
 
 static void ValidarRegioes()

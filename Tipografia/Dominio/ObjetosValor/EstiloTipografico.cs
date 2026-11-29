@@ -15,6 +15,7 @@ public sealed record EstiloTipografico
 
     private double? _tamanhoFonte;
     private string? _corHex;
+    private string? _corFundoHex;
 
     public static EstiloTipografico Vazio { get; } = new();
 
@@ -34,17 +35,16 @@ public sealed record EstiloTipografico
     public string? CorHex
     {
         get => _corHex;
-        init
-        {
-            var cor = value?.Trim();
-            if (!string.IsNullOrEmpty(cor) && !RegexCorHex.IsMatch(cor))
-                throw new ArgumentException("A cor deve estar no formato hexadecimal #RRGGBB ou #AARRGGBB.", nameof(CorHex));
-
-            _corHex = string.IsNullOrEmpty(cor) ? null : cor.ToUpperInvariant();
-        }
+        init => _corHex = NormalizarCor(value, nameof(CorHex));
+    }
+    public string? CorFundoHex
+    {
+        get => _corFundoHex;
+        init => _corFundoHex = NormalizarCor(value, nameof(CorFundoHex));
     }
     public bool? Italico { get; init; }
     public bool? Sublinhado { get; init; }
+    public bool? Tachado { get; init; }
 
     public EstiloTipografico() { }
 
@@ -54,7 +54,9 @@ public sealed record EstiloTipografico
         string? pesoFonte = null,
         string? corHex = null,
         bool? italico = null,
-        bool? sublinhado = null)
+        bool? sublinhado = null,
+        string? corFundoHex = null,
+        bool? tachado = null)
     {
         FamiliaFonte = string.IsNullOrWhiteSpace(familiaFonte) ? null : familiaFonte.Trim();
         TamanhoFonte = tamanhoFonte;
@@ -62,6 +64,8 @@ public sealed record EstiloTipografico
         CorHex = corHex;
         Italico = italico;
         Sublinhado = sublinhado;
+        CorFundoHex = corFundoHex;
+        Tachado = tachado;
     }
 
     public bool PossuiAlgumValor =>
@@ -70,7 +74,9 @@ public sealed record EstiloTipografico
         PesoFonte != null ||
         CorHex != null ||
         Italico.HasValue ||
-        Sublinhado.HasValue;
+        Sublinhado.HasValue ||
+        CorFundoHex != null ||
+        Tachado.HasValue;
 
     /// <summary>
     /// Combina este estilo base com uma sobreposição, mantendo os valores preenchidos na sobreposição.
@@ -87,8 +93,19 @@ public sealed record EstiloTipografico
             PesoFonte = sobreposicao.PesoFonte ?? PesoFonte,
             CorHex = sobreposicao.CorHex ?? CorHex,
             Italico = sobreposicao.Italico ?? Italico,
-            Sublinhado = sobreposicao.Sublinhado ?? Sublinhado
+            Sublinhado = sobreposicao.Sublinhado ?? Sublinhado,
+            CorFundoHex = sobreposicao.CorFundoHex ?? CorFundoHex,
+            Tachado = sobreposicao.Tachado ?? Tachado
         };
+    }
+
+    private static string? NormalizarCor(string? valor, string propriedade)
+    {
+        var cor = valor?.Trim();
+        if (string.IsNullOrEmpty(cor)) return null;
+        if (!RegexCorHex.IsMatch(cor))
+            throw new ArgumentException("A cor deve estar no formato hexadecimal #RRGGBB ou #AARRGGBB.", propriedade);
+        return cor.ToUpperInvariant();
     }
 }
 

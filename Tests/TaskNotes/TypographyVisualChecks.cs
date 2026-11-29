@@ -1,0 +1,98 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Rendering;
+using MaestriniDev.Tipografia.Aplicacao.Modelos;
+using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
+using MaestriniDev.Tipografia.Apresentacao.Janelas;
+using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Dominio.Enumeracoes;
+using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+
+internal static class TypographyVisualChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        TestEditor(check);
+        TestConfiguration(check);
+    }
+
+    private static void TestEditor(Action<bool, string> check)
+    {
+        var editor = new TextEditor { Text = "abcd", FontFamily = new FontFamily("Consolas") };
+        editor.Document.UndoStack.ClearAll();
+        editor.AppendText("e");
+        editor.Select(1, 3);
+
+        var view = editor.TextArea.TextView;
+        view.Measure(new Size(400, 100));
+        view.Arrange(new Rect(0, 0, 400, 100));
+        view.EnsureVisualLines();
+        var endBefore = view.GetVisualLine(1).GetVisualPosition(5, VisualYPosition.LineTop);
+
+        var profile = PerfilTipografia.CriarVazio("Decorações")
+            .AdicionarOuAtualizarCategoria(new(PerfilTipografia.IdCategoriaTextoComum, "Texto", estiloPadrao:
+                new(sublinhado: true, corFundoHex: "#113355")))
+            .AdicionarOuAtualizarCategoria(new("regra", "Regra", estiloPadrao:
+                new(sublinhado: false, corFundoHex: "#AA112233", tachado: true)));
+        var result = new ResultadoClassificacao(1, "C#", [new("regra", new IntervaloTexto(1, 3), OrigemClassificacao.RegraManual)], []);
+        var selection = new SobreposicaoSelecao(new(2, 1), new(sublinhado: true, corFundoHex: "#00000000", tachado: false));
+        view.LineTransformers.Add(new TransformadorTipografiaAvalonEdit(() => profile, () => result, () => [selection]));
+        view.EnsureVisualLines();
+        var line = view.GetVisualLine(1);
+
+        var plain = ElementAt(0);
+        var rule = ElementAt(1);
+        var overlay = ElementAt(2);
+        check(plain.BackgroundBrush is SolidColorBrush { Color: var plainColor } && plainColor == Color.FromRgb(0x11, 0x33, 0x55)
+            && HasDecoration(plain, TextDecorationLocation.Underline), "AvalonEdit renders the base background and underline");
+        check(rule.BackgroundBrush is SolidColorBrush { Color: var ruleColor } && ruleColor == Color.FromArgb(0xAA, 0x11, 0x22, 0x33)
+            && HasDecoration(rule, TextDecorationLocation.Strikethrough) && !HasDecoration(rule, TextDecorationLocation.Underline),
+            "A rule replaces the background and can remove inherited underline");
+        check(overlay.BackgroundBrush == null && HasDecoration(overlay, TextDecorationLocation.Underline)
+            && !HasDecoration(overlay, TextDecorationLocation.Strikethrough) && HasDecoration(ElementAt(3), TextDecorationLocation.Strikethrough),
+            "A selection style can clear background and strikeout inside its exact interval");
+        var endAfter = line.GetVisualPosition(5, VisualYPosition.LineTop);
+        check(Math.Abs(endBefore.X - endAfter.X) < 0.1 && editor.Text == "abcde"
+            && editor.SelectionStart == 1 && editor.SelectionLength == 3 && editor.Document.UndoStack.CanUndo,
+            "Decorations preserve offsets, text, selection and undo");
+
+        VisualLineElement ElementAt(int offset) => line.Elements.First(element =>
+            element.RelativeTextOffset <= offset && offset < element.RelativeTextOffset + element.DocumentLength);
+    }
+
+    private static bool HasDecoration(VisualLineElement element, TextDecorationLocation location) =>
+        element.TextRunProperties.TextDecorations?.Any(decoration => decoration.Location == location) == true;
+
+    private static void TestConfiguration(Action<bool, string> check)
+    {
+        var profile = PerfilTipografia.CriarVazio("Decorações").AdicionarOuAtualizarCategoria(new("alvo", "Alvo"));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            Field<TextBox>("CampoCategoriaId").Text = "alvo";
+            Field<TextBox>("CampoCategoriaNome").Text = "Alvo";
+            Field<TextBox>("CampoCorFundoHex").Text = "#88446688";
+            Field<CheckBox>("CaixaTachado").IsChecked = true;
+            Field<CheckBox>("CaixaSublinhado").IsChecked = false;
+            Field<Button>("BotaoAplicarCategoria").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(profile.ObterEstiloEfetivo("alvo") is { CorFundoHex: "#88446688", Tachado: true, Sublinhado: false },
+                "Category settings apply the background and all decoration states");
+
+            Field<ComboBox>("ComboRegraCategoria").Text = "alvo";
+            Field<TextBox>("CampoRegraId").Text = "regra-teste";
+            Field<TextBox>("CampoRegraRegex").Text = "alvo";
+            Field<TextBox>("CampoRegraCorFundoHex").Text = "#00000000";
+            Field<CheckBox>("CaixaRegraTachado").IsChecked = false;
+            Field<CheckBox>("CaixaRegraSublinhado").IsChecked = null;
+            Field<Button>("BotaoAplicarRegraManual").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(profile.RegrasManuais.Any(rule => rule.Id == "regra-teste")
+                && profile.ObterEstiloEfetivo("alvo") is { CorFundoHex: "#00000000", Tachado: false, Sublinhado: null },
+                "Manual rule settings support transparent background and explicit or inherited decorations");
+        }
+        finally { window.Close(); }
+
+        T Field<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
+    }
+}

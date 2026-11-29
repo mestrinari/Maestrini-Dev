@@ -207,7 +207,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
             pesoFonte: json.PesoFonte,
             corHex: json.CorHex,
             italico: json.Italico,
-            sublinhado: json.Sublinhado);
+            sublinhado: json.Sublinhado,
+            corFundoHex: json.CorFundoHex,
+            tachado: json.Tachado);
     }
 
     private static EstiloJson ConverterParaJson(EstiloTipografico estilo) => new()
@@ -217,7 +219,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         PesoFonte = estilo.PesoFonte,
         CorHex = estilo.CorHex,
         Italico = estilo.Italico,
-        Sublinhado = estilo.Sublinhado
+        Sublinhado = estilo.Sublinhado,
+        CorFundoHex = estilo.CorFundoHex,
+        Tachado = estilo.Tachado
     };
 
     private sealed class DocumentoPerfilJson
@@ -267,6 +271,10 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         public string? CorHex { get; set; }
         public bool? Italico { get; set; }
         public bool? Sublinhado { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CorFundoHex { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Tachado { get; set; }
     }
 }
 

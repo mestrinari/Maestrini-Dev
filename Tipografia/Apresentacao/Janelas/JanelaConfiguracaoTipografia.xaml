@@ -219,17 +219,23 @@
                                         BorderBrush="#7F98B8"
                                         BorderThickness="1"
                                         Background="Transparent"/>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,16,0,0">
-                                    <CheckBox x:Name="CaixaItalico" Content="Itálico" Foreground="#E8F0FA" Margin="0,0,14,0"/>
-                                    <CheckBox x:Name="CaixaSublinhado" Content="Sublinhado" Foreground="#E8F0FA"/>
+                                <StackPanel Grid.Column="2" MaxWidth="165" HorizontalAlignment="Left" Margin="12,0,0,0">
+                                    <TextBlock Text="Fundo hexadecimal" Foreground="#B7CBE4" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="CampoCorFundoHex" MaxLength="9"
+                                             ToolTip="Vazio herda o fundo. Use #00000000 para aplicar fundo transparente."/>
                                 </StackPanel>
                             </Grid>
+                            <WrapPanel Margin="0,4,0,6" ToolTip="O estado intermediário herda o estilo. Desmarcar desativa a opção.">
+                                <CheckBox x:Name="CaixaItalico" Content="Itálico" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                <CheckBox x:Name="CaixaSublinhado" Content="Sublinhado" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                <CheckBox x:Name="CaixaTachado" Content="Tachado" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA"/>
+                            </WrapPanel>
 
                             <TextBlock Text="Paleta rápida (clique para aplicar na cor)" Foreground="#9BB0CA" FontSize="12" Margin="0,2,0,4"/>
                             <WrapPanel x:Name="PainelPaletaCores" Margin="0,0,0,10"/>
 
                             <WrapPanel>
-                                <Button Content="Aplicar categoria" Click="AoAplicarCategoria" Background="#205B94" BorderBrush="#4987C4"/>
+                                <Button x:Name="BotaoAplicarCategoria" Content="Aplicar categoria" Click="AoAplicarCategoria" Background="#205B94" BorderBrush="#4987C4"/>
                                 <Button Content="Aplicar estilo nas selecionadas" Click="AoAplicarEstiloNasSelecionadas" Background="#1E6B47" BorderBrush="#39996B"/>
                                 <Button Content="Enviar para Regras Manuais →" Click="AoEnviarCategoriaParaRegrasManuais" Background="#1F5B78" BorderBrush="#428EB3"/>
                                 <Button Content="Limpar estilo" Click="AoLimparEstiloCategoria"/>
@@ -615,18 +621,24 @@
                                                 BorderBrush="#7F98B8"
                                                 BorderThickness="1"
                                                 Background="Transparent"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,16,0,0">
-                                            <CheckBox x:Name="CaixaRegraItalico" Content="Itálico" Foreground="#E8F0FA" Margin="0,0,14,0"/>
-                                            <CheckBox x:Name="CaixaRegraSublinhado" Content="Sublinhado" Foreground="#E8F0FA"/>
+                                        <StackPanel Grid.Column="2" MaxWidth="165" HorizontalAlignment="Left" Margin="12,0,0,0">
+                                            <TextBlock Text="Fundo hexadecimal" Foreground="#B7CBE4" FontSize="12" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="CampoRegraCorFundoHex" MaxLength="9"
+                                                     ToolTip="Vazio herda o fundo. Use #00000000 para aplicar fundo transparente."/>
                                         </StackPanel>
                                     </Grid>
+                                    <WrapPanel Margin="0,4,0,6" ToolTip="O estado intermediário herda o estilo. Desmarcar desativa a opção.">
+                                        <CheckBox x:Name="CaixaRegraItalico" Content="Itálico" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                        <CheckBox x:Name="CaixaRegraSublinhado" Content="Sublinhado" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA" Margin="0,0,14,0"/>
+                                        <CheckBox x:Name="CaixaRegraTachado" Content="Tachado" IsThreeState="True" IsChecked="{x:Null}" Foreground="#E8F0FA"/>
+                                    </WrapPanel>
 
                                     <TextBlock Text="Paleta rápida (clique para escolher a cor)" Foreground="#9BB0CA" FontSize="11" Margin="0,2,0,4"/>
                                     <WrapPanel x:Name="PainelPaletaCoresRegra"/>
                                 </StackPanel>
                             </Border>
 
-                            <Button Content="Aplicar regra manual e estilo no perfil"
+                            <Button x:Name="BotaoAplicarRegraManual" Content="Aplicar regra manual e estilo no perfil"
                                     Click="AoAplicarRegraManual"
                                     HorizontalAlignment="Left"
                                     Background="#205B94"
