@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../Models/ApiRequest.cs" Link="ApiRequest.cs" />
     <Compile Include="../../Services/ApiTrafficMonitor.cs" Link="ApiTrafficMonitor.cs" />

@@ -303,8 +303,25 @@ static void TestRequestStore()
     try
     {
         var path = Path.Combine(directory.FullName, "requests.json");
-        var first = new NativeRequestStore(path);
-        var second = new NativeRequestStore(path);
+        var key = RandomNumberGenerator.GetBytes(32);
+        byte[] Protect(byte[] plaintext)
+        {
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var tag = new byte[16];
+            var ciphertext = new byte[plaintext.Length];
+            using var aes = new AesGcm(key, tag.Length);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag);
+            return [.. nonce, .. tag, .. ciphertext];
+        }
+        byte[] Unprotect(byte[] payload)
+        {
+            var plaintext = new byte[payload.Length - 28];
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(payload.AsSpan(0, 12), payload.AsSpan(28), payload.AsSpan(12, 16), plaintext);
+            return plaintext;
+        }
+        var first = new NativeRequestStore(path, Protect, Unprotect);
+        var second = new NativeRequestStore(path, Protect, Unprotect);
         Check(first.Load().Count == 0, "missing request store loads an empty collection");
 
         var legacyId = Guid.NewGuid();
@@ -312,13 +329,58 @@ static void TestRequestStore()
         var stale = first.Load().Single();
         Check(stale.Id == legacyId && stale.Name == "Legacy" && stale.Token == "", "legacy JSON array still loads");
 
-        var added = new ApiRequest { Name = "Independent", Token = "new-secret" };
+        var added = new ApiRequest
+        {
+            Name = "Independent", Token = "token-secret", Password = "password-secret", ApiKey = "api-secret",
+            Url = "https://localhost/?token=query-secret", Headers = "Authorization: Bearer header-secret",
+            Body = "{\"password\":\"body-secret\"}"
+        };
+        var legacyContents = File.ReadAllText(path);
+        var failedProtection = new NativeRequestStore(path, _ => throw new CryptographicException(), Unprotect);
+        try
+        {
+            failedProtection.Add(added);
+            throw new InvalidOperationException("FAIL: failed protection must reject the write");
+        }
+        catch (CryptographicException)
+        {
+            Check(File.ReadAllText(path) == legacyContents, "failed migration preserves the legacy file");
+        }
         var updated = new ApiRequest { Id = legacyId, Name = "Updated" };
         Parallel.Invoke(() => second.Add(added), () => first.Update(stale, updated));
         Check(first.Load().Select(request => request.Name).Order().SequenceEqual(new[] { "Independent", "Updated" }),
             "concurrent mutations preserve both identities");
         var saved = File.ReadAllText(path);
-        Check(!saved.Contains("-secret", StringComparison.Ordinal), "auth token fields stay out of saved JSON");
+        using (var envelope = System.Text.Json.JsonDocument.Parse(saved))
+        {
+            Check(envelope.RootElement.GetProperty("Version").GetInt32() == 1
+                && envelope.RootElement.GetProperty("Payload").GetBytesFromBase64().Length > 28
+                && !saved.Contains("-secret", StringComparison.Ordinal), "legacy data migrates to a protected envelope");
+        }
+        var restored = second.Load().Single(request => request.Id == added.Id);
+        Check(restored.Url == added.Url && restored.Headers == added.Headers && restored.Body == added.Body
+            && restored.Token == "" && restored.Password == "" && restored.ApiKey == "",
+            "protected fields round-trip while dedicated auth secrets stay out of storage");
+
+        var unreadable = new NativeRequestStore(path, Protect, _ => throw new CryptographicException());
+        try
+        {
+            unreadable.Add(new ApiRequest());
+            throw new InvalidOperationException("FAIL: unreadable protected data must reject mutations");
+        }
+        catch (CryptographicException)
+        {
+            Check(File.ReadAllText(path) == saved, "unreadable protected data is preserved without plaintext fallback");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var windowsPath = Path.Combine(directory.FullName, "windows-dpapi.json");
+            new NativeRequestStore(windowsPath).Add(added);
+            var windowsRestored = new NativeRequestStore(windowsPath).Load().Single();
+            Check(windowsRestored.Headers == added.Headers && !File.ReadAllText(windowsPath).Contains("header-secret"),
+                "Windows DPAPI CurrentUser protects and restores saved requests");
+        }
 
         ExpectConflict(() => second.Update(stale, new ApiRequest { Id = legacyId, Name = "Stale" }));
         ExpectConflict(() => second.Delete(stale));
