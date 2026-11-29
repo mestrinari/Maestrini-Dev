@@ -266,6 +266,73 @@ static async Task TestCaptureSessionCompletionAsync()
     }
 }
 
+static async Task TestFlowExportAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var date = DateTimeOffset.UtcNow;
+        var id = ApiTrafficMonitor.BeginExternal("GET", "http://localhost/private-path?token=auth-secret",
+            "source-private", "Authorization: Bearer auth-secret");
+        ApiTrafficMonitor.ExternalDetails(id, false, "Set-Cookie: auth-secret", false, 200, 25, 4, "Concluída");
+        var entry = ApiTrafficMonitor.Snapshot().Entries.Single(item => item.Id == id) with
+        {
+            RequestBody = "request-payload-private",
+            ResponseBody = "response-payload-private"
+        };
+        var connection = new NetworkConnection(date, date, "TCPv4", 4, "app-private",
+            "127.0.0.1:8443", "192.0.2.8:443", "Established", true);
+        var path = Path.Combine(directory.FullName, "flow.json");
+        File.WriteAllText(path, "previous export");
+
+        await FlowHistoryExport.WriteAsync(path, [entry], [connection, connection with { Active = false }], includeDetails: false);
+        var summary = File.ReadAllText(path);
+        using (var document = System.Text.Json.JsonDocument.Parse(summary))
+        {
+            var root = document.RootElement;
+            var counts = root.GetProperty("ConnectionSummary")[0];
+            Check(!root.GetProperty("IncludesDetails").GetBoolean() && root.GetProperty("Connections").GetArrayLength() == 0
+                && counts.GetProperty("Total").GetInt32() == 2 && counts.GetProperty("Active").GetInt32() == 1
+                && root.GetProperty("Http")[0].GetProperty("Status").GetInt32() == 200,
+                "Default export retains HTTP status and aggregate connection counts");
+        }
+        Check(!summary.Contains("private", StringComparison.Ordinal) && !summary.Contains("192.0.2.8", StringComparison.Ordinal),
+            "Default export omits URLs, headers, endpoint details, process names and raw bodies");
+
+        await FlowHistoryExport.WriteAsync(path, [entry], [connection], includeDetails: true);
+        var details = File.ReadAllText(path);
+        Check(details.Contains("private-path") && details.Contains("app-private") && details.Contains("192.0.2.8")
+            && details.Contains("Authorization") && !details.Contains("auth-secret") && !details.Contains("payload-private"),
+            "Detailed export includes opted-in metadata while keeping masked fields and suppressing raw bodies");
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        try
+        {
+            await FlowHistoryExport.WriteAsync(path, [entry], [connection], includeDetails: false, canceled.Token);
+            throw new InvalidOperationException("Expected canceled history export.");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(File.ReadAllText(path) == details, "Canceled export preserves a previous document");
+        }
+
+        var blockedPath = Path.Combine(directory.FullName, "blocked.json");
+        Directory.CreateDirectory(blockedPath);
+        try
+        {
+            await FlowHistoryExport.WriteAsync(blockedPath, [entry], [connection], includeDetails: false);
+            throw new InvalidOperationException("Expected export publication to fail.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Check(Directory.Exists(blockedPath) && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                "Failed publication preserves its destination and removes the staged file");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -367,6 +434,7 @@ if (args.Contains("--shutdown-retry"))
     TestCertificateRecovery();
     await TestCaptureTransitionsAsync();
     await TestCaptureSessionCompletionAsync();
+    await TestFlowExportAsync();
     return;
 }
 

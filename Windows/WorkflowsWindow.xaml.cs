@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.IO;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -158,17 +157,20 @@ public partial class WorkflowsWindow : Window
   catch (Exception ex) { PacketStatus.Text = ex.Message; }
   finally { _busy = false; PacketsButton.IsEnabled = true; PacketsButton.Content = _packets.Running ? "Parar e salvar PCAPNG" : "Capturar pacotes…"; }
  }
- private void Export_Click(object sender, RoutedEventArgs e)
+ private async void Export_Click(object sender, RoutedEventArgs e)
  {
-  var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Histórico JSON (*.json)|*.json", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.json" };
+  if (_busy || _closing) return;
+  var includeDetails = IncludeExportDetails.IsChecked == true;
+  var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Histórico JSON (*.json)|*.json",
+      FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.json", OverwritePrompt = true };
   if (dialog.ShowDialog(this) != true) return;
+  _busy = true; ExportButton.IsEnabled = false;
   try
   {
-   File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(new { ExportedAt = DateTimeOffset.Now,
-    Http = ApiTrafficMonitor.Snapshot().Entries, Connections = _connections,
-    Notes = "HTTP limitado a 300 entradas; conexões amostradas a cada segundo, até 5000. Bodies podem conter dados sensíveis. Conexões correspondem à última visualização (pode estar pausada)." }, new JsonSerializerOptions { WriteIndented = true }));
+   await FlowHistoryExport.WriteAsync(dialog.FileName, ApiTrafficMonitor.Snapshot().Entries, _connections, includeDetails);
   }
   catch (Exception ex) { MessageBox.Show(this, ex.Message, "Falha ao exportar"); }
+  finally { _busy = false; ExportButton.IsEnabled = true; }
  }
  private async void Window_Closing(object? sender, CancelEventArgs e)
  {
