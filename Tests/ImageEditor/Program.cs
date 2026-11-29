@@ -19,7 +19,7 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(Output);
-            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestWindow();
+            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -103,6 +103,46 @@ internal static class Program
         var tiny = new ImageDocument { Width = 1, Height = 1, Steps = [step], Items = [Rect(0, 0, 1, 1, "Red")] }; tiny.Items[0].StepId = step.Id;
         Check(ImageRenderer.Render(tiny, _ => image, true).PixelWidth == 1, "overlay handles one pixel document");
     }
+    private static void TestImageDecodeLimits()
+    {
+        using var directory = new TemporaryImageFiles();
+        var path = Path.Combine(directory.Path, "pixels.png");
+        byte[] pixels = [30, 20, 10, 128, 100, 110, 120, 255];
+        var source = BitmapSource.Create(2, 1, 144, 120, PixelFormats.Bgra32, null, pixels, 8);
+        File.WriteAllBytes(path, ImageFiles.Png(source));
+
+        var decoded = ImageFiles.DecodeFile(path);
+        File.Delete(path);
+        var decodedPixels = new byte[pixels.Length];
+        var readable = new FormatConvertedBitmap(decoded, PixelFormats.Bgra32, null, 0);
+        readable.CopyPixels(decodedPixels, 8, 0);
+        Check(decoded.IsFrozen && decoded.PixelWidth == 2 && decoded.PixelHeight == 1 &&
+              Math.Abs(decoded.DpiX - 144) < 0.1 && Math.Abs(decoded.DpiY - 120) < 0.1 &&
+              decodedPixels.SequenceEqual(pixels), "decoded PNG preserves pixels, alpha and DPI after closing the file");
+
+        const int invalidWidth = 8193;
+        var wide = BitmapSource.Create(invalidWidth, 1, 96, 96, PixelFormats.Gray8, null,
+            new byte[invalidWidth], invalidWidth);
+        var rejected = false;
+        try { ImageFiles.Decode(ImageFiles.Png(wide)); }
+        catch (InvalidOperationException error) when (error.Message.Contains("8192 px")) { rejected = true; }
+        Check(rejected, "oversized dimensions are rejected even when the encoded PNG is small");
+
+        using (var oversized = File.Create(path))
+            oversized.SetLength(20L * 1024 * 1024 + 1);
+        rejected = false;
+        try { ImageFiles.DecodeFile(path); }
+        catch (InvalidOperationException error) when (error.Message.Contains("20 MiB")) { rejected = true; }
+        Check(rejected, "the import path enforces the file byte limit before decoding");
+    }
+
+    private sealed class TemporaryImageFiles : IDisposable
+    {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("maestrini-image-test-");
+        public string Path => _directory.FullName;
+        public void Dispose() => _directory.Delete(recursive: true);
+    }
+
     private static void TestWindow()
     {
         var app = new Application(); var window = new Page1Window();
