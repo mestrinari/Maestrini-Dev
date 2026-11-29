@@ -34,11 +34,14 @@ if (args is ["--child", var mode])
 
 var defaultWsl = new PetWslConfiguration(_ => null);
 var defaultWhisper = defaultWsl.Whisper("script sintético", "small");
-var defaultPiper = defaultWsl.Piper("script sintético", "/modelos/voz.onnx");
+var defaultPiper = defaultWsl.Piper("script sintético", "Brasil", "voz");
 Check(defaultWhisper.ArgumentList[1] == "Ubuntu" && defaultWhisper.ArgumentList[3] == "mestrinari" &&
       defaultWhisper.ArgumentList[5] == "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python" &&
       defaultPiper.ArgumentList[5] == "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python",
     "a configuração padrão conserva a distribuição e os ambientes Python existentes");
+Check(defaultWsl.PiperWindowsModelsDirectory() == @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\Piper" &&
+      defaultPiper.ArgumentList[^1] == "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Piper/Brasil/voz.onnx",
+    "o Piper conserva as pastas padrão nos dois sistemas");
 
 var options = new Dictionary<string, string>
 {
@@ -49,21 +52,47 @@ var options = new Dictionary<string, string>
 };
 var configuredWsl = new PetWslConfiguration(name => options.GetValueOrDefault(name));
 var configuredWhisper = configuredWsl.Whisper("script sintético", "medium");
-var configuredPiper = configuredWsl.Piper("script sintético", "/modelos de voz/voz.onnx");
+options["MAESTRINI_PIPER_MODELS_WSL"] = "/modelos de voz/";
+var configuredPiper = configuredWsl.Piper("script sintético", "Sul", "voz de teste");
 Check(configuredWhisper.ArgumentList.SequenceEqual(new[]
     {
         "-d", "Ubuntu Teste", "-u", "panda", "--exec", options["MAESTRINI_WHISPER_PYTHON"],
         "-X", "utf8", "-c", "script sintético", "medium"
     }) && configuredPiper.ArgumentList[5] == options["MAESTRINI_PIPER_PYTHON"] &&
-    configuredPiper.ArgumentList[^1] == "/modelos de voz/voz.onnx" &&
+    configuredPiper.ArgumentList.Count == 11 &&
+    configuredPiper.ArgumentList[^1] == "/modelos de voz/Sul/voz de teste.onnx" &&
     !configuredWhisper.UseShellExecute && configuredWhisper.RedirectStandardInput,
     "os dois motores recebem caminhos com espaços como argumentos separados");
+
+var windowsModelDirectory = Path.Combine(Path.GetTempPath(), "modelos de voz");
+options["MAESTRINI_PIPER_MODELS_WINDOWS"] = windowsModelDirectory;
+Check(configuredWsl.PiperWindowsModelsDirectory() == windowsModelDirectory,
+    "a configuração preserva a pasta absoluta usada para listar as vozes");
+
+options["MAESTRINI_WHISPER_CACHE"] = "/modelos de transcrição";
+var whisperWithCache = configuredWsl.Whisper("script sintético", "medium");
+Check(whisperWithCache.ArgumentList.SequenceEqual(configuredWhisper.ArgumentList.Append("/modelos de transcrição")),
+    "a pasta de cache do faster-whisper segue como um argumento separado após o modelo");
+
+options["MAESTRINI_PIPER_MODELS_WINDOWS"] = "modelos/voz";
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.PiperWindowsModelsDirectory()),
+    "MAESTRINI_PIPER_MODELS_WINDOWS", "uma pasta relativa para o catálogo de vozes é rejeitada");
+options["MAESTRINI_PIPER_MODELS_WSL"] = "modelos/voz";
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "Brasil", "voz")),
+    "MAESTRINI_PIPER_MODELS_WSL", "uma pasta relativa para a síntese é rejeitada");
+Check(configuredWsl.Whisper("script sintético", "medium").ArgumentList.SequenceEqual(whisperWithCache.ArgumentList),
+    "a configuração do Piper é independente da transcrição");
+options["MAESTRINI_WHISPER_CACHE"] = "modelos/transcrição";
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small")),
+    "MAESTRINI_WHISPER_CACHE", "uma pasta de cache relativa é rejeitada");
+options.Remove("MAESTRINI_WHISPER_CACHE");
+options.Remove("MAESTRINI_PIPER_MODELS_WSL");
 
 options["MAESTRINI_WHISPER_PYTHON"] = "python";
 await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small")),
     "MAESTRINI_WHISPER_PYTHON", "um executável sem caminho absoluto é rejeitado antes de iniciar o WSL");
 options["MAESTRINI_WSL_DISTRO"] = "--help";
-await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "/voz.onnx")),
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "Brasil", "voz")),
     "MAESTRINI_WSL_DISTRO", "um nome de distribuição inválido gera um diagnóstico específico");
 
 var valid = JsonSerializer.Serialize(new

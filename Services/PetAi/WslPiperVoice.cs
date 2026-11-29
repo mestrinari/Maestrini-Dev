@@ -5,8 +5,6 @@ namespace MaestriniDev.Services.PetAi;
 
 internal static class WslPiperVoice
 {
-    private const string ModelRoot = @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\Piper";
-    private const string LinuxModelRoot = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Piper";
     internal static readonly string[] Regions =
         ["Brasil", "Norte", "Nordeste", "Centro-Oeste", "Sudeste", "Sul"];
 
@@ -22,9 +20,14 @@ internal static class WslPiperVoice
         sys.stdout.buffer.write(audio.getbuffer())
         """;
 
-    public static string[] ListModels(string region)
+    public static string[] ListModels(string region) => ListModels(region, new PetWslConfiguration());
+
+    private static string[] ListModels(string region, PetWslConfiguration configuration)
     {
-        var folder = Path.Combine(ModelRoot, region);
+        if (!Regions.Contains(region))
+            return [];
+
+        var folder = Path.Combine(configuration.PiperWindowsModelsDirectory(), region);
         if (!Directory.Exists(folder))
             return [];
 
@@ -38,10 +41,11 @@ internal static class WslPiperVoice
     public static async Task<MemoryStream> SynthesizeAsync(
         string text, string region, string model, CancellationToken cancellationToken)
     {
-        if (!Regions.Contains(region) || !ListModels(region).Contains(model))
+        var configuration = new PetWslConfiguration();
+        if (!ListModels(region, configuration).Contains(model))
             throw new InvalidOperationException("Selecione um modelo Piper disponível para a região.");
 
-        var start = new PetWslConfiguration().Piper(SynthesisCode, $"{LinuxModelRoot}/{region}/{model}.onnx");
+        var start = configuration.Piper(SynthesisCode, region, model);
 
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         var audio = new MemoryStream();
