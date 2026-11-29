@@ -18,6 +18,7 @@ public partial class PetVoiceWindow : Window
         WhisperTranscriptionService.SupportedModels.Single(model => model.FileName == "ggml-base.bin");
 
     private readonly AudioRecorderService _recorder = new();
+    private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
     private WhisperTranscriptionService? _whisper;
     private CancellationTokenSource? _operation;
     private object? _speechVoice;
@@ -31,13 +32,19 @@ public partial class PetVoiceWindow : Window
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
     private bool _recording;
+    private bool _awaitingOllama;
     private bool _finalizing;
     private bool _closeRequested;
     private bool _isClosed;
     private TaskCompletionSource<bool>? _deferredClose;
 
-    public PetVoiceWindow()
+    public PetVoiceWindow() : this(PetChatService.AskAsync)
     {
+    }
+
+    internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama)
+    {
+        _askOllama = askOllama;
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
         _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, BaseModel.FileName);
@@ -66,6 +73,7 @@ public partial class PetVoiceWindow : Window
     {
         _transcriptRevision++;
         TranscriptRequestRevision++;
+        InvalidatePendingQuery();
         UpdateButtons();
     }
 
@@ -80,6 +88,19 @@ public partial class PetVoiceWindow : Window
 
         _transcriptSelection = selection;
         TranscriptRequestRevision++;
+        InvalidatePendingQuery();
+        UpdateButtons();
+    }
+
+    private void InvalidatePendingQuery()
+    {
+        if (!_awaitingOllama || _closeRequested || _operation is not { } pending)
+            return;
+
+        _awaitingOllama = false;
+        _operation = null;
+        Status.Text = "O texto ou a seleção mudou. Envie o trecho atualizado.";
+        pending.Cancel();
     }
 
     private void RefreshMicrophones()
@@ -328,7 +349,9 @@ public partial class PetVoiceWindow : Window
         }, TimeSpan.FromMinutes(10), "A transcrição com o Whisper no Windows excedeu 10 minutos.", cancellation.Token);
     }
 
-    private async void Ask_Click(object sender, RoutedEventArgs e)
+    private async void Ask_Click(object sender, RoutedEventArgs e) => await AskAsync();
+
+    internal async Task AskAsync()
     {
         if (!CanStartRecording)
             return;
@@ -343,11 +366,16 @@ public partial class PetVoiceWindow : Window
         var revision = TranscriptRequestRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
+        _awaitingOllama = true;
         UpdateButtons();
         Status.Text = "Consultando o Ollama…";
         try
         {
-            var reply = await PetChatService.AskAsync(text, cancellation.Token);
+            var reply = await _askOllama(text, cancellation.Token);
+            if (_operation != cancellation)
+                return;
+
+            _awaitingOllama = false;
             cancellation.Token.ThrowIfCancellationRequested();
             if (revision != TranscriptRequestRevision)
             {
@@ -367,17 +395,23 @@ public partial class PetVoiceWindow : Window
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            Status.Text = "Consulta cancelada.";
+            if (_operation == cancellation)
+                Status.Text = "Consulta cancelada.";
         }
         catch (Exception ex)
         {
-            Status.Text = $"Não foi possível concluir o pedido. {ex.Message}";
+            if (_operation == cancellation)
+                Status.Text = $"Não foi possível concluir o pedido. {ex.Message}";
         }
         finally
         {
-            _operation = null;
-            UpdateButtons();
-            FinishDeferredClose();
+            if (_operation == cancellation)
+            {
+                _awaitingOllama = false;
+                _operation = null;
+                UpdateButtons();
+                FinishDeferredClose();
+            }
         }
     }
 
