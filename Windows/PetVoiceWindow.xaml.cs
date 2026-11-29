@@ -223,7 +223,7 @@ public partial class PetVoiceWindow : Window
         if (_audioPath is not { } audioPath || _operation is not null || _recording || _finalizing)
             return;
 
-        Transcript.Clear();
+        var revision = _transcriptRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -244,6 +244,12 @@ public partial class PetVoiceWindow : Window
                 transcript = await TranscribeLocallyAsync(audioPath, cancellation);
 
             cancellation.Token.ThrowIfCancellationRequested();
+            if (revision != _transcriptRevision)
+            {
+                Status.Text = "A transcrição terminou. O texto editado durante a operação foi preservado.";
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(transcript))
             {
                 Status.Text = "Nenhuma fala foi reconhecida.";
@@ -257,6 +263,10 @@ public partial class PetVoiceWindow : Window
         {
             Status.Text = "Transcrição cancelada.";
         }
+        catch (TimeoutException error)
+        {
+            Status.Text = error.Message;
+        }
         catch (Exception ex)
         {
             Status.Text = $"Não foi possível transcrever. {ex.Message}";
@@ -269,25 +279,25 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
+    private Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
     {
         var modelPath = _modelPath ?? throw new InvalidOperationException("Selecione um modelo GGML local.");
         var whisper = _whisper ??= new WhisperTranscriptionService();
-        var progress = new Progress<string>(message =>
+        return PetOperationDeadline.RunAsync(async token =>
         {
-            if (_operation == cancellation && !cancellation.IsCancellationRequested)
-                Status.Text = message;
-        });
-
-        var report = await Task.Run(async () =>
-        {
-            using var temporary = PreparedWaveInput.PrepareForWhisper(audioPath, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            return await whisper.TranscribeWithModelAsync(
-                temporary.Path, BaseModel, modelPath, progress, cancellation.Token);
-        }, cancellation.Token);
-
-        return report.Transcript;
+            var progress = new Progress<string>(message =>
+            {
+                if (_operation == cancellation && !token.IsCancellationRequested)
+                    Status.Text = message;
+            });
+            var report = await Task.Run(async () =>
+            {
+                using var temporary = PreparedWaveInput.PrepareForWhisper(audioPath, token);
+                token.ThrowIfCancellationRequested();
+                return await whisper.TranscribeWithModelAsync(temporary.Path, BaseModel, modelPath, progress, token);
+            }, token);
+            return report.Transcript;
+        }, TimeSpan.FromMinutes(10), "A transcrição com o Whisper no Windows excedeu 10 minutos.", cancellation.Token);
     }
 
     private async void Ask_Click(object sender, RoutedEventArgs e)

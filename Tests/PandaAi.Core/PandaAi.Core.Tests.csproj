@@ -11,6 +11,7 @@
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
+    <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
   </ItemGroup>
