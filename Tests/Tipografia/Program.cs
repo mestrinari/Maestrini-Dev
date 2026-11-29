@@ -16,7 +16,8 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("somente a solicitação mais recente usa seu perfil isolado", ValidarFila),
     ("perfis JSON legados, validação e publicação", PerfilJsonChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
-    ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run))
+    ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
+    ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run))
 };
 
 foreach (var (nome, executar) in testes)

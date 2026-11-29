@@ -16,6 +16,7 @@ public enum OrigemClassificacao
     RoslynSemantico = 20,
 
     MarkdownSintatico = 25,
+    JsonLexico = 26,
 
     /// <summary>Regras manuais adicionadas pelo usuário (regex, marcadores, padrões próprios).</summary>
     RegraManual = 30,

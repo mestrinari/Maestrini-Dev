@@ -17,6 +17,8 @@ using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Tipografia.Apresentacao.Janelas;
 using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+using MaestriniDev.Tipografia.Infraestrutura.Json;
 using MaestriniDev.Tipografia.Infraestrutura.Markdown;
 using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
 
@@ -42,9 +44,10 @@ public partial class ConsoleWindow
     private PerfilTipografia? _perfilTipograficoCSharp;
     private IntegradorEditorAvalonEdit? _integradorTipografia;
     private static readonly ClassificadorMarkdown MarkdownClassifier = new();
-    private CoordenadorTipografiaDocumento? _coordenadorMarkdown;
-    private long _versaoTipografiaMarkdown;
-    internal ResultadoClassificacao? ClassificacaoMarkdownAtual => _coordenadorMarkdown?.UltimoResultado;
+    private static readonly ClassificadorJson JsonClassifier = new();
+    private CoordenadorTipografiaDocumento? _coordenadorTipografia;
+    private long _versaoTipografia;
+    internal ResultadoClassificacao? ClassificacaoTipograficaAtual => _coordenadorTipografia?.UltimoResultado;
     private Window? _typographyDialog;
     private static readonly string TypographyPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -121,6 +124,7 @@ public partial class ConsoleWindow
         "Texto comum", "Palavras-chave", "Tipos e classes", "Strings", "Números",
         "Comentários", "Operadores", "Propriedades e métodos", "Tags JSX",
         "Atributos JSX", ClassificadorMarkdown.CategoriaCabecalho, ClassificadorMarkdown.CategoriaLink, ClassificadorMarkdown.CategoriaCodigo,
+        ClassificadorJson.CategoriaPropriedade,
         .. ManualTypographyRules
             .Select(rule => rule.Category)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -177,51 +181,51 @@ public partial class ConsoleWindow
         _integradorTipografia = null;
     }
 
-    private void AtualizarTipografiaMarkdown()
+    private void AtualizarTipografiaEspecializada()
     {
-        if (!PodeLerMarkdown)
+        if (!PodeLerMarkdown && !JsonClassifier.SuportaLinguagem(SelectedLanguage))
         {
-            EncerrarTipografiaMarkdown();
+            EncerrarTipografiaEspecializada();
             return;
         }
 
-        if (_coordenadorMarkdown is not null)
+        if (_coordenadorTipografia is not null)
         {
-            SolicitarTipografiaMarkdown();
+            SolicitarTipografiaEspecializada(imediata: true);
             return;
         }
 
-        var servico = new ServicoClassificacaoTipografia([MarkdownClassifier], new MotorRegrasManuaisRegex());
-        _coordenadorMarkdown = new CoordenadorTipografiaDocumento(servico, PerfilTipografia.CriarVazio("Markdown"));
-        _coordenadorMarkdown.ClassificacaoAtualizada += AoClassificarMarkdown;
-        SolicitarTipografiaMarkdown(imediata: true);
+        var servico = new ServicoClassificacaoTipografia([MarkdownClassifier, JsonClassifier], new MotorRegrasManuaisRegex());
+        _coordenadorTipografia = new CoordenadorTipografiaDocumento(servico, PerfilTipografia.CriarVazio("Notes"));
+        _coordenadorTipografia.ClassificacaoAtualizada += AoAtualizarClassificacaoTipografica;
+        SolicitarTipografiaEspecializada(imediata: true);
     }
 
-    private void SolicitarTipografiaMarkdown(bool imediata = false)
+    private void SolicitarTipografiaEspecializada(bool imediata = false)
     {
-        if (_coordenadorMarkdown is null) return;
-        var tinhaClassificacao = _coordenadorMarkdown.UltimoResultado.Trechos.Count > 0;
-        _coordenadorMarkdown.SolicitarAtualizacao(
-            new InstantaneoDocumento(EditorTextBox.Text, SelectedLanguage, ++_versaoTipografiaMarkdown), imediata);
+        if (_coordenadorTipografia is null) return;
+        var tinhaClassificacao = _coordenadorTipografia.UltimoResultado.Trechos.Count > 0;
+        _coordenadorTipografia.SolicitarAtualizacao(
+            new InstantaneoDocumento(EditorTextBox.Text, SelectedLanguage, ++_versaoTipografia), imediata);
         if (tinhaClassificacao) EditorTextBox.TextArea.TextView.Redraw();
     }
 
-    private void AoClassificarMarkdown(object? sender, ResultadoClassificacao resultado)
+    private void AoAtualizarClassificacaoTipografica(object? sender, ResultadoClassificacao resultado)
     {
         Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
         {
-            if (sender is CoordenadorTipografiaDocumento coordenador && ReferenceEquals(_coordenadorMarkdown, coordenador)
+            if (sender is CoordenadorTipografiaDocumento coordenador && ReferenceEquals(_coordenadorTipografia, coordenador)
                 && coordenador.EhResultadoAtual(resultado))
                 EditorTextBox.TextArea.TextView.Redraw();
         });
     }
 
-    private void EncerrarTipografiaMarkdown()
+    private void EncerrarTipografiaEspecializada()
     {
-        if (_coordenadorMarkdown is null) return;
-        _coordenadorMarkdown.ClassificacaoAtualizada -= AoClassificarMarkdown;
-        _coordenadorMarkdown.Dispose();
-        _coordenadorMarkdown = null;
+        if (_coordenadorTipografia is null) return;
+        _coordenadorTipografia.ClassificacaoAtualizada -= AoAtualizarClassificacaoTipografica;
+        _coordenadorTipografia.Dispose();
+        _coordenadorTipografia = null;
     }
 
     internal void ClearSelectionStyle()
@@ -539,7 +543,9 @@ public partial class ConsoleWindow
             }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
-            var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "JSON" or "CSS";
+            var isCode = language is "CS" or "C#" or ".cs" or "C#LogTOJSON" or "JS" or "JSX" or "TSX" or "TS" or "TYPES.TS" or "SCHEMA.TS" or "STYLES.TS" or "TEST.TS" or "SPEC.TS" or "CONFIG.TS" or "D.TS" or "CSS";
+            var analysis = editor.ClassificacaoTipograficaAtual;
+            var classified = analysis?.ObterTrechosNoIntervalo(line.Offset, line.EndOffset) ?? [];
             if (editor._tokenStyles.TryGetValue("Texto comum", out var plain))
                 ApplyRange(line.Offset, line.EndOffset, plain);
             if (isCode)
@@ -567,16 +573,18 @@ public partial class ConsoleWindow
                     }
                 }
             }
-            else if (editor.ClassificacaoMarkdownAtual is { } markdown)
+            else
             {
-                foreach (var trecho in markdown.ObterTrechosNoIntervalo(line.Offset, line.EndOffset))
+                foreach (var trecho in classified)
                 {
                     if (editor._tokenStyles.TryGetValue(trecho.CategoriaId.Valor, out var custom)
                         && trecho.Intervalo.Recortar(line.Offset, line.EndOffset) is { } intervalo)
                         ApplyRange(intervalo.Inicio, intervalo.Fim, custom);
                 }
             }
-            ApplyManualTypographyRules(line, text, language);
+            var hasCurrentAnalysis = analysis?.Linguagem == language
+                && CurrentContext.Document.TextLength <= OpcoesCoordenadorTipografia.Padrao.LimiteCaracteres;
+            ApplyManualTypographyRules(line, text, language, hasCurrentAnalysis, classified);
             ApplySelectionStyles(line);
         }
 
@@ -590,18 +598,30 @@ public partial class ConsoleWindow
             }
         }
 
-        private void ApplyManualTypographyRules(DocumentLine line, string text, string language)
+        private void ApplyManualTypographyRules(DocumentLine line, string text, string language,
+            bool hasCurrentAnalysis, IReadOnlyList<TrechoClassificado> classified)
         {
+            var isJson = JsonClassifier.SuportaLinguagem(language);
             var activeRules = ManualTypographyRules
                 .Where(rule => rule.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
                 .Where(rule => editor._tokenStyles.ContainsKey(rule.Category))
+                .Where(rule => !isJson || hasCurrentAnalysis || rule.Region == TypographyRegion.Any)
                 .OrderBy(rule => rule.Priority)
                 .ToArray();
 
             if (activeRules.Length == 0)
                 return;
 
-            var regions = CodeTokens.Matches(text)
+            var regions = isJson
+                ? classified.Where(token => token.CategoriaId.Valor is ClassificadorJson.CategoriaTexto or ClassificadorJson.CategoriaComentario)
+                    .Select(token => (
+                        Start: token.Intervalo.Inicio - line.Offset,
+                        End: token.Intervalo.Fim - line.Offset,
+                        IsComment: token.CategoriaId.Valor == ClassificadorJson.CategoriaComentario,
+                        IsString: token.CategoriaId.Valor == ClassificadorJson.CategoriaTexto
+                    ))
+                    .ToArray()
+                : CodeTokens.Matches(text)
                 .Cast<Match>()
                 .Where(token => token.Groups["Comentários"].Success || token.Groups["Strings"].Success)
                 .Select(token => (
