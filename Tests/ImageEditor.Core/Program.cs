@@ -58,6 +58,41 @@ using (var payload = new MemoryStream([1, 2]))
 using (var payload = new MemoryStream([1, 2, 3]))
     ExpectInvalid(() => ImageProjectArchive.ReadExactEntry(payload, 2), "excede o tamanho", "rejeita bytes além do tamanho declarado");
 
+var history = new ImageHistory(maximumBytes: 2000);
+var document = new ImageDocument { Width = 100 };
+var sharedImage = new byte[900];
+document.Assets["imagem"] = sharedImage;
+history.Reset(document);
+document.Width = 200;
+history.Push(document);
+document.Width = 300;
+history.Push(document);
+var previous = history.Undo();
+var earliest = history.Undo();
+Check(previous?.Width == 200 && earliest?.Width == 100 &&
+      ReferenceEquals(earliest.Assets["imagem"], sharedImage),
+    "três estados compartilham uma única cópia dos bytes da imagem");
+history.Redo();
+history.Redo();
+
+document.Assets["imagem"] = new byte[900];
+document.Width = 400;
+history.Push(document);
+Check(!history.CanUndo, "descarta estados antigos quando nem o último anterior cabe no orçamento");
+document.Width = 500;
+history.Push(document);
+Check(history.Undo()?.Width == 400, "a edição atual fica disponível para desfazer a próxima alteração");
+
+history = new ImageHistory(maximumBytes: 2600);
+document.Assets["imagem"] = new byte[800];
+history.Reset(document);
+document.Assets["imagem"] = new byte[800];
+history.Push(document);
+var branch = history.Undo()!;
+branch.Assets["imagem"] = new byte[800];
+history.Push(branch);
+Check(!history.CanRedo && history.CanUndo, "uma nova edição libera a memória do ramo descartado de refazer");
+
 static ZipArchive CreateArchive(Action<ZipArchive> populate)
 {
     var buffer = new MemoryStream();
