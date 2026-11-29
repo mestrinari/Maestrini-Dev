@@ -32,6 +32,7 @@ public sealed class ClipboardCacheService : IDisposable
     private readonly ClipboardJsonFile<List<ClipboardCacheItem>> _cacheFile;
     private readonly ClipboardJsonFile<List<ClipboardSavePack>> _savesFile;
     private readonly ClipboardHistoryWriter _historyWriter;
+    private readonly ClipboardCapturePreference _capturePreference;
 
     private HwndSource? _hwndSource;
     private ClipboardCaptureQueue? _capture;
@@ -41,7 +42,8 @@ public sealed class ClipboardCacheService : IDisposable
     public event Action? SavesAlterados;
     public event Action? AvisoPersistenciaAlterado;
     internal event Action? EstadoCapturaAlterado;
-    internal bool CapturaPausada { get; private set; }
+    internal bool CapturaPausada => _capturePreference.IsPaused;
+    internal bool PausaPendente => _capturePreference.PausePending;
     internal bool CapturaAtiva => _hwndSource is not null;
 
     internal ClipboardCacheService(string folder, Action? beforeSavesReplace = null)
@@ -49,6 +51,7 @@ public sealed class ClipboardCacheService : IDisposable
         _cacheFile = new(Path.Combine(folder, "clipboard-cache.json"), "histórico do Clipboard", ClipboardJsonStorage.ValidItems);
         _savesFile = new(Path.Combine(folder, "clipboard-saves.json"), "conjuntos do Clipboard",
             saves => saves.All(ClipboardJsonStorage.ValidPack)) { BeforeReplace = beforeSavesReplace };
+        _capturePreference = new(Path.Combine(folder, "clipboard-capture-paused.json"));
         CarregarDoDisco();
         _historyWriter = new(_cacheFile, () => AvisoPersistenciaAlterado?.Invoke());
     }
@@ -59,11 +62,8 @@ public sealed class ClipboardCacheService : IDisposable
         {
             lock (_sync)
             {
-                var avisoCache = _cacheFile.Warning;
-                var avisoSaves = _savesFile.Warning;
-                if (avisoCache == null)
-                    return avisoSaves;
-                return avisoSaves == null ? avisoCache : $"{avisoCache} {avisoSaves}";
+                var avisos = string.Join(" ", new[] { _capturePreference.Warning, _cacheFile.Warning, _savesFile.Warning }.OfType<string>());
+                return avisos.Length == 0 ? null : avisos;
             }
         }
     }
@@ -106,18 +106,19 @@ public sealed class ClipboardCacheService : IDisposable
 
     internal void DefinirCapturaPausada(bool pausada)
     {
-        if (_disposed || CapturaPausada == pausada)
+        if (_disposed || (CapturaPausada == pausada && !PausaPendente))
             return;
 
-        CapturaPausada = pausada;
-        if (!pausada)
-        {
+        if (pausada)
+            PararMonitoramento();
+
+        _capturePreference.SetPaused(pausada);
+        if (CapturaPausada)
+            EstadoCapturaAlterado?.Invoke();
+        else
             IniciarMonitoramento();
-            return;
-        }
 
-        try { PararMonitoramento(); }
-        finally { EstadoCapturaAlterado?.Invoke(); }
+        AvisoPersistenciaAlterado?.Invoke();
     }
 
     private void RegistrarMonitoramento()
@@ -631,7 +632,8 @@ public sealed class ClipboardCacheService : IDisposable
 
         var destino = Path.GetFullPath(caminhoArquivo).TrimEnd(' ', '.');
         if (string.Equals(destino, _cacheFile.Path, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(destino, _savesFile.Path, StringComparison.OrdinalIgnoreCase))
+            string.Equals(destino, _savesFile.Path, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(destino, _capturePreference.Path, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("Escolha um destino que não seja o arquivo interno do Clipboard.", nameof(caminhoArquivo));
         }

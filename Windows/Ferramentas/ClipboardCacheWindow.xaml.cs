@@ -89,7 +89,9 @@ public partial class ClipboardCacheWindow : Window
 
     private void AlternarCaptura_Click(object sender, RoutedEventArgs e)
     {
-        if (_service.CapturaAtiva || _service.CapturaPausada)
+        if (_service.PausaPendente)
+            _service.DefinirCapturaPausada(true);
+        else if (_service.CapturaAtiva || _service.CapturaPausada)
             _service.DefinirCapturaPausada(!_service.CapturaPausada);
         else
             _service.IniciarMonitoramento();
@@ -99,15 +101,15 @@ public partial class ClipboardCacheWindow : Window
     {
         if (_service.CapturaPausada)
         {
-            EstadoCapturaText.Text = "Captura pausada nesta sessão";
-            AlternarCapturaButton.Content = "Retomar captura";
-            AlternarCapturaButton.ToolTip = "A captura também volta ao reiniciar o Panda.";
+            EstadoCapturaText.Text = "Captura pausada";
+            AlternarCapturaButton.Content = _service.PausaPendente ? "Salvar pausa novamente" : "Retomar captura";
+            AlternarCapturaButton.ToolTip = null;
         }
         else if (_service.CapturaAtiva)
         {
             EstadoCapturaText.Text = "Captura automática ativa";
             AlternarCapturaButton.Content = "Pausar captura";
-            AlternarCapturaButton.ToolTip = "A pausa dura até retomar a captura ou reiniciar o Panda.";
+            AlternarCapturaButton.ToolTip = "A pausa permanece após reiniciar o Panda.";
         }
         else
         {

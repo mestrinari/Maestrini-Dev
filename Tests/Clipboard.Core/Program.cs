@@ -12,6 +12,8 @@ try
     ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit();
     ConfirmedWritesReportFailuresAndAllowRetry();
     CanceledReplacementPreservesDestination();
+    CapturePreferenceSurvivesRestart();
+    CapturePreferenceHandlesReadAndWriteFailures();
 }
 finally
 {
@@ -227,6 +229,49 @@ void CanceledReplacementPreservesDestination()
     }
 
     Console.WriteLine("PASS: exportação cancelada antes da substituição preserva o destino.");
+}
+
+void CapturePreferenceSurvivesRestart()
+{
+    var path = Path.Combine(root.FullName, "captura-preferencia.json");
+    var preference = new ClipboardCapturePreference(path);
+    Check(!preference.IsPaused && preference.Warning == null, "Um arquivo ausente deve conservar o padrão inicial.");
+
+    preference.SetPaused(true);
+    var reopened = new ClipboardCapturePreference(path);
+    Check(reopened.IsPaused && reopened.Warning == null, "A pausa deve continuar após reabrir.");
+
+    reopened.SetPaused(false);
+    Check(!new ClipboardCapturePreference(path).IsPaused, "A retomada explícita deve permanecer após reabrir.");
+    Console.WriteLine("PASS: pausa e retomada do Clipboard sobrevivem ao reinício.");
+}
+
+void CapturePreferenceHandlesReadAndWriteFailures()
+{
+    var invalidPath = Path.Combine(root.FullName, "captura-preferencia-ilegivel.json");
+    File.WriteAllText(invalidPath, "null");
+    var invalid = new ClipboardCapturePreference(invalidPath);
+    Check(invalid.IsPaused && invalid.Warning != null, "Uma preferência inválida deve manter a captura pausada.");
+    invalid.SetPaused(false);
+    Check(!new ClipboardCapturePreference(invalidPath).IsPaused && invalid.Warning == null,
+        "A retomada explícita deve recuperar uma preferência inválida.");
+
+    var blockedPath = Path.Combine(root.FullName, "captura-preferencia-bloqueada.json");
+    var preference = new ClipboardCapturePreference(blockedPath);
+    Directory.CreateDirectory(blockedPath);
+    preference.SetPaused(true);
+    Check(preference.IsPaused && preference.PausePending && preference.Warning != null,
+        "A pausa deve ser aplicada na sessão mesmo quando o arquivo não pode ser gravado.");
+    preference.SetPaused(false);
+    Check(preference.IsPaused && preference.Warning != null,
+        "Uma falha de gravação ao retomar deve manter a captura pausada.");
+
+    Directory.Delete(blockedPath);
+    preference.SetPaused(true);
+    Check(preference.IsPaused && !preference.PausePending && preference.Warning == null &&
+          new ClipboardCapturePreference(blockedPath).IsPaused,
+        "Uma nova tentativa após resolver o bloqueio deve gravar a pausa.");
+    Console.WriteLine("PASS: falhas de leitura e escrita mantêm a captura pausada e permitem recuperação.");
 }
 
 static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(

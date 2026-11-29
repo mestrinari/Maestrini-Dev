@@ -1608,7 +1608,8 @@ internal static class Program
 
     private static void Test30_ClipboardPauseKeepsManualHistoryAvailable()
     {
-        using var clipboard = new ClipboardCacheService(NewTestDir("clipboard-pause"));
+        var folder = NewTestDir("clipboard-pause");
+        using var clipboard = new ClipboardCacheService(folder);
         var stateChanges = 0;
         clipboard.EstadoCapturaAlterado += () => stateChanges++;
 
@@ -1632,6 +1633,10 @@ internal static class Program
             "resuming capture installs the listener once");
 
         clipboard.DefinirCapturaPausada(true);
+        using var reopened = new ClipboardCacheService(folder);
+        reopened.IniciarMonitoramento();
+        Check(reopened.CapturaPausada && !reopened.CapturaAtiva && reopened.ObterSaves().Count == 1,
+            "restarting keeps the clipboard monitor paused and preserves saved packs");
     }
 
     private static void Test31_ClipboardPackTransfersKeepHistoryAvailable()
