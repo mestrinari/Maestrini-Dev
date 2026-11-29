@@ -13,6 +13,7 @@
     <Compile Include="../../Services/NativeApiService.cs" Link="NativeApiService.cs" />
     <Compile Include="../../Services/JsonResponseTree.cs" Link="JsonResponseTree.cs" />
     <Compile Include="../../Services/NativeRequestStore.cs" Link="NativeRequestStore.cs" />
+    <Compile Include="../../Services/ProxySettingsBackup.cs" Link="ProxySettingsBackup.cs" />
     <Compile Include="../../Services/ProxySettingsRollback.cs" Link="ProxySettingsRollback.cs" />
   </ItemGroup>
 </Project>
