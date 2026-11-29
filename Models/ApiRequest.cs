@@ -23,4 +23,7 @@ public sealed class ApiRequest
  public bool FollowRedirects { get; set; } = true;
  public override string ToString() => $"{Name} · {Method}";
 }
-public sealed record ApiResponse(int Status, string StatusText, string Headers, string Body, long Bytes, long DurationMs);
+public sealed record ApiResponse(int Status, string StatusText, string Headers, string Body, long Bytes, long DurationMs)
+{
+    public bool IsTruncated { get; init; }
+}
