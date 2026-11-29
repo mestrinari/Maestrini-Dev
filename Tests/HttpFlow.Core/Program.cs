@@ -76,12 +76,15 @@ var slowResponses = new Dictionary<string, TaskCompletionSource>
 {
     ["timeout"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
     ["cancel"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
-    ["save"] = new(TaskCreationOptions.RunContinuationsAsynchronously)
+    ["save"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+    ["preview"] = new(TaskCreationOptions.RunContinuationsAsynchronously)
 };
 server.MapGet("/slow/{kind}", async (HttpContext context, string kind) =>
 {
-    var size = kind == "save" ? previewLimit + 1 : 1;
-    await context.Response.Body.WriteAsync(new byte[size], context.RequestAborted);
+    var size = kind is "save" or "preview" ? previewLimit + 1 : 1;
+    var buffer = new byte[8192];
+    for (var remaining = size; remaining > 0; remaining -= buffer.Length)
+        await context.Response.Body.WriteAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), context.RequestAborted);
     await context.Response.Body.FlushAsync(context.RequestAborted);
     slowResponses[kind].TrySetResult();
     await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
@@ -147,12 +150,27 @@ server.MapPost("/headers", (HttpContext context) =>
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
-foreach (var size in new[] { 0, 3, previewLimit, previewLimit + 1 })
+var smallRequest = new ApiRequest { Url = $"{origin}/preview/3" };
+await client.SendAsync(smallRequest, CancellationToken.None);
+var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+for (var i = 0; i < 16; i++)
+    await client.SendAsync(smallRequest, CancellationToken.None);
+var allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+Check(allocated < 12 * 1024 * 1024, $"small responses avoid full-size preview allocations ({allocated:N0} bytes for 16 requests)");
+
+foreach (var size in new[] { 0, 3, 8191, 8192, 8193, 8194, previewLimit, previewLimit + 1 })
 {
     var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/preview/{size}" }, CancellationToken.None);
     Check(response.Status == 200 && response.Bytes == Math.Min(size, previewLimit)
         && response.Body.Length == response.Bytes && response.IsTruncated == (size > previewLimit)
         && !response.IsBinary, $"preview of {size} bytes");
+}
+
+using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+{
+    var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/slow/preview", TimeoutMs = 0 }, deadline.Token);
+    Check(response.Status == 200 && response.IsTruncated && response.Bytes == previewLimit,
+        "preview returns after its limit even when the server never completes the body");
 }
 
 foreach (var size in new[] { 128, previewLimit, previewLimit + 1 })

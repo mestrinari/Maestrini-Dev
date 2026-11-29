@@ -8,6 +8,7 @@ using MaestriniDev.Models;
 namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
+ private const int InitialPreviewBytes = 8 * 1024 + 1;
  private const int MaxResponsePreviewBytes = 1024 * 1024;
  internal const int MaxSavedResponseBytes = 128 * 1024 * 1024;
  private const int MaxRedirects = 10;
@@ -140,9 +141,16 @@ public sealed class NativeApiService : IDisposable
   var (result, redirectNotice) = await SendWithRedirectsAsync(request, uri, input.FollowRedirects, cancellation);
   using var response = result;
   using var body = await response.Content.ReadAsStreamAsync(cancellation);
-  // Read one extra byte to distinguish an exact fit from a truncated preview.
-  var bytes = new byte[MaxResponsePreviewBytes + 1];
+  var bytes = new byte[InitialPreviewBytes];
   var read = await body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: cancellation);
+  if (read == bytes.Length)
+  {
+   // Read one extra byte to distinguish an exact fit from a truncated preview.
+   Array.Resize(ref bytes, MaxResponsePreviewBytes + 1);
+   var remaining = bytes.AsMemory(read);
+   read += await body.ReadAtLeastAsync(remaining, remaining.Length, throwOnEndOfStream: false,
+       cancellationToken: cancellation);
+  }
   var previewLength = Math.Min(read, MaxResponsePreviewBytes);
   var isBinary = IsBinaryMediaType(response.Content.Headers.ContentType?.MediaType);
   // The handler removes at most the outermost encoding. Any remaining coding may leave opaque bytes.
