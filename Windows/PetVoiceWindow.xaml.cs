@@ -34,6 +34,8 @@ public partial class PetVoiceWindow : Window
     private bool _recording;
     private bool _finalizing;
     private bool _closeRequested;
+    private bool _isClosed;
+    private TaskCompletionSource<bool>? _deferredClose;
 
     public PetVoiceWindow()
     {
@@ -628,34 +630,78 @@ public partial class PetVoiceWindow : Window
             return;
 
         _closeRequested = true;
-        if (_operation is null && !_finalizing && !_recording && _speechSynthesis is null)
+        if (CanClose)
             return;
 
         e.Cancel = true;
-        if (_recording && !_finalizing)
-            Dispatcher.BeginInvoke(() => { _ = FinishRecordingAsync(); });
+        if (_deferredClose is not null)
+            return;
+
+        _deferredClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.BeginInvoke(StopWorkForClose);
+    }
+
+    internal Task<bool> RequestCloseAsync()
+    {
+        if (!_isClosed && _deferredClose is null)
+            Close();
+
+        return _deferredClose?.Task ?? Task.FromResult(_isClosed);
+    }
+
+    private bool CanClose => _operation is null && !_finalizing && !_recording && _speechSynthesis is null;
+
+    private void StopWorkForClose()
+    {
+        if (_isClosed)
+            return;
+
         CancelOperation();
         try { StopSpeaking(); }
-        catch (COMException) { }
+        catch (Exception error) { Status.Text = $"Não foi possível interromper a leitura. {error.Message}"; }
+
+        if (_recording && !_finalizing)
+            _ = FinishRecordingAsync();
+        FinishDeferredClose();
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        _recorder.Dispose();
-        _whisper?.Dispose();
-        try { StopSpeaking(); }
-        catch (COMException) { }
+        _isClosed = true;
+        _closeRequested = true;
+        try
+        {
+            _operation?.Cancel();
+            _recorder.Dispose();
+            _whisper?.Dispose();
+            try { StopSpeaking(); }
+            catch (COMException) { }
+            finally
+            {
+                if (_speechVoice is not null)
+                    Marshal.ReleaseComObject(_speechVoice);
+            }
+            base.OnClosed(e);
+        }
         finally
         {
-            if (_speechVoice is not null)
-                Marshal.ReleaseComObject(_speechVoice);
+            _deferredClose?.TrySetResult(true);
         }
-        base.OnClosed(e);
     }
 
     private void FinishDeferredClose()
     {
-        if (_closeRequested && _operation is null && !_finalizing && !_recording && _speechSynthesis is null)
-            Close();
+        if (_isClosed || _deferredClose is not { } deferredClose || !CanClose)
+            return;
+
+        Close();
+        if (_isClosed)
+            return;
+
+        // A Closing subscriber may veto the retry after the work has drained.
+        _closeRequested = false;
+        _deferredClose = null;
+        UpdateButtons();
+        deferredClose.TrySetResult(false);
     }
 }

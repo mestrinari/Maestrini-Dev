@@ -115,7 +115,7 @@ public partial class PetWindow : Window
     {
         var voice = ClearBellyPress();
         if (voice is { IsVisible: false })
-            voice.Close();
+            _ = voice.RequestCloseAsync();
         else if (voice?.IsRecording == true)
             _ = voice.FinishRecordingAsync();
         _animTimer.Stop();
@@ -782,9 +782,20 @@ public partial class PetWindow : Window
         try
         {
             var application = Application.Current;
-            while (application.Windows.OfType<TaskNoteWindow>().FirstOrDefault() is { } note)
+            while (true)
             {
-                if (!await note.RequestCloseAsync())
+                if (application.Windows.OfType<TaskNoteWindow>().FirstOrDefault() is { } note)
+                {
+                    if (!await note.RequestCloseAsync())
+                        return;
+                    continue;
+                }
+
+                ClearBellyPress();
+                if (application.Windows.OfType<PetVoiceWindow>().FirstOrDefault() is not { } voice)
+                    break;
+
+                if (!await voice.RequestCloseAsync())
                     return;
             }
 
