@@ -61,7 +61,7 @@ internal static class Program
             Test34_ClipboardHonorsWindowsPrivacyFormats();
             Test35_PetVoiceHonorsCloseCancellation();
             Test36_PetVoiceUsesTranscriptSelection();
-            Test37_PetVoiceReleasesInvalidatedQuery();
+            Test37_PetVoiceReleasesPendingQuery();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -130,7 +130,13 @@ internal static class Program
         }
     }
 
-    private static void Test37_PetVoiceReleasesInvalidatedQuery()
+    private static void Test37_PetVoiceReleasesPendingQuery()
+    {
+        CheckPetVoiceReleasesPendingQuery(cancelWithButton: false);
+        CheckPetVoiceReleasesPendingQuery(cancelWithButton: true);
+    }
+
+    private static void CheckPetVoiceReleasesPendingQuery(bool cancelWithButton)
     {
         var firstReply = new TaskCompletionSource<PetReply>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondReply = new TaskCompletionSource<PetReply>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -148,18 +154,35 @@ internal static class Program
                 var transcript = (System.Windows.Controls.TextBox)voice.FindName("Transcript");
                 var reply = (System.Windows.Controls.TextBox)voice.FindName("Reply");
                 var send = (System.Windows.Controls.Button)voice.FindName("AskButton");
+                var cancel = (System.Windows.Controls.Button)voice.FindName("CancelButton");
+                var status = (System.Windows.Controls.TextBlock)voice.FindName("Status");
                 transcript.Text = "texto anterior e novo trecho";
                 var first = voice.AskAsync();
-                transcript.Select(17, 11);
-                Check(requests.Count == 1 && requests[0].Token.IsCancellationRequested && send.IsEnabled && !first.IsCompleted,
-                    "changing the excerpt cancels the pending Ollama request and frees Send immediately");
+                if (cancelWithButton)
+                    cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                else
+                    transcript.Select(17, 11);
+                Check(requests.Count == 1 && requests[0].Token.IsCancellationRequested && send.IsEnabled &&
+                      !cancel.IsEnabled && !first.IsCompleted,
+                    cancelWithButton
+                        ? "Cancel frees Send immediately while the pending Ollama request is completing"
+                        : "changing the excerpt cancels the pending Ollama request and frees Send immediately");
+                if (cancelWithButton)
+                {
+                    Check(status.Text == "Consulta cancelada.", "Cancel shows the query status immediately");
+                    transcript.Select(17, 11);
+                }
 
                 var second = voice.AskAsync();
                 Check(requests.Count == 2 && requests[1].Text == "novo trecho" && !send.IsEnabled,
                     "the updated excerpt can be sent while the old request is still completing");
-                firstReply.SetResult(new PetReply("chat", "Resposta antiga", "", []));
+                if (cancelWithButton)
+                    firstReply.SetException(new IOException("falha tardia"));
+                else
+                    firstReply.SetResult(new PetReply("chat", "Resposta antiga", "", []));
                 await first;
-                Check(!send.IsEnabled && reply.Text == "", "late completion leaves the newer request in control");
+                Check(!send.IsEnabled && reply.Text == "" && status.Text == "Consultando o Ollama…",
+                    "late completion leaves the newer request in control");
 
                 secondReply.SetResult(new PetReply("chat", "Resposta atual", "", []));
                 await second;
