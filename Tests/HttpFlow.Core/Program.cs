@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
 using Microsoft.AspNetCore.Builder;
@@ -324,6 +325,32 @@ finally
 
 await TestSaveResponseAsync();
 TestRequestStore();
+TestJsonResponseTree();
+
+static void TestJsonResponseTree()
+{
+    using var array = JsonDocument.Parse(JsonSerializer.Serialize(Enumerable.Range(0, 251)));
+    var pages = JsonResponseTree.Pages(array.RootElement).ToArray();
+    Check(pages.Select(page => page.Length).SequenceEqual(new[] { 100, 100, 51 }),
+        "wide JSON arrays are split into bounded pages");
+    var items = pages.SelectMany(page => page);
+    Check(items.Select(item => item.Value.GetInt32()).SequenceEqual(Enumerable.Range(0, 251))
+        && items.Select(item => item.Label).SequenceEqual(Enumerable.Range(0, 251).Select(index => index.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+        "array labels and values stay in order across pages");
+
+    var repeatedProperties = string.Join(",", Enumerable.Range(0, 200).Select(index => $"\"key\":{index}"));
+    using var obj = JsonDocument.Parse("{" + repeatedProperties + "}");
+    var objectPages = JsonResponseTree.Pages(obj.RootElement).ToArray();
+    Check(objectPages.Length == 2 && objectPages.All(page => page.Length == 100)
+        && objectPages.SelectMany(page => page).All(item => item.Label == "key")
+        && objectPages.SelectMany(page => page).Select(item => item.Value.GetInt32()).SequenceEqual(Enumerable.Range(0, 200)),
+        "object paging preserves duplicate properties and has no trailing empty page");
+
+    using var nested = JsonDocument.Parse("""{"root":[{},[],false]}""");
+    var children = JsonResponseTree.Pages(JsonResponseTree.Pages(nested.RootElement).Single().Single().Value).Single();
+    Check(children.Length == 3 && children.All(item => !JsonResponseTree.Pages(item.Value).Any()),
+        "nested containers, empty containers and scalars enumerate correctly");
+}
 
 async Task TestSaveResponseAsync()
 {
