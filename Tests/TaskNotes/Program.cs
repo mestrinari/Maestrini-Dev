@@ -68,6 +68,7 @@ internal static class Program
             NotesEditorBaseline.Run(Check);
             NotesEditorBaseline.TestFormatSnapshot(Check, WaitForDispatcherTask);
             NotesEditorBaseline.TestCSharpTypography(Check);
+            NotesEditorBaseline.TestMarkdownReading(Check, WaitForDispatcherTask);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
