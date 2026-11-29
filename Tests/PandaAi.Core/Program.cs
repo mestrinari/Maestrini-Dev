@@ -452,10 +452,34 @@ try
     Check(speechStream.Length == originalBytes.Length && speechStream.Position == 0,
         "a captura do Piper entrega o WAV em disco, inteiro e rebobinado");
     using (var playback = PiperPlaybackAudio.Prepare(speechStream, default))
-        Check(playback.Levels is [0d] && playback.Reader.Position == 0 && speechStream.CanRead,
-            "a leitura em voz alta calcula a animação e rebobina o áudio para reprodução");
+        Check(playback.Read(new byte[32], 0, 32) == 32 && playback.GetLevel(0) == 0 && speechStream.CanRead,
+            "o WAV em disco é reproduzido com nível zero para silêncio");
     Check(!speechStream.CanRead && !File.Exists(speechPath),
         "finalizar a reprodução fecha o leitor e remove o WAV temporário");
+
+    const int sampleCount = 65;
+    var pcm = new byte[sampleCount * sizeof(short)];
+    for (var sample = 32; sample < sampleCount; sample++)
+        pcm[sample * sizeof(short) + 1] = 0x10;
+    using var meterWave = new MemoryStream();
+    using (var writer = new WaveFileWriter(meterWave, new WaveFormat(1000, 16, 1)))
+        writer.Write(pcm, 0, pcm.Length);
+    var meterBytes = meterWave.ToArray();
+    using var trackedWave = new TrackedWaveStream(meterBytes, meterBytes.Length - pcm.Length);
+    using (var playback = PiperPlaybackAudio.Prepare(trackedWave, default))
+    {
+        Check(!trackedWave.SamplesWereRead, "a preparação do Piper lê o cabeçalho sem varrer as amostras");
+        var received = new byte[pcm.Length + 4];
+        var first = playback.Read(received, 4, 80);
+        Check(first == 80 && trackedWave.SamplesWereRead && playback.GetLevel(0) == 0 &&
+              Math.Abs(playback.GetLevel(64) - 0.55) < 0.000001,
+            "a leitura calcula níveis de silêncio e de um quadro que ainda está sendo preenchido");
+        var rest = playback.Read(received, 4 + first, pcm.Length - first);
+        Check(first + rest == pcm.Length && received.AsSpan(4).SequenceEqual(pcm) &&
+              Math.Abs(playback.GetLevel(64) - 0.55) < 0.000001 &&
+              Math.Abs(playback.GetLevel(128) - 0.55) < 0.000001 && playback.GetLevel(192) == 0,
+            "o medidor preserva o PCM e sincroniza os níveis mesmo com leituras de tamanhos diferentes");
+    }
 
     speechInput.Position = 0;
     using var canceledSpeech = await WslPiperVoice.CaptureWaveAsync(StartChild("echo"), speechInput, default);
@@ -598,6 +622,27 @@ sealed class SignallingOutput : MemoryStream
         var write = base.WriteAsync(buffer, cancellationToken);
         _received.TrySetResult();
         return write;
+    }
+}
+
+sealed class TrackedWaveStream(byte[] wave, long sampleStart) : MemoryStream(wave, writable: false)
+{
+    public bool SamplesWereRead { get; private set; }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var start = Position;
+        var read = base.Read(buffer, offset, count);
+        SamplesWereRead |= Position > Math.Max(start, sampleStart);
+        return read;
+    }
+
+    public override int Read(Span<byte> buffer)
+    {
+        var start = Position;
+        var read = base.Read(buffer);
+        SamplesWereRead |= Position > Math.Max(start, sampleStart);
+        return read;
     }
 }
 

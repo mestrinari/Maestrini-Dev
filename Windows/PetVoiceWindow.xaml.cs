@@ -26,7 +26,6 @@ public partial class PetVoiceWindow : Window
     private PiperPlaybackAudio? _piperAudio;
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
-    private double[]? _speechLevels;
     private int _windowsSpeechFrame;
     private string? _audioPath;
     private string? _modelPath;
@@ -527,9 +526,9 @@ public partial class PetVoiceWindow : Window
                 Status.Text = args.Exception is null ? "Leitura finalizada." : args.Exception.Message;
                 UpdateButtons();
             });
-            output.Init(playback.Reader);
+            output.Init(playback);
             output.Play();
-            BeginSpeechAnimation(playback.Levels);
+            BeginSpeechAnimation();
             Status.Text = $"Falando com {model}.";
         }
         catch
@@ -556,14 +555,13 @@ public partial class PetVoiceWindow : Window
         voice.Speak("", 1 | 2 | 16);
     }
 
-    private void BeginSpeechAnimation(double[]? levels = null)
+    private void BeginSpeechAnimation()
     {
         if (_closeRequested)
             return;
 
         _speakingPet = Application.Current.Windows.OfType<PetWindow>().FirstOrDefault();
         _speakingPet?.BeginSpeechAnimation();
-        _speechLevels = levels;
         _windowsSpeechFrame = 0;
         _speechTimer.Start();
     }
@@ -572,11 +570,9 @@ public partial class PetVoiceWindow : Window
     {
         try
         {
-            if (_piperOutput is { } output && _speechLevels is { } levels)
+            if (_piperOutput is { } output && _piperAudio is { } audio)
             {
-                var milliseconds = output.GetPosition() * 1000.0 / output.OutputWaveFormat.AverageBytesPerSecond;
-                var frame = (int)(milliseconds / PiperPlaybackAudio.FrameMilliseconds);
-                _speakingPet?.SetSpeechLevel(frame >= 0 && frame < levels.Length ? levels[frame] : 0);
+                _speakingPet?.SetSpeechLevel(audio.GetLevel(output.GetPosition()));
                 return;
             }
 
@@ -602,7 +598,6 @@ public partial class PetVoiceWindow : Window
         _speechTimer.Stop();
         _speakingPet?.EndSpeechAnimation();
         _speakingPet = null;
-        _speechLevels = null;
     }
 
     private void ReleasePiperAudio()
