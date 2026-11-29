@@ -79,9 +79,14 @@ public partial class TaskNoteWindow : Window
         return window;
     }
 
-    public static TaskNoteWindow OpenFromFile(string path, TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null)
+    public static TaskNoteWindow OpenFromFile(string path, TaskNoteStore? store = null, TaskNotePreferencesStore? preferencesStore = null) =>
+        ShowSession(TaskNoteSession.OpenShared(path, store), preferencesStore);
+
+    internal static TaskNoteWindow OpenSavedFromFile(Guid id, string path, TaskNoteStore store) =>
+        ShowSession(TaskNoteSession.OpenShared(path, store, expectedId: id), preferencesStore: null);
+
+    private static TaskNoteWindow ShowSession(TaskNoteSession session, TaskNotePreferencesStore? preferencesStore)
     {
-        var session = TaskNoteSession.OpenShared(path, store);
         var existingWindow = Application.Current?.Windows
             .OfType<TaskNoteWindow>()
             .FirstOrDefault(w => ReferenceEquals(w.Session, session));

@@ -257,12 +257,12 @@ internal static class Program
         var openedPaths = new List<string>();
         var voice = new PetVoiceWindow(
             (_, _) => throw new InvalidOperationException("Consulta inesperada."),
-            (savedPath, savedStore) =>
+            (savedId, savedPath, savedStore) =>
             {
                 openedPaths.Add(savedPath);
                 if (openedPaths.Count == 1)
                     throw new IOException("Falha de abertura simulada.");
-                Check(ReferenceEquals(savedStore, store) && savedStore.Load(savedPath).Id == document.Id,
+                Check(savedId == document.Id && ReferenceEquals(savedStore, store) && savedStore.Load(savedPath).Id == document.Id,
                     "opening again uses the original store and saved task");
             });
 
@@ -270,7 +270,7 @@ internal static class Program
         {
             var retry = (System.Windows.Controls.Button)voice.FindName("RetryOpenTaskButton");
             Check(retry.Visibility == Visibility.Collapsed, "the retry button appears only after an opening failure");
-            var result = voice.OpenSavedTask(path, document.Title, store);
+            var result = voice.OpenSavedTask(document.Id, path, document.Title, store);
             Check(retry.Visibility == Visibility.Visible && retry.IsEnabled && result.Contains(path, StringComparison.Ordinal),
                 "an opening failure exposes the saved task and the retry button");
 
