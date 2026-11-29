@@ -82,6 +82,9 @@ public sealed class ServicoClassificacaoTipografia
             regioes,
             cancelamento);
 
+        if (cancelamento.IsCancellationRequested)
+            return ResultadoClassificacao.Vazio;
+
         if (trechosManuais.Count > 0)
             trechos.AddRange(trechosManuais);
 

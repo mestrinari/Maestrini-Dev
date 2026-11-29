@@ -19,15 +19,22 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
 {
     private static readonly TimeSpan TempoLimiteRegex = TimeSpan.FromMilliseconds(150);
 
+    private static readonly TimeSpan OrcamentoAnalise = TimeSpan.FromMilliseconds(500);
     internal const int LimiteCacheRegex = 128;
+    internal const int LimiteTrechos = 10_000;
     private readonly object _travaCache = new();
     private readonly Dictionary<(string Padrao, bool IgnorarMaiusculas), Regex> _cacheRegex = new();
     private readonly Queue<(string Padrao, bool IgnorarMaiusculas)> _ordemCache = new();
     private readonly Func<Regex, string, IEnumerable<Match>> _encontrar;
+    private readonly TimeProvider _relogio;
 
     public MotorRegrasManuaisRegex() : this(static (regex, texto) => regex.Matches(texto)) { }
 
-    internal MotorRegrasManuaisRegex(Func<Regex, string, IEnumerable<Match>> encontrar) => _encontrar = encontrar;
+    internal MotorRegrasManuaisRegex(Func<Regex, string, IEnumerable<Match>> encontrar, TimeProvider? relogio = null)
+    {
+        _encontrar = encontrar;
+        _relogio = relogio ?? TimeProvider.System;
+    }
 
     internal int QuantidadeExpressoesEmCache
     {
@@ -46,10 +53,13 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
         if (string.IsNullOrEmpty(texto) || perfil.RegrasManuais.Count == 0)
             return [];
 
+        var inicioAnalise = _relogio.GetTimestamp();
+        bool SemTempo() => _relogio.GetElapsedTime(inicioAnalise) >= OrcamentoAnalise;
+
         var regrasAtivas = perfil.RegrasManuais
             .Where(r => r.Ativa && r.AplicaSeALinguagem(linguagem))
             .Where(r => perfil.ObterCategoria(r.CategoriaId)?.Ativa == true)
-            .OrderBy(r => r.Prioridade)
+            .OrderByDescending(r => r.Prioridade)
             .ToArray();
 
         if (regrasAtivas.Length == 0)
@@ -59,8 +69,12 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
 
         foreach (var regra in regrasAtivas)
         {
-            if (cancelamento.IsCancellationRequested)
-                return [];
+            if (cancelamento.IsCancellationRequested) return [];
+            if (SemTempo())
+            {
+                Debug.WriteLine("[Tipografia.RegraManual] Orçamento de análise atingido.");
+                break;
+            }
 
             if (regioes == null && regra.Regiao != RegiaoCodigo.Qualquer)
             {
@@ -82,11 +96,15 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             var primeiroTrechoDaRegra = trechos.Count;
             try
             {
-                foreach (var correspondencia in _encontrar(expressao, texto))
+                using var correspondencias = _encontrar(expressao, texto).GetEnumerator();
+                while (!SemTempo())
                 {
-                    if (cancelamento.IsCancellationRequested)
-                        return [];
+                    if (cancelamento.IsCancellationRequested) return [];
+                    if (!correspondencias.MoveNext()) break;
+                    if (cancelamento.IsCancellationRequested) return [];
+                    if (SemTempo()) break;
 
+                    var correspondencia = correspondencias.Current;
                     var inicio = correspondencia.Index;
                     var comprimento = correspondencia.Length;
 
@@ -117,6 +135,19 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                         intervalo,
                         OrigemClassificacao.RegraManual,
                         regra.Prioridade));
+
+                    if (trechos.Count == LimiteTrechos)
+                    {
+                        Debug.WriteLine("[Tipografia.RegraManual] Limite de trechos atingido.");
+                        return trechos;
+                    }
+                }
+                if (cancelamento.IsCancellationRequested) return [];
+                if (SemTempo())
+                {
+                    trechos.RemoveRange(primeiroTrechoDaRegra, trechos.Count - primeiroTrechoDaRegra);
+                    Debug.WriteLine("[Tipografia.RegraManual] Orçamento de análise atingido durante uma regra.");
+                    return trechos;
                 }
             }
             catch (RegexMatchTimeoutException erro)
@@ -126,7 +157,7 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             }
         }
 
-        return trechos;
+        return cancelamento.IsCancellationRequested ? [] : trechos;
     }
 
     private Regex ObterOuCompilar(string padrao, bool ignorarMaiusculas)
