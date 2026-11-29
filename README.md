@@ -1,6 +1,6 @@
 # Maestrini Dev — versão nativa WPF/XAML
 
-Esta branch abre somente o painel WPF. Não há inicialização React/WebView2, dependência WebView2 nem targets npm no projeto C#.
+Esta versão abre diretamente o painel WPF. O build usa npm apenas para restaurar o Prettier quando necessário.
 
 ## Abrir
 
@@ -11,7 +11,7 @@ cd "D:\Software\dev\Maestrini Dev"
 dotnet run --project "Maestrini Dev.csproj"
 ```
 
-Não execute npm. A pasta React permanece preservada, mas não participa desta versão. Os arquivos antigos ReactWindow.cs, NativeHttpBridge.cs e DesktopContracts.cs estão excluídos da compilação como referência da branch anterior.
+Instale o SDK .NET 10 e o Node.js com npm para compilar a aplicação. A pasta React permanece preservada, mas fica fora do build. Os arquivos antigos ReactWindow.cs, NativeHttpBridge.cs e DesktopContracts.cs estão excluídos da compilação como referência da branch anterior.
 
 ## Módulos do Cubo 3D Principal
 
@@ -36,10 +36,18 @@ As janelas abrem de forma independente (`Show()`) e suportam o modo compacto **P
 
 ## Dados e limites desta versão
 
-As chamadas são gravadas em `%LOCALAPPDATA%/MaestriniDev/Native/requests.json`. Não há migração automática do localStorage do React. Os campos token, senha e valor da API Key não são persistidos; ao reabrir o aplicativo, preencha-os novamente ou aplique a autenticação da sessão. Headers e body são salvos como digitados, incluindo qualquer segredo inserido manualmente nesses campos.
+As chamadas são gravadas em `%LOCALAPPDATA%/MaestriniDev/Native/requests.json`. Não há migração automática do localStorage do React. Os campos token, senha e valor da API Key não são persistidos; ao reabrir o aplicativo, preencha-os novamente ou aplique a autenticação da sessão. O arquivo de chamadas é protegido pela DPAPI da conta atual do Windows. A próxima alteração bem-sucedida migra arquivos legados em texto simples.
 
-Arquivos são referenciados pelo caminho original. Cookies não são persistidos automaticamente. Respostas são exibidas como texto; não há visualizador/download binário nesta etapa. As regras avançadas de simulação do protótipo React não foram portadas; somente a latência adicional está disponível. Os três outros módulos são páginas de exemplo, conforme solicitado.
+Arquivos são referenciados pelo caminho original. Cookies não são persistidos automaticamente. A prévia da resposta tem limite de 1 MiB. Use **Enviar e salvar** para gravar o corpo em disco, até 128 MiB após a descompressão automática. As regras avançadas de simulação do protótipo React não foram portadas; somente a latência adicional está disponível.
 
-## Validação pendente pelo usuário
+## Validação integrada e publicação
 
-Não foram executados build, lint, typecheck ou testes nesta alteração. Valide a abertura dos quatro botões, GET/POST, auth, importação cURL, timeout/cancelamento e gravação de chamadas antes de aprovar a próxima etapa.
+Na raiz do projeto, execute no Windows:
+
+```powershell
+.\Tests\Run-Validation.ps1 -Configuration Release -CleanPublish
+```
+
+O script executa as suítes automatizadas e gera uma publicação Windows x64 em uma pasta temporária nova. Ele confere o executável, os arquivos de runtime, o Prettier, os componentes nativos do Whisper e os manifestos Metal Panda. O caminho da publicação aparece no final. Para abrir o executável publicado, instale o .NET 10 Desktop Runtime x64. A formatação com Prettier usa o Node.js da máquina.
+
+A validação automatizada usa loopback e chaves temporárias de teste. A homologação do proxy do sistema, da confiança da CA e do Pktmon real requer uma sessão separada em uma VM Windows descartável.

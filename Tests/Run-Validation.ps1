@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
-    [string]$Configuration = 'Debug'
+    [string]$Configuration = 'Debug',
+    [switch]$CleanPublish
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +47,22 @@ foreach ($project in $projects) {
         Write-Host "FAIL: $project (exit $exitCode)"
         exit $exitCode
     }
+}
+
+if ($CleanPublish) {
+    $workspace = Split-Path -Parent $PSScriptRoot
+    $publishRun = Join-Path ([IO.Path]::GetTempPath()) ("MaestriniDev-validation-" + [Guid]::NewGuid().ToString("N"))
+    $publishPath = Join-Path $publishRun 'publish'
+    $artifactsPath = Join-Path $publishRun 'build'
+    $appProject = Join-Path $workspace 'Maestrini Dev.csproj'
+    Write-Host "==> Publicação limpa Windows x64 ($Configuration)"
+    & dotnet publish $appProject --configuration $Configuration --runtime win-x64 --self-contained false --artifacts-path $artifactsPath --output $publishPath -p:EnableWindowsTargeting=true -p:VerifyWindowsPublish=true
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        Write-Host "FAIL: publicação Windows x64 (exit $exitCode)"
+        exit $exitCode
+    }
+    Write-Host "PASS: publicação Windows x64 em $publishPath"
 }
 
 Write-Host "PASS: $($projects.Count) projetos verificados."
