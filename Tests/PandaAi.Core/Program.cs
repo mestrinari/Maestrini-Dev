@@ -180,6 +180,41 @@ await Expect<InvalidDataException>(new StringContent("""{"message": {}}"""),
 await Expect<InvalidDataException>(new StringContent("""{"message":{"content":"{"}}"""),
     "JSON inválido", "uma resposta com JSON interno inválido tem diagnóstico próprio");
 
+foreach (var (content, description) in new[]
+{
+    ("""{"action":"chat","reply":"Olá","title":""}""", "campos ausentes na resposta são rejeitados"),
+    ("""{"action":"chat","reply":"Olá","title":null,"steps":[]}""", "campos nulos na resposta são rejeitados"),
+    ("""{"action":"chat","reply":"Olá","title":"","steps":{}}""", "campos com tipo incorreto são rejeitados"),
+    ("""{"action":"chat","reply":"Olá","title":"","steps":[],"extra":"texto"}""", "campos extras na resposta são rejeitados"),
+    ("""{"action":"create_task","action":"chat","reply":"Olá","title":"","steps":[]}""",
+        "ações duplicadas na resposta são rejeitadas")
+})
+    await Expect<InvalidDataException>(OllamaReply(content), "fora do formato esperado", description);
+
+await Expect<InvalidDataException>(new StringContent("""{"message":{},"message":{"content":"{}"}}"""),
+    "fora do formato esperado", "campos duplicados no envelope do Ollama são rejeitados");
+await Expect<InvalidOperationException>(
+    OllamaReply("""{"action":"desconhecida","reply":"Olá","title":"","steps":[]}"""),
+    "resposta inválida", "a resposta só aceita ações previstas");
+await Expect<InvalidOperationException>(
+    OllamaReply("""{"action":"chat","reply":"Olá","title":"","steps":["Etapa"]}"""),
+    "campos de tarefa", "uma conversa com itens de tarefa é rejeitada");
+
+using (var client = Respond(OllamaReply(
+    """{"action":"create_task","reply":"Proposta","title":"Preparar entrega","steps":["Revisar"]}""")))
+{
+    var reply = await PetChatService.AskAsync(client, "Teste", defaultOllama, default);
+    Check(reply is { Action: "create_task", Title: "Preparar entrega", Steps: ["Revisar"] },
+        "uma proposta bem formada chega à etapa de confirmação");
+}
+
+using (var client = Respond(OllamaReply("""{"action":"create_task","reply":"Proposta","title":" ","steps":[]}""")))
+{
+    var reply = await PetChatService.AskAsync(client, "Teste", defaultOllama, default);
+    Check(reply is { Action: "chat", Title: "", Steps: [] } && reply.Reply.Contains("diga o título", StringComparison.Ordinal),
+        "uma proposta sem título válido orienta o usuário em formato de conversa");
+}
+
 await Expect<InvalidOperationException>(new StringContent("ignorado"),
     "HTTP 503", "um erro HTTP tem diagnóstico próprio", HttpStatusCode.ServiceUnavailable);
 
@@ -441,6 +476,8 @@ static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSp
     start.ArgumentList.Add(mode);
     return PetProcessRunner.RunAsync(start, input, output, limit, "Provedor sintético", timeout, token);
 }
+
+static StringContent OllamaReply(string content) => new(JsonSerializer.Serialize(new { message = new { content } }));
 
 static HttpClient Respond(HttpContent content, HttpStatusCode status = HttpStatusCode.OK) =>
     new(new FakeHandler(_ => new HttpResponseMessage(status) { Content = content }));

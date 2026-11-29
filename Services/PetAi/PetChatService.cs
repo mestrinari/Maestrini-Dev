@@ -17,6 +17,13 @@ internal static class PetChatService
 {
     private const int MaximumInputBytes = 8 * 1024;
     internal const int MaximumResponseBytes = 256 * 1024;
+    private static readonly JsonSerializerOptions ReplyJsonOptions = new()
+    {
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -96,7 +103,7 @@ internal static class PetChatService
         }
         catch (JsonException error)
         {
-            throw new InvalidDataException("O Ollama retornou JSON inválido.", error);
+            throw new InvalidDataException("O Ollama retornou JSON inválido ou fora do formato esperado.", error);
         }
     }
 
@@ -121,7 +128,7 @@ internal static class PetChatService
             buffer.Write(chunk, 0, read);
         }
 
-        return JsonDocument.Parse(buffer.ToArray());
+        return JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
     }
 
     private static PetReply ParseReply(JsonElement envelope)
@@ -131,10 +138,13 @@ internal static class PetChatService
             !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
             throw new InvalidDataException("O Ollama retornou uma resposta sem conteúdo de conversa.");
 
-        var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!);
+        var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!, ReplyJsonOptions);
         if (reply is null || reply.Action is not ("chat" or "create_task") ||
             string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000)
             throw new InvalidOperationException("O modelo do Ollama retornou uma resposta inválida.");
+
+        if (reply.Action == "chat" && (reply.Title.Length != 0 || reply.Steps.Length != 0))
+            throw new InvalidOperationException("A resposta de conversa do Ollama contém campos de tarefa.");
 
         if (reply.Action == "create_task" && !PetTaskProposal.CanCreate(reply))
             return new PetReply("chat",
