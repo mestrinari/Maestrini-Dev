@@ -161,6 +161,53 @@ static void TestCertificateJournal(X509Certificate2 certificate)
     finally { directory.Delete(recursive: true); }
 }
 
+static async Task TestCaptureTransitionsAsync()
+{
+    using var startGate = new ManualResetEventSlim();
+    using var stopGate = new ManualResetEventSlim();
+    var startEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var fake = new CallbackProxyLease(
+        () => { startEntered.SetResult(); if (!startGate.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException(); },
+        () => { stopEntered.SetResult(); if (!stopGate.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException(); });
+    var port = FreePort();
+    using var capture = new HttpCaptureService(_ => throw new InvalidOperationException("Unexpected trust setup."), () => fake);
+
+    Check(capture.State == HttpCaptureState.Stopped, "Capture starts in Stopped");
+    var start = Task.Run(() => capture.Start(port, decryptHttps: false, systemProxy: true));
+    try
+    {
+        await startEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(capture.State == HttpCaptureState.Starting, "Activation reports Starting until the lease is enabled");
+        ExpectTransitionRejected(capture.Dispose);
+        ExpectTransitionRejected(() => capture.Start(port, false, true));
+        Check(capture.State == HttpCaptureState.Starting, "Overlapping operations leave startup intact");
+    }
+    finally { startGate.Set(); await start; }
+    Check(capture.State == HttpCaptureState.Running && capture.Running, "Successful startup reports Running");
+
+    var stop = Task.Run(capture.Dispose);
+    try
+    {
+        await stopEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(capture.State == HttpCaptureState.Stopping && capture.Running,
+            "Shutdown reports Stopping while restoring the system proxy");
+        ExpectTransitionRejected(capture.Dispose);
+        ExpectTransitionRejected(() => capture.Start(port, false, true));
+        Check(capture.State == HttpCaptureState.Stopping, "Overlapping operations leave shutdown intact");
+    }
+    finally { stopGate.Set(); await stop; }
+    capture.Dispose();
+    Check(capture.State == HttpCaptureState.Stopped && !capture.Running, "Completed shutdown is idempotent");
+}
+
+static void ExpectTransitionRejected(Action operation)
+{
+    try { operation(); }
+    catch (InvalidOperationException) { return; }
+    throw new Exception("Expected overlapping capture operation to be rejected.");
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -260,6 +307,7 @@ if (args.Contains("--shutdown-retry"))
         "Trust removal can be retried after the private key and port are released");
 
     TestCertificateRecovery();
+    await TestCaptureTransitionsAsync();
     return;
 }
 
@@ -405,4 +453,11 @@ sealed class RetryProxyLease(bool failActivation = false, bool failFirstRestore 
         Attempts++;
         if (failFirstRestore && Attempts == 1) throw new IOException(Failure);
     }
+}
+
+
+sealed class CallbackProxyLease(Action enable, Action dispose) : ISystemProxyLease
+{
+    public void Enable(int port) => enable();
+    public void Dispose() => dispose();
 }
