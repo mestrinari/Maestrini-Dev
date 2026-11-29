@@ -147,6 +147,14 @@ server.MapPost("/headers", (HttpContext context) =>
     return Results.Text($"{string.Join(',', values)}|{context.Request.ContentType}");
 });
 
+var sizeLimitRequests = 0;
+server.MapMethods("/size-limit", ["GET", "POST"], async (HttpContext context) =>
+{
+    Interlocked.Increment(ref sizeLimitRequests);
+    await context.Request.Body.CopyToAsync(Stream.Null);
+    return Results.Text($"{context.Request.ContentLength ?? 0}");
+});
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -319,6 +327,43 @@ foreach (var (name, headers, keyName, keyValue) in new[]
             && Volatile.Read(ref headerRequests) == 1, $"rejects {name} before transport");
     }
 }
+
+const int urlLimit = 16 * 1024;
+const int headerLimit = 64 * 1024;
+const int inlineBodyLimit = 4 * 1024 * 1024;
+var sizeUrl = $"{origin}/size-limit";
+var urlAtLimit = sizeUrl + "#" + new string('a', urlLimit - sizeUrl.Length - 1);
+var headersAtLimit = "X-Local: a" + new string(' ', headerLimit - "X-Local: a".Length);
+var bodyAtLimit = new string('é', inlineBodyLimit / 2);
+var exactLimits = await client.SendAsync(new ApiRequest
+{
+    Url = urlAtLimit, Headers = headersAtLimit, Body = bodyAtLimit, Method = "POST", Payload = "Texto"
+}, CancellationToken.None);
+Check(exactLimits.Status == 200 && exactLimits.Body == inlineBodyLimit.ToString()
+    && Volatile.Read(ref sizeLimitRequests) == 1, "exact URL, header block and UTF-8 body limits reach the server");
+
+foreach (var (field, request) in new[]
+{
+    ("URL", new ApiRequest { Url = urlAtLimit + "a" }),
+    ("cabeçalhos", new ApiRequest { Url = sizeUrl, Headers = headersAtLimit + "a" }),
+    ("4 MiB", new ApiRequest { Url = sizeUrl, Body = bodyAtLimit + "a", Method = "POST", Payload = "Texto" })
+})
+{
+    try
+    {
+        await client.SendAsync(request, CancellationToken.None);
+        throw new InvalidOperationException($"FAIL: oversized input should be rejected ({field})");
+    }
+    catch (ArgumentException error) when (error.Message.Contains(field, StringComparison.Ordinal))
+    {
+        Check(Volatile.Read(ref sizeLimitRequests) == 1, $"oversized {field} rejected before transport");
+    }
+}
+var ignoredGetBody = await client.SendAsync(new ApiRequest
+{
+    Url = sizeUrl, Body = bodyAtLimit + "a", Method = "GET", Payload = "Texto"
+}, CancellationToken.None);
+Check(ignoredGetBody.Status == 200 && ignoredGetBody.Body == "0", "ignored GET body does not count against inline body limit");
 
 var directory = Directory.CreateTempSubdirectory();
 try

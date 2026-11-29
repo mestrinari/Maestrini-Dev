@@ -8,6 +8,9 @@ using MaestriniDev.Models;
 namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
+ private const int MaxUrlCharacters = 16 * 1024;
+ private const int MaxHeaderCharacters = 64 * 1024;
+ private const int MaxInlineBodyBytes = 4 * 1024 * 1024;
  private const int InitialPreviewBytes = 8 * 1024 + 1;
  private const int MaxResponsePreviewBytes = 1024 * 1024;
  internal const int MaxSavedResponseBytes = 128 * 1024 * 1024;
@@ -54,8 +57,21 @@ public sealed class NativeApiService : IDisposable
    throw new ArgumentException($"Caractere de controle no valor do {field}.");
  }
 
+ private static void ValidateInputSize(ApiRequest input)
+ {
+  if (input.Url.Length > MaxUrlCharacters)
+   throw new ArgumentException("A URL excede o limite de 16.384 caracteres.");
+  if (input.Headers.Length > MaxHeaderCharacters)
+   throw new ArgumentException("O bloco de cabeçalhos excede o limite de 65.536 caracteres.");
+
+  if (input.Method is "GET" or "HEAD" || input.Payload is "Sem body" or "Binário") return;
+  if (input.Body.Length > MaxInlineBodyBytes || Encoding.UTF8.GetByteCount(input.Body) > MaxInlineBodyBytes)
+   throw new ArgumentException("O corpo digitado excede o limite de 4 MiB em UTF-8.");
+ }
+
  public async Task<ApiResponse> SendAsync(ApiRequest input, CancellationToken token, string? destinationPath = null)
  {
+  ValidateInputSize(input);
   var trace = ApiTrafficMonitor.Begin(input, _source);
   var elapsed = Stopwatch.StartNew();
   try
