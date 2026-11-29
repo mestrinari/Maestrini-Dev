@@ -144,11 +144,15 @@ public partial class JanelaConfiguracaoTipografia : Window
         AtualizarInterfaceCompleta(atualizarEditor: false);
     }
 
+    private bool _perfilPadraoIlegivel;
+    private bool _carregandoPerfilPadrao;
+
     private async void AoCarregarJanela(object sender, RoutedEventArgs e)
     {
         if (!File.Exists(CaminhoPerfilPadrao))
             return;
 
+        _carregandoPerfilPadrao = true;
         try
         {
             var carregado = await _repositorio.CarregarAsync(CaminhoPerfilPadrao);
@@ -162,8 +166,10 @@ public partial class JanelaConfiguracaoTipografia : Window
         }
         catch (Exception erro)
         {
+            _perfilPadraoIlegivel = true;
             ExibirFeedback($"Não foi possível carregar o perfil salvo: {erro.Message}", ehErro: true);
         }
+        finally { _carregandoPerfilPadrao = false; }
     }
 
     private void PreencherControlesFixos()
@@ -731,6 +737,9 @@ public partial class JanelaConfiguracaoTipografia : Window
 
         Dispatcher.BeginInvoke(() =>
         {
+            if (_integrador?.Coordenador.EhResultadoAtual(resultado) != true)
+                return;
+
             TextoStatusAnalise.Text =
                 $"Classificados: {resultado.Trechos.Count} trechos ({totalRoslyn} Roslyn · {totalManuais} regras manuais) · Regiões: {resultado.Regioes.Count}";
         });
@@ -783,6 +792,16 @@ public partial class JanelaConfiguracaoTipografia : Window
 
     private async void AoSalvarPerfilJson(object sender, RoutedEventArgs e)
     {
+        if (_carregandoPerfilPadrao)
+        {
+            ExibirFeedback("Aguarde o carregamento do perfil salvo antes de gravar.", ehErro: true);
+            return;
+        }
+        if (_perfilPadraoIlegivel)
+        {
+            ExibirFeedback("O perfil salvo foi preservado. Exporte para outro arquivo ou corrija o perfil salvo e reabra a janela.", ehErro: true);
+            return;
+        }
         try
         {
             await _repositorio.SalvarAsync(_perfil, CaminhoPerfilPadrao);

@@ -19,10 +19,13 @@ namespace MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 /// </summary>
 public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipografia
 {
+    private const int VersaoAtual = 1;
+
     private static readonly JsonSerializerOptions OpcoesJson = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        AllowDuplicateProperties = false,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -36,7 +39,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         var conteudo = await File.ReadAllTextAsync(caminhoArquivo, cancelamento).ConfigureAwait(false);
         var documento = JsonSerializer.Deserialize<DocumentoPerfilJson>(conteudo, OpcoesJson);
         if (documento == null)
-            return null;
+            throw new JsonException("O arquivo não contém um perfil tipográfico.");
+        if (documento.Versao != VersaoAtual)
+            throw new JsonException($"Versão de perfil tipográfico não suportada: {documento.Versao}.");
 
         var perfil = PerfilTipografia.CriarVazio(
             string.IsNullOrWhiteSpace(documento.Nome) ? "Perfil Carregado" : documento.Nome,
@@ -47,8 +52,9 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         {
             foreach (var item in documento.Categorias)
             {
-                if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.NomeExibicao))
-                    continue;
+                if (item is null || string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.NomeExibicao)
+                    || !Enum.IsDefined(item.Grupo) || !Enum.IsDefined(item.Origem) || perfil.PossuiCategoria(item.Id))
+                    throw new JsonException("O perfil contém uma categoria inválida ou duplicada.");
 
                 perfil.AdicionarOuAtualizarCategoria(new DefinicaoCategoria(
                     item.Id,
@@ -64,28 +70,28 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
 
         if (documento.MapeamentosRoslyn != null)
         {
+            var elementos = new HashSet<ElementoSintaticoCSharp>();
             foreach (var (elementoTexto, categoriaId) in documento.MapeamentosRoslyn)
             {
-                if (Enum.TryParse<ElementoSintaticoCSharp>(elementoTexto, ignoreCase: true, out var elemento) &&
-                    !string.IsNullOrWhiteSpace(categoriaId) &&
-                    perfil.PossuiCategoria(categoriaId))
-                {
-                    perfil.MapearElementoRoslyn(elemento, categoriaId);
-                }
+                if (!Enum.TryParse<ElementoSintaticoCSharp>(elementoTexto, ignoreCase: true, out var elemento)
+                    || !Enum.IsDefined(elemento) || !elementos.Add(elemento)
+                    || string.IsNullOrWhiteSpace(categoriaId) || !perfil.PossuiCategoria(categoriaId))
+                    throw new JsonException("O perfil contém um mapeamento Roslyn inválido ou duplicado.");
+
+                perfil.MapearElementoRoslyn(elemento, categoriaId);
             }
         }
 
         if (documento.RegrasManuais != null)
         {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var regra in documento.RegrasManuais)
             {
-                if (string.IsNullOrWhiteSpace(regra.Id) ||
+                if (regra is null || string.IsNullOrWhiteSpace(regra.Id) ||
                     string.IsNullOrWhiteSpace(regra.CategoriaId) ||
                     string.IsNullOrWhiteSpace(regra.PadraoRegex) ||
-                    !perfil.PossuiCategoria(regra.CategoriaId))
-                {
-                    continue;
-                }
+                    !perfil.PossuiCategoria(regra.CategoriaId) || !Enum.IsDefined(regra.Regiao) || !ids.Add(regra.Id.Trim()))
+                    throw new JsonException("O perfil contém uma regra manual inválida ou duplicada.");
 
                 perfil.AdicionarOuAtualizarRegraManual(new RegraManualTipografia(
                     regra.Id,
@@ -104,12 +110,14 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
 
         if (documento.EstilosPersonalizados != null)
         {
+            var categoriasComEstilo = new HashSet<IdentificadorCategoria>();
             foreach (var (categoriaId, estiloJson) in documento.EstilosPersonalizados)
             {
-                if (!string.IsNullOrWhiteSpace(categoriaId) && perfil.PossuiCategoria(categoriaId))
-                {
-                    perfil.DefinirEstiloPersonalizado(categoriaId, ConverterParaEstilo(estiloJson));
-                }
+                if (string.IsNullOrWhiteSpace(categoriaId) || !perfil.PossuiCategoria(categoriaId)
+                    || !categoriasComEstilo.Add(categoriaId) || estiloJson is null)
+                    throw new JsonException("O perfil contém um estilo personalizado sem categoria válida ou duplicado.");
+
+                perfil.DefinirEstiloPersonalizado(categoriaId, ConverterParaEstilo(estiloJson));
             }
         }
 
@@ -125,9 +133,10 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         if (string.IsNullOrWhiteSpace(caminhoArquivo))
             throw new ArgumentException("O caminho do arquivo não pode ser vazio.", nameof(caminhoArquivo));
 
-        var diretorio = Path.GetDirectoryName(caminhoArquivo);
-        if (!string.IsNullOrWhiteSpace(diretorio))
-            Directory.CreateDirectory(diretorio);
+        cancelamento.ThrowIfCancellationRequested();
+        var destino = Path.GetFullPath(caminhoArquivo);
+        var diretorio = Path.GetDirectoryName(destino)!;
+        Directory.CreateDirectory(diretorio);
 
         var documento = new DocumentoPerfilJson
         {
@@ -167,11 +176,24 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
                 par => ConverterParaJson(par.Value))
         };
 
-        var json = JsonSerializer.Serialize(documento, OpcoesJson);
-        var arquivoTemporario = caminhoArquivo + ".tmp";
-
-        await File.WriteAllTextAsync(arquivoTemporario, json, cancelamento).ConfigureAwait(false);
-        File.Move(arquivoTemporario, caminhoArquivo, overwrite: true);
+        var arquivoTemporario = Path.Combine(diretorio, $".tipografia-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var stream = new FileStream(arquivoTemporario, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                bufferSize: 4096, options: FileOptions.Asynchronous))
+            {
+                await JsonSerializer.SerializeAsync(stream, documento, OpcoesJson, cancelamento).ConfigureAwait(false);
+                await stream.FlushAsync(cancelamento).ConfigureAwait(false);
+            }
+            cancelamento.ThrowIfCancellationRequested();
+            File.Move(arquivoTemporario, destino, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(arquivoTemporario); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static EstiloTipografico ConverterParaEstilo(EstiloJson? json)
@@ -181,7 +203,7 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
 
         return new EstiloTipografico(
             familiaFonte: json.FamiliaFonte,
-            tamanhoFonte: json.TamanhoFonte is >= 6 and <= 128 ? json.TamanhoFonte : null,
+            tamanhoFonte: json.TamanhoFonte,
             pesoFonte: json.PesoFonte,
             corHex: json.CorHex,
             italico: json.Italico,
@@ -200,6 +222,7 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
 
     private sealed class DocumentoPerfilJson
     {
+        public int Versao { get; set; } = VersaoAtual;
         public string Nome { get; set; } = string.Empty;
         public string? Descricao { get; set; }
         public bool UsarAnaliseRoslyn { get; set; } = true;

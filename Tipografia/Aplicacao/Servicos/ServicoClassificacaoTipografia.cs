@@ -42,7 +42,7 @@ public sealed class ServicoClassificacaoTipografia
             return new ResultadoClassificacao(documento.Versao, documento.Linguagem, [], []);
 
         var trechos = new List<TrechoClassificado>();
-        IReadOnlyList<RegiaoSintatica> regioes = [];
+        IReadOnlyList<RegiaoSintatica>? regioes = null;
 
         if (perfil.UsarAnaliseRoslyn)
         {
@@ -66,8 +66,7 @@ public sealed class ServicoClassificacaoTipografia
                 if (resultadoClassificador.Trechos.Count > 0)
                     trechos.AddRange(resultadoClassificador.Trechos);
 
-                if (resultadoClassificador.Regioes.Count > 0)
-                    regioes = resultadoClassificador.Regioes;
+                regioes = resultadoClassificador.Regioes;
 
                 break;
             }
@@ -90,7 +89,7 @@ public sealed class ServicoClassificacaoTipografia
             documento.Versao,
             documento.Linguagem,
             trechos,
-            regioes);
+            regioes ?? []);
     }
 }
 

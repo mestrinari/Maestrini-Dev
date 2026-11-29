@@ -53,7 +53,7 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
             () => _selecoes);
 
         Coordenador.ClassificacaoAtualizada += AoAtualizarClassificacao;
-        _editor.Document.Changed += AoAlterarDocumento;
+        _editor.TextChanged += AoAlterarDocumento;
 
         GarantirTransformadorPorUltimo();
         SolicitarReclassificacao(imediata: true);
@@ -107,7 +107,7 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
             versao);
     }
 
-    private void AoAlterarDocumento(object? sender, ICSharpCode.AvalonEdit.Document.DocumentChangeEventArgs e)
+    private void AoAlterarDocumento(object? sender, EventArgs e)
     {
         if (_selecoes.Count > 0)
             _selecoes.Clear();
@@ -120,7 +120,11 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
         if (_descartado)
             return;
 
-        _editor.Dispatcher.BeginInvoke(DispatcherPriority.Render, RedesenharEditor);
+        _editor.Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            if (Coordenador.EhResultadoAtual(resultado))
+                RedesenharEditor();
+        });
     }
 
     private void RedesenharEditor()
@@ -137,7 +141,7 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
             return;
 
         _descartado = true;
-        _editor.Document.Changed -= AoAlterarDocumento;
+        _editor.TextChanged -= AoAlterarDocumento;
         Coordenador.ClassificacaoAtualizada -= AoAtualizarClassificacao;
         _editor.TextArea.TextView.LineTransformers.Remove(Transformador);
         Coordenador.Dispose();
