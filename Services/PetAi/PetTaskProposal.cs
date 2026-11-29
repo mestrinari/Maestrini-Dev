@@ -38,6 +38,8 @@ internal sealed class PetTaskProposal
     public string Preview => _document.Title + Environment.NewLine + Environment.NewLine +
         string.Join(Environment.NewLine, _document.Checklist.Select((step, index) => $"{index + 1}. {step.Text}"));
 
+    public string NotesPreview => _document.Notes;
+
     public async Task<(string Path, string Title)?> SaveConfirmedAsync(
         TaskNoteStore store, long currentRevision, CancellationToken cancellationToken)
     {

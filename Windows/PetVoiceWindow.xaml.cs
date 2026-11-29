@@ -368,11 +368,9 @@ public partial class PetVoiceWindow : Window
 
     private async Task<string> ConfirmAndCreateTaskAsync(PetTaskProposal proposal, CancellationToken cancellationToken)
     {
-        var preview = proposal.Preview;
-        Reply.Text = preview;
-        var prompt = $"{preview}\n\nCriar e abrir esta tarefa com a transcrição consultada nas anotações?";
-        if (MessageBox.Show(this, prompt, "Confirmar tarefa", MessageBoxButton.YesNo,
-                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        Reply.Text = proposal.Preview;
+        var confirmation = new PetTaskConfirmationWindow(proposal) { Owner = this };
+        if (confirmation.ShowDialog() != true)
             return "Criação da tarefa cancelada.";
 
         var store = new TaskNoteStore();
