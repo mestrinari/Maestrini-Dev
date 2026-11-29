@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
+using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows;
 using MaestriniDev.Windows.TaskNotes;
 
@@ -60,6 +61,7 @@ internal static class Program
             Test34_ClipboardHonorsWindowsPrivacyFormats();
             Test35_PetVoiceHonorsCloseCancellation();
             Test36_PetVoiceUsesTranscriptSelection();
+            Test37_PetVoiceReleasesInvalidatedQuery();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -124,6 +126,50 @@ internal static class Program
         }
         finally
         {
+            voice.Close();
+        }
+    }
+
+    private static void Test37_PetVoiceReleasesInvalidatedQuery()
+    {
+        var firstReply = new TaskCompletionSource<PetReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondReply = new TaskCompletionSource<PetReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<(string Text, CancellationToken Token)>();
+        var voice = new PetVoiceWindow((text, token) =>
+        {
+            requests.Add((text, token));
+            return requests.Count == 1 ? firstReply.Task : secondReply.Task;
+        });
+
+        try
+        {
+            WaitForDispatcherTask(voice.Dispatcher.InvokeAsync(async () =>
+            {
+                var transcript = (System.Windows.Controls.TextBox)voice.FindName("Transcript");
+                var reply = (System.Windows.Controls.TextBox)voice.FindName("Reply");
+                var send = (System.Windows.Controls.Button)voice.FindName("AskButton");
+                transcript.Text = "texto anterior e novo trecho";
+                var first = voice.AskAsync();
+                transcript.Select(17, 11);
+                Check(requests.Count == 1 && requests[0].Token.IsCancellationRequested && send.IsEnabled && !first.IsCompleted,
+                    "changing the excerpt cancels the pending Ollama request and frees Send immediately");
+
+                var second = voice.AskAsync();
+                Check(requests.Count == 2 && requests[1].Text == "novo trecho" && !send.IsEnabled,
+                    "the updated excerpt can be sent while the old request is still completing");
+                firstReply.SetResult(new PetReply("chat", "Resposta antiga", "", []));
+                await first;
+                Check(!send.IsEnabled && reply.Text == "", "late completion leaves the newer request in control");
+
+                secondReply.SetResult(new PetReply("chat", "Resposta atual", "", []));
+                await second;
+                Check(reply.Text == "Resposta atual" && send.IsEnabled, "only the current response appears in the window");
+            }).Task.Unwrap());
+        }
+        finally
+        {
+            firstReply.TrySetCanceled();
+            secondReply.TrySetCanceled();
             voice.Close();
         }
     }
