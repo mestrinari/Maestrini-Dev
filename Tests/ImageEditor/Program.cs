@@ -10,6 +10,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 internal static class Program
 {
@@ -250,6 +251,7 @@ internal static class Program
     private static void TestWindow()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var window = new Page1Window();
+        TestGesturePreviewQueue(window.Dispatcher);
         TestGestureCancellation(window);
         TestGestureCompletion(window);
         var document = new ImageDocument { Width = 900, Height = 600 };
@@ -282,6 +284,34 @@ internal static class Program
         Check(Current().Width == 1000 && Current().Items[0].Width == 500 && Current().Items[0].X == 80, "canvas enlargement does not scale layers");
         window.Session.SavedRevision = Current().Revision;
         window.Close(); app.Shutdown();
+    }
+
+    private static void TestGesturePreviewQueue(Dispatcher dispatcher)
+    {
+        var frames = new List<bool>();
+        using var preview = new ImagePreviewQueue(dispatcher, frames.Add, TimeSpan.Zero);
+        void ProcessFrame() => dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+        for (int i = 0; i < 100; i++)
+            preview.Request(redrawContent: i == 0);
+        Check(frames.Count == 0, "mouse moves schedule the preview without painting immediately");
+        ProcessFrame();
+        Check(frames.SequenceEqual(new[] { true }), "a burst paints once and includes the requested image render");
+
+        preview.Request(redrawContent: true);
+        preview.Cancel();
+        ProcessFrame();
+        Check(frames.Count == 1, "final refresh cancels the pending gesture preview");
+
+        preview.Request(redrawContent: false);
+        ProcessFrame();
+        Check(frames.SequenceEqual(new[] { true, false }), "crop previews can refresh adorners alone");
+
+        preview.Request(redrawContent: true);
+        preview.Dispose();
+        preview.Request(redrawContent: true);
+        ProcessFrame();
+        Check(frames.Count == 2, "closing the preview queue cancels the pending draw");
     }
 
     private static void TestGestureCompletion(Page1Window editor)
