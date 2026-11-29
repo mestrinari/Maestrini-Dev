@@ -65,8 +65,14 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
             if (_descartado || (documentoAtual != null && documentoAtual.Versao < _ultimaVersaoSolicitada))
                 return;
 
-            _perfilAnalise = novoPerfil.Clonar(novoPerfil.Nome);
+            var novoInstantaneoPerfil = novoPerfil.Clonar(novoPerfil.Nome);
+            var manterAnalise = _perfilAnalise.TemMesmaConfiguracaoDeAnalise(novoInstantaneoPerfil)
+                && (documentoAtual == null || _solicitacaoAtual?.Documento == documentoAtual);
+            _perfilAnalise = novoInstantaneoPerfil;
             _perfilAtual = novoPerfil;
+
+            if (manterAnalise)
+                return;
 
             if (documentoAtual == null)
                 Invalidar();
@@ -105,9 +111,18 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
             solicitacao = Registrar(documento, TimeSpan.Zero);
         }
 
-        var resultado = documento.Texto.Length > _opcoes.LimiteCaracteres
-            ? CriarResultadoVazio(documento)
-            : Classificar(solicitacao, CancellationToken.None);
+        ResultadoClassificacao resultado;
+        try
+        {
+            resultado = documento.Texto.Length > _opcoes.LimiteCaracteres
+                ? CriarResultadoVazio(documento)
+                : Classificar(solicitacao, CancellationToken.None);
+        }
+        catch
+        {
+            AbandonarSeAtual(solicitacao);
+            throw;
+        }
         Publicar(solicitacao, resultado);
         return resultado;
     }
@@ -193,6 +208,7 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
         }
         catch (Exception erro)
         {
+            AbandonarSeAtual(solicitacao);
             Trace.TraceError("A classificação tipográfica falhou: {0}", erro);
         }
         finally
@@ -243,6 +259,15 @@ public sealed class CoordenadorTipografiaDocumento : IDisposable
         }
 
         Notificar(resultado);
+    }
+
+    private void AbandonarSeAtual(Solicitacao solicitacao)
+    {
+        lock (_trava)
+        {
+            if (ReferenceEquals(solicitacao, _solicitacaoAtual) && ReferenceEquals(_ultimoResultado, ResultadoClassificacao.Vazio))
+                _solicitacaoAtual = null;
+        }
     }
 
     private void Notificar(ResultadoClassificacao? resultado)

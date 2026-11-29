@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Document;
 using MaestriniDev.Tipografia.Aplicacao.Coordenadores;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
@@ -22,6 +23,8 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
     private readonly Func<string> _obterLinguagemAtual;
     private readonly List<SobreposicaoSelecao> _selecoes = new();
     private long _versaoDocumento;
+    private ITextSourceVersion? _versaoTexto;
+    private InstantaneoDocumento? _instantaneo;
     private bool _descartado;
 
     public CoordenadorTipografiaDocumento Coordenador { get; }
@@ -100,11 +103,14 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
 
     private InstantaneoDocumento CriarInstantaneoAtual()
     {
+        var linguagem = _obterLinguagemAtual() ?? string.Empty;
+        var versaoTexto = _editor.Document?.Version;
+        if (_instantaneo is not null && ReferenceEquals(_versaoTexto, versaoTexto) && _instantaneo.Linguagem == linguagem)
+            return _instantaneo;
+
         var versao = Interlocked.Increment(ref _versaoDocumento);
-        return new InstantaneoDocumento(
-            _editor.Text ?? string.Empty,
-            _obterLinguagemAtual() ?? string.Empty,
-            versao);
+        _versaoTexto = versaoTexto;
+        return _instantaneo = new InstantaneoDocumento(_editor.Text ?? string.Empty, linguagem, versao);
     }
 
     private void AoAlterarDocumento(object? sender, EventArgs e)

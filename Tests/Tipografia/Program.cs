@@ -14,6 +14,7 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("regiões indisponíveis e margens", () => ExecutarSincrono(ValidarRegioes)),
     ("edição acima do limite invalida a análise ativa", ValidarLimite),
     ("somente a solicitação mais recente usa seu perfil isolado", ValidarFila),
+    ("alterações visuais reaproveitam a análise e mudanças estruturais invalidam o resultado", ProfileInvalidationChecks.RunAsync),
     ("perfis JSON legados, validação e publicação", PerfilJsonChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),

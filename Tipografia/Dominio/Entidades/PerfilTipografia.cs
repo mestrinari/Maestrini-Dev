@@ -191,6 +191,29 @@ public sealed class PerfilTipografia
         return estilo.PossuiAlgumValor ? estilo : null;
     }
 
+    internal bool TemMesmaConfiguracaoDeAnalise(PerfilTipografia outro)
+    {
+        if (UsarAnaliseRoslyn != outro.UsarAnaliseRoslyn || _categorias.Count != outro._categorias.Count
+            || _mapeamentosRoslyn.Count != outro._mapeamentosRoslyn.Count || _regrasManuais.Count != outro._regrasManuais.Count)
+            return false;
+
+        foreach (var (id, categoria) in _categorias)
+            if (!outro._categorias.TryGetValue(id, out var outra) || categoria.Ativa != outra.Ativa
+                || categoria.Prioridade != outra.Prioridade)
+                return false;
+
+        foreach (var (elemento, categoria) in _mapeamentosRoslyn)
+            if (!outro._mapeamentosRoslyn.TryGetValue(elemento, out var outraCategoria) || categoria != outraCategoria)
+                return false;
+
+        // A ordem das regras desempata correspondências de mesma prioridade.
+        for (var i = 0; i < _regrasManuais.Count; i++)
+            if (!_regrasManuais[i].TemMesmaConfiguracaoDeAnalise(outro._regrasManuais[i]))
+                return false;
+
+        return true;
+    }
+
     /// <summary>
     /// Clona este perfil completo para criar variações sem afetar o original.
     /// </summary>

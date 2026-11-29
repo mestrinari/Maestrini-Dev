@@ -16,6 +16,7 @@ internal static class TypographyVisualChecks
     {
         TestEditor(check);
         TestConfiguration(check);
+        TestGeometryWithoutReclassification(check);
     }
 
     private static void TestEditor(Action<bool, string> check)
@@ -64,6 +65,34 @@ internal static class TypographyVisualChecks
 
     private static bool HasDecoration(VisualLineElement element, TextDecorationLocation location) =>
         element.TextRunProperties.TextDecorations?.Any(decoration => decoration.Location == location) == true;
+
+    private static void TestGeometryWithoutReclassification(Action<bool, string> check)
+    {
+        const string text = "class Exemplo {}";
+        var editor = new TextEditor { Text = text, FontFamily = new FontFamily("Consolas") };
+        editor.Select(6, 7);
+        var baseId = PerfilTipografia.IdCategoriaTextoComum;
+        var category = new DefinicaoCategoria(baseId, "Texto", estiloPadrao: new(tamanhoFonte: 12));
+        var profile = PerfilTipografia.CriarVazio("Geometria").AdicionarOuAtualizarCategoria(category);
+        using var integrator = new IntegradorEditorAvalonEdit(editor, () => "C#", profile);
+        check(SpinWait.SpinUntil(() => integrator.Coordenador.UltimoResultado.Versao > 0, TimeSpan.FromSeconds(5)),
+            "The editor publishes the initial classification");
+        var originalResult = integrator.Coordenador.UltimoResultado;
+        var view = editor.TextArea.TextView;
+        view.Measure(new Size(500, 100));
+        view.Arrange(new Rect(0, 0, 500, 100));
+        view.EnsureVisualLines();
+        var before = view.GetVisualLine(1).GetVisualPosition(text.Length, VisualYPosition.LineTop);
+
+        category.DefinirEstiloPadrao(new(tamanhoFonte: 28, corFundoHex: "#365577"));
+        integrator.DefinirPerfil(profile);
+        view.EnsureVisualLines();
+        var after = view.GetVisualLine(1).GetVisualPosition(text.Length, VisualYPosition.LineTop);
+        check(after.X > before.X && ReferenceEquals(originalResult, integrator.Coordenador.UltimoResultado),
+            "Changing font size recalculates layout with the existing syntax analysis");
+        check(editor.Text == text && editor.SelectionStart == 6 && editor.SelectionLength == 7,
+            "Updating layout leaves the text and selection intact");
+    }
 
     private static void TestConfiguration(Action<bool, string> check)
     {

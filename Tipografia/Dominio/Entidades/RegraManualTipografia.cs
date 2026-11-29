@@ -69,6 +69,19 @@ public sealed class RegraManualTipografia
 
     public void DefinirAtiva(bool ativa) => Ativa = ativa;
 
+    internal bool TemMesmaConfiguracaoDeAnalise(RegraManualTipografia outra) =>
+        Id == outra.Id
+        && CategoriaId == outra.CategoriaId
+        && PadraoRegex == outra.PadraoRegex
+        && Regiao == outra.Regiao
+        && GrupoCaptura == outra.GrupoCaptura
+        && Prioridade == outra.Prioridade
+        && IgnorarMaiusculas == outra.IgnorarMaiusculas
+        && Ativa == outra.Ativa
+        && MargemCaracteresAntes == outra.MargemCaracteresAntes
+        && MargemCaracteresDepois == outra.MargemCaracteresDepois
+        && Linguagens.SequenceEqual(outra.Linguagens, StringComparer.OrdinalIgnoreCase);
+
     public RegraManualTipografia Clonar() => new(
         Id,
         CategoriaId,
