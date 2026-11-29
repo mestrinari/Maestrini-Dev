@@ -584,6 +584,23 @@ try
     Check(await failingProposal.SaveConfirmedAsync(retryStore, 8, default) == null && retryStore.LoadAll().Notes.Count == 1,
         "uma tentativa bem-sucedida consome a proposta e impede duplicatas");
 
+    var concurrentNote = File.ReadAllBytes(recovered!.Value.Path);
+    var conflictingProposal = PetTaskProposal.Create(suggestion, "Outra transcrição", transcriptRevision: 8);
+    string? occupiedPath = null;
+    retryStore.WriteInterceptor = (path, _) =>
+    {
+        occupiedPath = path;
+        File.WriteAllBytes(path, concurrentNote);
+    };
+    await CheckFailure<TaskNoteConcurrencyException>(() => conflictingProposal.SaveConfirmedAsync(retryStore, 8, default),
+        "Já existe um arquivo", "um arquivo criado enquanto o temporário é gravado gera um conflito");
+    Check(occupiedPath is not null && File.ReadAllBytes(occupiedPath).SequenceEqual(concurrentNote) &&
+          !Directory.EnumerateFiles(retryStore.DirectoryPath, "*.tmp").Any(),
+        "o conflito preserva o arquivo concorrente e limpa o temporário");
+    retryStore.WriteInterceptor = null;
+    Check(await conflictingProposal.SaveConfirmedAsync(retryStore, 8, default) == null,
+        "um conflito encerra as tentativas da proposta");
+
     using var lateCancellation = new CancellationTokenSource();
     store.WriteInterceptor = (_, _) => lateCancellation.Cancel();
     const string submittedExcerpt = "Trecho enviado\r\nAção com acento.";

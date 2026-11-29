@@ -435,6 +435,10 @@ public partial class PetVoiceWindow : Window
                 result = await proposal.SaveConfirmedAsync(store, TranscriptRequestRevision, cancellationToken);
                 break;
             }
+            catch (TaskNoteConcurrencyException)
+            {
+                return "Já existe um arquivo no destino. Ele foi preservado. Envie uma nova consulta para criar outra tarefa.";
+            }
             catch (Exception error) when (!_closeRequested && !cancellationToken.IsCancellationRequested &&
                 error is IOException or UnauthorizedAccessException)
             {
