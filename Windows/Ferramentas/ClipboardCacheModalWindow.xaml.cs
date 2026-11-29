@@ -94,7 +94,7 @@ public partial class ClipboardCacheModalWindow : Window
     private void AtualizarEstadoCaptura()
     {
         EstadoCapturaText.Text = _service.CapturaPausada
-            ? "Captura pausada nesta sessão"
+            ? "Captura pausada"
             : _service.CapturaAtiva ? "Captura automática ativa" : "Captura automática indisponível";
     }
 
