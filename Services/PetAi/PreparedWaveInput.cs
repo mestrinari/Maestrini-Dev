@@ -98,14 +98,32 @@ internal sealed class PreparedWaveInput : IDisposable
         if (input.Length > MaximumFileBytes)
             throw new InvalidDataException("O WAV excede o limite de 256 MiB.");
 
-        var reader = new WaveFileReader(input);
+        WaveFileReader reader;
+        try { reader = new WaveFileReader(input); }
+        catch (Exception error) when (error is FormatException or EndOfStreamException or InvalidDataException
+            or DivideByZeroException or ArgumentOutOfRangeException)
+        {
+            throw new InvalidDataException("O cabeçalho do WAV está inválido ou incompleto.", error);
+        }
+
         try
         {
             var format = reader.WaveFormat;
-            if (reader.Length <= 0 || reader.Length > input.Length - input.Position ||
-                format.AverageBytesPerSecond <= 0 || format.BlockAlign <= 0 ||
-                format.SampleRate <= 0 || format.Channels <= 0)
+            if (reader.Length <= 0 || reader.Length > input.Length - input.Position)
                 throw new InvalidDataException("O WAV está vazio ou incompleto.");
+            if (format.AverageBytesPerSecond <= 0 || format.BlockAlign <= 0 || format.SampleRate <= 0 || format.Channels <= 0)
+                throw new InvalidDataException("O cabeçalho do WAV contém parâmetros de áudio inválidos.");
+
+            if (format.Encoding is WaveFormatEncoding.Pcm or WaveFormatEncoding.IeeeFloat)
+            {
+                var sampleBytes = (format.BitsPerSample + 7) / 8;
+                if (sampleBytes <= 0 || format.BlockAlign != sampleBytes * format.Channels ||
+                    format.AverageBytesPerSecond != (long)format.SampleRate * format.BlockAlign)
+                    throw new InvalidDataException("O cabeçalho do WAV contém parâmetros de áudio incompatíveis.");
+                if (reader.Length % format.BlockAlign != 0)
+                    throw new InvalidDataException("O WAV termina com um quadro de áudio incompleto.");
+            }
+
             if (reader.TotalTime > MaximumDuration)
                 throw new InvalidDataException("O WAV excede o limite de 15 minutos.");
 

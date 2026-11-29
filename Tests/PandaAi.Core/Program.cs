@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Reflection;
@@ -480,6 +481,40 @@ try
     using (var source = PreparedWaveInput.OpenForTranscription(originalWave, default))
         Check(source.Position == 0 && source.ReadByte() == (byte)'R', "a transcrição no Ubuntu recebe o WAV validado desde o cabeçalho");
     Check(File.ReadAllBytes(originalWave).SequenceEqual(originalBytes), "finalizar a preparação preserva o arquivo fornecido");
+
+    var partialFrame = Path.Combine(waveDirectory.FullName, "quadro-parcial.wav");
+    using (var writer = new WaveFileWriter(partialFrame, new WaveFormat(16000, 16, 1)))
+        writer.Write(new byte[31], 0, 31);
+    var partialBytes = File.ReadAllBytes(partialFrame);
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.OpenForTranscription(partialFrame, default)),
+        "quadro de áudio incompleto", "a entrada WSL rejeita um WAV com o último quadro parcial");
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.PrepareForWhisper(partialFrame, default)),
+        "quadro de áudio incompleto", "a entrada Windows rejeita o mesmo WAV antes de transcrever");
+    Check(File.ReadAllBytes(partialFrame).SequenceEqual(partialBytes), "o WAV inválido permanece intacto");
+
+    var brokenWave = Path.Combine(waveDirectory.FullName, "wav-invalido.wav");
+    File.WriteAllBytes(brokenWave, originalBytes[..^1]);
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.OpenForTranscription(brokenWave, default)),
+        "vazio ou incompleto", "o WAV cortado antes do fim declarado é rejeitado");
+    File.WriteAllBytes(brokenWave, originalBytes[..10]);
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.OpenForTranscription(brokenWave, default)),
+        "cabeçalho do WAV", "um cabeçalho truncado recebe diagnóstico em português");
+    var wrongFormat = originalBytes.ToArray();
+    BinaryPrimitives.WriteInt16LittleEndian(wrongFormat.AsSpan(32), 0);
+    File.WriteAllBytes(brokenWave, wrongFormat);
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.OpenForTranscription(brokenWave, default)),
+        "cabeçalho do WAV", "o alinhamento zero é tratado como cabeçalho inválido");
+    BinaryPrimitives.WriteInt16LittleEndian(wrongFormat.AsSpan(32), 2);
+    BinaryPrimitives.WriteInt32LittleEndian(wrongFormat.AsSpan(28), 64000);
+    File.WriteAllBytes(brokenWave, wrongFormat);
+    await CheckFailure<InvalidDataException>(
+        () => Task.FromResult(PreparedWaveInput.PrepareForWhisper(brokenWave, default)),
+        "parâmetros de áudio", "a taxa de bytes PCM precisa ser coerente com o formato");
 
     using var speechInput = new MemoryStream(originalBytes, writable: false);
     using var speechStream = await WslPiperVoice.CaptureWaveAsync(StartChild("echo"), speechInput, default);
