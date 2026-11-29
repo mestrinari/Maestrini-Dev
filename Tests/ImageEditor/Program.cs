@@ -23,7 +23,7 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(Output);
-            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
+            TestAlphaOrder(); TestTrackingMarkerOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
             TestManifestValidationBeforeAssets(); TestPngExport(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
@@ -50,6 +50,29 @@ internal static class Program
         Check(Pixel(rendered, 50, 40)[3] == 0, "reordering changes eraser scope");
         File.WriteAllBytes(Path.Combine(Output, "eraser.png"), ImageFiles.Png(rendered));
     }
+    private static void TestTrackingMarkerOrder()
+    {
+        var red = new ImageStep { Code = "P1", Name = "Primeira", Color = "#FF0000" };
+        var blue = new ImageStep { Code = "P2", Name = "Segunda", Color = "#0000FF" };
+        var erasure = new ImageStep { Code = "P3", Name = "Borracha", Color = "#00FF00" };
+        var blueLayer = Rect(40, 60, 20, 20, "transparent");
+        blueLayer.StepId = blue.Id;
+        var redLayer = Rect(40, 60, 20, 20, "transparent");
+        redLayer.StepId = red.Id;
+        var document = new ImageDocument
+        {
+            Width = 600,
+            Height = 400,
+            Steps = [red, erasure, blue],
+            Items = [blueLayer, redLayer, new ImageItem { Kind = "Eraser", StepId = erasure.Id, X = 150, Y = 150 }]
+        };
+
+        var overlay = ImageRenderer.Render(document, _ => throw new InvalidOperationException("Unexpected image"), overlay: true);
+        Check(Pixel(overlay, 47, 60).SequenceEqual(new byte[] { 255, 0, 0, 255 }),
+            "overlapping markers follow step order even when layer order differs");
+        Check(Pixel(overlay, 157, 150)[3] == 0, "an eraser-only step adds no tracking marker");
+    }
+
     private static void TestGeometry()
     {
         foreach (double angle in new[] { 0d, 45, 90, 180, 270 })

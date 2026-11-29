@@ -14,5 +14,10 @@ internal sealed class ImageDocument
     public List<ImageItem> Items { get; set; } = [];
     public List<ImageStep> Steps { get; set; } = [];
     [JsonIgnore] public Dictionary<string, byte[]> Assets { get; set; } = [];
+
+    public ILookup<string, ImageItem> TrackedItemsByStep() =>
+        Items.Where(item => item.StepId != null && item.Kind != "Eraser")
+            .ToLookup(item => item.StepId!, StringComparer.Ordinal);
+
     public ImageDocument Clone() => new() { Version = Version, Id = Id, Revision = Revision, Width = Width, Height = Height, BaseAsset = BaseAsset, IncludeOverlay = IncludeOverlay, Items = Items.Select(i => i.Clone()).ToList(), Steps = Steps.Select(s => s.Clone()).ToList(), Assets = new(Assets) };
 }

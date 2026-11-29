@@ -280,9 +280,10 @@ public partial class Page1Window : Window, IImageEditorHost
             {
                 CanvasW.Text = _document.Width.ToString(); CanvasH.Text = _document.Height.ToString();
                 ItemsList.ItemsSource = _document.Items.AsEnumerable().Reverse().ToList(); ItemsList.SelectedItem = Selected;
+                var itemsByStep = _document.TrackedItemsByStep();
                 StepsList.ItemsSource = _document.Steps.Select(s =>
                 {
-                    var count = _document.Items.Count(i => i.StepId == s.Id && i.Kind != "Eraser");
+                    var count = itemsByStep[s.Id].Count();
                     var desc = string.IsNullOrWhiteSpace(s.Description) ? "Sem descrição" : s.Description;
                     return new Choice(s.Id, $"{s.Code} · {s.Name} — {desc}  ({count})");
                 }).ToList();
