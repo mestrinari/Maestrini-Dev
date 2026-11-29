@@ -82,6 +82,32 @@ if (args.Contains("--shutdown-retry"))
         Check(true, "Failed activation releases the port after cleanup");
     }
 
+    var trust = new RetryProxyLease();
+    X509Certificate2? root = null;
+    var trustPort = FreePort();
+    using var trustCapture = new HttpCaptureService(certificate =>
+    {
+        root = certificate;
+        return trust;
+    });
+    trustCapture.Start(trustPort, decryptHttps: true, systemProxy: false);
+    Check(root is { HasPrivateKey: true }, "Temporary certificate is initialized with its private key");
+    try
+    {
+        trustCapture.Dispose();
+        throw new InvalidOperationException("Expected simulated trust cleanup failure.");
+    }
+    catch (IOException error) when (error.Message == RetryProxyLease.Failure)
+    {
+        Check(trustCapture.CleanupPending && !trustCapture.Running && root!.Handle == IntPtr.Zero,
+            "Trust cleanup failure stops the listener and releases the private key");
+    }
+    using var trustProbe = new TcpListener(IPAddress.Loopback, trustPort);
+    trustProbe.Start();
+    trustCapture.Dispose();
+    Check(!trustCapture.CleanupPending && trust.Attempts == 2,
+        "Trust removal can be retried after the private key and port are released");
+
     return;
 }
 
