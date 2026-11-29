@@ -14,6 +14,8 @@
     <CheckBox Foreground="#E8F0FA" x:Name="DecryptHttps" Content="Inspecionar HTTPS (certificado temporário)" VerticalAlignment="Center" Margin="8,0"/>
     <Button x:Name="CaptureButton" Content="Iniciar proxy" Click="Capture_Click"/>
     <Button x:Name="PacketsButton" Content="Capturar pacotes…" Click="Packets_Click"/>
+    <Button x:Name="CancelPacketConversionButton" Content="Cancelar conversão" Click="CancelPacketConversion_Click"
+            IsEnabled="False" ToolTip="Mantém o arquivo ETL para uma nova tentativa."/>
     <Button x:Name="ExportButton" Content="Exportar JSON…" Click="Export_Click"/>
     <CheckBox x:Name="IncludeExportDetails" Foreground="#E8F0FA" VerticalAlignment="Center" Margin="8,0"
               Content="Incluir URLs, cabeçalhos e conexões" ToolTip="Os detalhes podem conter dados sensíveis."/>
