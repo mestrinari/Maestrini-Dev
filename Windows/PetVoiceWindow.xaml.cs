@@ -237,7 +237,7 @@ public partial class PetVoiceWindow : Window
             if (UseUbuntu.IsChecked == true)
             {
                 var model = ((ComboBoxItem)UbuntuModel.SelectedItem).Tag.ToString()!;
-                Status.Text = $"Transcrevendo com faster-whisper {model} no Ubuntu…";
+                Status.Text = $"Transcrevendo com faster-whisper {model} no WSL…";
                 transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token),
                     cancellation.Token);
             }
@@ -483,7 +483,7 @@ public partial class PetVoiceWindow : Window
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _speechSynthesis = cancellation;
         UpdateButtons();
-        Status.Text = "Gerando a voz no Ubuntu…";
+        Status.Text = "Gerando a voz no WSL…";
         PiperPlaybackAudio? prepared = null;
         try
         {

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -42,24 +41,13 @@ internal static class WslPiperVoice
         if (!Regions.Contains(region) || !ListModels(region).Contains(model))
             throw new InvalidOperationException("Selecione um modelo Piper disponível para a região.");
 
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var argument in new[] { "-d", "Ubuntu", "-u", "mestrinari", "--exec",
-            "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python", "-X", "utf8", "-c", SynthesisCode,
-            $"{LinuxModelRoot}/{region}/{model}.onnx" })
-            start.ArgumentList.Add(argument);
+        var start = new PetWslConfiguration().Piper(SynthesisCode, $"{LinuxModelRoot}/{region}/{model}.onnx");
 
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         var audio = new MemoryStream();
         try
         {
-            await PetProcessRunner.RunAsync(start, input, audio, 64 * 1024 * 1024, "Piper no Ubuntu",
+            await PetProcessRunner.RunAsync(start, input, audio, 64 * 1024 * 1024, "Piper no WSL",
                 TimeSpan.FromMinutes(2), cancellationToken);
             if (audio.Length <= 44)
                 throw new InvalidOperationException("O Piper não gerou áudio.");

@@ -19,10 +19,10 @@
             </WrapPanel>
             <TextBlock x:Name="AudioLabel" TextWrapping="Wrap" />
             <WrapPanel Margin="0,8,0,0">
-                <CheckBox x:Name="UseUbuntu" Content="Usar faster-whisper no Ubuntu"
+                <CheckBox x:Name="UseUbuntu" Content="Usar faster-whisper no WSL"
                           VerticalAlignment="Center" Checked="Engine_Changed" Unchecked="Engine_Changed" />
                 <ComboBox x:Name="UbuntuModel" SelectedIndex="0" Margin="8,0,0,0"
-                          AutomationProperties.Name="Modelo de transcrição do Ubuntu">
+                          AutomationProperties.Name="Modelo de transcrição do WSL">
                     <ComboBoxItem Content="Small" Tag="small" />
                     <ComboBoxItem Content="Medium" Tag="medium" />
                 </ComboBox>
@@ -48,7 +48,7 @@
                     <ComboBox x:Name="VoiceEngine" Width="145" SelectedIndex="0"
                               AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed">
                         <ComboBoxItem Content="Voz do Windows" />
-                        <ComboBoxItem Content="Voz natural (Ubuntu)" />
+                        <ComboBoxItem Content="Voz natural (WSL)" />
                     </ComboBox>
                     <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                               AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
