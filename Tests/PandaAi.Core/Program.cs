@@ -277,6 +277,30 @@ using (var client = Respond(new StreamContent(blocked)))
         "tempo limite", "o prazo configurado também cobre a leitura do corpo");
 }
 
+using (var late = new LateOllamaBody(Encoding.UTF8.GetBytes(valid)))
+using (var client = Respond(new StreamContent(late)))
+{
+    await CheckFailure<TimeoutException>(() => PetChatService.AskAsync(client, "Teste", configuredOllama, default),
+        "tempo limite", "uma resposta válida concluída após o prazo é descartada");
+}
+
+using (var late = new LateOllamaBody(Encoding.UTF8.GetBytes(valid)))
+using (var client = Respond(new StreamContent(late)))
+using (var cancellation = new CancellationTokenSource())
+{
+    var request = PetChatService.AskAsync(client, "Teste", defaultOllama, cancellation.Token);
+    await late.WaitingForEnd.WaitAsync(TimeSpan.FromSeconds(3));
+    cancellation.Cancel();
+    await CheckFailure<OperationCanceledException>(() => request,
+        "", "uma resposta válida concluída após o cancelamento também é descartada");
+}
+
+using (var client = new HttpClient(new FakeHandler(_ => throw new OperationCanceledException("cancelamento do transporte"))))
+{
+    await CheckFailure<OperationCanceledException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
+        "", "um cancelamento do transporte sem prazo vencido não é tratado como timeout");
+}
+
 var processInputBytes = Encoding.UTF8.GetBytes(new string('á', 40 * 1024));
 using (var input = new MemoryStream(processInputBytes))
 using (var output = new MemoryStream())
@@ -911,6 +935,23 @@ sealed class UndeclaredContent(byte[] bytes) : ByteArrayContent(bytes)
     {
         length = 0;
         return false;
+    }
+}
+
+sealed class LateOllamaBody(byte[] content) : MemoryStream(content, writable: false)
+{
+    private readonly TaskCompletionSource _waitingForEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task WaitingForEnd => _waitingForEnd.Task;
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (Position < Length)
+            return await base.ReadAsync(buffer, cancellationToken);
+
+        _waitingForEnd.TrySetResult();
+        try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        return 0;
     }
 }
 
