@@ -436,6 +436,41 @@ try
           !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
         "uma falha ao publicar preserva o destino e remove o temporário");
 
+    var quickStopPath = Path.Combine(waveDirectory.FullName, "parada-imediata.wav");
+    var quickInput = new FakeWaveInput();
+    using (var recorder = new AudioRecorderService(_ => quickInput, TimeSpan.FromSeconds(5)))
+    {
+        recorder.StartRecording(quickStopPath);
+        var stopping = recorder.StopRecordingAsync();
+        Check(!stopping.IsCompleted && quickInput.StopCount == 0 &&
+              ReferenceEquals(stopping, recorder.StopRecordingAsync()),
+            "uma parada imediata aguarda o primeiro bloco e compartilha a conclusão");
+        quickInput.Emit(new byte[32]);
+        Check(quickInput.StopCount == 1 && !stopping.IsCompleted && !File.Exists(quickStopPath),
+            "o primeiro bloco libera a parada sem publicar o WAV antes da confirmação");
+        quickInput.SignalStopped();
+        Check(await stopping.WaitAsync(TimeSpan.FromSeconds(5)) == quickStopPath && !recorder.IsRecording &&
+              quickInput.DisposeCount == 1, "a confirmação encerra a captura e publica o WAV");
+        using var quickWave = new WaveFileReader(quickStopPath);
+        Check(quickWave.Length == 32, "o WAV da parada imediata contém o primeiro bloco inteiro");
+    }
+
+    var quickStopBytes = File.ReadAllBytes(quickStopPath);
+    var silentInput = new FakeWaveInput();
+    using (var recorder = new AudioRecorderService(_ => silentInput, TimeSpan.FromMilliseconds(50)))
+    {
+        recorder.StartRecording(quickStopPath);
+        await CheckFailure<TimeoutException>(
+            () => recorder.StopRecordingAsync().WaitAsync(TimeSpan.FromSeconds(5)),
+            "não enviou áudio a tempo", "a parada termina com diagnóstico se o primeiro bloco nunca chegar");
+        silentInput.Emit(new byte[32]);
+        silentInput.SignalStopped();
+        Check(!recorder.IsRecording && silentInput.StopCount == 0 && silentInput.DisposeCount == 1 &&
+              File.ReadAllBytes(quickStopPath).SequenceEqual(quickStopBytes) &&
+              !waveDirectory.EnumerateFiles("*.wav.tmp").Any(),
+            "a captura sem áudio libera o dispositivo, descarta o temporário e preserva o WAV anterior");
+    }
+
     var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
     using (var writer = new WaveFileWriter(originalWave, new WaveFormat(16000, 16, 1)))
         writer.Write(new byte[32], 0, 32);
@@ -705,6 +740,21 @@ sealed class FakeWavePlayer(Func<bool> isAudioOpen) : IWavePlayer
         DisposeCount++;
         AudioWasOpenAtDisposal = isAudioOpen();
     }
+}
+
+sealed class FakeWaveInput : IWaveIn
+{
+    public WaveFormat WaveFormat { get; set; } = null!;
+    public int StopCount { get; private set; }
+    public int DisposeCount { get; private set; }
+    public event EventHandler<WaveInEventArgs>? DataAvailable;
+    public event EventHandler<StoppedEventArgs>? RecordingStopped;
+
+    public void StartRecording() { }
+    public void StopRecording() => StopCount++;
+    public void Dispose() => DisposeCount++;
+    public void Emit(byte[] buffer) => DataAvailable?.Invoke(this, new WaveInEventArgs(buffer, buffer.Length));
+    public void SignalStopped() => RecordingStopped?.Invoke(this, new StoppedEventArgs());
 }
 
 sealed class SyntheticResampler(Action cancel) : IWaveProvider

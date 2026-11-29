@@ -8,11 +8,14 @@ namespace MaestriniDev.Services.PetAi;
 public sealed class AudioRecorderService : IDisposable
 {
     private readonly object _sync = new();
-    private WaveInEvent? _waveIn;
+    private readonly Func<int, IWaveIn> _createInput;
+    private readonly TimeSpan _firstBufferTimeout;
+    private IWaveIn? _waveIn;
     private RecordingWaveFile? _recordingFile;
     private TaskCompletionSource<string>? _recordingStoppedTcs;
     private string? _currentOutputPath;
     private PcmRecordingLimit? _lengthLimit;
+    private bool _receivedFirstBuffer;
     private bool _stopRequested;
     private bool _disposed;
 
@@ -21,6 +24,17 @@ public sealed class AudioRecorderService : IDisposable
     internal Task<string>? RecordingCompletion => _recordingStoppedTcs?.Task;
 
     public event Action<double>? AudioLevelChanged;
+
+    public AudioRecorderService() : this(deviceIndex => new WaveInEvent { DeviceNumber = deviceIndex },
+        TimeSpan.FromSeconds(3))
+    {
+    }
+
+    internal AudioRecorderService(Func<int, IWaveIn> createInput, TimeSpan firstBufferTimeout)
+    {
+        _createInput = createInput;
+        _firstBufferTimeout = firstBufferTimeout;
+    }
 
     public static IReadOnlyList<string> GetInputDevices()
     {
@@ -48,21 +62,18 @@ public sealed class AudioRecorderService : IDisposable
             if (IsRecording)
                 throw new InvalidOperationException("Já existe uma gravação em andamento.");
 
-            var waveIn = new WaveInEvent
-            {
-                DeviceNumber = deviceIndex,
-                WaveFormat = new WaveFormat(16000, 16, 1)
-            };
-
+            var waveIn = _createInput(deviceIndex);
             _waveIn = waveIn;
             try
             {
+                waveIn.WaveFormat = new WaveFormat(16000, 16, 1);
                 _recordingFile = new RecordingWaveFile(outputPath, waveIn.WaveFormat);
                 var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
                 _currentOutputPath = outputPath;
                 _recordingStoppedTcs = tcs;
                 _lengthLimit = new PcmRecordingLimit(waveIn.WaveFormat, PreparedWaveInput.MaximumDuration);
+                _receivedFirstBuffer = false;
                 _stopRequested = false;
 
                 waveIn.DataAvailable += OnDataAvailable;
@@ -86,33 +97,54 @@ public sealed class AudioRecorderService : IDisposable
 
     public Task<string> StopRecordingAsync() => StopRecordingAsync(expected: null);
 
-    private Task<string> StopRecordingAsync(WaveInEvent? expected)
+    private Task<string> StopRecordingAsync(IWaveIn? expected)
     {
-        TaskCompletionSource<string>? tcs;
-        WaveInEvent? waveIn;
-        string fallbackPath;
+        Task<string> completion;
+        IWaveIn waveIn;
 
         lock (_sync)
         {
+            completion = _recordingStoppedTcs?.Task ?? Task.FromResult(_currentOutputPath ?? string.Empty);
             if (!IsRecording || _waveIn is null || _stopRequested ||
                 (expected is not null && !ReferenceEquals(expected, _waveIn)))
-                return _recordingStoppedTcs?.Task ?? Task.FromResult(_currentOutputPath ?? string.Empty);
+                return completion;
 
             _stopRequested = true;
             waveIn = _waveIn;
-            tcs = _recordingStoppedTcs;
-            fallbackPath = _currentOutputPath ?? string.Empty;
+            // WaveInEvent 2.2.1 can overwrite an early stop when its worker enters Capturing.
+            if (!_receivedFirstBuffer)
+            {
+                _ = WatchFirstBufferAsync(waveIn, completion);
+                return completion;
+            }
         }
 
+        IssueStop(waveIn);
+        return completion;
+    }
+
+    private void IssueStop(IWaveIn waveIn)
+    {
         try { waveIn.StopRecording(); }
-        catch (Exception error) { OnRecordingStopped(waveIn, new StoppedEventArgs(error)); }
-        return tcs?.Task ?? Task.FromResult(fallbackPath);
+        catch (Exception error) { CompleteRecording(waveIn, error); }
+    }
+
+    private async Task WatchFirstBufferAsync(IWaveIn waveIn, Task<string> completion)
+    {
+        try { await completion.WaitAsync(_firstBufferTimeout).ConfigureAwait(false); }
+        catch (TimeoutException)
+        {
+            CompleteRecording(waveIn, new TimeoutException("O microfone não enviou áudio a tempo. Tente gravar novamente."),
+                onlyBeforeFirstBuffer: true);
+        }
+        catch (Exception) { /* The completion task already carries the result of stopping. */ }
     }
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
         double level;
         bool limitReached;
+        bool deferredStop;
         lock (_sync)
         {
             if (!ReferenceEquals(sender, _waveIn) || _recordingFile is null || _lengthLimit is null || e.BytesRecorded <= 0)
@@ -125,22 +157,26 @@ public sealed class AudioRecorderService : IDisposable
             _recordingFile.Write(e.Buffer, bytes);
             level = ComputePeakLevel(e.Buffer, bytes);
             limitReached = _lengthLimit.Reached;
+            deferredStop = !_receivedFirstBuffer && _stopRequested;
+            _receivedFirstBuffer = true;
         }
 
-        if (limitReached && sender is WaveInEvent recorder)
+        if (deferredStop && sender is IWaveIn input)
+            IssueStop(input);
+        else if (limitReached && sender is IWaveIn recorder)
             _ = StopRecordingAsync(recorder);
         AudioLevelChanged?.Invoke(level);
     }
 
-    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e) => CompleteRecording(sender, e.Exception);
+
+    private void CompleteRecording(object? sender, Exception? error, bool onlyBeforeFirstBuffer = false)
     {
         TaskCompletionSource<string>? tcs;
         string outputPath;
-        var error = e.Exception;
-
         lock (_sync)
         {
-            if (!ReferenceEquals(sender, _waveIn))
+            if (_waveIn is null || !ReferenceEquals(sender, _waveIn) || (onlyBeforeFirstBuffer && _receivedFirstBuffer))
                 return;
 
             try { CleanupRecorderHandles(publishRecording: error is null); }
