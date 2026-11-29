@@ -64,6 +64,7 @@
                     <Button x:Name="BotaoSobreporPerfil" Content="Sobrepor perfil JSON…" Click="AoSobreporPerfilJson"
                             ToolTip="Use o perfil aberto como base. O JSON escolhido prevalece nas propriedades preenchidas."
                             Padding="10,5" Margin="8,0,0,0"/>
+                    <Button Content="Composições vinculadas…" Click="AoAbrirComposicoes" Padding="10,5" Margin="8,0,0,0"/>
                 </WrapPanel>
             </Grid>
         </Border>

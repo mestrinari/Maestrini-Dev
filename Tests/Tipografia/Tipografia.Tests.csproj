@@ -17,7 +17,7 @@
     <Compile Include="../../Tipografia/Infraestrutura/Json/*.cs" />
     <Compile Include="../../Tipografia/Infraestrutura/Css/*.cs" />
     <Compile Include="../../Tipografia/Infraestrutura/JavaScript/*.cs" />
-    <Compile Include="../../Tipografia/Infraestrutura/Persistencia/RepositorioPerfilTipografiaJson.cs" />
+    <Compile Include="../../Tipografia/Infraestrutura/Persistencia/*.cs" />
     <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 </Project>
