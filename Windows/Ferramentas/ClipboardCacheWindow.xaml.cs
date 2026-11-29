@@ -16,15 +16,23 @@ namespace MaestriniDev.Windows;
 
 public partial class ClipboardCacheWindow : Window
 {
-    private readonly ClipboardCacheService _service = ClipboardCacheService.Instance;
-    private readonly HashSet<string> _idsSelecionados = new();
+    private readonly ClipboardCacheService _service;
+    private readonly HashSet<string> _selecaoHistorico = new();
+    private readonly HashSet<string> _selecaoRascunho = new();
     private List<CacheItemVm> _itensVisiveis = new();
-    private string? _editandoSaveId;
+    private ClipboardSavePack? _rascunho;
     private string _statusBase = string.Empty;
     private CancellationTokenSource? _transferencia;
 
-    public ClipboardCacheWindow()
+    private HashSet<string> IdsSelecionados => _rascunho is null ? _selecaoHistorico : _selecaoRascunho;
+
+    public ClipboardCacheWindow() : this(ClipboardCacheService.Instance)
     {
+    }
+
+    internal ClipboardCacheWindow(ClipboardCacheService service)
+    {
+        _service = service;
         InitializeComponent();
         _statusBase = StatusFooterText.Text;
 
@@ -56,7 +64,8 @@ public partial class ClipboardCacheWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            AtualizarListaCache();
+            if (_rascunho is null)
+                AtualizarListaCache();
             AtualizarStatusPersistencia();
         });
     }
@@ -110,7 +119,7 @@ public partial class ClipboardCacheWindow : Window
 
     private void AtualizarListaCache()
     {
-        var todos = _service.ObterItens();
+        var todos = ObterItensDoPainel();
         var filtro = FiltroTextBox.Text?.Trim() ?? string.Empty;
 
         var filtrados = string.IsNullOrEmpty(filtro)
@@ -121,15 +130,20 @@ public partial class ClipboardCacheWindow : Window
 
         // Remove da seleção IDs que não existem mais
         var idsValidos = new HashSet<string>(todos.Select(t => t.Id));
-        _idsSelecionados.RemoveWhere(id => !idsValidos.Contains(id));
+        IdsSelecionados.RemoveWhere(id => !idsValidos.Contains(id));
 
-        _itensVisiveis = filtrados.Select((item, index) => new CacheItemVm(item, index + 1, _idsSelecionados.Contains(item.Id))).ToList();
+        _itensVisiveis = filtrados.Select((item, index) => new CacheItemVm(item, index + 1, IdsSelecionados.Contains(item.Id))).ToList();
         CacheItemsControl.ItemsSource = _itensVisiveis;
 
-        ContadorCacheText.Text = $"Cache Atual ({todos.Count} {(todos.Count == 1 ? "item" : "itens")})";
+        var titulo = _rascunho is null ? "Cache Atual" : "Rascunho do save";
+        ContadorCacheText.Text = $"{titulo} ({todos.Count} {(todos.Count == 1 ? "item" : "itens")})";
+        CacheVazioText.Text = _rascunho is null ? "Nenhum item no cache." : "Nenhum item no rascunho.";
         CacheVazioText.Visibility = _itensVisiveis.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AtualizarResumoSelecao();
     }
+
+    private IReadOnlyList<ClipboardCacheItem> ObterItensDoPainel() =>
+        _rascunho is { } rascunho ? rascunho.Itens : _service.ObterItens();
 
     private void AtualizarListaSaves()
     {
@@ -142,20 +156,20 @@ public partial class ClipboardCacheWindow : Window
 
     private void AtualizarResumoSelecao()
     {
-        var qtd = _idsSelecionados.Count;
+        var qtd = IdsSelecionados.Count;
         if (qtd > 0)
         {
             SelecionadosInfoText.Text = $"{qtd} {(qtd == 1 ? "item marcado" : "itens marcados")} para o save";
-            SalvarPacoteButton.Content = _editandoSaveId is null
+            SalvarPacoteButton.Content = _rascunho is null
                 ? $"💾 Salvar Pacote ({qtd} selecionados)"
                 : $"💾 Atualizar Save ({qtd} selecionados)";
         }
         else
         {
-            SelecionadosInfoText.Text = "0 selecionados (salva todo o cache na ordem atual)";
-            SalvarPacoteButton.Content = _editandoSaveId is null
+            SelecionadosInfoText.Text = _rascunho is null ? "Nenhum marcado · salva o cache inteiro" : "Nenhum marcado · salva o rascunho inteiro";
+            SalvarPacoteButton.Content = _rascunho is null
                 ? "💾 Salvar Pacote (Cache Atual)"
-                : "💾 Atualizar Save (Cache Atual)";
+                : "💾 Atualizar Save";
         }
     }
 
@@ -170,44 +184,65 @@ public partial class ClipboardCacheWindow : Window
         if (string.IsNullOrWhiteSpace(texto))
             return;
 
-        _service.AdicionarOuPromover(texto, "Manual");
+        if (!EditarRascunho(itens =>
+        {
+            var item = itens.FirstOrDefault(i => i.Texto == texto) ?? new ClipboardCacheItem { Texto = texto };
+            item.Origem = "Manual";
+            item.CapturadoEm = DateTime.Now;
+            if (!item.Fixado)
+            {
+                itens.Remove(item);
+                itens.Insert(itens.TakeWhile(i => i.Fixado).Count(), item);
+            }
+        }))
+        {
+            _service.AdicionarOuPromover(texto, "Manual");
+        }
         NovoItemTextBox.Clear();
-        DefinirStatus("Item adicionado manualmente ao cache.");
+        DefinirStatus(_rascunho is null ? "Item adicionado ao cache." : "Item adicionado ao rascunho.");
     }
 
     private void OrdenarRecentes_Click(object sender, RoutedEventArgs e)
     {
+        if (OrdenarRascunho(itens => itens.ThenByDescending(i => i.CapturadoEm)))
+            return;
         _service.OrdenarPorRecentes();
         DefinirStatus("Cache ordenado por mais recentes (fixados mantidos no topo).");
     }
 
     private void OrdenarAZ_Click(object sender, RoutedEventArgs e)
     {
+        if (OrdenarRascunho(itens => itens.ThenBy(i => i.Texto, StringComparer.CurrentCultureIgnoreCase)))
+            return;
         _service.OrdenarPorTextoAZ();
         DefinirStatus("Cache ordenado de A–Z (fixados mantidos no topo).");
     }
 
     private void OrdenarOrigem_Click(object sender, RoutedEventArgs e)
     {
+        if (OrdenarRascunho(itens => itens.ThenBy(i => i.Origem, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(i => i.CapturadoEm)))
+            return;
         _service.OrdenarPorOrigem();
         DefinirStatus("Cache agrupado por origem (Copiar / Cortar / Manual).");
     }
 
     private void LimparCache_Click(object sender, RoutedEventArgs e)
     {
+        if (EditarRascunho(itens => itens.RemoveAll(i => !i.Fixado)))
+            return;
         _service.LimparNaoFixados();
         DefinirStatus("Itens não fixados removidos do cache.");
     }
 
     private void SelecaoItem_Changed(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { DataContext: CacheItemVm vm })
+        if (sender is not CheckBox { DataContext: CacheItemVm vm } || !_itensVisiveis.Contains(vm))
             return;
 
         if (vm.Selecionado)
-            _idsSelecionados.Add(vm.Id);
+            IdsSelecionados.Add(vm.Id);
         else
-            _idsSelecionados.Remove(vm.Id);
+            IdsSelecionados.Remove(vm.Id);
 
         AtualizarResumoSelecao();
     }
@@ -215,14 +250,14 @@ public partial class ClipboardCacheWindow : Window
     private void MarcarTodos_Click(object sender, RoutedEventArgs e)
     {
         foreach (var vm in _itensVisiveis)
-            _idsSelecionados.Add(vm.Id);
+            IdsSelecionados.Add(vm.Id);
 
         AtualizarListaCache();
     }
 
     private void DesmarcarTodos_Click(object sender, RoutedEventArgs e)
     {
-        _idsSelecionados.Clear();
+        IdsSelecionados.Clear();
         AtualizarListaCache();
     }
 
@@ -255,7 +290,10 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: CacheItemVm vm })
             return;
 
-        if (_service.CopiarParaAreaTransferencia(vm.Id))
+        var copiado = _rascunho is null
+            ? _service.CopiarParaAreaTransferencia(vm.Id)
+            : _service.DefinirTextoNoClipboardSemCapturar(vm.TextoCompleto);
+        if (copiado)
             DefinirStatus($"Copiado para área de transferência: {vm.Preview}");
     }
 
@@ -264,7 +302,19 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: CacheItemVm vm })
             return;
 
-        _service.AlternarFixado(vm.Id);
+        if (!EditarRascunho(itens =>
+        {
+            var item = itens.FirstOrDefault(i => i.Id == vm.Id);
+            if (item is null)
+                return;
+
+            item.Fixado = !item.Fixado;
+            itens.Remove(item);
+            itens.Insert(itens.TakeWhile(i => i.Fixado).Count(), item);
+        }))
+        {
+            _service.AlternarFixado(vm.Id);
+        }
     }
 
     private void MoverCima_Click(object sender, RoutedEventArgs e)
@@ -272,7 +322,8 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: CacheItemVm vm })
             return;
 
-        _service.MoverParaCima(vm.Id);
+        if (!MoverNoRascunho(vm.Id, -1))
+            _service.MoverParaCima(vm.Id);
     }
 
     private void MoverBaixo_Click(object sender, RoutedEventArgs e)
@@ -280,7 +331,8 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: CacheItemVm vm })
             return;
 
-        _service.MoverParaBaixo(vm.Id);
+        if (!MoverNoRascunho(vm.Id, 1))
+            _service.MoverParaBaixo(vm.Id);
     }
 
     private void RemoverItem_Click(object sender, RoutedEventArgs e)
@@ -288,20 +340,47 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: CacheItemVm vm })
             return;
 
-        _idsSelecionados.Remove(vm.Id);
-        _service.RemoverItem(vm.Id);
+        IdsSelecionados.Remove(vm.Id);
+        if (!EditarRascunho(itens => itens.RemoveAll(i => i.Id == vm.Id)))
+            _service.RemoverItem(vm.Id);
     }
+
+    private bool EditarRascunho(Action<List<ClipboardCacheItem>> editar)
+    {
+        if (_rascunho is null)
+            return false;
+
+        editar(_rascunho.Itens);
+        AtualizarListaCache();
+        return true;
+    }
+
+    private bool MoverNoRascunho(string id, int deslocamento) => EditarRascunho(itens =>
+    {
+        var origem = itens.FindIndex(i => i.Id == id);
+        var destino = origem + deslocamento;
+        if (origem >= 0 && destino >= 0 && destino < itens.Count && itens[origem].Fixado == itens[destino].Fixado)
+            (itens[origem], itens[destino]) = (itens[destino], itens[origem]);
+    });
+
+    private bool OrdenarRascunho(Func<IOrderedEnumerable<ClipboardCacheItem>, IOrderedEnumerable<ClipboardCacheItem>> ordenar) =>
+        EditarRascunho(itens =>
+        {
+            var ordenados = ordenar(itens.OrderByDescending(i => i.Fixado)).ToList();
+            itens.Clear();
+            itens.AddRange(ordenados);
+        });
 
     private void SalvarPacote_Click(object sender, RoutedEventArgs e)
     {
-        var todos = _service.ObterItens();
-        var selecionados = _idsSelecionados.Count > 0
-            ? todos.Where(i => _idsSelecionados.Contains(i.Id)).ToList()
-            : todos.ToList();
+        var todos = ObterItensDoPainel();
+        var selecionados = IdsSelecionados.Count > 0
+            ? todos.Where(i => IdsSelecionados.Contains(i.Id)).ToList()
+            : todos;
 
         if (selecionados.Count == 0)
         {
-            DefinirStatus("Não há itens no cache para montar o save.");
+            DefinirStatus("Adicione pelo menos um item para salvar o conjunto.");
             return;
         }
 
@@ -309,9 +388,9 @@ public partial class ClipboardCacheWindow : Window
             NomeSaveTextBox.Text,
             DescricaoSaveTextBox.Text,
             selecionados,
-            _editandoSaveId);
+            _rascunho?.Id);
 
-        DefinirStatus(_editandoSaveId is null
+        DefinirStatus(_rascunho is null
             ? $"Save '{salvo.Nome}' criado com {salvo.Itens.Count} itens."
             : $"Save '{salvo.Nome}' atualizado com {salvo.Itens.Count} itens.");
 
@@ -341,16 +420,24 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: SavePackVm vm })
             return;
 
-        _editandoSaveId = vm.Id;
-        NomeSaveTextBox.Text = vm.Nome;
-        DescricaoSaveTextBox.Text = vm.Modelo.Descricao;
-        TituloMontadorText.Text = $"EDITANDO SAVE: {vm.Nome.ToUpperInvariant()}";
+        IniciarEdicaoSave(vm.Modelo);
+    }
+
+    internal void IniciarEdicaoSave(ClipboardSavePack save)
+    {
+        _rascunho = save.Clonar();
+        _rascunho.Itens = _rascunho.Itens.OrderBy(i => i.Ordem).ToList();
+        foreach (var item in _rascunho.Itens)
+            item.Id = Guid.NewGuid().ToString("N");
+
+        _selecaoRascunho.Clear();
+        NomeSaveTextBox.Text = save.Nome;
+        DescricaoSaveTextBox.Text = save.Descricao;
+        TituloMontadorText.Text = $"EDITANDO SAVE: {save.Nome.ToUpperInvariant()}";
         CancelarEdicaoSaveBtn.Visibility = Visibility.Visible;
 
-        _service.CarregarSaveNoCache(vm.Id, substituirCache: true);
-        _idsSelecionados.Clear();
         AtualizarListaCache();
-        DefinirStatus($"Editando '{vm.Nome}': reordene/ajuste os itens à esquerda e clique em Atualizar Save.");
+        DefinirStatus("Edite o rascunho à esquerda e clique em Atualizar Save.");
     }
 
     private void CancelarEdicaoSave_Click(object sender, RoutedEventArgs e)
@@ -361,12 +448,12 @@ public partial class ClipboardCacheWindow : Window
 
     private void ResetarMontador()
     {
-        _editandoSaveId = null;
+        IdsSelecionados.Clear();
+        _rascunho = null;
         NomeSaveTextBox.Clear();
         DescricaoSaveTextBox.Clear();
         TituloMontadorText.Text = "MONTAR NOVO SAVE";
         CancelarEdicaoSaveBtn.Visibility = Visibility.Collapsed;
-        _idsSelecionados.Clear();
         AtualizarListaCache();
     }
 
@@ -454,7 +541,7 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: SavePackVm vm })
             return;
 
-        if (_editandoSaveId == vm.Id)
+        if (_rascunho?.Id == vm.Id)
             ResetarMontador();
 
         _service.RemoverSave(vm.Id);

@@ -180,7 +180,7 @@
                                  Padding="8,5"
                                  FontSize="11"
                                  Margin="0,0,0,8"
-                                 ToolTip="Filtrar itens no cache"
+                                 ToolTip="Filtrar os itens da lista"
                                  TextChanged="FiltroTextBox_TextChanged"/>
 
                         <!-- Adicionar item manual rápido -->
@@ -199,8 +199,9 @@
                                      Padding="8,5"
                                      FontSize="11"
                                      Margin="0,0,6,0"
-                                     ToolTip="Digite um texto para adicionar manualmente ao cache"/>
-                            <Button Grid.Column="1"
+                                     ToolTip="Digite um texto para adicionar à lista"/>
+                            <Button x:Name="AdicionarManualButton"
+                                    Grid.Column="1"
                                     Content="+ Adicionar"
                                     Background="#0F3A52"
                                     BorderBrush="#51D8FF"
@@ -308,7 +309,7 @@
                                                                 Style="{StaticResource MiniIconBtn}"
                                                                 Click="MoverBaixo_Click"/>
                                                         <Button Content="✕"
-                                                                ToolTip="Remover do cache"
+                                                                ToolTip="Remover item da lista"
                                                                 Tag="{Binding}"
                                                                 Background="#451A1A"
                                                                 BorderBrush="#991B1B"
