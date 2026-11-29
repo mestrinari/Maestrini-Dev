@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
@@ -137,6 +138,8 @@ public sealed class PacketCaptureService
             conversionCancellation.ThrowIfCancellationRequested();
             if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
                 throw new IOException("O Pktmon não gerou um arquivo PCAPNG.");
+            await Task.Run(() => ValidatePcapng(temporary, conversionCancellation), conversionCancellation);
+            conversionCancellation.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: false);
             FilePath = null;
             return destination;
@@ -148,6 +151,49 @@ public sealed class PacketCaptureService
             catch (UnauthorizedAccessException) { }
         }
     }
+
+    internal static void ValidatePcapng(string path, CancellationToken cancellation)
+    {
+        using var file = File.OpenRead(path);
+        var length = file.Length;
+        Span<byte> header = stackalloc byte[8];
+        Span<byte> word = stackalloc byte[4];
+        var hasSection = false;
+        var littleEndian = false;
+        while (file.Position < length)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var start = file.Position;
+            if (length - start < 12) throw InvalidPcapng();
+            file.ReadExactly(header);
+            var isSection = BinaryPrimitives.ReadUInt32LittleEndian(header) == 0x0A0D0D0A;
+            if (isSection)
+            {
+                file.ReadExactly(word);
+                var byteOrder = BinaryPrimitives.ReadUInt32LittleEndian(word);
+                if (byteOrder is not (0x1A2B3C4D or 0x4D3C2B1A)) throw InvalidPcapng();
+                littleEndian = byteOrder == 0x1A2B3C4D;
+                hasSection = true;
+            }
+
+            var blockLength = ReadPcapngWord(header[4..], littleEndian);
+            if (!hasSection || blockLength < (isSection ? 28 : 12) || blockLength % 4 != 0
+                || blockLength > length - start)
+                throw InvalidPcapng();
+
+            file.Position = start + blockLength - word.Length;
+            file.ReadExactly(word);
+            if (ReadPcapngWord(word, littleEndian) != blockLength) throw InvalidPcapng();
+        }
+        if (!hasSection) throw InvalidPcapng();
+    }
+
+    private static uint ReadPcapngWord(ReadOnlySpan<byte> word, bool littleEndian) => littleEndian
+        ? BinaryPrimitives.ReadUInt32LittleEndian(word)
+        : BinaryPrimitives.ReadUInt32BigEndian(word);
+
+    private static InvalidDataException InvalidPcapng() =>
+        new("O Pktmon gerou um PCAPNG inválido ou incompleto.");
 
     private static async Task RunAsync(string[] args, CancellationToken cancellation)
     {
