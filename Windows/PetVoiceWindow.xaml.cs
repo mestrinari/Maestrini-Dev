@@ -128,6 +128,8 @@ public partial class PetVoiceWindow : Window
             _recorder.StartRecording(path, Microphones.SelectedIndex);
             _recording = true;
             Status.Text = "Gravando…";
+            if (_recorder.RecordingCompletion is { } completion)
+                _ = ObserveRecordingCompletionAsync(completion);
         }
         catch (Exception ex)
         {
@@ -138,6 +140,16 @@ public partial class PetVoiceWindow : Window
     }
 
     internal bool IsRecording => _recording;
+    internal event EventHandler? RecordingFinished;
+
+    private async Task ObserveRecordingCompletionAsync(Task<string> completion)
+    {
+        try { await completion; }
+        catch (Exception) { /* FinishRecordingAsync reports the original error. */ }
+
+        if (ReferenceEquals(completion, _recorder.RecordingCompletion))
+            await FinishRecordingAsync();
+    }
 
     private async void Stop_Click(object sender, RoutedEventArgs e) => await FinishRecordingAsync();
 
@@ -153,6 +165,8 @@ public partial class PetVoiceWindow : Window
         {
             SelectAudio(await _recorder.StopRecordingAsync());
             selected = true;
+            if (_recorder.ReachedDurationLimit)
+                Status.Text = "Gravação finalizada ao atingir 15 minutos. O WAV está pronto para transcrição.";
         }
         catch (Exception ex)
         {
@@ -163,6 +177,7 @@ public partial class PetVoiceWindow : Window
             _recording = false;
             _finalizing = false;
             UpdateButtons();
+            RecordingFinished?.Invoke(this, EventArgs.Empty);
         }
 
         if (_closeRequested)
@@ -581,11 +596,13 @@ public partial class PetVoiceWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (_operation is null && !_finalizing)
+        if (_operation is null && !_finalizing && !_recording)
             return;
 
         e.Cancel = true;
         _closeRequested = true;
+        if (_recording && !_finalizing)
+            Dispatcher.BeginInvoke(() => { _ = FinishRecordingAsync(); });
         CancelOperation();
     }
 
