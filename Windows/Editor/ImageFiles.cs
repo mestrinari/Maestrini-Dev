@@ -89,28 +89,53 @@ internal static class ImageFiles
     {
         using var archive = ZipFile.OpenRead(path);
         var entries = ImageProjectArchive.Index(archive);
-        using var manifest = new MemoryStream(ImageProjectArchive.ReadEntry(entries[ImageProjectArchive.ManifestName]), writable: false);
-        var document = JsonSerializer.Deserialize<ImageDocument>(manifest) ?? throw new InvalidDataException("Projeto vazio.");
-        if (document.Items == null || document.Steps == null || document.Items.Any(i => i == null)) throw new InvalidDataException("Coleções inválidas.");
-        foreach (string key in ReferencedAssets(document))
+        ImageDocument document;
+        using (var manifest = new MemoryStream(ImageProjectArchive.ReadEntry(entries[ImageProjectArchive.ManifestName]), writable: false))
+            document = JsonSerializer.Deserialize<ImageDocument>(manifest) ?? throw new InvalidDataException("Projeto vazio.");
+
+        var assets = ValidateManifest(document);
+        var assetEntries = new (string Key, ZipArchiveEntry Entry)[assets.Length];
+        for (int index = 0; index < assets.Length; index++)
         {
-            if (!ImageProjectArchive.IsAssetKey(key)) throw new InvalidDataException("Identificador de imagem inválido.");
-            if (!entries.TryGetValue(ImageProjectArchive.AssetName(key), out var entry))
+            if (!entries.TryGetValue(ImageProjectArchive.AssetName(assets[index]), out var entry))
                 throw new InvalidDataException("Imagem do projeto ausente.");
+            assetEntries[index] = (assets[index], entry);
+        }
+
+        foreach (var (key, entry) in assetEntries)
+        {
             var data = ImageProjectArchive.ReadEntry(entry);
             if (Convert.ToHexString(SHA256.HashData(data)) != key) throw new InvalidDataException("Imagem do projeto está corrompida.");
-            _ = Decode(data); document.Assets[key] = data;
+            _ = Decode(data);
+            document.Assets[key] = data;
         }
-        Validate(document); return document;
+
+        return document;
     }
+
     public static void Validate(ImageDocument document)
+    {
+        var assets = ValidateManifest(document);
+        long size = 0;
+        foreach (var asset in assets)
+        {
+            if (!document.Assets.TryGetValue(asset, out var data) || data is null)
+                throw new InvalidDataException("Imagem ausente.");
+            size += data.Length;
+        }
+
+        if (size > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");
+    }
+
+    private static string[] ValidateManifest(ImageDocument document)
     {
         if (document.Version != 1) throw new InvalidDataException("Versão do projeto não suportada.");
         if (!Guid.TryParseExact(document.Id, "N", out _)) throw new InvalidDataException("Identidade do documento inválida.");
         CheckDimensions(document.Width, document.Height);
         if (document.Items == null || document.Steps == null || document.Items.Count > 10000 || document.Steps.Count > 1000) throw new InvalidDataException("Quantidade de objetos ou passos inválida.");
         if (document.Items.Any(i => i == null) || document.Steps.Any(s => s == null)) throw new InvalidDataException("Objeto vazio no projeto.");
-        if (document.Items.Select(i => i.Id).Distinct().Count() != document.Items.Count || document.Steps.Select(s => s.Id).Distinct().Count() != document.Steps.Count) throw new InvalidDataException("IDs duplicados no projeto.");
+        var stepIds = document.Steps.Select(step => step.Id).ToHashSet(StringComparer.Ordinal);
+        if (document.Items.Select(i => i.Id).Distinct().Count() != document.Items.Count || stepIds.Count != document.Steps.Count) throw new InvalidDataException("IDs duplicados no projeto.");
         if (document.Steps.Select(s => s.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() != document.Steps.Count) throw new InvalidDataException("Códigos de passo duplicados.");
         foreach (var step in document.Steps)
         {
@@ -126,16 +151,17 @@ internal static class ImageFiles
             if (item.EraserDensity < 0 || item.EraserDensity > 1 || string.IsNullOrWhiteSpace(item.FontFamily) || item.FontFamily.Length > 256) throw new InvalidDataException("Fonte ou densidade inválida.");
             points += item.Points.Count;
             if (points > 1000000 || item.Points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 1000000 || Math.Abs(p.Y) > 1000000)) throw new InvalidDataException("Traço inválido ou muito grande.");
-            if (item.StepId != null && !document.Steps.Any(s => s.Id == item.StepId)) throw new InvalidDataException("Vínculo de passo inválido.");
+            if (item.StepId != null && !stepIds.Contains(item.StepId)) throw new InvalidDataException("Vínculo de passo inválido.");
             if (item.Kind == "Image" && item.Asset == null) throw new InvalidDataException("Camada sem imagem.");
             _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill); if (item.TextColor != null) _ = ImageRenderer.Brush(item.TextColor);
         }
-        foreach (var asset in ReferencedAssets(document))
+        var assets = ReferencedAssets(document).ToArray();
+        foreach (var asset in assets)
         {
             if (!ImageProjectArchive.IsAssetKey(asset)) throw new InvalidDataException("Identificador de imagem inválido.");
-            if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
         }
-        if (ReferencedAssets(document).Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");
+
+        return assets;
     }
 }
 

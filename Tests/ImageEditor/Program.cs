@@ -1,7 +1,9 @@
 using MaestriniDev.Windows;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -19,7 +21,8 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(Output);
-            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits(); TestWindow();
+            TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
+            TestManifestValidationBeforeAssets(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -134,6 +137,51 @@ internal static class Program
         try { ImageFiles.DecodeFile(path); }
         catch (InvalidOperationException error) when (error.Message.Contains("20 MiB")) { rejected = true; }
         Check(rejected, "the import path enforces the file byte limit before decoding");
+    }
+
+    private static void TestManifestValidationBeforeAssets()
+    {
+        using var directory = new TemporaryImageFiles();
+        var path = Path.Combine(directory.Path, "validation.maimage");
+        var firstKey = new string('A', 64);
+        var missingKey = new string('B', 64);
+        var document = new ImageDocument
+        {
+            Items = [new ImageItem { Kind = "Image", Asset = firstKey, StepId = "passo-ausente" }]
+        };
+
+        void WriteFixture()
+        {
+            using var file = File.Create(path);
+            using var archive = new ZipArchive(file, ZipArchiveMode.Create);
+            using (var manifest = archive.CreateEntry("manifest.json").Open())
+                JsonSerializer.Serialize(manifest, document);
+            using var asset = archive.CreateEntry(ImageProjectArchive.AssetName(firstKey)).Open();
+            asset.WriteByte(1); // Recurso sintético com hash diferente do manifesto.
+        }
+
+        void CheckRejection(string reason, string name)
+        {
+            WriteFixture();
+            try
+            {
+                ImageFiles.Load(path);
+            }
+            catch (InvalidDataException error)
+            {
+                Check(error.Message.Contains(reason, StringComparison.Ordinal), name);
+                return;
+            }
+
+            Check(false, name);
+        }
+
+        CheckRejection("Vínculo de passo inválido", "broken step references are reported before reading image assets");
+        document.Items[0].StepId = null;
+        document.Items.Add(new ImageItem { Kind = "Image", Asset = missingKey });
+        CheckRejection("Imagem do projeto ausente", "all asset entries are checked before opening the first image");
+        document.Items.RemoveAt(1);
+        CheckRejection("Imagem do projeto está corrompida", "asset hashes are checked once the manifest is valid");
     }
 
     private sealed class TemporaryImageFiles : IDisposable
