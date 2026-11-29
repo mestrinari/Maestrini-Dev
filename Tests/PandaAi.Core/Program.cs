@@ -394,6 +394,46 @@ try
     Check(!firstModel.IsSameFileVersion(WhisperLocalModel.Read(modelPath)),
         "substituir o modelo no mesmo caminho invalida o cache");
 
+    var changingModelPath = Path.Combine(waveDirectory.FullName, "modelo-em-troca.bin");
+    using (var cache = new WhisperFactoryCache<FakeWhisperFactory>())
+    {
+        File.WriteAllBytes(changingModelPath, [1, 2, 3]);
+        var replacementPath = Path.Combine(waveDirectory.FullName, "modelo-substituto.bin");
+        File.WriteAllBytes(replacementPath, [4, 5, 6, 7]);
+        var discarded = new FakeWhisperFactory();
+        var inferenceStarted = false;
+        await CheckFailure<IOException>(() => cache.UseAsync(changingModelPath, path =>
+        {
+            File.Move(replacementPath, path, overwrite: true);
+            return discarded;
+        }, (_, _, _) =>
+        {
+            inferenceStarted = true;
+            return Task.FromResult("resultado");
+        }, default), "mudou ou ficou indisponível durante a carga", "a troca de arquivo durante a carga é detectada");
+        Check(discarded.DisposeCount == 1 && !inferenceStarted && File.ReadAllBytes(changingModelPath).Length == 4,
+            "o modelo instável é liberado antes da inferência e o novo arquivo é preservado");
+
+        var replacement = new FakeWhisperFactory();
+        var loaded = await cache.UseAsync(changingModelPath, _ => replacement,
+            (factory, _, _) => Task.FromResult(factory), default);
+        Check(ReferenceEquals(loaded, replacement) && replacement.DisposeCount == 0,
+            "uma nova transcrição pode carregar o arquivo substituto");
+    }
+
+    using (var cache = new WhisperFactoryCache<FakeWhisperFactory>())
+    {
+        var discarded = new FakeWhisperFactory();
+        await CheckFailure<IOException>(() => cache.UseAsync(changingModelPath, path =>
+        {
+            File.Delete(path);
+            return discarded;
+        }, (_, _, _) => Task.FromResult("resultado"), default), "mudou ou ficou indisponível durante a carga",
+            "a remoção do modelo durante a carga produz o mesmo diagnóstico");
+        Check(discarded.DisposeCount == 1 && !File.Exists(changingModelPath),
+            "um modelo removido durante a carga não fica no cache");
+    }
+
     using (var cache = new WhisperFactoryCache<FakeWhisperFactory>())
     using (var loadingCancellation = new CancellationTokenSource())
     {

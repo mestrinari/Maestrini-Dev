@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace MaestriniDev.Services.PetAi;
 
 internal sealed class WhisperFactoryCache<TFactory> : IDisposable where TFactory : class, IDisposable
@@ -24,7 +26,20 @@ internal sealed class WhisperFactoryCache<TFactory> : IDisposable where TFactory
                 ClearFactory();
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfDisposed();
-                _factory = load(model.FullPath);
+                var loaded = load(model.FullPath);
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ThrowIfDisposed();
+                    VerifyLoadedVersion(model);
+                }
+                catch
+                {
+                    loaded.Dispose();
+                    throw;
+                }
+
+                _factory = loaded;
                 _cachedModel = model;
                 loadedNewFactory = true;
             }
@@ -56,6 +71,20 @@ internal sealed class WhisperFactoryCache<TFactory> : IDisposable where TFactory
     }
 
     private bool IsDisposing => Volatile.Read(ref _disposeRequested) != 0;
+
+    private static void VerifyLoadedVersion(WhisperLocalModel model)
+    {
+        const string message = "O arquivo do modelo Whisper mudou ou ficou indisponível durante a carga. Tente transcrever novamente.";
+        WhisperLocalModel current;
+        try { current = WhisperLocalModel.Read(model.FullPath); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new IOException(message, error);
+        }
+
+        if (!model.IsSameFileVersion(current))
+            throw new IOException(message);
+    }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposing, this);
 
