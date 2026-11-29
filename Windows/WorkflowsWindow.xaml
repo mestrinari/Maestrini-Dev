@@ -24,8 +24,8 @@
   <DockPanel Grid.Row="2">
    <Button DockPanel.Dock="Right" Content="Limpar histórico" Click="Clear_Click"/>
    <Button x:Name="PauseButton" DockPanel.Dock="Right" Content="Pausar visualização" Click="Pause_Click"/>
-   <ComboBox x:Name="StateFilter" DockPanel.Dock="Right" Width="145" SelectedIndex="0" SelectionChanged="Filter_Changed"><ComboBoxItem>Todas</ComboBoxItem><ComboBoxItem>Pendentes</ComboBoxItem><ComboBoxItem>Sucesso / 3xx</ComboBoxItem><ComboBoxItem>Erros / falhas</ComboBoxItem><ComboBoxItem>Canceladas</ComboBoxItem></ComboBox>
-   <TextBox x:Name="SearchBox" ToolTip="Filtrar por URL, método, status, origem, processo, PID ou endereço" TextChanged="Search_Changed"/>
+   <ComboBox x:Name="StateFilter" DockPanel.Dock="Right" Width="145" SelectedIndex="0" SelectionChanged="Filter_Changed"><ComboBoxItem>Todas</ComboBoxItem><ComboBoxItem>Em andamento</ComboBoxItem><ComboBoxItem>Sucesso / 3xx</ComboBoxItem><ComboBoxItem>Erros / falhas</ComboBoxItem><ComboBoxItem>Interrompidas</ComboBoxItem></ComboBox>
+   <TextBox x:Name="SearchBox" ToolTip="Filtrar por termos separados por espaço. Busca por URL, método, status, origem, processo, PID ou endereço." TextChanged="Search_Changed"/>
   </DockPanel>
   <TabControl Grid.Row="3">
    <TabItem Header="HTTP / HTTPS">
