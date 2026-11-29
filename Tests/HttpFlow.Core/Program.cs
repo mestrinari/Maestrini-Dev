@@ -172,6 +172,9 @@ server.MapPost("/curl-import", async (HttpContext context) =>
     return Results.Text($"{context.Request.ContentType}|{await reader.ReadToEndAsync()}");
 });
 
+server.MapGet("/query-editor", (HttpContext context) =>
+    Results.Text(context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.RawTarget));
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -447,6 +450,7 @@ finally
 
 await TestSaveResponseAsync();
 await TestCurlImportAsync();
+await TestQueryParameterEditorAsync();
 TestHistoryHeaderPrivacy();
 TestTrafficHistory();
 TestRequestStore();
@@ -812,6 +816,41 @@ async Task TestSaveResponseAsync()
         }
     }
     finally { directory.Delete(recursive: true); }
+}
+
+async Task TestQueryParameterEditorAsync()
+{
+    var url = $"{origin}/query-editor?q=a+b&q=a%20b&flag&empty=&amp=%26&hash=%23&line=%0A#section?keep";
+    var lines = QueryParameterEditor.Read(url);
+    Check(lines == "q=a+b\nq=a%20b\nflag\nempty=\namp=%26\nhash=%23\nline=%0A",
+        "query editor preserves repeated names, flags, empty values and encoded delimiters");
+    Check(QueryParameterEditor.Apply(url, lines.Replace("\n", "\r\n", StringComparison.Ordinal)) == url,
+        "Windows editor line endings round-trip the original query and fragment");
+    Check(QueryParameterEditor.Apply(url, "") == $"{origin}/query-editor#section?keep"
+        && QueryParameterEditor.Read($"{origin}/query-editor#section?keep") == "",
+        "clearing parameters retains the fragment and ignores its question marks");
+    Check(QueryParameterEditor.Read("http://localhost/?a&&b&") == "a\n\nb\n"
+        && QueryParameterEditor.Apply("http://localhost/", "a\n\nb\n") == "http://localhost/?a&&b&",
+        "query editor preserves empty segments and trailing separators");
+
+    var edited = QueryParameterEditor.Apply(url, lines + "\nadded=%2B");
+    var response = await client.SendAsync(new ApiRequest { Url = edited }, CancellationToken.None);
+    Check(response.Status == 200 && response.Body ==
+        "/query-editor?q=a+b&q=a%20b&flag&empty=&amp=%26&hash=%23&line=%0A&added=%2B",
+        "editing a query preserves existing encoded values on the wire");
+
+    foreach (var invalid in new[] { "q=unescaped space", "q=a&b", "q=#fragment", "q=%2", "q=%xy" })
+    {
+        try
+        {
+            QueryParameterEditor.Apply(url, invalid);
+            throw new InvalidOperationException("Expected invalid query editor input.");
+        }
+        catch (ArgumentException)
+        {
+            Check(true, "query editor rejects unencoded separators, spaces and malformed escapes");
+        }
+    }
 }
 
 async Task TestCurlImportAsync()
