@@ -24,6 +24,7 @@ public partial class ConsoleWindow : Window
     private bool _isRichTextMode;
     private bool _forcePlainPaste;
     private bool _syncingRich;
+    private long _richDocumentRevision;
     public bool IsRichTextMode => _isRichTextMode;
     public string DocumentText
     {
@@ -573,24 +574,47 @@ public partial class ConsoleWindow : Window
     private async Task FormatDocumentAsync()
     {
         if (_formatting) return;
-        if (_isRichTextMode) ExitRichTextMode(syncTextToAvalon: true);
-        _formatting = true; FormatButton.IsEnabled = false;
-        var original = EditorTextBox.Text;
-        var language = SelectedLanguage;
-        var version = EditorTextBox.Document.Version;
         try
         {
-            var formatted = await NoteFormatter.FormatAsync(original, NormalizeFormatterLanguage(language), IndentSize, _lifetime.Token);
-            if (_lifetime.IsCancellationRequested) return;
-            if (version != EditorTextBox.Document.Version || language != SelectedLanguage) { MessageBox.Show(this, "O texto ou tipo mudou durante a formatação. Formate novamente."); return; }
+            if (!await FormatCurrentDocumentAsync(NoteFormatter.FormatAsync) && !_lifetime.IsCancellationRequested)
+                MessageBox.Show(this, "O documento ou as opções mudaram durante a formatação. Formate novamente.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { if (!_lifetime.IsCancellationRequested) ShowError("formatar", error); }
+    }
+
+    internal async Task<bool> FormatCurrentDocumentAsync(Func<string, string, int, CancellationToken, Task<string>> format)
+    {
+        if (_formatting || _lifetime.IsCancellationRequested) return false;
+        _formatting = true;
+        FormatButton.IsEnabled = false;
+        try
+        {
+            var richDocument = _isRichTextMode ? RichEditorBox.Document : null;
+            var richRevision = _richDocumentRevision;
+            var original = DocumentText;
+            var language = SelectedLanguage;
+            var indent = IndentSize;
+            var version = EditorTextBox.Document.Version;
+            var formatted = await format(original, NormalizeFormatterLanguage(language), indent, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested || language != SelectedLanguage || indent != IndentSize
+                || version != EditorTextBox.Document.Version
+                || !ReferenceEquals(richDocument, _isRichTextMode ? RichEditorBox.Document : null)
+                || (richDocument is not null && richRevision != _richDocumentRevision))
+                return false;
+
+            if (richDocument is not null) ExitRichTextMode(syncTextToAvalon: true);
             var caret = EditorTextBox.CaretOffset;
             using (EditorTextBox.Document.RunUpdate()) EditorTextBox.Document.Replace(0, EditorTextBox.Document.TextLength, formatted);
             EditorTextBox.CaretOffset = Math.Min(caret, formatted.Length);
             UpdateFoldings();
+            return true;
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) { if (!_lifetime.IsCancellationRequested) ShowError("formatar", error); }
-        finally { _formatting = false; if (!_lifetime.IsCancellationRequested) FormatButton.IsEnabled = true; }
+        finally
+        {
+            _formatting = false;
+            if (!_lifetime.IsCancellationRequested) FormatButton.IsEnabled = true;
+        }
     }
     private void UpdateFoldings()
     {
@@ -838,6 +862,7 @@ public partial class ConsoleWindow : Window
 
     private void RichEditorBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        _richDocumentRevision++;
         if (!_loading && !_syncingRich)
         {
             _modified = true;
