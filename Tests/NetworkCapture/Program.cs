@@ -16,6 +16,50 @@ static int FreePort()
     return ((IPEndPoint)listener.LocalEndpoint).Port;
 }
 
+static void TestCertificateRecovery()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        string Record(char hash, int pid, string? recordedHash = null)
+        {
+            var thumbprint = new string(hash, 40);
+            var path = Path.Combine(directory.FullName, thumbprint + ".json");
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Pid = pid, Started = 42, Thumbprint = recordedHash ?? thumbprint
+            }));
+            return path;
+        }
+
+        var live = Record('A', 17);
+        var orphan = Record('B', 18, new string('b', 40));
+        var mismatch = Record('C', 18, new string('A', 40));
+        var invalidOwner = Record('D', 0);
+        var damaged = Record('E', 18);
+        File.WriteAllText(damaged, "null");
+        var denied = Record('F', 19);
+        var removed = new List<string>();
+
+        try
+        {
+            TemporaryRootTrust.RecoverOrphaned(directory.FullName, (pid, _) => pid == 19
+                ? throw new System.ComponentModel.Win32Exception(5)
+                : pid == 17, removed.Add);
+            throw new InvalidOperationException("Expected invalid certificate recovery records to be reported.");
+        }
+        catch (IOException error)
+        {
+            Check(removed.SequenceEqual(new[] { new string('b', 40) }) && !File.Exists(orphan) && File.Exists(live),
+                "Only the verified orphan is removed and a live session is preserved");
+            Check(new[] { mismatch, invalidOwner, damaged, denied }.All(path => File.Exists(path)
+                    && error.Message.Contains(Path.GetFileName(path), StringComparison.Ordinal)),
+                "Mismatched, incomplete and inaccessible records are preserved and reported");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -108,6 +152,7 @@ if (args.Contains("--shutdown-retry"))
     Check(!trustCapture.CleanupPending && trust.Attempts == 2,
         "Trust removal can be retried after the private key and port are released");
 
+    TestCertificateRecovery();
     return;
 }
 
