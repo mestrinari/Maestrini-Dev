@@ -43,4 +43,18 @@
   <Target Name="IncludeNoteFormatter" BeforeTargets="AssignTargetPaths" DependsOnTargets="RestoreNoteFormatter">
     <ItemGroup><Content Include="Tools\Formatter\node_modules\prettier\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   </Target>
+  <Target Name="ValidateWindowsPublishLayout" AfterTargets="Publish" Condition="'$(VerifyWindowsPublish)' == 'true'">
+    <PropertyGroup>
+      <PublishRoot>$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))</PublishRoot>
+    </PropertyGroup>
+    <Error Condition="!$(RuntimeIdentifier.StartsWith('win-'))" Text="VerifyWindowsPublish requires a Windows runtime identifier." />
+    <ItemGroup>
+      <RequiredPublishFile Include="$(AssemblyName).exe;$(AssemblyName).dll;$(AssemblyName).deps.json;$(AssemblyName).runtimeconfig.json" />
+      <RequiredPublishFile Include="Tools/Formatter/format.mjs;Tools/Formatter/node_modules/prettier/index.mjs" />
+      <RequiredPublishFile Include="runtimes/$(RuntimeIdentifier)/whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-base-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-cpu-whisper.dll" />
+      <PublishedPandaManifest Include="$(PublishRoot)assets/Panda/colecao-metal-panda/**/pet.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(PublishRoot)%(RequiredPublishFile.Identity)')" Text="Missing published file: %(RequiredPublishFile.Identity)" />
+    <Error Condition="'@(PublishedPandaManifest)' == ''" Text="Missing published Metal Panda manifests." />
+  </Target>
 </Project>
