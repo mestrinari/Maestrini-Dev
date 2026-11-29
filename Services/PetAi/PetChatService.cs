@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -85,10 +86,13 @@ internal static class PetChatService
     private static async Task<PetReply> SendAsync(
         HttpClient client, HttpRequestMessage request, string model, CancellationToken cancellationToken)
     {
+        const string interrupted = "A conexão com o Ollama foi interrompida durante a resposta.";
+        var receivedHeaders = false;
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
+            receivedHeaders = true;
             cancellationToken.ThrowIfCancellationRequested();
             if (response.StatusCode == HttpStatusCode.NotFound &&
                 await IsMissingModelAsync(response.Content, model, cancellationToken).ConfigureAwait(false))
@@ -105,12 +109,19 @@ internal static class PetChatService
         catch (HttpRequestException error)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (receivedHeaders || error.HttpRequestError == HttpRequestError.ResponseEnded ||
+                error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted })
+                throw new InvalidOperationException(interrupted, error);
+            if (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
+                throw new InvalidOperationException(
+                    $"A conexão com o Ollama foi recusada em 127.0.0.1:{request.RequestUri!.Port}. Confira se ele está em execução e verifique MAESTRINI_OLLAMA_PORT.", error);
+
             throw new InvalidOperationException("Não foi possível consultar o Ollama local. Verifique se ele está em execução.", error);
         }
-        catch (HttpIOException error)
+        catch (IOException error) when (receivedHeaders || error is HttpIOException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new InvalidOperationException("A conexão com o Ollama foi interrompida durante a resposta.", error);
+            throw new InvalidOperationException(interrupted, error);
         }
         catch (JsonException error)
         {

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -272,6 +273,24 @@ using (var client = new HttpClient(new FakeHandler(_ => throw new HttpRequestExc
 {
     await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
         "está em execução", "a indisponibilidade do Ollama tem diagnóstico próprio");
+}
+
+using (var client = new HttpClient(new FakeHandler(_ => throw new HttpRequestException(
+    HttpRequestError.ConnectionError, "falha sintética", new SocketException((int)SocketError.ConnectionRefused)))))
+{
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", configuredOllama, default),
+        $"recusada em 127.0.0.1:{configuredOllama.Port}", "a conexão recusada identifica a porta local configurada");
+}
+using (var client = new HttpClient(new FakeHandler(_ => throw new HttpRequestException(
+    HttpRequestError.ResponseEnded, "resposta sintética incompleta"))))
+{
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
+        "interrompida durante a resposta", "o encerramento antes dos cabeçalhos tem diagnóstico de conexão interrompida");
+}
+using (var client = Respond(new StreamContent(new FailingOllamaBody())))
+{
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
+        "interrompida durante a resposta", "a falha de leitura após os cabeçalhos tem diagnóstico de conexão interrompida");
 }
 
 using (var blocked = new BlockingStream())
@@ -951,6 +970,12 @@ sealed class UndeclaredContent(byte[] bytes) : ByteArrayContent(bytes)
         length = 0;
         return false;
     }
+}
+
+sealed class FailingOllamaBody : MemoryStream
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        ValueTask.FromException<int>(new IOException("corpo de teste interrompido"));
 }
 
 sealed class LateOllamaBody(byte[] content) : MemoryStream(content, writable: false)
