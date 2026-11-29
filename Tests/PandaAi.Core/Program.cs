@@ -99,16 +99,48 @@ var valid = JsonSerializer.Serialize(new
 {
     message = new { content = """{"action":"chat","reply":"Resposta sintética","title":"","steps":[]}""" }
 });
+var defaultOllama = PetChatConfiguration.Read(_ => null);
 using (var client = new HttpClient(new FakeHandler(request =>
 {
-    Check(request.Method == HttpMethod.Post && request.RequestUri?.AbsoluteUri == "http://127.0.0.1:11434/api/chat",
-        "a consulta usa o endereço local do Ollama");
+    using var payload = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+    Check(request.Method == HttpMethod.Post && request.RequestUri?.AbsoluteUri == "http://127.0.0.1:11434/api/chat" &&
+          payload.RootElement.GetProperty("model").GetString() == "qwen3:4b" &&
+          defaultOllama.Timeout == TimeSpan.FromSeconds(120),
+        "a consulta preserva o endereço local, o modelo e o prazo padrão do Ollama");
     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(valid) };
 })))
 {
-    var reply = await PetChatService.AskAsync(client, "Texto sintético", TimeSpan.FromSeconds(5), default);
+    var reply = await PetChatService.AskAsync(client, "Texto sintético", defaultOllama, default);
     Check(reply.Action == "chat" && reply.Reply == "Resposta sintética", "uma resposta válida chega ao Panda");
 }
+
+var ollamaOptions = new Dictionary<string, string>
+{
+    ["MAESTRINI_OLLAMA_PORT"] = "11435",
+    ["MAESTRINI_OLLAMA_MODEL"] = "panda/teste:local",
+    ["MAESTRINI_OLLAMA_TIMEOUT_SECONDS"] = "1"
+};
+var configuredOllama = PetChatConfiguration.Read(name => ollamaOptions.GetValueOrDefault(name));
+using (var client = new HttpClient(new FakeHandler(request =>
+{
+    using var payload = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+    Check(request.RequestUri?.AbsoluteUri == "http://127.0.0.1:11435/api/chat" &&
+          payload.RootElement.GetProperty("model").GetString() == "panda/teste:local",
+        "a porta e o modelo configurados são usados na requisição local");
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(valid) };
+})))
+    await PetChatService.AskAsync(client, "Texto sintético", configuredOllama, default);
+
+foreach (var (variable, value, description) in new[]
+{
+    ("MAESTRINI_OLLAMA_PORT", "http://127.0.0.1:11434", "o campo de porta recusa uma URL completa"),
+    ("MAESTRINI_OLLAMA_PORT", "65536", "uma porta fora do intervalo é rejeitada"),
+    ("MAESTRINI_OLLAMA_MODEL", " ", "um modelo sem nome é rejeitado"),
+    ("MAESTRINI_OLLAMA_TIMEOUT_SECONDS", "0", "um prazo que não seja positivo é rejeitado"),
+    ("MAESTRINI_OLLAMA_TIMEOUT_SECONDS", "4294968", "um prazo fora do intervalo do temporizador é rejeitado")
+})
+    await CheckFailure<InvalidOperationException>(
+        () => Task.FromResult(PetChatConfiguration.Read(name => name == variable ? value : null)), variable, description);
 
 await Expect<InvalidDataException>(new ByteArrayContent(new byte[PetChatService.MaximumResponseBytes + 1]),
     "256 KiB", "a resposta acima do limite é recusada ao ler o cabeçalho");
@@ -124,7 +156,7 @@ await Expect<InvalidOperationException>(new StringContent("ignorado"),
 
 using (var client = new HttpClient(new FakeHandler(_ => throw new HttpRequestException("falha sintética"))))
 {
-    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", TimeSpan.FromSeconds(5), default),
+    await CheckFailure<InvalidOperationException>(() => PetChatService.AskAsync(client, "Teste", defaultOllama, default),
         "está em execução", "a indisponibilidade do Ollama tem diagnóstico próprio");
 }
 
@@ -132,7 +164,7 @@ using (var blocked = new BlockingStream())
 using (var client = Respond(new StreamContent(blocked)))
 using (var cancellation = new CancellationTokenSource())
 {
-    var request = PetChatService.AskAsync(client, "Teste", TimeSpan.FromSeconds(5), cancellation.Token);
+    var request = PetChatService.AskAsync(client, "Teste", defaultOllama, cancellation.Token);
     await blocked.Reading.WaitAsync(TimeSpan.FromSeconds(3));
     cancellation.Cancel();
     await CheckFailure<OperationCanceledException>(() => request, "", "o cancelamento interrompe a leitura do corpo");
@@ -141,8 +173,9 @@ using (var cancellation = new CancellationTokenSource())
 using (var blocked = new BlockingStream())
 using (var client = Respond(new StreamContent(blocked)))
 {
-    await CheckFailure<TimeoutException>(() => PetChatService.AskAsync(client, "Teste", TimeSpan.FromMilliseconds(200), default),
-        "tempo limite", "o prazo da consulta também cobre a leitura do corpo");
+    Check(configuredOllama.Timeout == TimeSpan.FromSeconds(1), "o prazo configurado é interpretado em segundos");
+    await CheckFailure<TimeoutException>(() => PetChatService.AskAsync(client, "Teste", configuredOllama, default),
+        "tempo limite", "o prazo configurado também cobre a leitura do corpo");
 }
 
 using (var input = new MemoryStream(Encoding.UTF8.GetBytes("áudio sintético")))
@@ -361,7 +394,7 @@ static async Task Expect<T>(HttpContent content, string message, string descript
     where T : Exception
 {
     using var client = Respond(content, status);
-    await CheckFailure<T>(() => PetChatService.AskAsync(client, "Teste", TimeSpan.FromSeconds(5), default), message, description);
+    await CheckFailure<T>(() => PetChatService.AskAsync(client, "Teste", PetChatConfiguration.Default, default), message, description);
 }
 
 static async Task CheckFailure<T>(Func<Task> request, string message, string description) where T : Exception
