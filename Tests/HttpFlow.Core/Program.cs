@@ -503,9 +503,15 @@ static void TestProxyBackup()
         const string legacy = """{"Pid":17,"Started":42,"Server":"legacy","Values":[{"Name":"ProxyEnable","Exists":true,"Text":null,"Number":0}]}""";
         File.WriteAllText(path, legacy);
         var previous = ProxySettingsBackup.Load(path);
-        Check(previous is { Pid: 17, Started: 42, Server: "legacy" } && previous.Values.Single().Number == 0,
+        Check(previous is { Pid: 17, Started: 42, Server: "legacy" } && Equals(previous.Values.Single().ToRegistryValue(), 0),
             "proxy backup keeps the previous JSON schema");
-        var candidate = previous! with { Pid = 18, Server = "candidate" };
+        var expandable = new ProxyExpandableString("%TEMP%/proxy.pac");
+        var candidate = previous! with
+        {
+            Pid = 18,
+            Server = "candidate",
+            Values = [ProxySavedValue.Capture("AutoConfigURL", expandable)]
+        };
         try
         {
             candidate.Publish(path);
@@ -534,6 +540,8 @@ static void TestProxyBackup()
         Check(stored?.Pid == winner.Pid && stored.Server == winner.Server && stored.Values.SequenceEqual(winner.Values)
             && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
             "competing proxy backup writers publish exactly one complete recovery file");
+        Check(Equals(stored!.Values.Single().ToRegistryValue(), expandable),
+            "proxy backup round-trips expandable registry values without expanding variables");
     }
     finally { directory.Delete(recursive: true); }
 }
@@ -541,12 +549,13 @@ static void TestProxyBackup()
 static void TestProxySettingsRollback()
 {
     const string server = "session-proxy";
+    var originalConfig = new ProxyExpandableString("%TEMP%/proxy.pac");
     var saved = new Dictionary<string, object?>
     {
         ["ProxyServer"] = "original-proxy",
         ["ProxyEnable"] = 0,
         ["ProxyOverride"] = null,
-        ["AutoConfigURL"] = "original-config"
+        ["AutoConfigURL"] = originalConfig
     };
     var current = ProxySettingsRollback.InstalledValues(server);
     current["ProxyOverride"] = "external-bypass";
@@ -554,8 +563,16 @@ static void TestProxySettingsRollback()
     ProxySettingsRollback.Restore(server, saved, name => current[name],
         (name, value) => current[name] = value, () => refreshes++);
     Check(Equals(current["ProxyOverride"], "external-bypass") && Equals(current["ProxyServer"], "original-proxy")
-        && Equals(current["ProxyEnable"], 0) && Equals(current["AutoConfigURL"], "original-config") && refreshes == 1,
+        && Equals(current["ProxyEnable"], 0) && Equals(current["AutoConfigURL"], originalConfig) && refreshes == 1,
         "proxy recovery preserves an externally changed field and restores session values");
+
+    current = ProxySettingsRollback.InstalledValues(server);
+    var externalOverride = new ProxyExpandableString("<-loopback>");
+    current["ProxyOverride"] = externalOverride;
+    ProxySettingsRollback.Restore(server, saved, name => current[name],
+        (name, value) => current[name] = value, () => { });
+    Check(Equals(current["ProxyOverride"], externalOverride) && Equals(current["AutoConfigURL"], originalConfig),
+        "proxy restore distinguishes a changed registry type from the session value");
 
     current = ProxySettingsRollback.InstalledValues(server);
     current["ProxyServer"] = "external-proxy";
