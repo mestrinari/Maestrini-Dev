@@ -44,7 +44,8 @@ public partial class ConsoleWindow : Window
     private bool _loading;
     private Encoding _encoding = new UTF8Encoding(false);
     private readonly NoteDraftStore _draftStore = new();
-    private Guid? _draftId;
+    private NoteDraft? _activeDraft;
+    private Guid? _draftId => _activeDraft?.Id;
     private bool _selectingDraft;
     private static readonly List<ConsoleWindow> OpenEditors = new();
     private static EditorCubeWindow? _sharedEditorCube;
@@ -112,10 +113,21 @@ public partial class ConsoleWindow : Window
     {
         try
         {
-            var text = DocumentText;
-            var rtf = _isRichTextMode ? RichClipboardPaste.SaveRtfBase64(RichEditorBox.Document) : null;
-            var draft = _draftStore.Save(_draftId, text, SelectedLanguage, IndentSize, rtf);
-            _draftId = draft.Id;
+            NoteDraft SaveSnapshot(NoteDraft? expected)
+            {
+                var text = DocumentText;
+                var rtf = _isRichTextMode ? RichClipboardPaste.SaveRtfBase64(RichEditorBox.Document) : null;
+                return _draftStore.Save(expected, text, SelectedLanguage, IndentSize, rtf);
+            }
+
+            try { _activeDraft = SaveSnapshot(_activeDraft); }
+            catch (NoteDraftConflictException error)
+            {
+                if (MessageBox.Show(this, error.Message + "\nSalvar a edição atual como uma cópia independente?",
+                    "Conflito no rascunho", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return false;
+                _activeDraft = SaveSnapshot(null);
+            }
             _filePath = null;
             _modified = false;
             RefreshDrafts();
@@ -150,7 +162,7 @@ public partial class ConsoleWindow : Window
         _loading = true;
         try
         {
-            _draftId = draft.Id;
+            _activeDraft = draft;
             ChooseLanguage(draft.Language);
             ChooseIndent(draft.IndentSize);
             if (!string.IsNullOrWhiteSpace(draft.Rtf) && SelectedLanguage == "TXT")
@@ -178,8 +190,8 @@ public partial class ConsoleWindow : Window
             "Rascunhos locais", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
-            _draftStore.Delete(draft.Id);
-            if (_draftId == draft.Id) { _draftId = null; _modified = true; }
+            _draftStore.Delete(_activeDraft is { } active && active.Id == draft.Id ? active : draft);
+            if (_draftId == draft.Id) { _activeDraft = null; _modified = true; }
             RefreshDrafts();
             UpdateStatus();
         }
@@ -229,7 +241,7 @@ public partial class ConsoleWindow : Window
                     EditorTextBox.Visibility = Visibility.Collapsed;
                     RichEditorBox.Visibility = Visibility.Visible;
                     _filePath = dialog.FileName;
-                    _draftId = null;
+                    _activeDraft = null;
                     ChooseLanguage("TXT");
                     _encoding = new UTF8Encoding(false);
                     _modified = false;
@@ -363,7 +375,7 @@ public partial class ConsoleWindow : Window
             }
             File.Move(temporary, path, overwrite: true);
             _filePath = path;
-            _draftId = null;
+            _activeDraft = null;
             _modified = false;
             RefreshDrafts();
             UpdateStatus();
@@ -392,7 +404,7 @@ public partial class ConsoleWindow : Window
             EditorTextBox.Document.UndoStack.ClearAll();
             EditorTextBox.CaretOffset = 0;
             _filePath = path;
-            _draftId = null;
+            _activeDraft = null;
             ChooseLanguage(NoteLanguages.FromPath(path).Id);
             _encoding = encoding;
             _modified = false;

@@ -65,6 +65,7 @@ internal static class Program
             Test38_PetVoiceClosesDuringPendingQuery();
             Test39_PetVoiceRetriesOpeningSavedTask();
             HttpFlowWindowChecks.Run(_tempRoot, Check);
+            NotesEditorBaseline.Run(Check);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;

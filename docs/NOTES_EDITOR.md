@@ -15,7 +15,7 @@ Interface WPF com AvalonEdit. Escolha TXT, JSON, TSX, CSS ou CS e a indentação
 - **Salvar rascunho local** ou **Ctrl+Shift+S** salva a nota na lista lateral. Salvar novamente atualiza o rascunho ativo; **Nova** inicia outra nota.
 - A primeira linha não vazia fornece o título. A nota preserva texto, linguagem e indentação.
 - Clique em uma nota para reabrir. Alterações pendentes passam pela confirmação de salvamento antes da troca.
-- **Ctrl+S** atualiza o rascunho local quando um está aberto. **Arquivo → Salvar como arquivo…** permite exportar para um arquivo normal.
+- **Ctrl+S** atualiza o rascunho local quando um está aberto. Se outra janela alterou ou removeu a versão aberta, você pode salvar sua edição como cópia. **Arquivo → Salvar como arquivo…** permite exportar para um arquivo normal.
 - **Excluir** remove somente o rascunho selecionado, após confirmação, mantendo o texto aberto no editor.
 - Salvamento manual em `%LOCALAPPDATA%\MaestriniDev\note-drafts`, com um JSON por nota e substituição por arquivo temporário. Os rascunhos sobrevivem ao fechamento do aplicativo e ficam disponíveis até serem excluídos; não há expiração automática nem sincronização.
 - Arquivos ilegíveis são preservados, e a lateral informa a quantidade que não pôde carregar.

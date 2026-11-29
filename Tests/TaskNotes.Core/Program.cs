@@ -24,6 +24,7 @@ try
     await QueuedReloadRejectsOldPath(Path.Combine(root.FullName, "recarga-caminho"));
     await MarkdownExportUsesConfirmedSnapshot(Path.Combine(root.FullName, "markdown"));
     await MarkdownExportPreservesExistingFilesOnFailure(Path.Combine(root.FullName, "markdown-falha"));
+    NoteDraftBaseline.Run(Path.Combine(root.FullName, "editor-drafts"));
 }
 finally
 {
