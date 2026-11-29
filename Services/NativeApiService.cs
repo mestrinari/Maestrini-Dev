@@ -28,7 +28,7 @@ public sealed class NativeApiService : IDisposable
   try
   {
    var response = await ExecuteAsync(input, token, trace);
-   ApiTrafficMonitor.Complete(trace, response, elapsed.ElapsedMilliseconds);
+   ApiTrafficMonitor.Complete(trace, response, elapsed.ElapsedMilliseconds, input.ApiKeyName);
    return response;
   }
   catch (OperationCanceledException)

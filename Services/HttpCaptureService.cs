@@ -26,8 +26,7 @@ public sealed class HttpCaptureService : IDisposable
     {
         public Guid Id { get; } = id;
         public Stopwatch Clock { get; } = Stopwatch.StartNew();
-        public string RequestBody = "";
-        public string ResponseBody = "";
+        public bool HasRequestBody;
     }
     public bool Running => _server?.ProxyRunning == true;
     public int Port { get; private set; }
@@ -83,22 +82,23 @@ public sealed class HttpCaptureService : IDisposable
     private static string HeaderText(RequestResponseBase message) =>
         string.Join("\n", message.Headers.GetAllHeaders().Select(h => $"{h.Name}: {h.Value}"));
 
-    private async Task BeforeRequest(object sender, SessionEventArgs e)
+    private Task BeforeRequest(object sender, SessionEventArgs e)
     {
         var request = e.HttpClient.Request;
         var capture = new Capture(ApiTrafficMonitor.BeginExternal(request.Method, request.Url,
             $"Proxy · {e.ClientRemoteEndPoint}", HeaderText(request)));
         e.UserData = capture;
         _pending[capture.Id] = capture;
-        capture.RequestBody = await Preview(e, request, true);
+        capture.HasRequestBody = request.HasBody;
         Publish(e, capture, "Pendente");
+        return Task.CompletedTask;
     }
 
-    private async Task BeforeResponse(object sender, SessionEventArgs e)
+    private Task BeforeResponse(object sender, SessionEventArgs e)
     {
-        if (e.UserData is not Capture capture) return;
-        capture.ResponseBody = await Preview(e, e.HttpClient.Response, false);
-        Publish(e, capture, "Recebendo");
+        if (e.UserData is Capture capture)
+            Publish(e, capture, "Recebendo");
+        return Task.CompletedTask;
     }
 
     private Task AfterResponse(object sender, SessionEventArgs e)
@@ -114,23 +114,9 @@ public sealed class HttpCaptureService : IDisposable
     private static void Publish(SessionEventArgs e, Capture capture, string state)
     {
         var response = e.HttpClient.Response;
-        ApiTrafficMonitor.ExternalDetails(capture.Id, capture.RequestBody, HeaderText(response), capture.ResponseBody,
+        ApiTrafficMonitor.ExternalDetails(capture.Id, capture.HasRequestBody, HeaderText(response), response.HasBody,
             response.StatusCode > 0 ? response.StatusCode : null, Math.Max(0, response.ContentLength),
-            capture.Clock.ElapsedMilliseconds, state, e.Exception?.Message ?? "");
-    }
-
-    private static async Task<string> Preview(SessionEventArgs e, RequestResponseBase message, bool request)
-    {
-        if (!message.HasBody) return "";
-        var type = message.ContentType ?? "";
-        if (!(type.StartsWith("text/", StringComparison.OrdinalIgnoreCase) || type.Contains("json", StringComparison.OrdinalIgnoreCase)
-            || type.Contains("xml", StringComparison.OrdinalIgnoreCase) || type.Contains("x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase)))
-            return "[Conteúdo binário ou tipo desconhecido; corpo não armazenado.]";
-        // Never buffer unbounded streams/SSE, large downloads, or compressed expansion.
-        if (message.IsChunked || message.ContentLength < 0 || message.ContentLength > 32768 || !string.IsNullOrEmpty(message.ContentEncoding))
-            return "[Corpo não armazenado: streaming, compactado, tamanho desconhecido ou superior a 32 KiB. Tráfego encaminhado normalmente.]";
-        try { return request ? await e.GetRequestBodyAsString() : await e.GetResponseBodyAsString(); }
-        catch (Exception ex) { return "[Prévia indisponível: " + ex.Message + "]"; }
+            capture.Clock.ElapsedMilliseconds, state, e.Exception is null ? "" : "Falha durante a captura HTTP.");
     }
 
     private Task BeforeTunnel(object sender, TunnelConnectSessionEventArgs e)
@@ -138,7 +124,7 @@ public sealed class HttpCaptureService : IDisposable
         e.DecryptSsl = e.DecryptSsl && _decryptHttps;
         var target = e.HttpClient.Request.RequestUri;
         var id = ApiTrafficMonitor.BeginExternal("CONNECT", target.AbsoluteUri, $"Túnel · {e.ClientRemoteEndPoint}", HeaderText(e.HttpClient.Request));
-        ApiTrafficMonitor.ExternalDetails(id, "", "", "", null, 0, 0, "Túnel solicitado",
+        ApiTrafficMonitor.ExternalDetails(id, false, "", false, null, 0, 0, "Túnel solicitado",
             e.DecryptSsl ? "Inspeção HTTPS habilitada; aplicativos com pinning podem recusar ou usar passagem criptografada."
                 : "HTTPS encaminhado como túnel criptografado; conteúdo não inspecionado.");
         return Task.CompletedTask;

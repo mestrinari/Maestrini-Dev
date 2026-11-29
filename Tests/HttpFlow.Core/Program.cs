@@ -110,6 +110,19 @@ server.MapGet("/redirect/loop", (HttpContext context) =>
     return Results.StatusCode(302);
 });
 
+server.MapPost("/privacy", async (HttpContext context) =>
+{
+    using var body = new StreamReader(context.Request.Body);
+    var payload = await body.ReadToEndAsync();
+    Check(context.Request.Query["token"] == "query-secret"
+        && context.Request.Query["x-local-proof"] == "custom-query-secret"
+        && context.Request.Headers["X-Local-Proof"] == "request-header-secret"
+        && payload == "{\"password\":\"body-secret\"}", "Flow privacy preserves the transmitted request");
+    context.Response.Headers["X-Local-Proof"] = "response-header-secret";
+    context.Response.Headers.Location = "/resource?token=location-secret";
+    return Results.Text(payload, "application/json");
+});
+
 await server.StartAsync();
 var origin = server.Urls.First();
 using var client = new NativeApiService();
@@ -195,6 +208,29 @@ foreach (var kind in new[] { "port", "scheme", "disabled" })
 var loop = await client.SendAsync(new ApiRequest { Url = $"{origin}/redirect/loop" }, CancellationToken.None);
 Check(loop.Status == 302 && loop.RedirectNotice is not null && Volatile.Read(ref loopHits) == 11,
     "redirect loop stops after ten hops");
+
+var privateResponse = await client.SendAsync(new ApiRequest
+{
+    Url = $"{origin}/privacy?%74oken=query-secret&x-local-proof=custom-query-secret&page=2#fragment-secret",
+    Method = "POST", Payload = "JSON", Body = "{\"password\":\"body-secret\"}",
+    Auth = "API Key", ApiKeyName = "X-Local-Proof", ApiKey = "request-header-secret"
+}, CancellationToken.None);
+Check(privateResponse.Status == 200 && privateResponse.Body.Contains("body-secret")
+    && privateResponse.Headers.Contains("response-header-secret"), "HTTP response remains available to the caller");
+var privateEntry = ApiTrafficMonitor.Snapshot().Entries.First();
+Check(privateEntry.Url.Contains("page=2") && privateEntry.RequestBody == "[corpo omitido no histórico]"
+    && privateEntry.ResponseBody == privateEntry.RequestBody, "Flow keeps safe metadata and marks omitted bodies");
+var exportedEntry = System.Text.Json.JsonSerializer.Serialize(privateEntry);
+Check(!exportedEntry.Contains("-secret", StringComparison.Ordinal), "serialized Flow entry excludes the fixture secrets");
+
+var external = ApiTrafficMonitor.BeginExternal("POST", "http://user-secret:pass-secret@localhost/path?token=query-secret",
+    "Teste", "Cookie: session-secret");
+ApiTrafficMonitor.ExternalDetails(external, true, "Set-Cookie: response-secret", true, 200, 9, 1, "Concluída");
+var externalEntry = ApiTrafficMonitor.Snapshot().Entries.First();
+Check(externalEntry.Id == external && externalEntry.RequestBody == "[corpo omitido no histórico]"
+    && externalEntry.ResponseBody == externalEntry.RequestBody
+    && !System.Text.Json.JsonSerializer.Serialize(externalEntry).Contains("-secret", StringComparison.Ordinal),
+    "external Flow records omit bodies and mask URL credentials and cookies");
 
 var directory = Directory.CreateTempSubdirectory();
 try
