@@ -176,6 +176,7 @@ public partial class JanelaConfiguracaoTipografia : Window
             _perfil);
 
         _integrador.Coordenador.ClassificacaoAtualizada += AoReceberClassificacaoTeste;
+        EditorTeste.TextChanged += (_, _) => LimparStatusAnalise();
 
         Loaded += AoCarregarJanela;
         Closed += (_, _) =>
@@ -775,6 +776,14 @@ public partial class JanelaConfiguracaoTipografia : Window
     private void AtualizarEditorTeste()
     {
         _integrador?.DefinirPerfil(_perfil);
+        if (ReferenceEquals(_integrador?.Coordenador.UltimoResultado, ResultadoClassificacao.Vazio))
+            LimparStatusAnalise();
+    }
+
+    private void LimparStatusAnalise()
+    {
+        TextoStatusAnalise.Text = "Aguardando classificação…";
+        BotaoDiagnosticosRegras.Visibility = Visibility.Collapsed;
     }
 
     private void AoReceberClassificacaoTeste(object? sender, ResultadoClassificacao resultado)
@@ -787,8 +796,12 @@ public partial class JanelaConfiguracaoTipografia : Window
             if (_integrador?.Coordenador.EhResultadoAtual(resultado) != true)
                 return;
 
-            TextoStatusAnalise.Text =
-                $"Classificados: {resultado.Trechos.Count} trechos ({totalRoslyn} Roslyn · {totalManuais} regras manuais) · Regiões: {resultado.Regioes.Count}";
+            TextoStatusAnalise.Text = EditorTeste.Document.TextLength > OpcoesCoordenadorTipografia.Padrao.LimiteCaracteres
+                ? "O texto excede o limite de classificação tipográfica."
+                : $"Classificados: {resultado.Trechos.Count} trechos ({totalRoslyn} Roslyn · {totalManuais} regras manuais) · Regiões: {resultado.Regioes.Count}";
+            var totalDiagnosticos = resultado.DiagnosticosRegras.Count;
+            BotaoDiagnosticosRegras.Content = $"Diagnósticos ({totalDiagnosticos})";
+            BotaoDiagnosticosRegras.Visibility = totalDiagnosticos > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
     }
 
@@ -2250,9 +2263,38 @@ public partial class JanelaConfiguracaoTipografia : Window
             texto += Environment.NewLine + Environment.NewLine + "Contribuições da menor para a maior precedência"
                 + Environment.NewLine + string.Join(Environment.NewLine, contribuicoes);
 
+        MostrarRelatorioTeste($"Estilo do perfil · {posicao}", texto);
+    }
+
+    internal string[] ObterDiagnosticosRegrasTeste()
+    {
+        var diagnosticos = _integrador?.Coordenador.UltimoResultado.DiagnosticosRegras;
+        return diagnosticos?.Select(item => $"{item.RegraId} · {DescreverDiagnostico(item.Motivo)}").ToArray() ?? [];
+    }
+
+    private void AoMostrarDiagnosticosRegras(object sender, RoutedEventArgs e)
+    {
+        var diagnosticos = ObterDiagnosticosRegrasTeste();
+        if (diagnosticos.Length > 0)
+            MostrarRelatorioTeste("Diagnósticos das regras manuais", string.Join(Environment.NewLine, diagnosticos));
+    }
+
+    private static string DescreverDiagnostico(MotivoDiagnosticoRegra motivo) => motivo switch
+    {
+        MotivoDiagnosticoRegra.RegioesIndisponiveis => "A análise atual não fornece as regiões exigidas por esta regra.",
+        MotivoDiagnosticoRegra.ExpressaoInvalida => "A expressão regular é inválida.",
+        MotivoDiagnosticoRegra.GrupoCapturaInexistente => "O grupo de captura configurado não existe na expressão.",
+        MotivoDiagnosticoRegra.TempoLimiteDaRegra => "A regra excedeu seu tempo limite. Seus trechos foram descartados.",
+        MotivoDiagnosticoRegra.OrcamentoDaAnalise => "A análise parou nesta regra por atingir o limite de tempo.",
+        MotivoDiagnosticoRegra.LimiteDeTrechos => "A análise parou nesta regra por atingir o limite de trechos.",
+        _ => motivo.ToString()
+    };
+
+    private void MostrarRelatorioTeste(string titulo, string texto)
+    {
         new Window
         {
-            Owner = this, Title = $"Estilo do perfil · {posicao}", ShowInTaskbar = false,
+            Owner = this, Title = titulo, ShowInTaskbar = false,
             Width = 720, Height = 440, MinWidth = 420, MinHeight = 260, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox
             {
@@ -2282,12 +2324,15 @@ public partial class JanelaConfiguracaoTipografia : Window
 
     private void AoAlterarLinguagemTeste(object sender, SelectionChangedEventArgs e)
     {
-        _integrador?.SolicitarReclassificacao(imediata: true);
+        if (_integrador is null) return;
+        LimparStatusAnalise();
+        _integrador.SolicitarReclassificacao(imediata: true);
     }
 
     private void AoRestaurarExemploTeste(object sender, RoutedEventArgs e)
     {
         EditorTeste.Text = CodigoExemploCSharp;
+        LimparStatusAnalise();
         _integrador?.SolicitarReclassificacao(imediata: true);
     }
 

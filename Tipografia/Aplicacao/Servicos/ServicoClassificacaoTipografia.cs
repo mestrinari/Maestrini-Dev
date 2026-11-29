@@ -76,7 +76,7 @@ public sealed class ServicoClassificacaoTipografia
         if (cancelamento.IsCancellationRequested)
             return ResultadoClassificacao.Vazio;
 
-        var trechosManuais = _motorRegrasManuais.Aplicar(
+        var regrasManuais = _motorRegrasManuais.AplicarComDiagnosticos(
             documento.Texto,
             documento.Linguagem,
             perfil,
@@ -86,14 +86,15 @@ public sealed class ServicoClassificacaoTipografia
         if (cancelamento.IsCancellationRequested)
             return ResultadoClassificacao.Vazio;
 
-        if (trechosManuais.Count > 0)
-            trechos.AddRange(trechosManuais);
+        if (regrasManuais.Trechos.Count > 0)
+            trechos.AddRange(regrasManuais.Trechos);
 
         return new ResultadoClassificacao(
             documento.Versao,
             documento.Linguagem,
             trechos,
-            regioes ?? []);
+            regioes ?? [],
+            regrasManuais.Diagnosticos);
     }
 }
 

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
+using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
@@ -16,9 +17,13 @@ internal static class RegrasRegexChecks
         perfil.AdicionarOuAtualizarRegraManual(new("regex-expirada", "parcial", "um", prioridade: 2));
         perfil.AdicionarOuAtualizarRegraManual(new("regex-valida", "valida", "dois", prioridade: 3));
         var motor = new MotorRegrasManuaisRegex(Encontrar);
-        var trechos = motor.Aplicar("um dois", "TXT", perfil, []);
-        Verificar(trechos.Count == 1 && trechos[0].CategoriaId.Valor == "valida",
+        var analise = motor.AplicarComDiagnosticos("um dois", "TXT", perfil, []);
+        Verificar(analise.Trechos.Count == 1 && analise.Trechos[0].CategoriaId.Valor == "valida",
             "Uma regra inválida ou expirada não deve ocultar as regras válidas nem deixar um resultado parcial.");
+        Verificar(analise.Diagnosticos.SequenceEqual([
+            new("regex-expirada", MotivoDiagnosticoRegra.TempoLimiteDaRegra),
+            new("regex-invalida", MotivoDiagnosticoRegra.ExpressaoInvalida)
+        ]), "Uma regra inválida ou expirada deve informar seu ID e o motivo.");
 
         var resultado = new ResultadoClassificacao(1, "TXT",
             Enumerable.Range(0, 30).Select(indice => new TrechoClassificado($"regra-{indice}",
@@ -43,6 +48,7 @@ internal static class RegrasRegexChecks
         perfilCache.AdicionarOuAtualizarRegraManual(new("regra", "texto", "v0"));
         Verificar(cache.Aplicar("v0", "TXT", perfilCache, []).Count == 1, "Uma expressão removida do cache deve ser recriada.");
         VerificarOrcamento();
+        VerificarDiagnosticosNoResultado();
     }
 
     private sealed class RelogioTeste : TimeProvider
@@ -63,9 +69,10 @@ internal static class RegrasRegexChecks
         perfil.AdicionarOuAtualizarRegraManual(new("alta", "alta", "c", prioridade: 30));
         var relogio = new RelogioTeste();
         var executadas = new List<string>();
-        var resultado = new MotorRegrasManuaisRegex(EncontrarComAtraso, relogio).Aplicar("a bb c", "TXT", perfil, []);
+        var resultado = new MotorRegrasManuaisRegex(EncontrarComAtraso, relogio).AplicarComDiagnosticos("a bb c", "TXT", perfil, []);
         Verificar(executadas.SequenceEqual(new[] { "c", "b" })
-            && resultado.Count == 1 && resultado[0].CategoriaId.Valor == "alta",
+            && resultado.Trechos.Count == 1 && resultado.Trechos[0].CategoriaId.Valor == "alta"
+            && resultado.Diagnosticos.Single() == new DiagnosticoRegraManual("media", MotivoDiagnosticoRegra.OrcamentoDaAnalise),
             "Orçamento esgotado deve preservar regras prioritárias completas e descartar a regra parcial.");
 
         IEnumerable<Match> EncontrarComAtraso(Regex regex, string texto)
@@ -81,14 +88,17 @@ internal static class RegrasRegexChecks
 
         var repeticoes = new string('c', MotorRegrasManuaisRegex.LimiteTrechos + 1) + "a";
         var limitado = new MotorRegrasManuaisRegex(static (regex, texto) => regex.Matches(texto), new RelogioTeste())
-            .Aplicar(repeticoes, "TXT", perfil, []);
-        Verificar(limitado.Count == MotorRegrasManuaisRegex.LimiteTrechos
-            && limitado.All(trecho => trecho.CategoriaId.Valor == "alta"), "Limite de resultados deve priorizar as regras mais fortes.");
+            .AplicarComDiagnosticos(repeticoes, "TXT", perfil, []);
+        Verificar(limitado.Trechos.Count == MotorRegrasManuaisRegex.LimiteTrechos
+            && limitado.Trechos.All(trecho => trecho.CategoriaId.Valor == "alta")
+            && limitado.Diagnosticos.Single() == new DiagnosticoRegraManual("alta", MotivoDiagnosticoRegra.LimiteDeTrechos),
+            "O limite de resultados deve registrar a regra atual e priorizar as regras mais fortes.");
 
         using var cancelamento = new CancellationTokenSource();
+        perfil.AdicionarOuAtualizarRegraManual(new("erro-antes-do-cancelamento", "alta", "[", prioridade: 40));
         var cancelado = new MotorRegrasManuaisRegex(EncontrarECancelar, new RelogioTeste())
-            .Aplicar("cc", "TXT", perfil, [], cancelamento.Token);
-        Verificar(cancelado.Count == 0, "Cancelar deve descartar todos os resultados da análise.");
+            .AplicarComDiagnosticos("cc", "TXT", perfil, [], cancelamento.Token);
+        Verificar(cancelado.Trechos.Count == 0 && cancelado.Diagnosticos.Count == 0, "Cancelar deve descartar todos os resultados da análise.");
 
         IEnumerable<Match> EncontrarECancelar(Regex regex, string texto)
         {
@@ -98,6 +108,23 @@ internal static class RegrasRegexChecks
                 cancelamento.Cancel();
             }
         }
+    }
+
+    private static void VerificarDiagnosticosNoResultado()
+    {
+        var perfil = PerfilTipografia.CriarVazio("Diagnósticos").AdicionarOuAtualizarCategoria(new("texto", "Texto"));
+        perfil.AdicionarOuAtualizarRegraManual(new("comentario", "texto", "TODO", regiao: RegiaoCodigo.Comentario));
+        perfil.AdicionarOuAtualizarRegraManual(new("grupo-ausente", "texto", "(TODO)", grupoCaptura: "ausente"));
+        perfil.AdicionarOuAtualizarRegraManual(new("grupo-opcional", "texto", "(?<prefixo>FIX)?TODO", grupoCaptura: "prefixo"));
+        perfil.AdicionarOuAtualizarRegraManual(new("valida", "texto", "TODO"));
+        var resultado = new ServicoClassificacaoTipografia([], new MotorRegrasManuaisRegex())
+            .Classificar(new("TODO", "TXT", 1), perfil);
+
+        Verificar(resultado.Trechos.Single().RegraId == "valida", "A regra geral deve continuar válida.");
+        Verificar(resultado.DiagnosticosRegras.SequenceEqual([
+            new("comentario", MotivoDiagnosticoRegra.RegioesIndisponiveis),
+            new("grupo-ausente", MotivoDiagnosticoRegra.GrupoCapturaInexistente)
+        ]), "A prévia deve receber diagnósticos da região e da captura sem tratar grupo opcional vazio como erro.");
     }
 
     private static IEnumerable<Match> Encontrar(Regex regex, string texto)

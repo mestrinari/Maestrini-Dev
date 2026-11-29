@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -46,12 +45,20 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
         string linguagem,
         PerfilTipografia perfil,
         IReadOnlyList<RegiaoSintatica>? regioes,
+        CancellationToken cancelamento = default) =>
+        AplicarComDiagnosticos(texto, linguagem, perfil, regioes, cancelamento).Trechos;
+
+    public ResultadoRegrasManuais AplicarComDiagnosticos(
+        string texto,
+        string linguagem,
+        PerfilTipografia perfil,
+        IReadOnlyList<RegiaoSintatica>? regioes,
         CancellationToken cancelamento = default)
     {
         ArgumentNullException.ThrowIfNull(perfil);
 
         if (string.IsNullOrEmpty(texto) || perfil.RegrasManuais.Count == 0)
-            return [];
+            return ResultadoRegrasManuais.Vazio;
 
         var inicioAnalise = _relogio.GetTimestamp();
         bool SemTempo() => _relogio.GetElapsedTime(inicioAnalise) >= OrcamentoAnalise;
@@ -63,22 +70,23 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             .ToArray();
 
         if (regrasAtivas.Length == 0)
-            return [];
+            return ResultadoRegrasManuais.Vazio;
 
         var trechos = new List<TrechoClassificado>();
+        var diagnosticos = new List<DiagnosticoRegraManual>();
 
         foreach (var regra in regrasAtivas)
         {
-            if (cancelamento.IsCancellationRequested) return [];
+            if (cancelamento.IsCancellationRequested) return ResultadoRegrasManuais.Vazio;
             if (SemTempo())
             {
-                Debug.WriteLine("[Tipografia.RegraManual] Orçamento de análise atingido.");
+                diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.OrcamentoDaAnalise));
                 break;
             }
 
             if (regioes == null && regra.Regiao != RegiaoCodigo.Qualquer)
             {
-                Debug.WriteLine($"[Tipografia.RegraManual] Regiões indisponíveis em '{regra.Id}' para '{linguagem}'.");
+                diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.RegioesIndisponiveis));
                 continue;
             }
 
@@ -87,9 +95,15 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
             {
                 expressao = ObterOuCompilar(regra.PadraoRegex, regra.IgnorarMaiusculas);
             }
-            catch (ArgumentException erro)
+            catch (ArgumentException)
             {
-                Debug.WriteLine($"[Tipografia.RegraManual] Regex inválida em '{regra.Id}': {erro.Message}");
+                diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.ExpressaoInvalida));
+                continue;
+            }
+
+            if (regra.GrupoCaptura is { } grupoConfigurado && expressao.GroupNumberFromName(grupoConfigurado) < 0)
+            {
+                diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.GrupoCapturaInexistente));
                 continue;
             }
 
@@ -99,9 +113,9 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
                 using var correspondencias = _encontrar(expressao, texto).GetEnumerator();
                 while (!SemTempo())
                 {
-                    if (cancelamento.IsCancellationRequested) return [];
+                    if (cancelamento.IsCancellationRequested) return ResultadoRegrasManuais.Vazio;
                     if (!correspondencias.MoveNext()) break;
-                    if (cancelamento.IsCancellationRequested) return [];
+                    if (cancelamento.IsCancellationRequested) return ResultadoRegrasManuais.Vazio;
                     if (SemTempo()) break;
 
                     var correspondencia = correspondencias.Current;
@@ -138,26 +152,29 @@ public sealed class MotorRegrasManuaisRegex : IMotorRegrasManuais
 
                     if (trechos.Count == LimiteTrechos)
                     {
-                        Debug.WriteLine("[Tipografia.RegraManual] Limite de trechos atingido.");
-                        return trechos;
+                        diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.LimiteDeTrechos));
+                        return Concluir();
                     }
                 }
-                if (cancelamento.IsCancellationRequested) return [];
+                if (cancelamento.IsCancellationRequested) return ResultadoRegrasManuais.Vazio;
                 if (SemTempo())
                 {
                     trechos.RemoveRange(primeiroTrechoDaRegra, trechos.Count - primeiroTrechoDaRegra);
-                    Debug.WriteLine("[Tipografia.RegraManual] Orçamento de análise atingido durante uma regra.");
-                    return trechos;
+                    diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.OrcamentoDaAnalise));
+                    return Concluir();
                 }
             }
-            catch (RegexMatchTimeoutException erro)
+            catch (RegexMatchTimeoutException)
             {
                 trechos.RemoveRange(primeiroTrechoDaRegra, trechos.Count - primeiroTrechoDaRegra);
-                Debug.WriteLine($"[Tipografia.RegraManual] Timeout em '{regra.Id}': {erro.Message}");
+                diagnosticos.Add(new(regra.Id, MotivoDiagnosticoRegra.TempoLimiteDaRegra));
             }
         }
 
-        return cancelamento.IsCancellationRequested ? [] : trechos;
+        return Concluir();
+
+        ResultadoRegrasManuais Concluir() => cancelamento.IsCancellationRequested
+            ? ResultadoRegrasManuais.Vazio : new(trechos, diagnosticos);
     }
 
     private Regex ObterOuCompilar(string padrao, bool ignorarMaiusculas)

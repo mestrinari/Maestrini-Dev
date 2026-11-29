@@ -23,6 +23,7 @@ internal static class TypographyVisualChecks
         TestConfiguration(check);
         TestGeometryWithoutReclassification(check);
         TestStyleInspection(check);
+        TestRuleDiagnostics(check);
     }
 
     public static void TestProfileOverlay(string tempRoot, Action<bool, string> check, Action<Task> wait)
@@ -162,6 +163,33 @@ internal static class TypographyVisualChecks
                 "Style inspection preserves the source and selected range and reports its position");
             editor.Select(editor.Document.TextLength, 0);
             check(window.InspecionarEstiloTeste(out _) == null, "Style inspection requires a character on the current line");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void TestRuleDiagnostics(Action<bool, string> check)
+    {
+        var profile = PerfilTipografia.CriarVazio("Diagnósticos")
+            .AdicionarOuAtualizarCategoria(new("texto", "Texto"))
+            .AdicionarOuAtualizarRegraManual(new("somente-comentarios", "texto", "TODO", regiao: RegiaoCodigo.Comentario));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            var language = (ComboBox)window.FindName("ComboLinguagemTeste");
+            var editor = (TextEditor)window.FindName("EditorTeste");
+            var button = (Button)window.FindName("BotaoDiagnosticosRegras");
+            language.SelectedItem = "TXT";
+            editor.Text = "TODO";
+            check(SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                return button.Visibility == Visibility.Visible;
+            }, TimeSpan.FromSeconds(5)), "Rule diagnostics become visible when a preview cannot provide syntax regions");
+            check(window.ObterDiagnosticosRegrasTeste().Single().Contains("somente-comentarios")
+                && Equals(button.Content, "Diagnósticos (1)"), "The preview identifies the rule that was skipped");
+            editor.Text = string.Empty;
+            check(button.Visibility == Visibility.Collapsed && window.ObterDiagnosticosRegrasTeste().Length == 0,
+                "Editing the preview immediately clears diagnostics from the previous revision");
         }
         finally { window.Close(); }
     }
