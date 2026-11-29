@@ -6,9 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
     <Compile Include="../../Models/TaskNoteDocument.cs" />
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
+    <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
   </ItemGroup>
 </Project>
