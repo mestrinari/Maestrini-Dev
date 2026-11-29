@@ -10,7 +10,7 @@ internal static class ImageFiles
 {
     internal static event Action<string>? ProjectSaved;
 
-    public const long MaxArchiveBytes = 256L * 1024 * 1024;
+    public const long MaxArchiveBytes = ImageProjectArchive.MaximumExpandedBytes;
     public static void CheckDimensions(int width, int height) { if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long)width * height > 16777216) throw new InvalidOperationException("Use dimensões de 1 a 8192 px e até 16 megapixels. Reduza imagens maiores antes de importar."); }
     public static BitmapSource Decode(byte[] bytes)
     {
@@ -39,9 +39,22 @@ internal static class ImageFiles
     }
     private static void WriteProject(Stream output, ImageDocument document)
     {
-            using var archive = new ZipArchive(output, ZipArchiveMode.Create, true);
-            using (var stream = archive.CreateEntry("manifest.json").Open()) JsonSerializer.Serialize(stream, document);
-            foreach (string key in ReferencedAssets(document)) { using var stream = archive.CreateEntry($"assets/{key}.png", CompressionLevel.Fastest).Open(); stream.Write(document.Assets[key]); }
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(document);
+        if (manifest.Length > ImageProjectArchive.MaximumManifestBytes)
+            throw new InvalidDataException("Manifesto excede o limite de 32 MiB.");
+
+        var assets = ReferencedAssets(document).ToArray();
+        if (assets.Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes - manifest.Length)
+            throw new InvalidDataException("Projeto excede o limite de 256 MiB descompactados.");
+
+        using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        using (var stream = archive.CreateEntry(ImageProjectArchive.ManifestName).Open())
+            stream.Write(manifest);
+        foreach (var key in assets)
+        {
+            using var stream = archive.CreateEntry(ImageProjectArchive.AssetName(key), CompressionLevel.Fastest).Open();
+            stream.Write(document.Assets[key]);
+        }
     }
     public static void PruneAssets(ImageDocument document)
     { var used = ReferencedAssets(document).ToHashSet(); foreach (string key in document.Assets.Keys.Where(key => !used.Contains(key)).ToArray()) document.Assets.Remove(key); }
@@ -49,16 +62,16 @@ internal static class ImageFiles
     public static ImageDocument Load(string path)
     {
         using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count > 10002 || archive.Entries.Sum(e => e.Length) > MaxArchiveBytes) throw new InvalidDataException("Projeto excede o limite de 256 MiB descompactados.");
-        var manifest = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("Manifesto não encontrado.");
-        if (manifest.Length > 32 * 1024 * 1024) throw new InvalidDataException("Manifesto muito grande.");
-        ImageDocument document; using (var stream = manifest.Open()) document = JsonSerializer.Deserialize<ImageDocument>(stream) ?? throw new InvalidDataException("Projeto vazio.");
+        var entries = ImageProjectArchive.Index(archive);
+        using var manifest = new MemoryStream(ImageProjectArchive.ReadEntry(entries[ImageProjectArchive.ManifestName]), writable: false);
+        var document = JsonSerializer.Deserialize<ImageDocument>(manifest) ?? throw new InvalidDataException("Projeto vazio.");
         if (document.Items == null || document.Steps == null || document.Items.Any(i => i == null)) throw new InvalidDataException("Coleções inválidas.");
         foreach (string key in ReferencedAssets(document))
         {
-            if (key.Length != 64 || !key.All(Uri.IsHexDigit)) throw new InvalidDataException("Identificador de imagem inválido.");
-            var entry = archive.GetEntry($"assets/{key}.png") ?? throw new InvalidDataException("Imagem do projeto ausente.");
-            using var stream = entry.Open(); using var bytes = new MemoryStream(); stream.CopyTo(bytes); var data = bytes.ToArray();
+            if (!ImageProjectArchive.IsAssetKey(key)) throw new InvalidDataException("Identificador de imagem inválido.");
+            if (!entries.TryGetValue(ImageProjectArchive.AssetName(key), out var entry))
+                throw new InvalidDataException("Imagem do projeto ausente.");
+            var data = ImageProjectArchive.ReadEntry(entry);
             if (Convert.ToHexString(SHA256.HashData(data)) != key) throw new InvalidDataException("Imagem do projeto está corrompida.");
             _ = Decode(data); document.Assets[key] = data;
         }
@@ -91,7 +104,11 @@ internal static class ImageFiles
             if (item.Kind == "Image" && item.Asset == null) throw new InvalidDataException("Camada sem imagem.");
             _ = ImageRenderer.Brush(item.Color); _ = ImageRenderer.Brush(item.Fill); if (item.TextColor != null) _ = ImageRenderer.Brush(item.TextColor);
         }
-        foreach (var asset in ReferencedAssets(document)) if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
+        foreach (var asset in ReferencedAssets(document))
+        {
+            if (!ImageProjectArchive.IsAssetKey(asset)) throw new InvalidDataException("Identificador de imagem inválido.");
+            if (!document.Assets.ContainsKey(asset)) throw new InvalidDataException("Imagem ausente.");
+        }
         if (ReferencedAssets(document).Sum(key => (long)document.Assets[key].Length) > MaxArchiveBytes) throw new InvalidDataException("Imagens excedem 256 MiB.");
     }
 }
