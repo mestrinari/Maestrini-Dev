@@ -1,8 +1,26 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Security.Cryptography.X509Certificates;
 using MaestriniDev.Services;
+
+if (args is ["--packet-process-probe", var mode, var marker])
+{
+    if (mode == "complete")
+    {
+        Console.Out.Write(new string('a', 40_000));
+        Console.Error.Write(new string('b', 40_000));
+        Environment.ExitCode = 7;
+    }
+    else
+    {
+        using var self = Process.GetCurrentProcess();
+        File.WriteAllText(marker, $"{self.Id} {self.StartTime.ToUniversalTime().Ticks}");
+        await Task.Delay(Timeout.InfiniteTimeSpan);
+    }
+    return;
+}
 
 static void Check(bool condition, string message)
 {
@@ -471,12 +489,13 @@ static async Task TestPacketCaptureRecoveryAsync()
                     await releaseStop.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     break;
                 case "etl2pcap":
-                    if (++convertAttempts == 1)
+                    if (++convertAttempts <= 2)
                     {
                         File.WriteAllText(args[^1], "partial");
+                        if (convertAttempts == 1) throw new TimeoutException("simulated deadline");
                         throw new IOException("simulated conversion failure");
                     }
-                    if (convertAttempts > 2) File.WriteAllText(args[^1], "synthetic PCAPNG");
+                    if (convertAttempts > 3) File.WriteAllText(args[^1], "synthetic PCAPNG");
                     break;
             }
         }, () => true);
@@ -507,7 +526,18 @@ static async Task TestPacketCaptureRecoveryAsync()
         }
         catch (InvalidOperationException) { }
         finally { releaseStop.SetResult(); }
-        await ExpectIoAsync(() => stop, "simulated conversion failure");
+        try
+        {
+            await stop;
+            throw new InvalidOperationException("Expected the conversion deadline to expire.");
+        }
+        catch (TimeoutException)
+        {
+            Check(service.ConversionPending && File.Exists(etl)
+                && !Directory.EnumerateFiles(directory.FullName, ".pktmon-*.pcapng").Any(),
+                "Conversion timeout preserves the ETL and leaves only conversion pending");
+        }
+        await ExpectIoAsync(service.StopAsync, "simulated conversion failure");
         Check(!service.Running && service.ConversionPending && File.Exists(etl) && File.ReadAllText(existing) == "previous"
             && !Directory.EnumerateFiles(directory.FullName, ".pktmon-*.pcapng").Any(),
             "Conversion failure preserves the ETL and existing export and removes partial output");
@@ -534,6 +564,47 @@ static async Task TestPacketCaptureRecoveryAsync()
         }
         catch (IOException error) when (error.Message == message) { }
     }
+}
+
+static async Task TestPacketCommandDeadlineAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var marker = Path.Combine(directory.FullName, "child.txt");
+        ProcessStartInfo Probe(string mode)
+        {
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Test executable unavailable.");
+            var info = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                info.ArgumentList.Add(System.Reflection.Assembly.GetExecutingAssembly().Location);
+            info.ArgumentList.Add("--packet-process-probe");
+            info.ArgumentList.Add(mode);
+            info.ArgumentList.Add(marker);
+            return info;
+        }
+
+        var result = await PacketCaptureService.RunDiagnosticProcessAsync(Probe("complete"), TimeSpan.FromSeconds(15));
+        Check(result.ExitCode == 7 && result.Output.StartsWith("aaaa") && result.Error.StartsWith("bbbb")
+            && result.Output.Contains("saída limitada") && result.Error.Contains("saída limitada"),
+            "Packet command drains both pipes and reports the exit code with bounded diagnostics");
+
+        try
+        {
+            await PacketCaptureService.RunDiagnosticProcessAsync(Probe("hang"), TimeSpan.FromSeconds(4));
+            throw new InvalidOperationException("Expected the test process to time out.");
+        }
+        catch (TimeoutException)
+        {
+            var identity = File.ReadAllText(marker).Split(' ');
+            Check(!ProcessIdentity.IsRunning(int.Parse(identity[0]), long.Parse(identity[1])),
+                "A timed-out conversion command terminates its own child process before returning");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
 }
 
 if (args.Contains("--shutdown-retry"))
@@ -641,6 +712,7 @@ if (args.Contains("--shutdown-retry"))
     await TestConnectionHistoryAsync();
     TestFlowFilters();
     await TestPacketCaptureRecoveryAsync();
+    await TestPacketCommandDeadlineAsync();
     return;
 }
 
