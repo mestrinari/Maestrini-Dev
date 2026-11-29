@@ -115,6 +115,34 @@ using (var client = new HttpClient(new FakeHandler(request =>
     Check(reply.Action == "chat" && reply.Reply == "Resposta sintética", "uma resposta válida chega ao Panda");
 }
 
+const int transcriptByteLimit = 8 * 1024;
+var maximumText = new string('é', (transcriptByteLimit - 4) / 2) + "🎧";
+var sent = 0;
+using (var client = new HttpClient(new FakeHandler(request =>
+{
+    sent++;
+    if (sent == 1)
+    {
+        using var payload = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        Check(payload.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() == maximumText,
+            "a transcrição no limite de bytes chega inteira, com acentos e emoji");
+    }
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(valid) };
+})))
+{
+    await PetChatService.AskAsync(client, maximumText, defaultOllama, default);
+    await CheckFailure<InvalidOperationException>(
+        () => PetChatService.AskAsync(client, maximumText + "x", defaultOllama, default),
+        "8 KiB", "um byte extra em UTF-8 excede o limite da transcrição");
+    await CheckFailure<InvalidOperationException>(
+        () => PetChatService.AskAsync(client, new string('a', transcriptByteLimit + 1), defaultOllama, default),
+        "8 KiB", "uma transcrição ASCII acima do limite é rejeitada");
+    await CheckFailure<ArgumentException>(
+        () => PetChatService.AskAsync(client, "  \t\r\n", defaultOllama, default),
+        "trecho da transcrição", "uma transcrição em branco é rejeitada");
+    Check(sent == 1, "transcrições recusadas não chegam ao Ollama");
+}
+
 var ollamaOptions = new Dictionary<string, string>
 {
     ["MAESTRINI_OLLAMA_PORT"] = "11435",

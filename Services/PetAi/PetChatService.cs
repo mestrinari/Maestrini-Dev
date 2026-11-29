@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -14,6 +15,7 @@ internal sealed record PetReply(
 
 internal static class PetChatService
 {
+    private const int MaximumInputBytes = 8 * 1024;
     internal const int MaximumResponseBytes = 256 * 1024;
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -27,6 +29,13 @@ internal static class PetChatService
     internal static async Task<PetReply> AskAsync(
         HttpClient client, string text, PetChatConfiguration configuration, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > MaximumInputBytes || Encoding.UTF8.GetByteCount(text) > MaximumInputBytes)
+            throw new InvalidOperationException(
+                $"O texto para o Ollama excede {MaximumInputBytes / 1024} KiB em UTF-8. Envie um trecho menor da transcrição.");
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Escreva uma pergunta ou envie um trecho da transcrição.", nameof(text));
+
         var payload = new
         {
             model = configuration.Model,
