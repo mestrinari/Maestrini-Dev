@@ -324,6 +324,27 @@ using (var wav = new MemoryStream(Encoding.UTF8.GetBytes("\uFEFF transcrição d
     Check(text == "transcrição de teste", "o faster-whisper continua devolvendo o texto UTF-8 sem bordas em branco");
 }
 
+var blankTranscript = new WhisperTranscript();
+Check(blankTranscript.TryAppend(null) && blankTranscript.TryAppend(" \t ") && blankTranscript.ToString() == "",
+    "o acumulador do Whisper mantém vazia uma transcrição sem fala");
+var spokenTranscript = new WhisperTranscript();
+Check(spokenTranscript.TryAppend(" coração ") && spokenTranscript.TryAppend(" ") &&
+      spokenTranscript.TryAppend(" ação ") && spokenTranscript.ToString() == "coração ação",
+    "os segmentos do Whisper são unidos com um espaço e preservam os acentos");
+
+const int expectedTranscriptLimit = 1024 * 1024;
+var boundedTranscript = new WhisperTranscript();
+var firstPart = new string('é', expectedTranscriptLimit / 2 - 1);
+Check(boundedTranscript.TryAppend(firstPart) && boundedTranscript.TryAppend("a") &&
+      Encoding.UTF8.GetByteCount(boundedTranscript.ToString()) == expectedTranscriptLimit,
+    "o limite de 1 MiB do Whisper inclui os bytes dos acentos e do separador");
+Check(!boundedTranscript.TryAppend("a") && boundedTranscript.ToString() == firstPart + " a",
+    "um segmento acima do limite não altera a transcrição acumulada");
+var oversizedTranscript = new WhisperTranscript();
+Check(!oversizedTranscript.TryAppend(new string('é', expectedTranscriptLimit / 2) + "a") &&
+      oversizedTranscript.ToString() == "",
+    "o primeiro segmento é rejeitado quando cabe em caracteres, mas excede o limite em UTF-8");
+
 await CheckFailure<TimeoutException>(() => RunChild("wait", Stream.Null, Stream.Null, 1024, TimeSpan.FromMilliseconds(250)),
     "tempo limite", "o tempo limite interrompe um processo local ocupado");
 

@@ -10,7 +10,6 @@ internal static class WslWhisperService
     private const int MissingRuntimeExitCode = 75;
     private const int MissingTokenizerExitCode = 76;
     private const int TranscriptLimitExitCode = 77;
-    private const int MaximumTranscriptBytes = 1024 * 1024;
 
     private static readonly string PythonCode = $$"""
         import os, shutil, stat, sys, tempfile
@@ -44,7 +43,7 @@ internal static class WslWhisperService
             shutil.copyfileobj(sys.stdin.buffer, audio)
             audio.seek(0)
             segments, _ = model.transcribe(audio, language="pt", beam_size=5, vad_filter=True)
-            remaining = {{MaximumTranscriptBytes}}
+            remaining = {{WhisperTranscript.MaximumBytes}}
             separator = ""
             for segment in segments:
                 text = segment.text.strip()
@@ -74,7 +73,7 @@ internal static class WslWhisperService
         using var output = new MemoryStream();
         try
         {
-            await PetProcessRunner.RunAsync(start, wav, output, MaximumTranscriptBytes, "faster-whisper no WSL",
+            await PetProcessRunner.RunAsync(start, wav, output, WhisperTranscript.MaximumBytes, "faster-whisper no WSL",
                 TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
         }
         catch (PetProcessExitException error) when (error.ExitCode == MissingModelExitCode)
@@ -94,8 +93,7 @@ internal static class WslWhisperService
         }
         catch (PetProcessExitException error) when (error.ExitCode == TranscriptLimitExitCode)
         {
-            throw new InvalidDataException(
-                $"A transcrição do faster-whisper excedeu {MaximumTranscriptBytes / (1024 * 1024)} MiB. Use um trecho de áudio menor.", error);
+            throw WhisperTranscript.LimitExceeded("faster-whisper", error);
         }
 
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();

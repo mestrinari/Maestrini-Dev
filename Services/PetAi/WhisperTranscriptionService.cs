@@ -74,6 +74,7 @@ public sealed class WhisperTranscriptionService : IDisposable
             var sw = Stopwatch.StartNew();
 
             var threads = Math.Max(1, Environment.ProcessorCount / 2);
+            using var inferenceCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
             await using var processor = factory.CreateBuilder()
                 .WithLanguage("pt")
                 .WithThreads(threads)
@@ -81,19 +82,21 @@ public sealed class WhisperTranscriptionService : IDisposable
                 .Build();
 
             await using var wavStream = File.OpenRead(wavPath);
-            var segments = new List<string>();
-            await foreach (var segment in processor.ProcessAsync(wavStream, token))
+            var transcript = new WhisperTranscript();
+            await foreach (var segment in processor.ProcessAsync(wavStream, inferenceCancellation.Token))
             {
                 token.ThrowIfCancellationRequested();
-                var text = segment.Text?.Trim();
-                if (!string.IsNullOrEmpty(text))
-                    segments.Add(text);
+                if (!transcript.TryAppend(segment.Text))
+                {
+                    inferenceCancellation.Cancel();
+                    token.ThrowIfCancellationRequested();
+                    throw WhisperTranscript.LimitExceeded("Whisper no Windows");
+                }
             }
 
             token.ThrowIfCancellationRequested();
             sw.Stop();
-            var transcript = string.Join(" ", segments);
-            return new WhisperTranscriptionReport(transcript, Path.GetFileName(modelPath), sw.Elapsed);
+            return new WhisperTranscriptionReport(transcript.ToString(), Path.GetFileName(modelPath), sw.Elapsed);
         }, cancellationToken).ConfigureAwait(false);
     }
 
