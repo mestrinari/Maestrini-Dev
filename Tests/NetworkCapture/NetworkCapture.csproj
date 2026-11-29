@@ -13,6 +13,7 @@
     <Compile Include="../../Services/SystemProxyLease.cs" Link="SystemProxyLease.cs" />
     <Compile Include="../../Services/TemporaryRootTrust.cs" Link="TemporaryRootTrust.cs" />
     <Compile Include="../../Models/ApiRequest.cs" Link="ApiRequest.cs" />
+    <Compile Include="../../Services/RecoveryJournalFile.cs" Link="RecoveryJournalFile.cs" />
     <Compile Include="../../Services/ProcessIdentity.cs" Link="ProcessIdentity.cs" />
     <Compile Include="../../Services/ProxySettingsBackup.cs" Link="ProxySettingsBackup.cs" />
     <Compile Include="../../Services/ProxySettingsRollback.cs" Link="ProxySettingsRollback.cs" />

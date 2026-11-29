@@ -65,23 +65,8 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
 
     public bool IsOwnerRunning() => ProcessIdentity.IsRunning(Pid, Started);
 
-    public static FileStream AcquireLock(string path)
-    {
-        var destination = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        // Keep the lock file in place so every process opens the same file.
-        try { return File.Open(destination + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException error) when (IsLockContention(error))
-        {
-            throw new IOException("Outra instância está configurando ou restaurando o proxy do Windows. Tente novamente.", error);
-        }
-    }
-
-    private static bool IsLockContention(IOException error)
-    {
-        var code = error.HResult & 0xffff;
-        return OperatingSystem.IsWindows() ? code is 32 or 33 : code is 11 or 35;
-    }
+    public static FileStream AcquireLock(string path) => RecoveryJournalFile.AcquireLock(path,
+        "Outra instância está configurando ou restaurando o proxy do Windows. Tente novamente.");
 
     public static ProxySettingsBackup? Load(string path)
     {
@@ -119,24 +104,6 @@ internal sealed record ProxySettingsBackup(int Pid, long Started, string Server,
     public void PublishLocked(string path)
     {
         Validate();
-        var destination = Path.GetFullPath(path);
-        var directory = Path.GetDirectoryName(destination)!;
-        Directory.CreateDirectory(directory);
-        var temporary = Path.Combine(directory, $".proxy-backup-{Guid.NewGuid():N}.tmp");
-        try
-        {
-            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(file, this);
-                file.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, destination, overwrite: false);
-        }
-        finally
-        {
-            try { File.Delete(temporary); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        RecoveryJournalFile.PublishLocked(path, this);
     }
 }
