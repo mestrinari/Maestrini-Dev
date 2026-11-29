@@ -15,7 +15,6 @@ internal sealed record PetReply(
 internal static class PetChatService
 {
     internal const int MaximumResponseBytes = 256 * 1024;
-    private static readonly Uri Endpoint = new("http://127.0.0.1:11434/api/chat");
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -23,13 +22,14 @@ internal static class PetChatService
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
     public static Task<PetReply> AskAsync(string text, CancellationToken cancellationToken) =>
-        AskAsync(Client, text, TimeSpan.FromSeconds(120), cancellationToken);
+        AskAsync(Client, text, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), cancellationToken);
 
-    internal static async Task<PetReply> AskAsync(HttpClient client, string text, TimeSpan timeout, CancellationToken cancellationToken)
+    internal static async Task<PetReply> AskAsync(
+        HttpClient client, string text, PetChatConfiguration configuration, CancellationToken cancellationToken)
     {
         var payload = new
         {
-            model = "qwen3:4b",
+            model = configuration.Model,
             stream = false,
             think = false,
             options = new { temperature = 0 },
@@ -61,8 +61,8 @@ internal static class PetChatService
             }
         };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout);
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = JsonContent.Create(payload) };
+        deadline.CancelAfter(configuration.Timeout);
+        using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint) { Content = JsonContent.Create(payload) };
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
@@ -125,7 +125,7 @@ internal static class PetChatService
         var reply = JsonSerializer.Deserialize<PetReply>(content.GetString()!);
         if (reply is null || reply.Action is not ("chat" or "create_task") ||
             string.IsNullOrWhiteSpace(reply.Reply) || reply.Reply.Length > 4000)
-            throw new InvalidOperationException("O Qwen retornou uma resposta inválida.");
+            throw new InvalidOperationException("O modelo do Ollama retornou uma resposta inválida.");
 
         if (reply.Action == "create_task" && !PetTaskProposal.CanCreate(reply))
             return new PetReply("chat",

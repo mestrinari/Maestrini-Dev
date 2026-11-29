@@ -327,7 +327,7 @@ public partial class PetVoiceWindow : Window
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
-        Status.Text = "Consultando o Qwen…";
+        Status.Text = "Consultando o Ollama…";
         try
         {
             var reply = await PetChatService.AskAsync(text, cancellation.Token);
