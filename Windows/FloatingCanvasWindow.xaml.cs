@@ -29,6 +29,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
     private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
+    private readonly CancellationTokenSource _exportOnClose = new();
     private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => _session.Path; set => _session.Path = value; }
     private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
@@ -98,6 +99,8 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Closed += (_, _) =>
         {
             _closed = true;
+            _exportOnClose.Cancel();
+            _exportOnClose.Dispose();
             _gesturePreview.Dispose();
             _draftTimer.Stop();
             _session.Changed -= Session_Changed;
@@ -481,7 +484,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         if (_ready) { DrawAdorners(); _session.NotifyChanged(this, redrawContent: false); }
     }
 
-    private void HandleAutonomousAction(string action)
+    private async void HandleAutonomousAction(string action)
     {
         try
         {
@@ -508,7 +511,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 case "import": ImportFiles(); break;
                 case "save": SaveProject(); break;
                 case "saveAs": SaveProject(true); break;
-                case "export": Export(); break;
+                case "export": await Export(); break;
                 case "undo": Restore(_history.Undo()); break;
                 case "redo": Restore(_history.Redo()); break;
                 case "copyImage": Clipboard.SetImage(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay)); break;
@@ -543,9 +546,11 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                 case "fit": Fit(); break;
             }
         }
+        catch (OperationCanceledException) when (_closed) { }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Canvas Flutuante", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!_closed)
+                MessageBox.Show(this, ex.Message, "Canvas Flutuante", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1114,11 +1119,20 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         return true;
     }
 
-    private void Export()
+    private async Task Export()
     {
+        if (_session.PngExport.IsRunning)
+        {
+            StatusInfoText.Text = "Já há uma exportação PNG em andamento.";
+            return;
+        }
+
         var dialog = new SaveFileDialog { Filter = "Imagem PNG|*.png", DefaultExt = ".png", FileName = "imagem-editada.png" };
-        if (dialog.ShowDialog(this) != true) return;
-        ImageFiles.AtomicWrite(dialog.FileName, stream => stream.Write(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay))));
+        if (dialog.ShowDialog(this) != true || _closed) return;
+        StatusInfoText.Text = "Exportando PNG…";
+        var written = await _session.PngExport.WriteAsync(dialog.FileName, _document, _exportOnClose.Token);
+        if (!_closed)
+            StatusInfoText.Text = written ? "PNG exportado." : "Já há uma exportação PNG em andamento.";
     }
 
     private async Task CaptureScreen()

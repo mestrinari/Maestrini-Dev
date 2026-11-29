@@ -44,12 +44,43 @@ internal static class ImageFiles
         return cached;
     }
 
-    public static byte[] Png(BitmapSource image) { var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); using var stream = new MemoryStream(); encoder.Save(stream); return stream.ToArray(); }
-    public static void AtomicWrite(string path, Action<Stream> write)
+    public static byte[] Png(BitmapSource image)
     {
-        string full = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); string temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write)) { write(stream); stream.Flush(true); } File.Move(temporary, full, true); }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        using var stream = new MemoryStream();
+        WritePng(image, stream);
+        return stream.ToArray();
+    }
+
+    public static void WritePng(BitmapSource image, Stream output)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        encoder.Save(output);
+    }
+
+    public static void AtomicWrite(string path, Action<Stream> write, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var full = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, full, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
     public static void Save(string path, ImageDocument document)
     {

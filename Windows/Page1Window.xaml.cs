@@ -65,6 +65,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
+    private readonly CancellationTokenSource _exportOnClose = new();
     private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => Session.Path; set => Session.Path = value; }
     private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
@@ -152,6 +153,8 @@ public partial class Page1Window : Window, IImageEditorHost
         Closed += (_, _) =>
         {
             _closed = true;
+            _exportOnClose.Cancel();
+            _exportOnClose.Dispose();
             _gesturePreview.Dispose();
             Session.Changed -= Session_Changed;
             _draftTimer.Stop();
@@ -207,7 +210,7 @@ public partial class Page1Window : Window, IImageEditorHost
                 case "paste": Paste(); break;
                 case "save": SaveProject(false); break;
                 case "saveAs": SaveProject(true); break;
-                case "export": Export(); break;
+                case "export": await Export(); break;
                 case "recover": RecoverDraft(); break;
                 case "confirm": Result = new(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay)), ImageFiles.ProjectBytes(_document)); DocumentConfirmed?.Invoke(this, Result); StatusText.Text = "Resultado disponível em memória; o projeto permanece aberto."; break;
                 case "undo": Restore(_history.Undo()); break;
@@ -237,7 +240,8 @@ public partial class Page1Window : Window, IImageEditorHost
                 case "stepOff": _activeStep = null; Refresh(redrawContent: false); break;
             }
         }
-        catch (Exception error) { Error(error); }
+        catch (OperationCanceledException) when (_closed) { }
+        catch (Exception error) { if (!_closed) Error(error); }
     }
     private void Commit()
     {
@@ -780,12 +784,21 @@ public partial class Page1Window : Window, IImageEditorHost
         if (path == null) { var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" }; if (dialog.ShowDialog(this) != true) return false; path = dialog.FileName; }
         ImageFiles.Save(path, _document); _path = path; _savedRevision = _document.Revision; Refresh(); return true;
     }
-    private void Export()
+    private async Task Export()
     {
+        var export = Session.PngExport;
+        if (export.IsRunning)
+        {
+            StatusText.Text = "Já há uma exportação PNG em andamento.";
+            return;
+        }
+
         var dialog = new SaveFileDialog { Filter = "Imagem PNG|*.png", DefaultExt = ".png", FileName = "imagem-editada.png" };
-        if (dialog.ShowDialog(this) != true) return;
-        ImageFiles.AtomicWrite(dialog.FileName, stream => stream.Write(ImageFiles.Png(ImageRenderer.Render(_document, Bitmap, _document.IncludeOverlay))));
-        StatusText.Text = "PNG exportado. Use Salvar projeto para conservar as camadas.";
+        if (dialog.ShowDialog(this) != true || _closed) return;
+        StatusText.Text = "Exportando PNG…";
+        var written = await Session.PngExport.WriteAsync(dialog.FileName, _document, _exportOnClose.Token);
+        if (!_closed)
+            StatusText.Text = written ? "PNG exportado." : "Já há uma exportação PNG em andamento.";
     }
 
     private void SidebarSection_Loaded()
