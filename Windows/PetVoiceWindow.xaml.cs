@@ -39,8 +39,8 @@ public partial class PetVoiceWindow : Window
     {
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
-        _modelPath = PetDataPath("Models", BaseModel.FileName);
-        ModelLabel.Text = File.Exists(_modelPath)
+        _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, BaseModel.FileName);
+        ModelLabel.Text = WhisperLocalModel.IsAvailable(_modelPath)
             ? "Modelo: ggml-base.bin"
             : "Selecione um modelo Whisper GGML local (.bin).";
         AudioLabel.Text = "Grave pelo microfone ou abra um arquivo WAV.";
@@ -100,7 +100,7 @@ public partial class PetVoiceWindow : Window
         UseUbuntu.IsEnabled = idle;
         UbuntuModel.IsEnabled = idle && useUbuntu;
         ModelButton.IsEnabled = idle && !useUbuntu;
-        TranscribeButton.IsEnabled = idle && _audioPath is not null && (useUbuntu || File.Exists(_modelPath));
+        TranscribeButton.IsEnabled = idle && _audioPath is not null && (useUbuntu || WhisperLocalModel.IsAvailable(_modelPath));
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         AskButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
@@ -185,7 +185,7 @@ public partial class PetVoiceWindow : Window
             FinishDeferredClose();
         else if (selected && transcribe)
         {
-            if (UseUbuntu.IsChecked != true && !File.Exists(_modelPath))
+            if (UseUbuntu.IsChecked != true && !WhisperLocalModel.IsAvailable(_modelPath))
                 UseUbuntu.IsChecked = true;
             await TranscribeAsync();
         }
@@ -212,8 +212,18 @@ public partial class PetVoiceWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        _modelPath = dialog.FileName;
-        ModelLabel.Text = $"Modelo: {Path.GetFileName(_modelPath)}";
+        try
+        {
+            var model = WhisperLocalModel.Read(dialog.FileName);
+            _modelPath = model.FullPath;
+            ModelLabel.Text = $"Modelo: {Path.GetFileName(_modelPath)}";
+            Status.Text = "Modelo Whisper selecionado.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Status.Text = error.Message;
+        }
+
         UpdateButtons();
     }
 
@@ -293,6 +303,7 @@ public partial class PetVoiceWindow : Window
             });
             var report = await Task.Run(async () =>
             {
+                _ = WhisperLocalModel.Read(modelPath);
                 using var temporary = PreparedWaveInput.PrepareForWhisper(audioPath, token);
                 token.ThrowIfCancellationRequested();
                 return await whisper.TranscribeWithModelAsync(temporary.Path, BaseModel, modelPath, progress, token);

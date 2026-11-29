@@ -192,6 +192,26 @@ using (var userCancellation = new CancellationTokenSource())
 var waveDirectory = Directory.CreateTempSubdirectory("panda-wave-test-");
 try
 {
+    var modelPath = Path.Combine(waveDirectory.FullName, "modelo.bin");
+    Check(!WhisperLocalModel.IsAvailable(modelPath), "o Whisper reconhece a ausência de um modelo local");
+    await CheckFailure<FileNotFoundException>(() => Task.FromResult(WhisperLocalModel.Read(modelPath)),
+        "local não encontrado", "um modelo ausente tem diagnóstico próprio");
+
+    File.WriteAllBytes(modelPath, []);
+    await CheckFailure<InvalidDataException>(() => Task.FromResult(WhisperLocalModel.Read(modelPath)),
+        "vazio", "um modelo vazio é rejeitado antes de carregar o motor");
+    Check(!WhisperLocalModel.IsAvailable(modelPath) && new FileInfo(modelPath).Length == 0,
+        "um arquivo inválido fica intacto para o usuário substituir");
+
+    File.WriteAllBytes(modelPath, [1, 2, 3]);
+    var firstModel = WhisperLocalModel.Read(modelPath);
+    Check(WhisperLocalModel.IsAvailable(modelPath) && firstModel.IsSameFileVersion(WhisperLocalModel.Read(modelPath)),
+        "o cache pode reutilizar a mesma versão do arquivo");
+    File.WriteAllBytes(modelPath, [4, 5, 6]);
+    File.SetLastWriteTimeUtc(modelPath, firstModel.LastWriteTimeUtc.AddMinutes(1));
+    Check(!firstModel.IsSameFileVersion(WhisperLocalModel.Read(modelPath)),
+        "substituir o modelo no mesmo caminho invalida o cache");
+
     var recordingPath = Path.Combine(waveDirectory.FullName, "gravado.wav");
     var recordingFormat = new WaveFormat(16000, 16, 1);
     var recordingDuration = TimeSpan.FromMilliseconds(7);
