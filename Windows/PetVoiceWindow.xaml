@@ -68,7 +68,11 @@
                             Click="ReadTranscript_Click" />
                     <Button x:Name="StopSpeakingButton" Content="Parar voz" Margin="6,0,0,0" Padding="8,3" Click="StopSpeaking_Click" />
                 </WrapPanel>
-                <TextBlock Text="Resposta do Pet" Margin="0,8,0,0" />
+                <DockPanel Margin="0,8,0,0">
+                    <Button x:Name="RetryOpenTaskButton" DockPanel.Dock="Right" Content="Abrir tarefa salva"
+                            Padding="8,3" Visibility="Collapsed" Click="RetryOpenTask_Click" />
+                    <TextBlock Text="Resposta do Pet" VerticalAlignment="Center" />
+                </DockPanel>
             </StackPanel>
             <TextBox Grid.Row="2" x:Name="Reply" IsReadOnly="True" TextWrapping="Wrap"
                      VerticalScrollBarVisibility="Auto" />

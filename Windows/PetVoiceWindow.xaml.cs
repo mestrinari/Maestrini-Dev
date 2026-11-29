@@ -20,6 +20,7 @@ public partial class PetVoiceWindow : Window
 
     private readonly AudioRecorderService _recorder = new();
     private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
+    private readonly Action<string, TaskNoteStore> _openTask;
     private WhisperTranscriptionService? _whisper;
     private CancellationTokenSource? _operation;
     private object? _speechVoice;
@@ -30,6 +31,7 @@ public partial class PetVoiceWindow : Window
     private int _windowsSpeechFrame;
     private string? _audioPath;
     private string? _modelPath;
+    private (string Path, string Title, TaskNoteStore Store)? _taskToOpen;
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
     private bool _recording;
@@ -43,9 +45,11 @@ public partial class PetVoiceWindow : Window
     {
     }
 
-    internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama)
+    internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama,
+        Action<string, TaskNoteStore>? openTask = null)
     {
         _askOllama = askOllama;
+        _openTask = openTask ?? ((path, store) => TaskNoteWindow.OpenFromFile(path, store));
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
         _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, BaseModel.FileName);
@@ -142,6 +146,8 @@ public partial class PetVoiceWindow : Window
         TranscribeButton.IsEnabled = idle && _audioPath is not null && (useUbuntu || WhisperLocalModel.IsAvailable(_modelPath));
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         AskButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
+        RetryOpenTaskButton.Visibility = _taskToOpen is null ? Visibility.Collapsed : Visibility.Visible;
+        RetryOpenTaskButton.IsEnabled = idle && _taskToOpen is not null;
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
@@ -460,15 +466,33 @@ public partial class PetVoiceWindow : Window
         if (_closeRequested || cancellationToken.IsCancellationRequested)
             return $"A tarefa {saved.Title} foi salva em {saved.Path}.";
 
+        return OpenSavedTask(saved.Path, saved.Title, store);
+    }
+
+    internal string OpenSavedTask(string path, string title, TaskNoteStore store)
+    {
         try
         {
-            TaskNoteWindow.OpenFromFile(saved.Path, store);
-            return $"A tarefa {saved.Title} foi criada e aberta.";
+            _openTask(path, store);
+            if (_taskToOpen is { } pending && string.Equals(pending.Path, path, StringComparison.OrdinalIgnoreCase))
+                _taskToOpen = null;
+            return $"A tarefa {title} foi aberta.";
         }
         catch (Exception ex)
         {
-            return $"A tarefa {saved.Title} foi salva em {saved.Path}. Falha ao abrir: {ex.Message}";
+            _taskToOpen = (path, title, store);
+            return $"A tarefa {title} foi salva em {path}. Falha ao abrir: {ex.Message}";
         }
+        finally
+        {
+            UpdateButtons();
+        }
+    }
+
+    private void RetryOpenTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (CanStartRecording && _taskToOpen is { } pending)
+            Reply.Text = OpenSavedTask(pending.Path, pending.Title, pending.Store);
     }
 
     private void VoiceSelection_Changed(object sender, SelectionChangedEventArgs e) => RefreshVoices();
