@@ -56,13 +56,7 @@ public sealed class SystemProxyLease : IDisposable
     private static void RecoverOrphanedLocked()
     {
         var backup = ProxySettingsBackup.Load(BackupPath);
-        if (backup is null) return;
-        try
-        {
-            using var owner = Process.GetProcessById(backup.Pid);
-            if (!owner.HasExited && owner.StartTime.ToUniversalTime().Ticks == backup.Started) return;
-        }
-        catch (ArgumentException) { }
+        if (backup is null || backup.IsOwnerRunning()) return;
         Restore(backup);
     }
 
