@@ -157,6 +157,7 @@ public partial class Page1Window : Window, IImageEditorHost
             _gesturePreview.Dispose();
             Session.Changed -= Session_Changed;
             _draftTimer.Stop();
+            Session.Drafts.FinishPendingWrites();
             _bitmaps.Clear();
         };
     }
@@ -778,6 +779,7 @@ public partial class Page1Window : Window, IImageEditorHost
     {
         string? path = saveAs ? null : _path;
         if (path == null) { var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" }; if (dialog.ShowDialog(this) != true) return false; path = dialog.FileName; }
+        Session.Drafts.FinishBeforeProjectSave(path);
         ImageFiles.Save(path, _document); _path = path; _savedRevision = _document.Revision; Refresh(); return true;
     }
     private async Task Export()
@@ -809,12 +811,20 @@ public partial class Page1Window : Window, IImageEditorHost
         var dialog = new OpenFileDialog { Title = "Recuperar documento local", InitialDirectory = directory, Filter = "Rascunho de imagem|*.maimage" };
         if (dialog.ShowDialog(this) == true) LoadProject(dialog.FileName, true);
     }
-    private void SaveDraft()
+    private async void SaveDraft()
     {
         if (Session.HasPendingGesture || _capturing) return;
         _draftTimer.Stop();
-        try { if (Dirty) Session.Drafts.Save(_document); }
-        catch (Exception e) { Error(new IOException("Não foi possível salvar o rascunho: " + e.Message)); }
+        if (!Dirty) return;
+
+        var session = Session;
+        var revision = _document.Revision;
+        try { await session.Drafts.SaveAsync(_document); }
+        catch (Exception error)
+        {
+            if (!_closed && ReferenceEquals(Session, session) && _document.Revision == revision && Dirty)
+                Error(new IOException("Não foi possível salvar o rascunho: " + error.Message, error));
+        }
     }
     private void Window_Closing(object? sender, CancelEventArgs e) { if (!_ready) return; try { Session.CancelPendingGesture(); if (!CanReplace()) e.Cancel = true; } catch (Exception error) { Error(error); e.Cancel = true; } }
     private async System.Threading.Tasks.Task Capture()

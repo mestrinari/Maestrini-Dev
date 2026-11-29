@@ -24,7 +24,8 @@ internal static class Program
         {
             Directory.CreateDirectory(Output);
             TestAlphaOrder(); TestTrackingMarkerOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
-            TestManifestValidationBeforeAssets(); TestBitmapCache(); TestPngExport(); TestDrafts(); TestWindow();
+            TestManifestValidationBeforeAssets(); TestBitmapCache(); TestPngExport(); TestDrafts();
+            TestDraftQueue(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -299,23 +300,24 @@ internal static class Program
         var draftPath = Path.Combine(draftDirectory, document.Id + ".maimage");
         var original = document.Clone();
         var saves = new List<string>();
+        bool Save(ImageDocument state) => drafts.SaveAsync(state).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
         ImageFiles.ProjectSaved += saves.Add;
         try
         {
             File.WriteAllText(draftDirectory, "bloqueio sintético");
             var failed = false;
-            try { drafts.Save(document); }
+            try { Save(document); }
             catch (IOException) { failed = true; }
             File.Delete(draftDirectory);
-            Check(failed && drafts.Save(document) && ImageFiles.Load(draftPath).Revision == document.Revision,
+            Check(failed && Save(document) && ImageFiles.Load(draftPath).Revision == document.Revision,
                 "a failed draft write can retry the same revision");
-            Check(!drafts.Save(document) && saves.Count == 0,
+            Check(!Save(document) && saves.Count == 0,
                 "a second view skips the same draft revision and draft saves publish no project event");
 
             document.Width = 40;
             document.Revision = Guid.NewGuid().ToString("N");
-            Check(drafts.Save(document) && ImageFiles.Load(draftPath).Width == 40 &&
-                  drafts.Save(original) && ImageFiles.Load(draftPath).Width == 20,
+            Check(Save(document) && ImageFiles.Load(draftPath).Width == 40 &&
+                  Save(original) && ImageFiles.Load(draftPath).Width == 20,
                 "draft recovery follows the latest edit or undo revision");
 
             var projectPath = Path.Combine(directory.Path, "saved.maimage");
@@ -327,6 +329,52 @@ internal static class Program
         {
             ImageFiles.ProjectSaved -= saves.Add;
         }
+    }
+
+    private static void TestDraftQueue()
+    {
+        using var directory = new TemporaryImageFiles();
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var widthsWritten = new List<int>();
+        var drafts = new ImageDraftStore(directory.Path, snapshot =>
+        {
+            widthsWritten.Add(snapshot.Width);
+            if (widthsWritten.Count == 1)
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(10)))
+                    throw new TimeoutException("The draft worker was not released.");
+            }
+        });
+        var document = new ImageDocument { Width = 20, Height = 20 };
+        var first = drafts.SaveAsync(document);
+        Task<bool> latest;
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(5)) && !first.IsCompleted,
+                "automatic draft writes do not wait for the disk on the caller thread");
+            Check(ReferenceEquals(first, drafts.SaveAsync(document)),
+                "two views share an in-flight write for the same draft revision");
+
+            document.Width = 30;
+            document.Revision = Guid.NewGuid().ToString("N");
+            var intermediate = drafts.SaveAsync(document);
+            document.Width = 40;
+            document.Revision = Guid.NewGuid().ToString("N");
+            latest = drafts.SaveAsync(document);
+            Check(!intermediate.GetAwaiter().GetResult(), "a newer pending draft supersedes the intermediate revision");
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Check(first.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult() &&
+              latest.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult() &&
+              widthsWritten.SequenceEqual(new[] { 20, 40 }) &&
+              ImageFiles.Load(Path.Combine(directory.Path, document.Id + ".maimage")).Revision == document.Revision,
+            "draft writes keep the confirmed snapshots in order and leave the latest revision on disk");
     }
 
     private sealed class TemporaryImageFiles : IDisposable
