@@ -3,7 +3,28 @@ using System.Text.Json;
 
 namespace MaestriniDev.Services;
 
-internal sealed record ProxySavedValue(string Name, bool Exists, string? Text, int? Number);
+internal sealed record ProxyExpandableString(string Text);
+
+internal sealed record ProxySavedValue(string Name, bool Exists, string? Text, int? Number, bool Expandable = false)
+{
+    public static ProxySavedValue Capture(string name, object? value) => value switch
+    {
+        null => new(name, false, null, null),
+        int number => new(name, true, null, number),
+        string text => new(name, true, text, null),
+        ProxyExpandableString expandable => new(name, true, expandable.Text, null, Expandable: true),
+        _ => throw new InvalidDataException("Tipo de configuração de proxy não suportado: " + name)
+    };
+
+    public object? ToRegistryValue() => this switch
+    {
+        { Exists: false, Text: null, Number: null, Expandable: false } => null,
+        { Exists: true, Text: null, Number: int number, Expandable: false } => number,
+        { Exists: true, Text: string text, Number: null, Expandable: false } => text,
+        { Exists: true, Text: string text, Number: null, Expandable: true } => new ProxyExpandableString(text),
+        _ => throw new InvalidDataException("Backup contém um valor de proxy inválido.")
+    };
+}
 
 internal sealed record ProxySettingsBackup(int Pid, long Started, string Server, ProxySavedValue[] Values)
 {
