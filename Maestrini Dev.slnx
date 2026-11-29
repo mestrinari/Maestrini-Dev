@@ -1,3 +1,6 @@
 <Solution>
+  <Folder Name="/Itens de Solução/">
+    <File Path="clipboard-etapa-9-correcao.patch" />
+  </Folder>
   <Project Path="Maestrini Dev.csproj" />
 </Solution>

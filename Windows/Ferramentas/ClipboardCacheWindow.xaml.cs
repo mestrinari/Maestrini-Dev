@@ -384,11 +384,20 @@ public partial class ClipboardCacheWindow : Window
             return;
         }
 
-        var salvo = _service.CriarOuAtualizarSave(
-            NomeSaveTextBox.Text,
-            DescricaoSaveTextBox.Text,
-            selecionados,
-            _rascunho?.Id);
+        ClipboardSavePack salvo;
+        try
+        {
+            salvo = _service.CriarOuAtualizarSave(
+                NomeSaveTextBox.Text,
+                DescricaoSaveTextBox.Text,
+                selecionados,
+                _rascunho?.Id);
+        }
+        catch (IOException error)
+        {
+            DefinirStatus($"Erro ao salvar o conjunto: {error.Message}");
+            return;
+        }
 
         DefinirStatus(_rascunho is null
             ? $"Save '{salvo.Nome}' criado com {salvo.Itens.Count} itens."
@@ -541,10 +550,18 @@ public partial class ClipboardCacheWindow : Window
         if (sender is not Button { Tag: SavePackVm vm })
             return;
 
+        try
+        {
+            _service.RemoverSave(vm.Id);
+        }
+        catch (IOException error)
+        {
+            DefinirStatus($"Erro ao excluir o conjunto: {error.Message}");
+            return;
+        }
+
         if (_rascunho?.Id == vm.Id)
             ResetarMontador();
-
-        _service.RemoverSave(vm.Id);
         DefinirStatus($"Save '{vm.Nome}' removido.");
     }
 
