@@ -74,11 +74,13 @@ server.MapPost("/cancel-upload", async (HttpContext context) =>
 var slowResponses = new Dictionary<string, TaskCompletionSource>
 {
     ["timeout"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
-    ["cancel"] = new(TaskCreationOptions.RunContinuationsAsynchronously)
+    ["cancel"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+    ["save"] = new(TaskCreationOptions.RunContinuationsAsynchronously)
 };
 server.MapGet("/slow/{kind}", async (HttpContext context, string kind) =>
 {
-    await context.Response.Body.WriteAsync(new byte[] { 65 }, context.RequestAborted);
+    var size = kind == "save" ? previewLimit + 1 : 1;
+    await context.Response.Body.WriteAsync(new byte[size], context.RequestAborted);
     await context.Response.Body.FlushAsync(context.RequestAborted);
     slowResponses[kind].TrySetResult();
     await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
@@ -320,7 +322,61 @@ finally
     directory.Delete(recursive: true);
 }
 
+await TestSaveResponseAsync();
 TestRequestStore();
+
+async Task TestSaveResponseAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "response.bin");
+        File.WriteAllText(path, "previous response");
+        var size = previewLimit + 17;
+        var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/gzip/{size}" }, CancellationToken.None, path);
+        Check(response.Status == 200 && response.IsTruncated && response.Bytes == previewLimit && response.SavedBytes == size
+            && File.ReadAllText(path) == new string('g', size), "save streams the full decoded body beyond the preview");
+        Check(ApiTrafficMonitor.Snapshot().Entries.First().Bytes == size, "Flow reports full bytes saved");
+
+        File.WriteAllText(path, "keep existing");
+        using var cancellation = new CancellationTokenSource();
+        var pending = client.SendAsync(new ApiRequest { Url = $"{origin}/slow/save" }, cancellation.Token, path);
+        try
+        {
+            await slowResponses["save"].Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!Directory.EnumerateFiles(directory.FullName, "*.tmp").Any())
+                await Task.Delay(10, deadline.Token);
+            cancellation.Cancel();
+            try
+            {
+                await pending.WaitAsync(TimeSpan.FromSeconds(10));
+                throw new InvalidOperationException("FAIL: saving should have been canceled");
+            }
+            catch (OperationCanceledException)
+            {
+                Check(File.ReadAllText(path) == "keep existing"
+                    && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                    "canceling a partial save preserves destination and removes the temporary file");
+            }
+        }
+        finally { cancellation.Cancel(); }
+
+        try
+        {
+            var oversized = NativeApiService.MaxSavedResponseBytes + 1;
+            await client.SendAsync(new ApiRequest { Url = $"{origin}/gzip/{oversized}", TimeoutMs = 60000 },
+                CancellationToken.None, path);
+            throw new InvalidOperationException("FAIL: saving above the limit should fail");
+        }
+        catch (IOException error) when (error.Message.Contains("128 MiB", StringComparison.Ordinal))
+        {
+            Check(File.ReadAllText(path) == "keep existing" && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                "decoded save limit preserves the destination and removes the temporary file");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+}
 
 static void TestRequestStore()
 {

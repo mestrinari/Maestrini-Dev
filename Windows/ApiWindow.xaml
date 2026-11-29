@@ -3,11 +3,12 @@
  <Grid Margin="20">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel><Button DockPanel.Dock="Right" Content="Fechar" Click="Close_Click"/><StackPanel><TextBlock Text="Cliente de API" FontSize="26" FontWeight="Bold"/><TextBlock Text="HTTP nativo · C# / WPF" Foreground="#69CDF5"/></StackPanel></DockPanel>
-  <Grid Grid.Row="1" Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <Grid Grid.Row="1" Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ComboBox x:Name="MethodBox" SelectedIndex="0"><ComboBoxItem>GET</ComboBoxItem><ComboBoxItem>POST</ComboBoxItem><ComboBoxItem>PUT</ComboBoxItem><ComboBoxItem>PATCH</ComboBoxItem><ComboBoxItem>DELETE</ComboBoxItem><ComboBoxItem>HEAD</ComboBoxItem><ComboBoxItem>OPTIONS</ComboBoxItem></ComboBox>
    <TextBox Grid.Column="1" x:Name="UrlBox" TextChanged="Url_Changed" ToolTip="URL absoluta HTTP ou HTTPS"/>
    <Button Grid.Column="2" x:Name="SendButton" Content="Enviar" Click="Send_Click" Background="#2463AA"/>
-   <Button Grid.Column="3" x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" IsEnabled="False"/>
+   <Button Grid.Column="3" x:Name="SendSaveButton" Content="Enviar e salvar" Click="SendSave_Click" ToolTip="Salva o corpo da resposta em disco, até 128 MiB"/>
+   <Button Grid.Column="4" x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" IsEnabled="False"/>
   </Grid>
   <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="390"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*" MinWidth="350"/></Grid.ColumnDefinitions>
    <TabControl>
