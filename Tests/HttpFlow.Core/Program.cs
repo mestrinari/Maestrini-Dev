@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
@@ -474,6 +475,7 @@ finally
 }
 
 await TestSaveResponseAsync();
+await TestTlsTrustAsync();
 await TestCurlImportAsync();
 await TestQueryParameterEditorAsync();
 await TestFormFieldsAsync();
@@ -920,6 +922,53 @@ async Task TestQueryParameterEditorAsync()
         {
             Check(true, "query editor rejects unencoded separators, spaces and malformed escapes");
         }
+    }
+}
+
+async Task TestTlsTrustAsync()
+{
+    using var key = RSA.Create(2048);
+    var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var names = new SubjectAlternativeNameBuilder();
+    names.AddIpAddress(IPAddress.Loopback);
+    request.CertificateExtensions.Add(names.Build());
+    using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(10));
+    var pfx = generated.Export(X509ContentType.Pfx);
+    using var certificate = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.DefaultKeySet);
+    CryptographicOperations.ZeroMemory(pfx);
+
+    var tlsBuilder = WebApplication.CreateBuilder();
+    tlsBuilder.Logging.ClearProviders();
+    tlsBuilder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listener => listener.UseHttps(certificate)));
+    await using var tls = tlsBuilder.Build();
+    var accepted = 0;
+    tls.MapGet("/", () =>
+    {
+        Interlocked.Increment(ref accepted);
+        return Results.Text("loopback TLS");
+    });
+    await tls.StartAsync();
+    var url = tls.Urls.Single();
+
+    var fingerprint = certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    using var fixtureHandler = new HttpClientHandler
+    {
+        UseProxy = false,
+        ServerCertificateCustomValidationCallback = (_, presented, _, _) =>
+            presented?.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint
+    };
+    using var fixture = new HttpClient(fixtureHandler) { Timeout = TimeSpan.FromSeconds(10) };
+    Check(await fixture.GetStringAsync(url) == "loopback TLS", "TLS fixture responds when its test certificate is pinned");
+
+    try
+    {
+        await client.SendAsync(new ApiRequest { Url = url, TimeoutMs = 10000 }, CancellationToken.None);
+        throw new InvalidOperationException("Expected the HTTP client to reject an untrusted certificate.");
+    }
+    catch (HttpRequestException error) when (error.HttpRequestError == HttpRequestError.SecureConnectionError)
+    {
+        Check(Volatile.Read(ref accepted) == 1 && ApiTrafficMonitor.Snapshot().Entries.First().State == "Falha",
+            "HTTP client rejects the untrusted certificate before sending a request");
     }
 }
 

@@ -25,7 +25,7 @@ public sealed class SystemProxyLease : ISystemProxyLease
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Configurações de proxy indisponíveis.");
         var server = ProxySettingsBackup.ServerForPort(port);
         var installed = ProxySettingsRollback.InstalledValues(server);
-        var saved = installed.Keys.Select(name => ProxySavedValue.Capture(name, ReadValue(key, name))).ToArray();
+        var saved = ReadSettings(key, installed.Keys);
         using var process = Process.GetCurrentProcess();
         var backup = new ProxySettingsBackup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved)
         {
@@ -68,11 +68,19 @@ public sealed class SystemProxyLease : ISystemProxyLease
     private static void Restore(ProxySettingsBackup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Não foi possível restaurar o proxy do Windows.");
+        RestoreSettings(key, backup, Refresh);
+        File.Delete(BackupPath);
+    }
+
+    internal static ProxySavedValue[] ReadSettings(RegistryKey key, IEnumerable<string> names) =>
+        names.Select(name => ProxySavedValue.Capture(name, ReadValue(key, name))).ToArray();
+
+    internal static void RestoreSettings(RegistryKey key, ProxySettingsBackup backup, Action refresh)
+    {
         var saved = backup.Values.ToDictionary(value => value.Name,
             value => value.ToRegistryValue(), StringComparer.Ordinal);
         ProxySettingsRollback.Restore(backup.Server, saved, name => ReadValue(key, name),
-            (name, value) => WriteValue(key, name, value), Refresh);
-        File.Delete(BackupPath);
+            (name, value) => WriteValue(key, name, value), refresh);
     }
 
     private static object? ReadValue(RegistryKey key, string name)
