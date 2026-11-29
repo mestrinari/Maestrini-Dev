@@ -24,12 +24,12 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $typographyProject) -PathTyp
     Write-Host "SKIP: $typographyProject (ausente neste checkout)"
 }
 
-$networkRecoveryProject = 'NetworkCapture/NetworkCapture.csproj'
+$networkValidationProject = 'NetworkCapture/NetworkCapture.csproj'
 if ($isWindowsHost) {
     $projects += @(
         'TaskNotes/TaskNotes.Tests.csproj'
         'ImageEditor/ImageEditor.Tests.csproj'
-        $networkRecoveryProject
+        $networkValidationProject
     )
 }
 
@@ -37,8 +37,8 @@ foreach ($project in $projects) {
     $projectPath = Join-Path $PSScriptRoot $project
     Write-Host "==> $project ($Configuration)"
     $projectArgs = @()
-    if ($project -eq $networkRecoveryProject) {
-        $projectArgs = @('--', '--shutdown-retry')
+    if ($project -eq $networkValidationProject) {
+        $projectArgs = @('--', '--validate-local')
     }
     & dotnet run --project $projectPath --configuration $Configuration @projectArgs
     $exitCode = $LASTEXITCODE

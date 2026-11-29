@@ -944,7 +944,78 @@ static void TestWindowsNetworkTables()
     }
 }
 
-if (args.Contains("--shutdown-retry"))
+static void TestNativeNetworkTables()
+{
+    using var tcp = new TcpListener(IPAddress.Loopback, 0);
+    tcp.Start();
+    using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var udpEndpoint = udp.Client.LocalEndPoint!.ToString();
+    var network = new SystemNetworkMonitor();
+    var connections = network.Refresh();
+    Check(connections.Any(row => row.Pid == Environment.ProcessId && row.Protocol == "TCPv4"
+        && row.Local == tcp.LocalEndpoint.ToString()), "Native table reports the local TCP IPv4 endpoint and PID");
+    Check(connections.Any(row => row.Pid == Environment.ProcessId && row.Protocol == "UDPv4"
+        && row.Local == udpEndpoint), "Native table reports the local UDP IPv4 endpoint and PID");
+
+    if (Socket.OSSupportsIPv6)
+    {
+        using var tcp6 = new TcpListener(IPAddress.IPv6Loopback, 0);
+        tcp6.Start();
+        using var udp6 = new UdpClient(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+        connections = network.Refresh();
+        Check(connections.Any(row => row.Pid == Environment.ProcessId && row.Protocol == "TCPv6"
+            && row.Local == tcp6.LocalEndpoint.ToString()), "Native table reports the local TCP IPv6 endpoint and PID");
+        Check(connections.Any(row => row.Pid == Environment.ProcessId && row.Protocol == "UDPv6"
+            && row.Local == udp6.Client.LocalEndPoint!.ToString()), "Native table reports the local UDP IPv6 endpoint and PID");
+    }
+
+    udp.Dispose();
+    Check(network.Refresh().Any(row => row.Pid == Environment.ProcessId && row.Protocol == "UDPv4"
+        && row.Local == udpEndpoint && !row.Active), "Native sample marks a closed endpoint unobserved");
+    network.Clear();
+    Check(!network.Refresh().Any(row => row.Pid == Environment.ProcessId && row.Protocol == "UDPv4"
+        && row.Local == udpEndpoint), "Clearing history removes the closed endpoint");
+}
+
+static async Task TestLoopbackForwardingAsync(TcpListener origin, HttpClient client)
+{
+    var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+    async Task<string> RoundTrip(string responseBody, bool chunked = false)
+    {
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serve = Task.Run(async () =>
+        {
+            using var connection = await origin.AcceptTcpClientAsync(budget.Token);
+            using var stream = connection.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, false, leaveOpen: true);
+            string? line;
+            while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(budget.Token))) { }
+            var payload = chunked ? $"{Encoding.UTF8.GetByteCount(responseBody):X}\r\n{responseBody}\r\n0\r\n\r\n" : responseBody;
+            var framing = chunked ? "Transfer-Encoding: chunked" : $"Content-Length: {Encoding.UTF8.GetByteCount(responseBody)}";
+            await stream.WriteAsync(Encoding.UTF8.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: secret=value\r\n{framing}\r\nConnection: close\r\n\r\n{payload}"));
+        });
+        var endpoint = $"/test/{Guid.NewGuid():N}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{originPort}{endpoint}?token=private&visible=yes");
+        request.Headers.Add("Authorization", "Bearer private");
+        using var response = await client.SendAsync(request, budget.Token);
+        var body = await response.Content.ReadAsStringAsync();
+        await serve;
+        while (!ApiTrafficMonitor.Snapshot().Entries.Any(item => item.Url.Contains(endpoint, StringComparison.Ordinal) && item.State == "Concluída"))
+            await Task.Delay(10, budget.Token);
+        return body;
+    }
+    Check(await RoundTrip("{\"ok\":true}") == "{\"ok\":true}", "HTTP response forwarded intact");
+    var entry = ApiTrafficMonitor.Snapshot().Entries.First(x => x.Method == "GET");
+    Check(entry.Status == 200 && entry.State == "Concluída" && entry.ResponseBody.Contains("corpo omitido"), "HTTP status recorded and body omitted");
+    Check(!entry.RequestHeaders.Contains("private") && !entry.Url.Contains("private") && !entry.ResponseHeaders.Contains("secret=value"), "Authorization, URL token and cookie masked");
+    var large = new string('a', 100_000);
+    Check(await RoundTrip(large) == large, "Large body forwarded without truncation");
+    Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Contains("corpo omitido"), "Large response body omitted from history");
+    Check(await RoundTrip("{\"stream\":true}", chunked: true) == "{\"stream\":true}", "Chunked response forwarded intact");
+}
+
+var validateLocal = args.Contains("--validate-local");
+if (validateLocal || args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
     var capturePort = FreePort();
@@ -1055,63 +1126,34 @@ if (args.Contains("--shutdown-retry"))
     await TestPacketCaptureOwnershipAsync();
     TestPcapngValidation();
     TestWindowsNetworkTables();
+    if (validateLocal)
+    {
+        if (OperatingSystem.IsWindows()) TestNativeNetworkTables();
+        else Console.WriteLine("SKIP: native IP Helper tables require Windows.");
+
+        using var localOrigin = new TcpListener(IPAddress.Loopback, 0);
+        localOrigin.Start();
+        using var localCapture = new HttpCaptureService();
+        var localProxyPort = FreePort();
+        localCapture.Start(localProxyPort, decryptHttps: false, systemProxy: false);
+        using var localHandler = new HttpClientHandler { Proxy = new WebProxy("127.0.0.1", localProxyPort), UseProxy = true };
+        using var localClient = new HttpClient(localHandler) { Timeout = TimeSpan.FromSeconds(15) };
+        await TestLoopbackForwardingAsync(localOrigin, localClient);
+    }
     return;
 }
 
 using var origin = new TcpListener(IPAddress.Loopback, 0);
 origin.Start();
 var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
-using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-var udpPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
-using var tcp6 = new TcpListener(IPAddress.IPv6Loopback, 0);
-tcp6.Start();
-using var udp6 = new UdpClient(new IPEndPoint(IPAddress.IPv6Loopback, 0));
-var network = new SystemNetworkMonitor();
-var connections = network.Refresh();
-Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "TCPv4" && x.Local.EndsWith(":" + originPort)), "TCP IPv4 endpoint and PID");
-Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort)), "UDP IPv4 endpoint and PID");
-Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "TCPv6" && x.Local == tcp6.LocalEndpoint.ToString()), "TCP IPv6 endpoint and PID");
-Check(connections.Any(x => x.Pid == Environment.ProcessId && x.Protocol == "UDPv6" && x.Local == udp6.Client.LocalEndPoint!.ToString()), "UDP IPv6 endpoint and PID");
-udp.Dispose();
-Check(network.Refresh().Any(x => x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort) && !x.Active), "Closed endpoint retained as unobserved");
-network.Clear();
-Check(!network.Refresh().Any(x => x.Protocol == "UDPv4" && x.Local.EndsWith(":" + udpPort)), "History clear removes closed endpoint");
-
+TestNativeNetworkTables();
 using var capture = new HttpCaptureService();
 var proxyPort = FreePort();
 capture.Start(proxyPort, decryptHttps: false, systemProxy: false);
 using var handler = new HttpClientHandler { Proxy = new WebProxy("127.0.0.1", proxyPort), UseProxy = true };
 using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
 
-async Task<string> RoundTrip(string responseBody, bool chunked = false)
-{
-    var serve = Task.Run(async () =>
-    {
-        using var connection = await origin.AcceptTcpClientAsync();
-        using var stream = connection.GetStream();
-        using var reader = new StreamReader(stream, Encoding.ASCII, false, leaveOpen: true);
-        string? line;
-        while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync())) { }
-        var payload = chunked ? $"{Encoding.UTF8.GetByteCount(responseBody):X}\r\n{responseBody}\r\n0\r\n\r\n" : responseBody;
-        var framing = chunked ? "Transfer-Encoding: chunked" : $"Content-Length: {Encoding.UTF8.GetByteCount(responseBody)}";
-        await stream.WriteAsync(Encoding.UTF8.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: secret=value\r\n{framing}\r\nConnection: close\r\n\r\n{payload}"));
-    });
-    using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{originPort}/test?token=private&visible=yes");
-    request.Headers.Add("Authorization", "Bearer private");
-    var response = await client.SendAsync(request);
-    var body = await response.Content.ReadAsStringAsync();
-    await serve;
-    await Task.Delay(100);
-    return body;
-}
-Check(await RoundTrip("{\"ok\":true}") == "{\"ok\":true}", "HTTP response forwarded intact");
-var entry = ApiTrafficMonitor.Snapshot().Entries.First(x => x.Method == "GET");
-Check(entry.Status == 200 && entry.State == "Concluída" && entry.ResponseBody.Contains("corpo omitido"), "HTTP status recorded and body omitted");
-Check(!entry.RequestHeaders.Contains("private") && !entry.Url.Contains("private") && !entry.ResponseHeaders.Contains("secret=value"), "Authorization, URL token and cookie masked");
-var large = new string('a', 100_000);
-Check(await RoundTrip(large) == large, "Large body forwarded without truncation");
-Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Contains("corpo omitido"), "Large response body omitted from history");
-Check(await RoundTrip("{\"stream\":true}", chunked: true) == "{\"stream\":true}", "Chunked response forwarded intact");
+await TestLoopbackForwardingAsync(origin, client);
 
 // A real TLS handshake through CONNECT must remain end-to-end when inspection is off.
 using var originKey = System.Security.Cryptography.RSA.Create(2048);
