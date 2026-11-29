@@ -62,7 +62,7 @@ public partial class Page1Window : Window, IImageEditorHost
     internal ImageEditorSession Session { get; private set; } = new();
     private ImageDocument _document { get => Session.Document; set => Session.Document = value; }
     private ImageHistory _history => Session.History;
-    private readonly Dictionary<string, BitmapSource> _bitmaps = [];
+    private readonly ImageBitmapCache _bitmaps = new();
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
@@ -246,7 +246,6 @@ public partial class Page1Window : Window, IImageEditorHost
     private void Commit()
     {
         Session.Commit();
-        foreach (var key in _bitmaps.Keys.Where(key => !_document.Assets.ContainsKey(key)).ToArray()) _bitmaps.Remove(key);
         _draftTimer.Stop(); _draftTimer.Start(); Refresh();
     }
     private void Restore(ImageDocument? state)
@@ -272,6 +271,7 @@ public partial class Page1Window : Window, IImageEditorHost
             Surface.Width = _document.Width; Surface.Height = _document.Height;
             if (redrawContent || PreviewImage.Source is null)
             {
+                _bitmaps.RetainAssets(_document.Assets);
                 double previewScale = Math.Min(1, Math.Min(1600d / _document.Width, 1200d / _document.Height));
                 PreviewImage.Source = ImageRenderer.Render(_document, Bitmap, PreviewOverlay.IsChecked == true, previewScale);
             }
@@ -309,15 +309,11 @@ public partial class Page1Window : Window, IImageEditorHost
         if (Session.LinkedSyncWarning is { } warning)
             StatusText.Text = warning;
     }
-    private BitmapSource Bitmap(string key)
-    {
-        if (!_bitmaps.TryGetValue(key, out var image)) { image = ImageFiles.Decode(_document.Assets[key]); _bitmaps[key] = image; }
-        return image;
-    }
+    private BitmapSource Bitmap(string key) => _bitmaps.Get(key, _document.Assets[key]);
     private string AddAsset(BitmapSource image)
     {
         var bytes = ImageFiles.Png(image); var key = Convert.ToHexString(SHA256.HashData(bytes));
-        _document.Assets.TryAdd(key, bytes); _bitmaps[key] = image; return key;
+        _document.Assets.TryAdd(key, bytes); return key;
     }
     private void ImportFiles()
     {

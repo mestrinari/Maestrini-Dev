@@ -24,7 +24,7 @@ internal static class Program
         {
             Directory.CreateDirectory(Output);
             TestAlphaOrder(); TestTrackingMarkerOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
-            TestManifestValidationBeforeAssets(); TestPngExport(); TestWindow();
+            TestManifestValidationBeforeAssets(); TestBitmapCache(); TestPngExport(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -207,6 +207,30 @@ internal static class Program
         CheckRejection("Imagem do projeto ausente", "all asset entries are checked before opening the first image");
         document.Items.RemoveAt(1);
         CheckRejection("Imagem do projeto está corrompida", "asset hashes are checked once the manifest is valid");
+    }
+
+    private static void TestBitmapCache()
+    {
+        var encoded = ImageFiles.Png(ImageRenderer.Raster(2, 2,
+            dc => dc.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 2, 2))));
+        var cache = new ImageBitmapCache(maximumBytes: 32);
+        var first = cache.Get("first", encoded);
+        var second = cache.Get("second", encoded);
+        Check(first.IsFrozen && ReferenceEquals(first, cache.Get("first", encoded)), "bitmap cache reuses frozen decoded images");
+        cache.Get("third", encoded);
+        Check(ReferenceEquals(first, cache.Get("first", encoded)) && !ReferenceEquals(second, cache.Get("second", encoded)),
+            "bitmap cache evicts the least recently used image when its byte budget is reached");
+
+        cache.RetainAssets(new Dictionary<string, byte[]> { ["second"] = encoded });
+        Check(!ReferenceEquals(first, cache.Get("first", encoded)), "bitmap cache releases images removed from the document");
+
+        var current = cache.Get("first", encoded);
+        var reloadedBytes = encoded.ToArray();
+        Check(!ReferenceEquals(current, cache.Get("first", reloadedBytes)), "replaced asset data invalidates a cached bitmap");
+
+        var smallCache = new ImageBitmapCache(maximumBytes: 8);
+        Check(!ReferenceEquals(smallCache.Get("large", encoded), smallCache.Get("large", encoded)),
+            "an image larger than the cache budget can render without being retained");
     }
 
     private static void TestPngExport()
