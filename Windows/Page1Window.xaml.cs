@@ -73,14 +73,23 @@ public partial class Page1Window : Window, IImageEditorHost
     private string _gesture = "";
     private Point _start, _panelStart;
     private ImageDocument? _gestureSnapshot;
+    private string? _selectionBeforeGesture;
     private ImageDocument? _beforeGesture
     {
         get => _gestureSnapshot;
         set
         {
-            if (value != null) Session.BeginGesture(this, CancelGesture);
+            if (value != null)
+            {
+                Session.BeginGesture(this, CancelGesture);
+                _selectionBeforeGesture = _selected;
+            }
             _gestureSnapshot = value;
-            if (value == null) Session.EndGesture(this);
+            if (value == null)
+            {
+                _selectionBeforeGesture = null;
+                Session.EndGesture(this);
+            }
         }
     }
     private ImageItem? _original;
@@ -107,6 +116,7 @@ public partial class Page1Window : Window, IImageEditorHost
             Fit();
             return;
         }
+        if (_beforeGesture != null) CancelGesture();
         Session.Changed -= Session_Changed;
         Session = session;
         Session.Changed += Session_Changed;
@@ -159,7 +169,16 @@ public partial class Page1Window : Window, IImageEditorHost
 
     private void Error(Exception error) { ErrorText.Text = error.Message; ErrorText.Visibility = Visibility.Visible; }
     private void ClearError() => ErrorText.Visibility = Visibility.Collapsed;
-    private void Guard(Action action) { try { ClearError(); action(); } catch (Exception e) { Error(e); } }
+    private void Guard(Action action, bool cancelGestureOnError = false)
+    {
+        try { ClearError(); action(); }
+        catch (Exception error)
+        {
+            if (cancelGestureOnError && _beforeGesture != null)
+                CancelGesture();
+            Error(error);
+        }
+    }
     internal async void Action_Click(object sender, RoutedEventArgs e)
     {
         if (!_ready || _capturing) return;
@@ -434,7 +453,8 @@ public partial class Page1Window : Window, IImageEditorHost
     }
     private void SetTool(string tool)
     {
-        if (_beforeGesture != null) CancelGesture(); _tool = tool; _crop = null;
+        Session.CancelPendingGesture();
+        _tool = tool; _crop = null;
         foreach (var button in ToolsPanel.Children.OfType<ToggleButton>()) button.IsChecked = button.Tag.ToString() == tool;
         Surface.Cursor = tool == "Select" ? Cursors.Arrow : Cursors.Cross;
         if (_ready) { DrawAdorners(); Session.NotifyChanged(this); }
@@ -481,9 +501,16 @@ public partial class Page1Window : Window, IImageEditorHost
                 if (_tool is "Pen" or "Eraser") item.Points.Add(new ImagePoint(_start.X, _start.Y));
                 _document.Items.Add(item); _selected = item.Id; _gesture = "draw";
             }
-            if (_gesture.Length > 0) Surface.CaptureMouse(); else _beforeGesture = null;
+            if (_gesture.Length == 0)
+                _beforeGesture = null;
+            else if (!Surface.CaptureMouse())
+            {
+                CancelGesture();
+                e.Handled = true;
+                return;
+            }
             Refresh(); e.Handled = true;
-        });
+        }, cancelGestureOnError: true);
     }
     internal void Surface_Move(object sender, MouseEventArgs e)
     {
@@ -517,7 +544,7 @@ public partial class Page1Window : Window, IImageEditorHost
                 else if (_gesture == "resize") ImageGeometry.Resize(item, _original, _handle, delta);
             }
             Refresh(false);
-        });
+        }, cancelGestureOnError: true);
     }
     internal void Surface_Up(object sender, MouseButtonEventArgs e)
     {
@@ -531,7 +558,23 @@ public partial class Page1Window : Window, IImageEditorHost
             LoadProperties();
         });
     }
-    private void CancelGesture() { if (_beforeGesture != null) _document = _beforeGesture; _beforeGesture = null; _gesture = ""; _crop = null; Surface.ReleaseMouseCapture(); Refresh(); }
+    private void CancelGesture()
+    {
+        if (_beforeGesture is { } before)
+        {
+            _document = before;
+            _selected = _selectionBeforeGesture;
+        }
+
+        _beforeGesture = null;
+        _original = null;
+        _gesture = "";
+        _crop = null;
+        if (Surface.IsMouseCaptured)
+            Surface.ReleaseMouseCapture();
+        LoadProperties();
+        Refresh();
+    }
     internal void Surface_LostCapture(object sender, MouseEventArgs e) { if (_beforeGesture != null) CancelGesture(); }
     private int HitHandle(ImageItem item, Point p) { var handles = ImageGeometry.Handles(item, 28 / _zoom); for (int n = 8; n >= 0; n--) if ((handles[n] - p).Length <= 10 / _zoom) return n; return -1; }
     private void DrawAdorners()
@@ -556,7 +599,16 @@ public partial class Page1Window : Window, IImageEditorHost
         var outline = new Rectangle { Width = Math.Max(1, rect.Width), Height = Math.Max(1, rect.Height), Stroke = ImageRenderer.Brush(color), StrokeThickness = 1.5 / _zoom, StrokeDashArray = [4, 3], RenderTransform = new RotateTransform(rotation, rect.Width / 2, rect.Height / 2) };
         Canvas.SetLeft(outline, rect.X); Canvas.SetTop(outline, rect.Y); Adorners.Children.Add(outline);
     }
-    internal void Items_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (_sync || !_ready) return; _selected = (ItemsList.SelectedItem as ImageItem)?.Id; SetTool("Select"); LoadProperties(); Refresh(false); }
+    internal void Items_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_sync || !_ready) return;
+        var selectedId = (ItemsList.SelectedItem as ImageItem)?.Id;
+        Session.CancelPendingGesture();
+        _selected = selectedId;
+        SetTool("Select");
+        LoadProperties();
+        Refresh(false);
+    }
     private void LoadProperties()
     {
         if (Selected is not { } item) return;
