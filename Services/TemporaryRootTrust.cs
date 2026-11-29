@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
@@ -8,16 +9,18 @@ namespace MaestriniDev.Services;
 public sealed class TemporaryRootTrust : IDisposable
 {
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "capture-certificates");
-    private sealed record Owner(int Pid, long Started, string Thumbprint);
+    private sealed record Owner(int Pid, long Started, string Thumbprint, string? Sha256 = null);
     private readonly string _path;
     private readonly string _thumbprint;
+    private readonly string _sha256;
     public TemporaryRootTrust(X509Certificate2 certificate)
     {
         _thumbprint = certificate.Thumbprint;
+        _sha256 = certificate.GetCertHashString(HashAlgorithmName.SHA256);
         Directory.CreateDirectory(Folder);
         _path = Path.Combine(Folder, _thumbprint + ".json");
         using var process = Process.GetCurrentProcess();
-        File.WriteAllText(_path, JsonSerializer.Serialize(new Owner(process.Id, process.StartTime.ToUniversalTime().Ticks, _thumbprint)));
+        File.WriteAllText(_path, JsonSerializer.Serialize(new Owner(process.Id, process.StartTime.ToUniversalTime().Ticks, _thumbprint, _sha256)));
         try
         {
             using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
@@ -29,19 +32,39 @@ public sealed class TemporaryRootTrust : IDisposable
     }
     public void Dispose()
     {
-        Remove(_thumbprint);
+        Remove(_thumbprint, _sha256);
         File.Delete(_path);
     }
-    private static void Remove(string thumbprint)
+    internal static bool MatchesCertificate(X509Certificate2 certificate, string thumbprint, string? sha256) =>
+        string.Equals(certificate.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase)
+        && (sha256 is null || string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256),
+            sha256, StringComparison.OrdinalIgnoreCase));
+
+    private static void Remove(string thumbprint, string? sha256)
     {
         using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadWrite);
-        foreach (var cert in store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, false))
-        { store.Remove(cert); cert.Dispose(); }
+        var candidates = store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, false);
+        try
+        {
+            var matched = false;
+            foreach (var certificate in candidates)
+            {
+                if (!MatchesCertificate(certificate, thumbprint, sha256)) continue;
+                store.Remove(certificate);
+                matched = true;
+            }
+            if (candidates.Count > 0 && !matched)
+                throw new CryptographicException("A impressão SHA-256 do certificado encontrado difere do registro da sessão.");
+        }
+        finally
+        {
+            foreach (var certificate in candidates) certificate.Dispose();
+        }
     }
     public static void RecoverOrphaned() => RecoverOrphaned(Folder, ProcessIdentity.IsRunning, Remove);
 
-    internal static void RecoverOrphaned(string folder, Func<int, long, bool> isOwnerRunning, Action<string> remove)
+    internal static void RecoverOrphaned(string folder, Func<int, long, bool> isOwnerRunning, Action<string, string?> remove)
     {
         if (!Directory.Exists(folder)) return;
         var failures = new List<string>();
@@ -54,15 +77,16 @@ public sealed class TemporaryRootTrust : IDisposable
                 var fileThumbprint = Path.GetFileNameWithoutExtension(path);
                 if (owner is null || owner.Pid <= 0 || owner.Started <= 0 || owner.Started > DateTime.MaxValue.Ticks
                     || owner.Thumbprint is not { Length: 40 } || !owner.Thumbprint.All(Uri.IsHexDigit)
-                    || !string.Equals(owner.Thumbprint, fileThumbprint, StringComparison.OrdinalIgnoreCase))
+                    || !string.Equals(owner.Thumbprint, fileThumbprint, StringComparison.OrdinalIgnoreCase)
+                    || (owner.Sha256 is { } sha256 && (sha256.Length != 64 || !sha256.All(Uri.IsHexDigit))))
                     throw new IOException("Registro de certificado temporário inválido.");
 
                 if (isOwnerRunning(owner.Pid, owner.Started)) continue;
-                remove(owner.Thumbprint);
+                remove(owner.Thumbprint, owner.Sha256);
                 File.Delete(path);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
-                or System.Security.Cryptography.CryptographicException or System.ComponentModel.Win32Exception)
+                or CryptographicException or System.ComponentModel.Win32Exception)
             {
                 failures.Add($"{Path.GetFileName(path)}: {error.Message}");
             }

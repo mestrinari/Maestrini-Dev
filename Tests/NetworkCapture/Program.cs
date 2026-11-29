@@ -21,13 +21,13 @@ static void TestCertificateRecovery()
     var directory = Directory.CreateTempSubdirectory();
     try
     {
-        string Record(char hash, int pid, string? recordedHash = null)
+        string Record(char hash, int pid, string? recordedHash = null, string? sha256 = null)
         {
             var thumbprint = new string(hash, 40);
             var path = Path.Combine(directory.FullName, thumbprint + ".json");
             File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
             {
-                Pid = pid, Started = 42, Thumbprint = recordedHash ?? thumbprint
+                Pid = pid, Started = 42, Thumbprint = recordedHash ?? thumbprint, Sha256 = sha256
             }));
             return path;
         }
@@ -39,7 +39,10 @@ static void TestCertificateRecovery()
         var damaged = Record('E', 18);
         File.WriteAllText(damaged, "null");
         var denied = Record('F', 19);
-        var removed = new List<string>();
+        var strongHash = new string('9', 64);
+        var newOrphan = Record('0', 18, sha256: strongHash);
+        var invalidHash = Record('1', 18, sha256: "bad-hash");
+        var removed = new Dictionary<string, string?>();
 
         try
         {
@@ -50,9 +53,11 @@ static void TestCertificateRecovery()
         }
         catch (IOException error)
         {
-            Check(removed.SequenceEqual(new[] { new string('b', 40) }) && !File.Exists(orphan) && File.Exists(live),
-                "Only the verified orphan is removed and a live session is preserved");
-            Check(new[] { mismatch, invalidOwner, damaged, denied }.All(path => File.Exists(path)
+            Check(removed.Count == 2 && removed.TryGetValue(new string('b', 40), out var legacyHash) && legacyHash is null
+                && removed.GetValueOrDefault(new string('0', 40)) == strongHash
+                && !File.Exists(orphan) && !File.Exists(newOrphan) && File.Exists(live),
+                "Only verified legacy and SHA-256 orphans are removed; a live session is preserved");
+            Check(new[] { mismatch, invalidOwner, damaged, denied, invalidHash }.All(path => File.Exists(path)
                     && error.Message.Contains(Path.GetFileName(path), StringComparison.Ordinal)),
                 "Mismatched, incomplete and inaccessible records are preserved and reported");
         }
@@ -136,6 +141,11 @@ if (args.Contains("--shutdown-retry"))
     });
     trustCapture.Start(trustPort, decryptHttps: true, systemProxy: false);
     Check(root is { HasPrivateKey: true }, "Temporary certificate is initialized with its private key");
+    var sha256 = root!.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+    Check(TemporaryRootTrust.MatchesCertificate(root, root.Thumbprint, sha256)
+        && TemporaryRootTrust.MatchesCertificate(root, root.Thumbprint, null)
+        && !TemporaryRootTrust.MatchesCertificate(root, root.Thumbprint, new string('0', 64)),
+        "Certificate matching verifies SHA-256 when available and recognizes legacy identity");
     try
     {
         trustCapture.Dispose();
