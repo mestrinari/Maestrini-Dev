@@ -14,7 +14,8 @@ public sealed class SystemProxyLease : IDisposable
 
     public void Enable(int port)
     {
-        RecoverOrphaned();
+        using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
+        RecoverOrphanedLocked();
         if (File.Exists(BackupPath)) throw new InvalidOperationException("Outro monitor está usando o proxy do Windows.");
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Configurações de proxy indisponíveis.");
         var server = $"http=127.0.0.1:{port};https=127.0.0.1:{port}";
@@ -27,7 +28,7 @@ public sealed class SystemProxyLease : IDisposable
         }).ToArray();
         using var process = Process.GetCurrentProcess();
         var backup = new ProxySettingsBackup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved);
-        backup.Publish(BackupPath);
+        backup.PublishLocked(BackupPath);
         _active = true;
         try
         {
@@ -36,10 +37,25 @@ public sealed class SystemProxyLease : IDisposable
                 if (name != "ProxyServer") WriteValue(key, name, value);
             Refresh();
         }
-        catch { Dispose(); throw; }
+        catch (Exception activationError)
+        {
+            try { RestoreActive(backup); }
+            catch (Exception restoreError)
+            {
+                throw new AggregateException("Falha ao ativar e restaurar o proxy do Windows.", activationError, restoreError);
+            }
+            throw;
+        }
     }
 
     public static void RecoverOrphaned()
+    {
+        if (!File.Exists(BackupPath)) return;
+        using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
+        RecoverOrphanedLocked();
+    }
+
+    private static void RecoverOrphanedLocked()
     {
         var backup = ProxySettingsBackup.Load(BackupPath);
         if (backup is null) return;
@@ -71,7 +87,14 @@ public sealed class SystemProxyLease : IDisposable
     public void Dispose()
     {
         if (!_active) return;
-        Restore(ProxySettingsBackup.Load(BackupPath) ?? throw new IOException("Backup ativo de proxy não encontrado."));
+        using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
+        if (!_active) return;
+        RestoreActive(ProxySettingsBackup.Load(BackupPath) ?? throw new IOException("Backup ativo de proxy não encontrado."));
+    }
+
+    private void RestoreActive(ProxySettingsBackup backup)
+    {
+        Restore(backup);
         _active = false;
     }
 
