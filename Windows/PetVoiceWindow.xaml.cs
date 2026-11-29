@@ -14,6 +14,7 @@ namespace MaestriniDev.Windows;
 
 public partial class PetVoiceWindow : Window
 {
+    private const string TranscriptChangedStatus = "O texto ou a seleção mudou. Envie o trecho atualizado.";
     private static readonly WhisperModelOption BaseModel =
         WhisperTranscriptionService.SupportedModels.Single(model => model.FileName == "ggml-base.bin");
 
@@ -73,7 +74,7 @@ public partial class PetVoiceWindow : Window
     {
         _transcriptRevision++;
         TranscriptRequestRevision++;
-        InvalidatePendingQuery();
+        TryCancelPendingQuery(TranscriptChangedStatus);
         UpdateButtons();
     }
 
@@ -88,19 +89,20 @@ public partial class PetVoiceWindow : Window
 
         _transcriptSelection = selection;
         TranscriptRequestRevision++;
-        InvalidatePendingQuery();
+        TryCancelPendingQuery(TranscriptChangedStatus);
         UpdateButtons();
     }
 
-    private void InvalidatePendingQuery()
+    private bool TryCancelPendingQuery(string status)
     {
         if (!_awaitingOllama || _closeRequested || _operation is not { } pending)
-            return;
+            return false;
 
         _awaitingOllama = false;
         _operation = null;
-        Status.Text = "O texto ou a seleção mudou. Envie o trecho atualizado.";
+        Status.Text = status;
         pending.Cancel();
+        return true;
     }
 
     private void RefreshMicrophones()
@@ -682,6 +684,12 @@ public partial class PetVoiceWindow : Window
 
     private void CancelOperation()
     {
+        if (TryCancelPendingQuery("Consulta cancelada."))
+        {
+            UpdateButtons();
+            return;
+        }
+
         if (_operation is null)
             return;
 
