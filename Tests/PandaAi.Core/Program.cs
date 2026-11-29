@@ -237,6 +237,26 @@ await Expect<InvalidOperationException>(
     "campos de tarefa", "uma conversa com itens de tarefa é rejeitada");
 
 const string taskContent = """{"action":"create_task","reply":"Proposta","title":"Preparar entrega","steps":["Revisar"]}""";
+using (var client = Respond(new StringContent("""{"error":"detalhe interno do servidor"}""")))
+{
+    try
+    {
+        await PetChatService.AskAsync(client, "Teste", defaultOllama, default);
+        Check(false, "uma resposta HTTP 200 com erro deve ser recusada");
+    }
+    catch (InvalidOperationException error) when (error.Message == "O Ollama informou uma falha ao gerar a resposta. Tente novamente.")
+    {
+        Check(true, "uma resposta HTTP 200 com erro tem diagnóstico sem expor detalhes internos");
+    }
+}
+await Expect<InvalidOperationException>(new StringContent(JsonSerializer.Serialize(new
+{
+    error = "falha de geração", done = true, message = new { content = taskContent }
+})), "falha ao gerar a resposta", "um erro no envelope impede a proposta de tarefa mesmo com conteúdo válido");
+foreach (var body in new[] { """{"error":null}""", """{"error":123}""", """{"error":" "}""" })
+    await Expect<InvalidDataException>(new StringContent(body),
+        "campo de erro inválido", "o campo de erro deve conter texto quando presente");
+
 foreach (var content in new[] { taskContent, "{\"action\":\"create_task\"" })
     await Expect<InvalidDataException>(new StringContent(JsonSerializer.Serialize(new
     {
