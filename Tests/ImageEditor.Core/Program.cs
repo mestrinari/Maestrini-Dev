@@ -93,6 +93,16 @@ branch.Assets["imagem"] = new byte[800];
 history.Push(branch);
 Check(!history.CanRedo && history.CanUndo, "uma nova edição libera a memória do ramo descartado de refazer");
 
+var trackedDocument = new ImageDocument();
+var firstShape = new ImageItem { StepId = "P1" };
+var secondShape = new ImageItem { StepId = "P1", Kind = "Text" };
+trackedDocument.Items = [firstShape, new ImageItem { StepId = "P2" }, new ImageItem { StepId = "P1", Kind = "Eraser" },
+    secondShape, new ImageItem(), new ImageItem { StepId = "P3", Kind = "Eraser" }];
+var tracked = trackedDocument.TrackedItemsByStep();
+Check(tracked["P1"].SequenceEqual(new[] { firstShape, secondShape }) && tracked["P2"].Count() == 1 &&
+      !tracked.Contains("P3") && tracked.Count == 2,
+    "o agrupamento preserva a ordem das camadas rastreadas e ignora borrachas e itens sem etapa");
+
 static ZipArchive CreateArchive(Action<ZipArchive> populate)
 {
     var buffer = new MemoryStream();

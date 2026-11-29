@@ -90,7 +90,13 @@ internal static class ImageRenderer
         }
         Flush(); if (!overlay) return composed!;
         var result = composed;
-        return Raster(width, height, dc => { dc.DrawImage(result, new Rect(0, 0, width, height)); dc.PushTransform(transform); DrawTracking(dc, document); dc.Pop(); });
+        return Raster(width, height, dc =>
+        {
+            dc.DrawImage(result, new Rect(0, 0, width, height));
+            dc.PushTransform(transform);
+            DrawTracking(dc, document, cancellationToken);
+            dc.Pop();
+        });
     }
     private static void DrawStroke(DrawingContext dc, ImageItem item, Brush color)
     {
@@ -120,16 +126,35 @@ internal static class ImageRenderer
         dc.Pop(); dc.Pop();
     }
     private static FormattedText Label(string text, double size, Brush brush, bool bold = false) => new(text, CultureInfo.GetCultureInfo("pt-BR"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);
-    private static void DrawTracking(DrawingContext dc, ImageDocument document)
+    private static void DrawTracking(DrawingContext dc, ImageDocument document, CancellationToken cancellationToken)
     {
-        var steps = document.Steps.Where(s => document.Items.Any(i => i.StepId == s.Id && i.Kind != "Eraser")).ToList(); if (steps.Count == 0) return;
+        if (document.Steps.Count == 0)
+            return;
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var itemsByStep = document.TrackedItemsByStep();
+        var steps = document.Steps.Where(step => itemsByStep.Contains(step.Id)).ToList();
+        if (steps.Count == 0)
+            return;
+
         double font = Math.Clamp(document.Width / 85d, 11, 20), radius = Math.Max(9, font * .9), padding = Math.Min(font, Math.Min(document.Width, document.Height) / 8d);
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, document.Width, document.Height)));
-        for (int n = 0; n < steps.Count; n++) foreach (var item in document.Items.Where(i => i.StepId == steps[n].Id && i.Kind != "Eraser"))
+        var markerBorder = new Pen(Brushes.White, 2);
+        for (int index = 0; index < steps.Count; index++)
         {
-            var bounds = ImageGeometry.Bounds(item); double x = Math.Clamp(bounds.X, 0, document.Width), y = Math.Clamp(bounds.Y, 0, document.Height);
-            dc.DrawEllipse(Brush(steps[n].Color), new Pen(Brushes.White, 2), new Point(x, y), radius, radius);
-            var number = Label((n + 1).ToString(), font, Brushes.White, true); dc.DrawText(number, new Point(x - number.Width / 2, y - number.Height / 2));
+            cancellationToken.ThrowIfCancellationRequested();
+            var step = steps[index];
+            var color = Brush(step.Color);
+            var number = Label((index + 1).ToString(), font, Brushes.White, true);
+            foreach (var item in itemsByStep[step.Id])
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var bounds = ImageGeometry.Bounds(item);
+                var x = Math.Clamp(bounds.X, 0, document.Width);
+                var y = Math.Clamp(bounds.Y, 0, document.Height);
+                dc.DrawEllipse(color, markerBorder, new Point(x, y), radius, radius);
+                dc.DrawText(number, new Point(x - number.Width / 2, y - number.Height / 2));
+            }
         }
         double width = Math.Max(1, Math.Min(document.Width - padding * 2, Math.Max(240, document.Width * .4)));
         var panel = new Rect(Math.Max(0, document.Width - width - padding), padding, width, Math.Max(1, document.Height - padding * 2));
@@ -139,7 +164,12 @@ internal static class ImageRenderer
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(225, 10, 15, 30)), null, panel, 4, 4); dc.PushClip(new RectangleGeometry(panel));
         var title = Label("RASTREAMENTO DA EDIÇÃO", font, Brushes.White, true); title.MaxTextWidth = Math.Max(1, width - padding * 2);
         dc.DrawText(title, new Point(panel.X + padding, panel.Y + padding)); double cursor = panel.Y + padding + title.Height + padding;
-        foreach (var row in rows) { dc.DrawText(row, new Point(panel.X + padding, cursor)); cursor += row.Height + padding; }
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            dc.DrawText(row, new Point(panel.X + padding, cursor));
+            cursor += row.Height + padding;
+        }
         dc.Pop(); dc.Pop();
     }
 }
