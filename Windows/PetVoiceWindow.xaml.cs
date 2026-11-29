@@ -426,8 +426,27 @@ public partial class PetVoiceWindow : Window
             return "Criação da tarefa cancelada.";
 
         var store = new TaskNoteStore();
-        Status.Text = "Salvando tarefa…";
-        if (await proposal.SaveConfirmedAsync(store, TranscriptRequestRevision, cancellationToken) is not { } saved)
+        (string Path, string Title)? result;
+        while (true)
+        {
+            Status.Text = "Salvando tarefa…";
+            try
+            {
+                result = await proposal.SaveConfirmedAsync(store, TranscriptRequestRevision, cancellationToken);
+                break;
+            }
+            catch (Exception error) when (!_closeRequested && !cancellationToken.IsCancellationRequested &&
+                error is IOException or UnauthorizedAccessException)
+            {
+                var retry = MessageBox.Show(this,
+                    $"Não foi possível salvar a tarefa. {error.Message}\n\nTentar salvar a mesma proposta novamente?",
+                    "Falha ao salvar tarefa", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (retry != MessageBoxResult.Yes)
+                    return "Salvamento da tarefa cancelado.";
+            }
+        }
+
+        if (result is not { } saved)
             return "O texto ou a seleção mudou. Envie uma nova consulta para criar a tarefa.";
 
         if (_closeRequested || cancellationToken.IsCancellationRequested)
