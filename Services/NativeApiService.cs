@@ -9,6 +9,7 @@ namespace MaestriniDev.Services;
 public sealed class NativeApiService : IDisposable
 {
  private const int MaxResponsePreviewBytes = 1024 * 1024;
+ internal const int MaxSavedResponseBytes = 128 * 1024 * 1024;
  private const int MaxRedirects = 10;
  private readonly string _source = "API " + Guid.NewGuid().ToString("N")[..8];
  private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -21,13 +22,13 @@ public sealed class NativeApiService : IDisposable
    if (key.Length > 0) yield return new(key, index < 0 ? "" : line[(index + 1)..].Trim());
   }
  }
- public async Task<ApiResponse> SendAsync(ApiRequest input, CancellationToken token)
+ public async Task<ApiResponse> SendAsync(ApiRequest input, CancellationToken token, string? destinationPath = null)
  {
   var trace = ApiTrafficMonitor.Begin(input, _source);
   var elapsed = Stopwatch.StartNew();
   try
   {
-   var response = await ExecuteAsync(input, token, trace);
+   var response = await ExecuteAsync(input, token, trace, destinationPath);
    ApiTrafficMonitor.Complete(trace, response, elapsed.ElapsedMilliseconds, input.ApiKeyName);
    return response;
   }
@@ -43,7 +44,7 @@ public sealed class NativeApiService : IDisposable
    throw;
   }
  }
- private async Task<ApiResponse> ExecuteAsync(ApiRequest input, CancellationToken token, Guid trace)
+ private async Task<ApiResponse> ExecuteAsync(ApiRequest input, CancellationToken token, Guid trace, string? destinationPath)
  {
   if (!Uri.TryCreate(input.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new ArgumentException("Informe uma URL absoluta HTTP ou HTTPS.");
   using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -126,10 +127,14 @@ public sealed class NativeApiService : IDisposable
     usedCharsetFallback = true;
    }
   }
-  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), canDecodeText ? encoding.GetString(bytes, 0, previewLength) : "", previewLength, watch.ElapsedMilliseconds)
+  var preview = canDecodeText ? encoding.GetString(bytes, 0, previewLength) : "";
+  long? savedBytes = destinationPath is null ? null
+      : await SaveResponseAsync(destinationPath, body, bytes.AsMemory(0, read), cancellation);
+  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), preview, previewLength, watch.ElapsedMilliseconds)
   {
    IsBinary = isBinary,
    IsTruncated = read > previewLength,
+   SavedBytes = savedBytes,
    HasRemainingContentEncoding = hasRemainingContentEncoding,
    UsedCharsetFallback = usedCharsetFallback,
    RedirectNotice = redirectNotice
@@ -197,6 +202,43 @@ public sealed class NativeApiService : IDisposable
       || normalized.StartsWith("audio/", StringComparison.Ordinal)
       || normalized.StartsWith("video/", StringComparison.Ordinal)
       || normalized.StartsWith("font/", StringComparison.Ordinal);
+ }
+
+ private static async Task<long> SaveResponseAsync(string destinationPath, Stream body,
+     ReadOnlyMemory<byte> prefix, CancellationToken cancellation)
+ {
+  var destination = Path.GetFullPath(destinationPath);
+  var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".response-{Guid.NewGuid():N}.tmp");
+  long total = prefix.Length;
+  try
+  {
+   await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+       bufferSize: 4096, options: FileOptions.Asynchronous | FileOptions.SequentialScan))
+   {
+    await file.WriteAsync(prefix, cancellation);
+    var buffer = new byte[64 * 1024];
+    while (true)
+    {
+     var maximumRead = (int)Math.Min(buffer.Length, MaxSavedResponseBytes - total + 1);
+     var read = await body.ReadAsync(buffer.AsMemory(0, maximumRead), cancellation);
+     if (read == 0) break;
+     total += read;
+     if (total > MaxSavedResponseBytes)
+      throw new IOException("A resposta excede o limite de 128 MiB para salvar em disco.");
+     await file.WriteAsync(buffer.AsMemory(0, read), cancellation);
+    }
+    await file.FlushAsync(cancellation);
+   }
+   cancellation.ThrowIfCancellationRequested();
+   File.Move(temporary, destination, overwrite: true);
+   return total;
+  }
+  finally
+  {
+   try { File.Delete(temporary); }
+   catch (IOException) { }
+   catch (UnauthorizedAccessException) { }
+  }
  }
 
  private static StreamContent OpenUpload(string path, CancellationToken cancellation)

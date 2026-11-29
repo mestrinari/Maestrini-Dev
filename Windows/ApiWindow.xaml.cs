@@ -55,23 +55,33 @@ public partial class ApiWindow : Window
   TimeoutBox.Text = request.TimeoutMs.ToString(); LatencyBox.Text = request.LatencyMs.ToString(); RedirectBox.IsChecked = request.FollowRedirects;
   NameBox.Text = request.Name; DescriptionBox.Text = request.Description;
  }
- private async void Send_Click(object sender, RoutedEventArgs e)
+ private async void Send_Click(object sender, RoutedEventArgs e) => await SendAsync(saveResponse: false);
+ private async void SendSave_Click(object sender, RoutedEventArgs e) => await SendAsync(saveResponse: true);
+ private async Task SendAsync(bool saveResponse)
  {
   if (_cancellation != null) return;
   ApiRequest input;
   try { input = Capture(); } catch (Exception error) { StatusText.Text = error.Message; return; }
+  string? destinationPath = null;
+  if (saveResponse)
+  {
+   var dialog = new SaveFileDialog { FileName = "response.bin", Filter = "Todos os arquivos (*.*)|*.*", OverwritePrompt = true };
+   if (dialog.ShowDialog(this) != true) return;
+   destinationPath = dialog.FileName;
+  }
   using var pending = new CancellationTokenSource(); _cancellation = pending;
-  SendButton.IsEnabled = false; CancelButton.IsEnabled = true; StatusText.Foreground = Brushes.LightSkyBlue;
+  SendButton.IsEnabled = false; SendSaveButton.IsEnabled = false; CancelButton.IsEnabled = true; StatusText.Foreground = Brushes.LightSkyBlue;
   StatusText.Text = "Enviando requisição..."; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; _rawResponse = ""; _canFormatResponse = false;
   try
   {
-   var response = await _http.SendAsync(input, pending.Token);
+   var response = await _http.SendAsync(input, pending.Token, destinationPath);
    if (_closed) return;
    _canFormatResponse = !response.IsBinary && !response.IsTruncated && !response.HasRemainingContentEncoding;
    _rawResponse = response.Body; ResponseBox.Text = _canFormatResponse ? Pretty(response.Body) : response.Body; ResponseHeadersBox.Text = response.Headers;
    StatusText.Text = $"{response.Status} {response.StatusText} · {response.DurationMs:N0} ms";
    StatusText.Foreground = response.Status is >= 200 and < 300 ? Brushes.LightGreen : Brushes.Orange;
    FooterText.Text = $"{response.Bytes:N0} bytes · {input.Method} · Transporte .NET";
+   if (response.SavedBytes is long savedBytes) FooterText.Text += $" · {savedBytes:N0} bytes salvos";
    if (response.IsBinary) FooterText.Text += " · Corpo binário sem prévia textual";
    if (response.HasRemainingContentEncoding) FooterText.Text += " · Codificação HTTP pendente, sem prévia textual";
    if (response.IsTruncated) FooterText.Text += " · Corpo truncado na prévia";
@@ -81,7 +91,7 @@ public partial class ApiWindow : Window
   }
   catch (OperationCanceledException) { if (!_closed) StatusText.Text = pending.IsCancellationRequested ? "Cancelado pelo usuário." : "Tempo limite excedido."; }
   catch (Exception error) { if (!_closed) { StatusText.Text = "Não foi possível concluir a chamada: " + error.Message; StatusText.Foreground = Brushes.Salmon; } }
-  finally { _cancellation = null; if (!_closed) { SendButton.IsEnabled = true; CancelButton.IsEnabled = false; } }
+  finally { _cancellation = null; if (!_closed) { SendButton.IsEnabled = true; SendSaveButton.IsEnabled = true; CancelButton.IsEnabled = false; } }
  }
  private void Cancel_Click(object sender, RoutedEventArgs e) => _cancellation?.Cancel();
  private void Close_Click(object sender, RoutedEventArgs e) => Close();
