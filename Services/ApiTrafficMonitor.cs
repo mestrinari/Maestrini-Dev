@@ -17,7 +17,8 @@ public sealed record ApiTrafficEntry(
 public static class ApiTrafficMonitor
 {
     private static readonly object Gate = new();
-    private static readonly List<ApiTrafficEntry> Entries = [];
+    private static readonly LinkedList<ApiTrafficEntry> Entries = new();
+    private static readonly Dictionary<Guid, LinkedListNode<ApiTrafficEntry>> ById = [];
     private const int Limit = 300;
     private const int TextLimit = 32_768;
     private static long _revision;
@@ -25,7 +26,20 @@ public static class ApiTrafficMonitor
     {
         lock (Gate) return (_revision, Entries.ToArray());
     }
-    public static void Clear() { lock (Gate) { Entries.Clear(); _revision++; } }
+    public static (long Revision, ApiTrafficEntry[] Entries)? SnapshotSince(long revision)
+    {
+        lock (Gate) return revision == _revision ? null : (_revision, Entries.ToArray());
+    }
+
+    public static void Clear()
+    {
+        lock (Gate)
+        {
+            Entries.Clear();
+            ById.Clear();
+            _revision++;
+        }
+    }
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit] + "\n… [prévia limitada a 32 Ki caracteres]";
     private static bool Secret(string name) =>
         Regex.IsMatch(name, "authorization|cookie|token|secret|password|senha|api[-_]?key", RegexOptions.IgnoreCase);
@@ -64,8 +78,12 @@ public static class ApiTrafficMonitor
             "Pendente", null, 0, 0, Headers(input.Headers, input.ApiKeyName), BodyNotice(hasBody), "", "", "");
         lock (Gate)
         {
-            Entries.Insert(0, entry);
-            if (Entries.Count > Limit) Entries.RemoveAt(Entries.Count - 1);
+            ById.Add(id, Entries.AddFirst(entry));
+            if (Entries.Count > Limit)
+            {
+                ById.Remove(Entries.Last!.Value.Id);
+                Entries.RemoveLast();
+            }
             _revision++;
         }
         return id;
@@ -74,17 +92,25 @@ public static class ApiTrafficMonitor
     {
         lock (Gate)
         {
-            var index = Entries.FindIndex(item => item.Id == id);
-            if (index < 0) return; // Cleared/evicted requests must not reappear on completion.
-            Entries[index] = update(Entries[index]); _revision++;
+            if (!ById.TryGetValue(id, out var node)) return; // Cleared/evicted requests must not reappear.
+            node.Value = update(node.Value);
+            _revision++;
         }
     }
-    public static void Prepared(Guid id, HttpRequestMessage request, string key) =>
-        Update(id, item => item with { RequestHeaders = Headers(request.Headers + "\n" + request.Content?.Headers, key) });
-    public static void Complete(Guid id, ApiResponse response, long elapsed, string? customKey) =>
+    public static void Prepared(Guid id, HttpRequestMessage request, string key)
+    {
+        var headers = Headers(request.Headers + "\n" + request.Content?.Headers, key);
+        Update(id, item => item with { RequestHeaders = headers });
+    }
+
+    public static void Complete(Guid id, ApiResponse response, long elapsed, string? customKey)
+    {
+        var headers = Headers(response.Headers, customKey);
         Update(id, item => item with { State = response.Status >= 400 ? "Erro HTTP" : "Concluída",
             Status = response.Status, DurationMs = elapsed, Bytes = response.SavedBytes ?? response.Bytes,
-            ResponseHeaders = Headers(response.Headers, customKey), ResponseBody = BodyNotice(!response.IsBinary && response.Bytes > 0) });
+            ResponseHeaders = headers, ResponseBody = BodyNotice(!response.IsBinary && response.Bytes > 0) });
+    }
+
     public static void Fail(Guid id, string state, long elapsed, string error) =>
         Update(id, item => item with { State = state, DurationMs = elapsed, Error = error });
 
@@ -92,8 +118,11 @@ public static class ApiTrafficMonitor
         Begin(new ApiRequest { Method = method, Url = url, Headers = headers }, source);
 
     public static void ExternalDetails(Guid id, bool hasRequestBody, string responseHeaders, bool hasResponseBody,
-        int? status, long bytes, long elapsed, string state, string error = "") =>
-        Update(id, item => item with { RequestBody = BodyNotice(hasRequestBody), ResponseHeaders = Headers(responseHeaders),
+        int? status, long bytes, long elapsed, string state, string error = "")
+    {
+        var headers = Headers(responseHeaders);
+        Update(id, item => item with { RequestBody = BodyNotice(hasRequestBody), ResponseHeaders = headers,
             ResponseBody = BodyNotice(hasResponseBody), Status = status, Bytes = bytes, DurationMs = elapsed,
             State = state, Error = error });
+    }
 }
