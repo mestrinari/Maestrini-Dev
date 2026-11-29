@@ -870,6 +870,80 @@ static async Task TestPacketCommandDeadlineAsync()
     finally { directory.Delete(recursive: true); }
 }
 
+static void TestWindowsNetworkTables()
+{
+    var calls = 0;
+    var bytes = SystemNetworkMonitor.ReadTable((IntPtr pointer, ref int size) =>
+    {
+        calls++;
+        if (pointer == IntPtr.Zero) { size = 4; return 122; }
+        if (size == 4) { size = 64; return 122; }
+        size = 8;
+        System.Runtime.InteropServices.Marshal.Copy(new byte[] { 0, 0, 0, 0, 1, 2, 3, 4 }, 0, pointer, size);
+        return 0;
+    });
+    Check(calls == 3 && bytes.SequenceEqual(new byte[] { 0, 0, 0, 0, 1, 2, 3, 4 }),
+        "Network table retries after growth and copies only the returned size");
+
+    calls = 0;
+    try
+    {
+        SystemNetworkMonitor.ReadTable((IntPtr _, ref int size) => { calls++; size += 4; return 122; });
+        throw new InvalidOperationException("Expected retry limit.");
+    }
+    catch (IOException) { Check(calls == 6, "Continuously changing tables have bounded retries"); }
+
+    foreach (var badSize in new[] { 3, 64 * 1024 * 1024 + 1 })
+    {
+        try
+        {
+            SystemNetworkMonitor.ReadTable((IntPtr pointer, ref int size) =>
+            {
+                if (pointer != IntPtr.Zero) throw new Exception("Invalid table size must not be allocated.");
+                size = badSize;
+                return 122;
+            });
+            throw new InvalidOperationException("Expected table size validation.");
+        }
+        catch (InvalidDataException) { Check(true, $"Invalid advertised table size is rejected ({badSize})"); }
+    }
+
+    try
+    {
+        SystemNetworkMonitor.ReadTable((IntPtr pointer, ref int size) =>
+        {
+            size = pointer == IntPtr.Zero ? 4 : 8;
+            return pointer == IntPtr.Zero ? 122u : 0u;
+        });
+        throw new InvalidOperationException("Expected returned size validation.");
+    }
+    catch (InvalidDataException) { Check(true, "Reported success cannot read beyond the allocated buffer"); }
+
+    var now = DateTimeOffset.UtcNow;
+    foreach (var tcp in new[] { true, false })
+    foreach (var ipv6 in new[] { false, true })
+    {
+        var data = new byte[4 + (tcp ? ipv6 ? 56 : 24 : ipv6 ? 28 : 12)];
+        BitConverter.GetBytes(1).CopyTo(data, 0);
+        var address = ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback;
+        address.GetAddressBytes().CopyTo(data, 4 + (tcp && !ipv6 ? 4 : 0));
+        data[4 + (ipv6 ? 20 : tcp ? 8 : 4) + 1] = 80;
+        BitConverter.GetBytes(42).CopyTo(data, 4 + (tcp ? ipv6 ? 52 : 20 : ipv6 ? 24 : 8));
+        var rows = new List<NetworkConnection>();
+        SystemNetworkMonitor.AppendTable(data, tcp, ipv6, _ => "fixture", now, rows);
+        var row = rows.Single();
+        Check(row.Pid == 42 && row.Process == "fixture" && row.LastSeen == now
+            && row.Local == (ipv6 ? "[::1]:80" : "127.0.0.1:80"),
+            $"Network table reads {row.Protocol} metadata correctly");
+        try
+        {
+            SystemNetworkMonitor.AppendTable(data[..^1], tcp, ipv6, _ => throw new Exception("Invalid table must not resolve a PID."), now, rows);
+            throw new InvalidOperationException("Expected truncated table to fail.");
+        }
+        catch (InvalidDataException) { Check(rows.Count == 1, $"Network table rejects truncated {row.Protocol} rows"); }
+    }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -980,6 +1054,7 @@ if (args.Contains("--shutdown-retry"))
     await TestConvertExistingEtlAsync();
     await TestPacketCaptureOwnershipAsync();
     TestPcapngValidation();
+    TestWindowsNetworkTables();
     return;
 }
 
