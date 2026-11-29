@@ -77,6 +77,21 @@ public sealed class ClipboardCacheService : IDisposable
             return _saves.Select(s => s.Clonar()).ToList();
     }
 
+    internal IReadOnlyList<(string Id, string Nome, int Quantidade)> ObterResumoDosSaves()
+    {
+        lock (_sync)
+            return _saves.Select(save => (save.Id, save.Nome, save.Itens.Count)).ToArray();
+    }
+
+    internal IReadOnlyList<ClipboardCacheItem> ObterItensDoSave(string id)
+    {
+        lock (_sync)
+        {
+            var save = _saves.FirstOrDefault(item => item.Id == id);
+            return save is null ? [] : save.Itens.Select(item => item.Clonar()).ToArray();
+        }
+    }
+
     public void IniciarMonitoramento()
     {
         if (CapturaAtiva || CapturaPausada || _disposed)

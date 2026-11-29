@@ -56,6 +56,7 @@ internal static class Program
             Test30_ClipboardPauseKeepsManualHistoryAvailable();
             Test31_ClipboardPackTransfersKeepHistoryAvailable();
             Test32_ClipboardPackEditingKeepsHistoryIntact();
+            Test33_QuickClipboardRefreshesOnlyTheActiveSource();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -1776,6 +1777,49 @@ internal static class Program
             }
 
             throw new InvalidOperationException("A gravação sintética deveria falhar.");
+        }
+    }
+    private static void Test33_QuickClipboardRefreshesOnlyTheActiveSource()
+    {
+        using var clipboard = new ClipboardCacheService(NewTestDir("clipboard-quick"));
+        clipboard.DefinirCapturaPausada(true);
+        clipboard.AdicionarOuPromover("Histórico");
+        var save = clipboard.CriarOuAtualizarSave("Conjunto", "", [new ClipboardCacheItem { Texto = "Item salvo" }]);
+        var window = new ClipboardCacheModalWindow(clipboard);
+        var sources = (System.Windows.Controls.ComboBox)window.FindName("FonteComboBox");
+        var rows = (System.Windows.Controls.ItemsControl)window.FindName("ItensControl");
+        void ProcessRefresh() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+        try
+        {
+            var sourceList = sources.ItemsSource;
+            clipboard.AdicionarOuPromover("Outra captura");
+            ProcessRefresh();
+            Check(ReferenceEquals(sourceList, sources.ItemsSource) && sources.SelectedIndex == 0 && rows.Items.Count == 2,
+                "quick clipboard refreshes history without rebuilding the source list");
+
+            sources.SelectedIndex = 1;
+            var savedRows = rows.ItemsSource;
+            clipboard.AdicionarOuPromover("Captura com conjunto aberto");
+            ProcessRefresh();
+            Check(ReferenceEquals(sourceList, sources.ItemsSource) && ReferenceEquals(savedRows, rows.ItemsSource) &&
+                  sources.SelectedIndex == 1 && rows.Items.Count == 1,
+                "history changes leave the visible saved pack untouched");
+
+            clipboard.CriarOuAtualizarSave("Atualizado", "",
+                [new ClipboardCacheItem { Texto = "Um" }, new ClipboardCacheItem { Texto = "Dois" }], save.Id);
+            ProcessRefresh();
+            Check(sources.SelectedIndex == 1 && rows.Items.Count == 2 && !ReferenceEquals(savedRows, rows.ItemsSource),
+                "updating a saved pack refreshes its items and keeps the source selected");
+
+            clipboard.RemoverSave(save.Id);
+            ProcessRefresh();
+            Check(sources.SelectedIndex == 0 && sources.Items.Count == 1 && rows.Items.Count == 3,
+                "deleting the active saved pack restores the latest history");
+        }
+        finally
+        {
+            window.Close();
         }
     }
 }
