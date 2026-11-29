@@ -67,6 +67,7 @@ internal static class Program
             HttpFlowWindowChecks.Run(_tempRoot, Check);
             NotesEditorBaseline.Run(Check);
             NotesEditorBaseline.TestFormatSnapshot(Check, WaitForDispatcherTask);
+            NotesEditorBaseline.TestCSharpTypography(Check);
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;

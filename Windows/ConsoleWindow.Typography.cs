@@ -11,6 +11,9 @@ using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
 using System.Windows.Threading;
+using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
+using MaestriniDev.Tipografia.Apresentacao.Janelas;
+using MaestriniDev.Tipografia.Dominio.Entidades;
 
 namespace MaestriniDev.Windows;
 
@@ -31,6 +34,8 @@ public partial class ConsoleWindow
     private readonly Dictionary<string, TypographySettings> _tokenStyles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SelectionStyle> _selectionStyles = new();
     private TokenTypographyTransformer? _typographyTransformer;
+    private PerfilTipografia? _perfilTipograficoCSharp;
+    private IntegradorEditorAvalonEdit? _integradorTipografia;
     private Window? _typographyDialog;
     private static readonly string TypographyPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -125,6 +130,42 @@ public partial class ConsoleWindow
                 RefreshTypography();
             }
         };
+    }
+
+    private void AbrirConfiguracaoTipografica()
+    {
+        var janela = new JanelaConfiguracaoTipografia(_perfilTipograficoCSharp?.Clonar()) { Owner = this };
+        janela.HabilitarAplicacaoNoEditor();
+        janela.PerfilAplicado += (_, perfil) => DefinirPerfilTipograficoCSharp(perfil);
+        janela.Show();
+    }
+
+    internal void DefinirPerfilTipograficoCSharp(PerfilTipografia? perfil)
+    {
+        _perfilTipograficoCSharp = perfil?.Clonar();
+        AtualizarIntegradorTipografico();
+    }
+
+    private void AtualizarIntegradorTipografico()
+    {
+        if (SelectedLanguage == "CS" && _perfilTipograficoCSharp is { } perfil)
+        {
+            if (_integradorTipografia is null)
+                _integradorTipografia = new IntegradorEditorAvalonEdit(EditorTextBox, () => "C#", perfil);
+            else
+                _integradorTipografia.DefinirPerfil(perfil);
+        }
+        else
+        {
+            EncerrarIntegradorTipografico();
+        }
+        EnsureTypographyTransformerLast();
+    }
+
+    private void EncerrarIntegradorTipografico()
+    {
+        _integradorTipografia?.Dispose();
+        _integradorTipografia = null;
     }
 
     internal void ClearSelectionStyle()
@@ -437,6 +478,11 @@ public partial class ConsoleWindow
         protected override void ColorizeLine(DocumentLine line)
         {
             if (line.Length == 0) return;
+            if (editor._integradorTipografia is not null)
+            {
+                ApplySelectionStyles(line);
+                return;
+            }
             var text = CurrentContext.Document.GetText(line);
             var language = editor.SelectedLanguage;
             var isMarkdown = language is "Markdown" or "TXTToMarkdown" or ".md";
@@ -490,7 +536,11 @@ public partial class ConsoleWindow
 
             }
             ApplyManualTypographyRules(line, text, language);
+            ApplySelectionStyles(line);
+        }
 
+        private void ApplySelectionStyles(DocumentLine line)
+        {
             foreach (var span in editor._selectionStyles)
             {
                 var start = Math.Max(line.Offset, span.Start);

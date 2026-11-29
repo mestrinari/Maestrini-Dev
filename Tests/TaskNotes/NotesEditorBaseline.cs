@@ -4,6 +4,8 @@ using System.Windows.Documents;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using MaestriniDev.Services;
+using MaestriniDev.Tipografia.Aplicacao.Servicos;
+using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Windows;
 
 internal static class NotesEditorBaseline
@@ -94,5 +96,47 @@ internal static class NotesEditorBaseline
             window.Close();
             SynchronizationContext.SetSynchronizationContext(previous);
         }
+    }
+    public static void TestCSharpTypography(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        var editor = (TextEditor)window.FindName("EditorTextBox");
+        var renderers = editor.TextArea.TextView.LineTransformers;
+        try
+        {
+            window.ChooseLanguage("Markdown");
+            var markdownHighlighting = editor.SyntaxHighlighting;
+            window.ChooseLanguage("CS");
+            window.DocumentText = "class Item {}";
+            editor.Document.UndoStack.ClearAll();
+            editor.Document.Insert(editor.Document.TextLength, " // edição");
+            editor.Select(0, 5);
+            var expected = window.DocumentText;
+            var profile = FabricaPerfilTipografia.CriarPadraoRoslynCompleto();
+
+            check(!renderers.OfType<TransformadorTipografiaAvalonEdit>().Any(), "C# retains the previous typography until a profile is applied");
+            window.DefinirPerfilTipograficoCSharp(profile);
+            var first = renderers.OfType<TransformadorTipografiaAvalonEdit>().Single();
+            check(window.DocumentText == expected && editor.SelectionStart == 0 && editor.SelectionLength == 5
+                && editor.Document.UndoStack.CanUndo, "Applying a C# profile preserves text, selection and undo");
+
+            window.DefinirPerfilTipograficoCSharp(profile);
+            check(ReferenceEquals(first, renderers.OfType<TransformadorTipografiaAvalonEdit>().Single()),
+                "Reapplying a C# profile reuses the existing renderer");
+
+            window.ChooseLanguage("Markdown");
+            check(!renderers.OfType<TransformadorTipografiaAvalonEdit>().Any() && ReferenceEquals(editor.SyntaxHighlighting, markdownHighlighting),
+                "Switching to Markdown detaches the C# renderer and keeps language highlighting");
+            window.ChooseLanguage("CS");
+            check(renderers.OfType<TransformadorTipografiaAvalonEdit>().Count() == 1, "Returning to C# reapplies the window profile");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == "class Item {}", "Edits remain undoable after switching typography and language");
+
+            window.DefinirPerfilTipograficoCSharp(null);
+            check(!renderers.OfType<TransformadorTipografiaAvalonEdit>().Any(), "The editor can restore its previous typography");
+            window.DefinirPerfilTipograficoCSharp(profile);
+        }
+        finally { window.Close(); }
+        check(!renderers.OfType<TransformadorTipografiaAvalonEdit>().Any(), "Closing Notes releases the C# renderer");
     }
 }
