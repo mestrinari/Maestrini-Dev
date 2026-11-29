@@ -37,6 +37,9 @@ if (args is ["--child", var mode])
         case "exit-whisper-runtime":
             Environment.ExitCode = 75;
             return;
+        case "exit-whisper-tokenizer":
+            Environment.ExitCode = 76;
+            return;
     }
 
     await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -302,6 +305,9 @@ using (var wav = new MemoryStream(new byte[128 * 1024], writable: false))
 await CheckFailure<InvalidOperationException>(
     () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-runtime"), Stream.Null, "small", default),
     "MAESTRINI_WHISPER_PYTHON", "a falha de importação orienta a verificar o Python do WSL");
+await CheckFailure<InvalidOperationException>(
+    () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-whisper-tokenizer"), Stream.Null, "small", default),
+    "tokenizer.json do modelo small", "um tokenizer ausente ou inválido tem diagnóstico próprio");
 await CheckFailure<PetProcessExitException>(
     () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-error"), Stream.Null, "small", default),
     "código 73", "outros erros do faster-whisper preservam o código de saída");
