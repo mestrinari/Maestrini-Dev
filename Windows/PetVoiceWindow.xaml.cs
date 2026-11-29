@@ -93,14 +93,15 @@ public partial class PetVoiceWindow : Window
         UpdateButtons();
     }
 
-    private bool TryCancelPendingQuery(string status)
+    private bool TryCancelPendingQuery(string? status)
     {
-        if (!_awaitingOllama || _closeRequested || _operation is not { } pending)
+        if (!_awaitingOllama || _operation is not { } pending)
             return false;
 
         _awaitingOllama = false;
         _operation = null;
-        Status.Text = status;
+        if (status is not null)
+            Status.Text = status;
         pending.Cancel();
         return true;
     }
@@ -705,6 +706,7 @@ public partial class PetVoiceWindow : Window
             return;
 
         _closeRequested = true;
+        TryCancelPendingQuery(status: null);
         if (CanClose)
             return;
 
@@ -747,7 +749,8 @@ public partial class PetVoiceWindow : Window
         _closeRequested = true;
         try
         {
-            _operation?.Cancel();
+            if (!TryCancelPendingQuery(status: null))
+                _operation?.Cancel();
             _recorder.Dispose();
             _whisper?.Dispose();
             try { StopSpeaking(); }
