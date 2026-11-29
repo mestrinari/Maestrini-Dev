@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Microsoft.Win32;
 
 namespace MaestriniDev.Services;
@@ -11,8 +10,6 @@ public sealed class SystemProxyLease : IDisposable
 {
     private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private static readonly string BackupPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "network-proxy-backup.json");
-    public sealed record SavedValue(string Name, bool Exists, string? Text, int? Number);
-    public sealed record Backup(int Pid, long Started, string Server, SavedValue[] Values);
     private bool _active;
 
     public void Enable(int port)
@@ -26,13 +23,11 @@ public sealed class SystemProxyLease : IDisposable
         {
             var value = key.GetValue(name);
             if (value is not null and not int and not string) throw new InvalidDataException("Tipo de configuração de proxy não suportado: " + name);
-            return new SavedValue(name, value != null, value as string, value is int number ? number : null);
+            return new ProxySavedValue(name, value != null, value as string, value is int number ? number : null);
         }).ToArray();
         using var process = Process.GetCurrentProcess();
-        var backup = new Backup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved);
-        Directory.CreateDirectory(Path.GetDirectoryName(BackupPath)!);
-        using (var file = new FileStream(BackupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            JsonSerializer.Serialize(file, backup);
+        var backup = new ProxySettingsBackup(process.Id, process.StartTime.ToUniversalTime().Ticks, server, saved);
+        backup.Publish(BackupPath);
         _active = true;
         try
         {
@@ -46,8 +41,8 @@ public sealed class SystemProxyLease : IDisposable
 
     public static void RecoverOrphaned()
     {
-        if (!File.Exists(BackupPath)) return;
-        var backup = JsonSerializer.Deserialize<Backup>(File.ReadAllText(BackupPath)) ?? throw new IOException("Backup de proxy inválido.");
+        var backup = ProxySettingsBackup.Load(BackupPath);
+        if (backup is null) return;
         try
         {
             using var owner = Process.GetProcessById(backup.Pid);
@@ -57,7 +52,7 @@ public sealed class SystemProxyLease : IDisposable
         Restore(backup);
     }
 
-    private static void Restore(Backup backup)
+    private static void Restore(ProxySettingsBackup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Não foi possível restaurar o proxy do Windows.");
         var saved = backup.Values.ToDictionary(value => value.Name,
@@ -76,7 +71,7 @@ public sealed class SystemProxyLease : IDisposable
     public void Dispose()
     {
         if (!_active) return;
-        Restore(JsonSerializer.Deserialize<Backup>(File.ReadAllText(BackupPath))!);
+        Restore(ProxySettingsBackup.Load(BackupPath) ?? throw new IOException("Backup ativo de proxy não encontrado."));
         _active = false;
     }
 

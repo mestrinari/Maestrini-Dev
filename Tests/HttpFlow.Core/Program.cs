@@ -432,6 +432,52 @@ await TestSaveResponseAsync();
 TestRequestStore();
 TestJsonResponseTree();
 TestProxySettingsRollback();
+TestProxyBackup();
+
+static void TestProxyBackup()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "backup.json");
+        Check(ProxySettingsBackup.Load(path) is null, "missing proxy backup is recognized");
+        const string legacy = """{"Pid":17,"Started":42,"Server":"legacy","Values":[{"Name":"ProxyEnable","Exists":true,"Text":null,"Number":0}]}""";
+        File.WriteAllText(path, legacy);
+        var previous = ProxySettingsBackup.Load(path);
+        Check(previous is { Pid: 17, Started: 42, Server: "legacy" } && previous.Values.Single().Number == 0,
+            "proxy backup keeps the previous JSON schema");
+        var candidate = previous! with { Pid = 18, Server = "candidate" };
+        try
+        {
+            candidate.Publish(path);
+            throw new InvalidOperationException("FAIL: publication must not overwrite a previous backup");
+        }
+        catch (IOException)
+        {
+            Check(File.ReadAllText(path) == legacy && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                "failed proxy backup publication preserves the existing file and removes the temporary file");
+        }
+
+        File.Delete(path);
+        var owners = new[] { candidate, candidate with { Pid = 19, Server = "other" } };
+        var published = new System.Collections.Concurrent.ConcurrentBag<ProxySettingsBackup>();
+        Parallel.ForEach(owners, owner =>
+        {
+            try
+            {
+                owner.Publish(path);
+                published.Add(owner);
+            }
+            catch (IOException) when (File.Exists(path)) { }
+        });
+        var winner = published.Single();
+        var stored = ProxySettingsBackup.Load(path);
+        Check(stored?.Pid == winner.Pid && stored.Server == winner.Server && stored.Values.SequenceEqual(winner.Values)
+            && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+            "competing proxy backup writers publish exactly one complete recovery file");
+    }
+    finally { directory.Delete(recursive: true); }
+}
 
 static void TestProxySettingsRollback()
 {
