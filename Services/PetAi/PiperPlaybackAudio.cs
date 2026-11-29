@@ -1,21 +1,28 @@
+using System.Buffers.Binary;
 using System.IO;
 using NAudio.Wave;
 
 namespace MaestriniDev.Services.PetAi;
 
-internal sealed class PiperPlaybackAudio : IDisposable
+internal sealed class PiperPlaybackAudio : IWaveProvider, IDisposable
 {
     public const int FrameMilliseconds = 32;
     private readonly Stream _stream;
-    public WaveFileReader Reader { get; }
-    public double[] Levels { get; }
+    private readonly WaveFileReader _reader;
+    private readonly long _samplesPerFrame;
+    private readonly object _meterLock = new();
+    private readonly List<double> _levels = [];
+    private long _frameSampleCount;
+    private double _frameEnergy;
 
-    private PiperPlaybackAudio(Stream stream, WaveFileReader reader, double[] levels)
+    private PiperPlaybackAudio(Stream stream, WaveFileReader reader)
     {
         _stream = stream;
-        Reader = reader;
-        Levels = levels;
+        _reader = reader;
+        _samplesPerFrame = Math.Max(1, (long)WaveFormat.SampleRate * FrameMilliseconds / 1000) * WaveFormat.Channels;
     }
+
+    public WaveFormat WaveFormat => _reader.WaveFormat;
 
     public static PiperPlaybackAudio Prepare(Stream audio, CancellationToken cancellationToken)
     {
@@ -24,28 +31,13 @@ internal sealed class PiperPlaybackAudio : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             reader = new WaveFileReader(audio);
-            var samples = reader.ToSampleProvider();
-            var size = Math.Max(1, samples.WaveFormat.SampleRate * FrameMilliseconds / 1000)
-                * samples.WaveFormat.Channels;
-            var buffer = new float[size];
-            var levels = new List<double>();
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var count = samples.Read(buffer, 0, buffer.Length);
-                if (count == 0)
-                    break;
-
-                double energy = 0;
-                for (var index = 0; index < count; index++)
-                    energy += buffer[index] * buffer[index];
-                var rms = Math.Sqrt(energy / count);
-                levels.Add(Math.Clamp((rms - 0.015) * 5, 0, 1));
-            }
+            var format = reader.WaveFormat;
+            if (format.Encoding != WaveFormatEncoding.Pcm || format.BitsPerSample != 16 ||
+                format.SampleRate <= 0 || format.Channels <= 0 || format.BlockAlign != format.Channels * sizeof(short))
+                throw new InvalidDataException("O Piper retornou um WAV fora do formato PCM de 16 bits.");
 
             cancellationToken.ThrowIfCancellationRequested();
-            reader.Position = 0;
-            return new PiperPlaybackAudio(audio, reader, levels.ToArray());
+            return new PiperPlaybackAudio(audio, reader);
         }
         catch
         {
@@ -55,9 +47,47 @@ internal sealed class PiperPlaybackAudio : IDisposable
         }
     }
 
+    public int Read(byte[] buffer, int offset, int count)
+    {
+        var read = _reader.Read(buffer, offset, count);
+        lock (_meterLock)
+        {
+            var samples = buffer.AsSpan(offset, read);
+            for (var index = 0; index + sizeof(short) <= samples.Length; index += sizeof(short))
+            {
+                var sample = BinaryPrimitives.ReadInt16LittleEndian(samples[index..]) / 32768.0;
+                _frameEnergy += sample * sample;
+                if (++_frameSampleCount == _samplesPerFrame)
+                {
+                    _levels.Add(CurrentLevel());
+                    _frameSampleCount = 0;
+                    _frameEnergy = 0;
+                }
+            }
+        }
+        return read;
+    }
+
+    public double GetLevel(long bytePosition)
+    {
+        if (bytePosition < 0)
+            return 0;
+
+        var frame = bytePosition / sizeof(short) / _samplesPerFrame;
+        lock (_meterLock)
+        {
+            if (frame < _levels.Count)
+                return _levels[(int)frame];
+
+            return frame == _levels.Count && _frameSampleCount > 0 ? CurrentLevel() : 0;
+        }
+    }
+
+    private double CurrentLevel() => Math.Clamp((Math.Sqrt(_frameEnergy / _frameSampleCount) - 0.015) * 5, 0, 1);
+
     public void Dispose()
     {
-        try { Reader.Dispose(); }
+        try { _reader.Dispose(); }
         finally { _stream.Dispose(); }
     }
 }
