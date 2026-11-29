@@ -112,9 +112,13 @@ public sealed class NativeApiService : IDisposable
   var read = await body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: cancellation);
   var previewLength = Math.Min(read, MaxResponsePreviewBytes);
   var isBinary = IsBinaryMediaType(response.Content.Headers.ContentType?.MediaType);
+  // The handler removes at most the outermost encoding. Any remaining coding may leave opaque bytes.
+  var hasRemainingContentEncoding = previewLength > 0 && response.Content.Headers.ContentEncoding
+      .Any(coding => !coding.Equals("identity", StringComparison.OrdinalIgnoreCase));
+  var canDecodeText = !isBinary && !hasRemainingContentEncoding;
   var encoding = Encoding.UTF8;
   var usedCharsetFallback = false;
-  if (!isBinary && response.Content.Headers.ContentType?.CharSet is string charset)
+  if (canDecodeText && response.Content.Headers.ContentType?.CharSet is string charset)
   {
    try { encoding = Encoding.GetEncoding(charset.Trim('"')); }
    catch (Exception error) when (error is ArgumentException or NotSupportedException)
@@ -122,8 +126,14 @@ public sealed class NativeApiService : IDisposable
     usedCharsetFallback = true;
    }
   }
-  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), isBinary ? "" : encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
-  { IsBinary = isBinary, IsTruncated = read > previewLength, UsedCharsetFallback = usedCharsetFallback, RedirectNotice = redirectNotice };
+  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), canDecodeText ? encoding.GetString(bytes, 0, previewLength) : "", previewLength, watch.ElapsedMilliseconds)
+  {
+   IsBinary = isBinary,
+   IsTruncated = read > previewLength,
+   HasRemainingContentEncoding = hasRemainingContentEncoding,
+   UsedCharsetFallback = usedCharsetFallback,
+   RedirectNotice = redirectNotice
+  };
  }
  private async Task<(HttpResponseMessage Response, string? Notice)> SendWithRedirectsAsync(
      HttpRequestMessage original, Uri origin, bool follow, CancellationToken cancellation)
