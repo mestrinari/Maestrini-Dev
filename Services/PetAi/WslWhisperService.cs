@@ -9,7 +9,7 @@ internal static class WslWhisperService
         import os, shutil, sys, tempfile
         from faster_whisper import WhisperModel
 
-        cache = os.environ.get("HF_HUB_CACHE",
+        cache = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("HF_HUB_CACHE",
             "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/HuggingFace")
         with tempfile.TemporaryFile() as audio:
             shutil.copyfileobj(sys.stdin.buffer, audio)
