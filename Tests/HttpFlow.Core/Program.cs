@@ -10,6 +10,18 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
+if (args is ["--benchmark-origin"])
+{
+    await HttpPreviewBenchmark.ServeAsync();
+    return;
+}
+
+if (args is ["--benchmark-preview"])
+{
+    await HttpPreviewBenchmark.RunAsync();
+    return;
+}
+
 if (args is ["--proxy-lock-probe", var probePath])
 {
     try { using var lease = ProxySettingsBackup.AcquireLock(probePath); }
