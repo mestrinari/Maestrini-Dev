@@ -90,22 +90,46 @@ public sealed class PacketCaptureService
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pktmon.exe"))
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) info.ArgumentList.Add(arg);
-        using var process = Process.Start(info) ?? throw new IOException("Não foi possível iniciar o Pktmon.");
-        var output = ReadDiagnosticAsync(process.StandardOutput);
-        var error = ReadDiagnosticAsync(process.StandardError);
-        await process.WaitForExitAsync();
-        var message = (await output) + (await error);
-        if (process.ExitCode != 0) throw new IOException($"Pktmon ({process.ExitCode}): {message}");
+        var timeout = args[0] == "etl2pcap" ? TimeSpan.FromMinutes(2) : Timeout.InfiniteTimeSpan;
+        var result = await RunDiagnosticProcessAsync(info, timeout);
+        if (result.ExitCode != 0)
+            throw new IOException($"Pktmon ({result.ExitCode}): {result.Output} {result.Error}");
     }
 
-    internal static async Task<string> ReadDiagnosticAsync(TextReader reader)
+    internal static async Task<(int ExitCode, string Output, string Error)> RunDiagnosticProcessAsync(
+        ProcessStartInfo info, TimeSpan timeout)
+    {
+        using var deadline = new CancellationTokenSource(timeout);
+        using var process = Process.Start(info) ?? throw new IOException("Não foi possível iniciar o Pktmon.");
+        var output = ReadDiagnosticAsync(process.StandardOutput, deadline.Token);
+        var error = ReadDiagnosticAsync(process.StandardError, deadline.Token);
+        var completed = Task.WhenAll(process.WaitForExitAsync(deadline.Token), output, error);
+        try
+        {
+            await completed.WaitAsync(deadline.Token);
+            return (process.ExitCode, await output, await error);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // Only the converter process started by this call is eligible for termination.
+            try
+            {
+                if (!process.HasExited) process.Kill();
+            }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            throw new TimeoutException("A conversão para PCAPNG excedeu o tempo limite.");
+        }
+    }
+
+    internal static async Task<string> ReadDiagnosticAsync(TextReader reader, CancellationToken cancellation = default)
     {
         const int limit = 4096;
         var text = new StringBuilder(limit);
         var buffer = new char[1024];
         var clipped = false;
         int read;
-        while ((read = await reader.ReadAsync(buffer.AsMemory())) > 0)
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellation)) > 0)
         {
             var keep = Math.Min(read, limit - text.Length);
             text.Append(buffer, 0, keep);
