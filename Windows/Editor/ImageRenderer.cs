@@ -31,26 +31,33 @@ internal static class ImageRenderer
         var visual = new DrawingVisual(); using (var dc = visual.RenderOpen()) draw(dc);
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual); bitmap.Freeze(); return bitmap;
     }
-    public static BitmapSource Render(ImageDocument document, Func<string, BitmapSource> bitmap, bool overlay, double scale = 1)
+    public static BitmapSource Render(ImageDocument document, Func<string, BitmapSource> bitmap, bool overlay,
+        double scale = 1, CancellationToken cancellationToken = default)
     {
         int width = Math.Max(1, (int)Math.Round(document.Width * scale)), height = Math.Max(1, (int)Math.Round(document.Height * scale));
         var transform = new ScaleTransform((double)width / document.Width, (double)height / document.Height);
         BitmapSource? composed = null; var batch = new List<ImageItem>(); bool first = true;
         void Flush()
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var previous = composed;
             composed = Raster(width, height, dc =>
             {
                 if (previous != null) dc.DrawImage(previous, new Rect(0, 0, width, height));
                 dc.PushTransform(transform);
                 if (previous == null && first && document.BaseAsset != null) dc.DrawImage(bitmap(document.BaseAsset), new Rect(0, 0, document.Width, document.Height));
-                foreach (var item in batch) DrawItem(dc, item, bitmap);
+                foreach (var item in batch)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    DrawItem(dc, item, bitmap);
+                }
                 dc.Pop();
             });
             first = false; batch.Clear();
         }
         foreach (var item in document.Items)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (item.Kind != "Eraser") { batch.Add(item); continue; }
             Flush();
             var mask = Raster(width, height, dc => { dc.PushTransform(transform); dc.PushOpacity(item.EraserDensity); DrawStroke(dc, item, Brushes.Black); dc.Pop(); dc.Pop(); });

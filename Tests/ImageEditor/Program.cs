@@ -24,7 +24,7 @@ internal static class Program
         {
             Directory.CreateDirectory(Output);
             TestAlphaOrder(); TestGeometry(); TestHistory(); TestPersistence(); TestImageDecodeLimits();
-            TestManifestValidationBeforeAssets(); TestWindow();
+            TestManifestValidationBeforeAssets(); TestPngExport(); TestWindow();
             Console.WriteLine($"PASS: {_checks} checks. Artifacts: {Output}"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -184,6 +184,63 @@ internal static class Program
         CheckRejection("Imagem do projeto ausente", "all asset entries are checked before opening the first image");
         document.Items.RemoveAt(1);
         CheckRejection("Imagem do projeto está corrompida", "asset hashes are checked once the manifest is valid");
+    }
+
+    private static void TestPngExport()
+    {
+        using var directory = new TemporaryImageFiles();
+        var path = Path.Combine(directory.Path, "export.png");
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var workerApartment = ApartmentState.Unknown;
+        var export = new ImagePngExport(() =>
+        {
+            workerApartment = Thread.CurrentThread.GetApartmentState();
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The PNG worker was not released.");
+        });
+
+        var document = new ImageDocument { Width = 20, Height = 20, IncludeOverlay = false };
+        document.Items.Add(Rect(0, 0, 20, 20, "#FF0000"));
+        var pending = export.WriteAsync(path, document);
+        try
+        {
+            Check(started.Wait(TimeSpan.FromSeconds(5)) && !pending.IsCompleted && workerApartment == ApartmentState.STA,
+                "PNG export renders on a separate STA thread");
+            Check(!export.WriteAsync(Path.Combine(directory.Path, "duplicate.png"), document).GetAwaiter().GetResult(),
+                "one session accepts only one PNG export at a time");
+            document.Width = 40;
+            document.Items.Clear();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Check(pending.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult(), "PNG export completes after publishing the file");
+        var png = ImageFiles.DecodeFile(path);
+        var pixels = new FormatConvertedBitmap(png, PixelFormats.Bgra32, null, 0);
+        Check(png.PixelWidth == 20 && Pixel(pixels, 10, 10).SequenceEqual(new byte[] { 0, 0, 255, 255 }),
+            "PNG contains the dimensions and pixels confirmed before later edits");
+
+        var previous = File.ReadAllBytes(path);
+        using var cancellation = new CancellationTokenSource();
+        var canceled = false;
+        try
+        {
+            ImageFiles.AtomicWrite(path, stream =>
+            {
+                stream.WriteByte(42);
+                cancellation.Cancel();
+            }, cancellation.Token);
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token)
+        {
+            canceled = true;
+        }
+        Check(canceled && File.ReadAllBytes(path).SequenceEqual(previous),
+            "canceling a PNG write before replacement preserves the destination");
     }
 
     private sealed class TemporaryImageFiles : IDisposable
