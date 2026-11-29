@@ -139,7 +139,7 @@ public partial class WorkflowsWindow : Window
  {
   if (_busy) return;
   var path = "";
-  if (!_packets.Running)
+  if (!_packets.Running && !_packets.ConversionPending)
   {
    var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.etl" };
    if (dialog.ShowDialog(this) != true) return;
@@ -148,11 +148,22 @@ public partial class WorkflowsWindow : Window
   _busy = true; PacketsButton.IsEnabled = false;
   try
   {
-   if (_packets.Running) PacketStatus.Text = "Captura salva: " + await _packets.StopAsync();
+   if (_packets.Running || _packets.ConversionPending) PacketStatus.Text = "Captura salva: " + await _packets.StopAsync();
    else { await _packets.StartAsync(path); PacketStatus.Text = "Capturando pacotes (128 MB circular): " + path; }
   }
-  catch (Exception ex) { PacketStatus.Text = ex.Message; }
-  finally { _busy = false; PacketsButton.IsEnabled = true; PacketsButton.Content = _packets.Running ? "Parar e salvar PCAPNG" : "Capturar pacotes…"; }
+  catch (Exception ex) { ShowPacketError(ex); }
+  finally { _busy = false; PacketsButton.IsEnabled = true; RefreshPacketControls(); }
+ }
+ private void ShowPacketError(Exception error)
+ {
+  PacketStatus.Text = _packets.ConversionPending
+      ? $"{error.Message} ETL preservado em {_packets.FilePath}."
+      : error.Message;
+ }
+ private void RefreshPacketControls()
+ {
+  PacketsButton.Content = _packets.Running ? "Parar e salvar PCAPNG"
+      : _packets.ConversionPending ? "Tentar salvar PCAPNG" : "Capturar pacotes…";
  }
  private async void Export_Click(object sender, RoutedEventArgs e)
  {
@@ -186,6 +197,8 @@ public partial class WorkflowsWindow : Window
    _closing = false; IsEnabled = true;
    if (_capture.CleanupPending) ShowCaptureError(ex);
    RefreshCaptureControls();
+   if (_capture.State == HttpCaptureState.Stopped && _packets.ConversionPending) ShowPacketError(ex);
+   RefreshPacketControls();
    MessageBox.Show(this, "Não foi possível encerrar a captura. Tente parar novamente antes de fechar.\n" + ex.Message, "Flow · Network");
   }
  }
