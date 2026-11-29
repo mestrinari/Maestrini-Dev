@@ -20,13 +20,18 @@ internal static class PerfilJsonChecks
             var profile = await repository.CarregarAsync(file) ?? throw new InvalidOperationException("Perfil legado ausente.");
             Check(profile.Nome == "Legado" && profile.ObterEstiloEfetivo("texto")?.CorHex == "#123456",
                 "O formato anterior deve preservar identidade e estilo.");
+            Check(profile.ObterEstiloEfetivo("texto") is { CorFundoHex: null, Tachado: null },
+                "Perfis antigos devem herdar as novas decorações.");
+            profile.ObterCategoria("texto")!.DefinirEstiloPadrao(new(corFundoHex: "#88335577", tachado: true));
+            profile.DefinirEstiloPersonalizado("texto", profile.EstilosPersonalizados.Single().Value with { Tachado = false });
 
             await repository.SalvarAsync(profile, file);
             var saved = File.ReadAllText(file);
             using var json = JsonDocument.Parse(saved);
             Check(json.RootElement.GetProperty("Versao").GetInt32() == 1
-                && (await repository.CarregarAsync(file))?.ObterEstiloEfetivo("texto") == profile.ObterEstiloEfetivo("texto"),
-                "Salvar deve incluir a versão e preservar o estilo efetivo.");
+                && (await repository.CarregarAsync(file))?.ObterEstiloEfetivo("texto")
+                    is { CorHex: "#123456", CorFundoHex: "#88335577", Tachado: false, Italico: false },
+                "Salvar e carregar deve preservar o fundo da categoria e a desativação explícita na personalização.");
 
             var broken = Path.Combine(directory.FullName, "invalido.json");
             foreach (var fixture in new[]

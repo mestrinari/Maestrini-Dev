@@ -907,8 +907,10 @@ public partial class JanelaConfiguracaoTipografia : Window
             ComboTamanhoFonte.Text = estilo.TamanhoFonte?.ToString(CultureInfo.InvariantCulture) ?? OpcaoPadrao;
             ComboPesoFonte.SelectedItem = estilo.PesoFonte ?? OpcaoPadrao;
             CampoCorHex.Text = estilo.CorHex ?? string.Empty;
-            CaixaItalico.IsChecked = estilo.Italico == true;
-            CaixaSublinhado.IsChecked = estilo.Sublinhado == true;
+            CampoCorFundoHex.Text = estilo.CorFundoHex ?? string.Empty;
+            CaixaItalico.IsChecked = estilo.Italico;
+            CaixaSublinhado.IsChecked = estilo.Sublinhado;
+            CaixaTachado.IsChecked = estilo.Tachado;
             AtualizarAmostraCor(CampoCorHex.Text);
         }
         finally
@@ -940,8 +942,10 @@ public partial class JanelaConfiguracaoTipografia : Window
             ComboTamanhoFonte.Text = OpcaoPadrao;
             ComboPesoFonte.SelectedItem = OpcaoPadrao;
             CampoCorHex.Text = string.Empty;
-            CaixaItalico.IsChecked = false;
-            CaixaSublinhado.IsChecked = false;
+            CampoCorFundoHex.Text = string.Empty;
+            CaixaItalico.IsChecked = null;
+            CaixaSublinhado.IsChecked = null;
+            CaixaTachado.IsChecked = null;
             AtualizarAmostraCor(string.Empty);
         }
         finally
@@ -964,40 +968,11 @@ public partial class JanelaConfiguracaoTipografia : Window
         if (!int.TryParse(CampoCategoriaPrioridade.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var prioridade))
             prioridade = 10;
 
-        double? tamanho = null;
-        var textoTamanho = ComboTamanhoFonte.Text?.Trim();
-        if (!string.IsNullOrWhiteSpace(textoTamanho) && textoTamanho != OpcaoPadrao)
+        if (!TentarMontarEstiloDaAba1(out var estilo, out var erro))
         {
-            if (!double.TryParse(textoTamanho, NumberStyles.Float, CultureInfo.InvariantCulture, out var valorTamanho) || valorTamanho is < 6 or > 128)
-            {
-                ExibirFeedback("Tamanho de fonte inválido. Informe um valor entre 6 e 128 ou deixe (Padrão).", ehErro: true);
-                return;
-            }
-            tamanho = valorTamanho;
-        }
-
-        var corHex = CampoCorHex.Text?.Trim();
-        if (!string.IsNullOrWhiteSpace(corHex) && !Regex.IsMatch(corHex, @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))
-        {
-            ExibirFeedback("Cor hexadecimal inválida. Use #RRGGBB ou #AARRGGBB (ou deixe vazio).", ehErro: true);
+            ExibirFeedback(erro!, ehErro: true);
             return;
         }
-
-        var familia = ComboFamiliaFonte.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(familia) || familia == OpcaoPadrao)
-            familia = null;
-
-        var peso = ComboPesoFonte.SelectedItem?.ToString();
-        if (string.IsNullOrWhiteSpace(peso) || peso == OpcaoPadrao)
-            peso = null;
-
-        var estilo = new EstiloTipografico(
-            familiaFonte: familia,
-            tamanhoFonte: tamanho,
-            pesoFonte: peso,
-            corHex: string.IsNullOrWhiteSpace(corHex) ? null : corHex,
-            italico: CaixaItalico.IsChecked == true ? true : null,
-            sublinhado: CaixaSublinhado.IsChecked == true ? true : null);
 
         var grupo = ComboCategoriaGrupo.SelectedItem is GrupoCategoria g ? g : GrupoCategoria.Personalizado;
         var existente = _perfil.ObterCategoria(id);
@@ -1029,8 +1004,10 @@ public partial class JanelaConfiguracaoTipografia : Window
         ComboTamanhoFonte.Text = OpcaoPadrao;
         ComboPesoFonte.SelectedItem = OpcaoPadrao;
         CampoCorHex.Text = string.Empty;
-        CaixaItalico.IsChecked = false;
-        CaixaSublinhado.IsChecked = false;
+        CampoCorFundoHex.Text = string.Empty;
+        CaixaItalico.IsChecked = null;
+        CaixaSublinhado.IsChecked = null;
+        CaixaTachado.IsChecked = null;
     }
 
     private void AoAplicarEstiloNasSelecionadas(object sender, RoutedEventArgs e)
@@ -1153,7 +1130,8 @@ public partial class JanelaConfiguracaoTipografia : Window
         var textoTamanho = ComboTamanhoFonte.Text?.Trim();
         if (!string.IsNullOrWhiteSpace(textoTamanho) && textoTamanho != OpcaoPadrao)
         {
-            if (!double.TryParse(textoTamanho, NumberStyles.Float, CultureInfo.InvariantCulture, out var valorTamanho) || valorTamanho is < 6 or > 128)
+            if (!double.TryParse(textoTamanho, NumberStyles.Float, CultureInfo.InvariantCulture, out var valorTamanho)
+                || !double.IsFinite(valorTamanho) || valorTamanho is < 6 or > 128)
             {
                 erro = "Tamanho de fonte inválido. Informe um valor entre 6 e 128 ou deixe (Padrão).";
                 return false;
@@ -1165,6 +1143,13 @@ public partial class JanelaConfiguracaoTipografia : Window
         if (!string.IsNullOrWhiteSpace(corHex) && !Regex.IsMatch(corHex, @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))
         {
             erro = "Cor hexadecimal inválida. Use #RRGGBB ou #AARRGGBB (ou deixe vazio).";
+            return false;
+        }
+
+        var corFundoHex = CampoCorFundoHex.Text?.Trim();
+        if (!string.IsNullOrEmpty(corFundoHex) && !Regex.IsMatch(corFundoHex, @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))
+        {
+            erro = "Fundo hexadecimal inválido. Use #RRGGBB ou #AARRGGBB.";
             return false;
         }
 
@@ -1181,8 +1166,10 @@ public partial class JanelaConfiguracaoTipografia : Window
             tamanhoFonte: tamanho,
             pesoFonte: peso,
             corHex: string.IsNullOrWhiteSpace(corHex) ? null : corHex,
-            italico: CaixaItalico.IsChecked == true ? true : null,
-            sublinhado: CaixaSublinhado.IsChecked == true ? true : null);
+            italico: CaixaItalico.IsChecked,
+            sublinhado: CaixaSublinhado.IsChecked,
+            corFundoHex: corFundoHex,
+            tachado: CaixaTachado.IsChecked);
 
         return true;
     }
@@ -1446,8 +1433,10 @@ public partial class JanelaConfiguracaoTipografia : Window
         ComboRegraTamanhoFonte.Text = estilo.TamanhoFonte?.ToString(CultureInfo.InvariantCulture) ?? OpcaoPadrao;
         ComboRegraPesoFonte.SelectedItem = estilo.PesoFonte ?? OpcaoPadrao;
         CampoRegraCorHex.Text = estilo.CorHex ?? string.Empty;
-        CaixaRegraItalico.IsChecked = estilo.Italico == true;
-        CaixaRegraSublinhado.IsChecked = estilo.Sublinhado == true;
+        CampoRegraCorFundoHex.Text = estilo.CorFundoHex ?? string.Empty;
+        CaixaRegraItalico.IsChecked = estilo.Italico;
+        CaixaRegraSublinhado.IsChecked = estilo.Sublinhado;
+        CaixaRegraTachado.IsChecked = estilo.Tachado;
         AtualizarAmostraCorNoControle(AmostraCorRegra, CampoRegraCorHex.Text);
     }
 
@@ -1753,13 +1742,7 @@ public partial class JanelaConfiguracaoTipografia : Window
             ? (_perfil.ObterEstiloEfetivo(categoriaId) ?? EstiloTipografico.Vazio)
             : EstiloTipografico.Vazio;
 
-        ComboRegraFamiliaFonte.Text = estilo.FamiliaFonte ?? OpcaoPadrao;
-        ComboRegraTamanhoFonte.Text = estilo.TamanhoFonte?.ToString(CultureInfo.InvariantCulture) ?? OpcaoPadrao;
-        ComboRegraPesoFonte.SelectedItem = estilo.PesoFonte ?? OpcaoPadrao;
-        CampoRegraCorHex.Text = estilo.CorHex ?? string.Empty;
-        CaixaRegraItalico.IsChecked = estilo.Italico == true;
-        CaixaRegraSublinhado.IsChecked = estilo.Sublinhado == true;
-        AtualizarAmostraCorNoControle(AmostraCorRegra, CampoRegraCorHex.Text);
+        AplicarEstiloNosCamposDaRegra(estilo);
     }
 
     private static void AtualizarAmostraCorNoControle(Border amostra, string? corHex)
@@ -2007,7 +1990,8 @@ public partial class JanelaConfiguracaoTipografia : Window
         var textoTamanho = ComboRegraTamanhoFonte.Text?.Trim();
         if (!string.IsNullOrWhiteSpace(textoTamanho) && textoTamanho != OpcaoPadrao)
         {
-            if (!double.TryParse(textoTamanho, NumberStyles.Float, CultureInfo.InvariantCulture, out var valorTamanho) || valorTamanho is < 6 or > 128)
+            if (!double.TryParse(textoTamanho, NumberStyles.Float, CultureInfo.InvariantCulture, out var valorTamanho)
+                || !double.IsFinite(valorTamanho) || valorTamanho is < 6 or > 128)
             {
                 ExibirFeedback("Tamanho de fonte inválido na regra. Informe entre 6 e 128 ou (Padrão).", ehErro: true);
                 return;
@@ -2019,6 +2003,13 @@ public partial class JanelaConfiguracaoTipografia : Window
         if (!string.IsNullOrWhiteSpace(corHex) && !Regex.IsMatch(corHex, @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))
         {
             ExibirFeedback("Cor hexadecimal inválida na regra. Use #RRGGBB ou #AARRGGBB (ou deixe vazio).", ehErro: true);
+            return;
+        }
+
+        var corFundoHex = CampoRegraCorFundoHex.Text?.Trim();
+        if (!string.IsNullOrEmpty(corFundoHex) && !Regex.IsMatch(corFundoHex, @"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))
+        {
+            ExibirFeedback("Fundo hexadecimal inválido na regra. Use #RRGGBB ou #AARRGGBB.", ehErro: true);
             return;
         }
 
@@ -2035,8 +2026,10 @@ public partial class JanelaConfiguracaoTipografia : Window
             tamanhoFonte: tamanho,
             pesoFonte: peso,
             corHex: string.IsNullOrWhiteSpace(corHex) ? null : corHex,
-            italico: CaixaRegraItalico.IsChecked == true ? true : null,
-            sublinhado: CaixaRegraSublinhado.IsChecked == true ? true : null);
+            italico: CaixaRegraItalico.IsChecked,
+            sublinhado: CaixaRegraSublinhado.IsChecked,
+            corFundoHex: corFundoHex,
+            tachado: CaixaRegraTachado.IsChecked);
 
         if (!int.TryParse(CampoRegraPrioridade.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var prioridade))
             prioridade = 100;
