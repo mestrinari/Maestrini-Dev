@@ -63,6 +63,7 @@ internal static class Program
             Test36_PetVoiceUsesTranscriptSelection();
             Test37_PetVoiceReleasesPendingQuery();
             Test38_PetVoiceClosesDuringPendingQuery();
+            Test39_PetVoiceRetriesOpeningSavedTask();
 
             Console.WriteLine($"PASS: {_checks} checks completed successfully.");
             return 0;
@@ -244,6 +245,43 @@ internal static class Program
             response.TrySetCanceled();
             veto = false;
             _ = voice.RequestCloseAsync();
+        }
+    }
+
+    private static void Test39_PetVoiceRetriesOpeningSavedTask()
+    {
+        var store = new TaskNoteStore(NewTestDir("panda-open"));
+        var document = TaskNoteDocument.Create("Tarefa de teste");
+        var path = store.Save(document);
+        var bytes = File.ReadAllBytes(path);
+        var openedPaths = new List<string>();
+        var voice = new PetVoiceWindow(
+            (_, _) => throw new InvalidOperationException("Consulta inesperada."),
+            (savedPath, savedStore) =>
+            {
+                openedPaths.Add(savedPath);
+                if (openedPaths.Count == 1)
+                    throw new IOException("Falha de abertura simulada.");
+                Check(ReferenceEquals(savedStore, store) && savedStore.Load(savedPath).Id == document.Id,
+                    "opening again uses the original store and saved task");
+            });
+
+        try
+        {
+            var retry = (System.Windows.Controls.Button)voice.FindName("RetryOpenTaskButton");
+            Check(retry.Visibility == Visibility.Collapsed, "the retry button appears only after an opening failure");
+            var result = voice.OpenSavedTask(path, document.Title, store);
+            Check(retry.Visibility == Visibility.Visible && retry.IsEnabled && result.Contains(path, StringComparison.Ordinal),
+                "an opening failure exposes the saved task and the retry button");
+
+            retry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(retry.Visibility == Visibility.Collapsed && openedPaths.SequenceEqual(new[] { path, path }) &&
+                  File.ReadAllBytes(path).SequenceEqual(bytes) && store.LoadAll().Notes.Count == 1,
+                "retrying opens the same note without saving it again");
+        }
+        finally
+        {
+            voice.Close();
         }
     }
 
