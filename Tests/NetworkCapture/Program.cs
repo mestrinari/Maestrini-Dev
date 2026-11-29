@@ -566,6 +566,74 @@ static async Task TestPacketCaptureRecoveryAsync()
     }
 }
 
+static async Task TestConvertExistingEtlAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var etl = Path.Combine(directory.FullName, "previous capture.ETL");
+        var other = Path.Combine(directory.FullName, "other.etl");
+        File.WriteAllText(etl, "synthetic ETL");
+        File.WriteAllText(other, "other capture");
+        var calls = new List<string[]>();
+        var service = new PacketCaptureService((args, _) =>
+        {
+            calls.Add(args);
+            if (args[0] != "etl2pcap") throw new Exception("Offline conversion must never change capture state.");
+            if (calls.Count == 1 || args[1] == other) throw new IOException("simulated conversion failure");
+            File.WriteAllText(args[^1], "converted");
+            return Task.CompletedTask;
+        }, () => throw new Exception("Offline conversion must not require capture privileges."));
+
+        try
+        {
+            await service.ConvertExistingAsync(Path.ChangeExtension(etl, ".txt"), CancellationToken.None);
+            throw new InvalidOperationException("Invalid file should be rejected.");
+        }
+        catch (IOException error) when (error.Message == "Selecione um arquivo ETL existente.")
+        {
+            Check(calls.Count == 0 && !service.ConversionPending, "Missing or invalid ETL is rejected before conversion");
+        }
+
+        try
+        {
+            await service.ConvertExistingAsync(etl, CancellationToken.None);
+            throw new InvalidOperationException("Expected conversion failure.");
+        }
+        catch (IOException error) when (error.Message == "simulated conversion failure")
+        {
+            Check(service.ConversionPending && !service.Running && service.FilePath == etl && calls[0][1] == etl,
+                "An imported ETL is retained after failure without starting or stopping capture");
+        }
+        try
+        {
+            await service.ConvertExistingAsync(other, CancellationToken.None);
+            throw new Exception("A pending ETL should block another selection.");
+        }
+        catch (InvalidOperationException)
+        {
+            Check(calls.Count == 1 && service.FilePath == etl, "Another selection cannot replace the pending ETL");
+        }
+
+        var saved = await service.StopAsync();
+        Check(!service.ConversionPending && File.ReadAllText(saved) == "converted" && File.ReadAllText(etl) == "synthetic ETL"
+            && calls.Count == 2 && calls.All(args => args[0] == "etl2pcap" && args[1] == etl),
+            "Retry converts the original ETL without any capture command or source mutation");
+
+        try
+        {
+            await service.ConvertExistingAsync(other, CancellationToken.None);
+            throw new InvalidOperationException("Expected conversion failure.");
+        }
+        catch (IOException error) when (error.Message == "simulated conversion failure")
+        {
+            Check(service.DeferConversion() == other && !service.ConversionPending && File.ReadAllText(other) == "other capture",
+                "Deferring releases the selection and preserves the ETL");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 static async Task TestPacketConversionCancellationAsync()
 {
     var directory = Directory.CreateTempSubdirectory();
@@ -797,6 +865,7 @@ if (args.Contains("--shutdown-retry"))
     await TestPacketCaptureRecoveryAsync();
     await TestPacketCommandDeadlineAsync();
     await TestPacketConversionCancellationAsync();
+    await TestConvertExistingEtlAsync();
     return;
 }
 

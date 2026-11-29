@@ -139,25 +139,42 @@ public partial class WorkflowsWindow : Window
  private async void Packets_Click(object sender, RoutedEventArgs e)
  {
   if (_busy) return;
-  var path = "";
-  if (!_packets.Running && !_packets.ConversionPending)
+  if (_packets.Running || _packets.ConversionPending)
   {
-   var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.etl" };
-   if (dialog.ShowDialog(this) != true) return;
-   path = dialog.FileName;
+   await RunPacketOperationAsync(cancellation => _packets.StopAsync(cancellation), conversion: true);
+   return;
   }
-  _busy = true; PacketsButton.IsEnabled = false;
+
+  var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.etl" };
+  if (dialog.ShowDialog(this) != true) return;
+  await RunPacketOperationAsync(async _ =>
+  {
+   await _packets.StartAsync(dialog.FileName);
+   return dialog.FileName;
+  }, conversion: false);
+ }
+ private async void ConvertEtl_Click(object sender, RoutedEventArgs e)
+ {
+  if (_busy || _packets.Running || _packets.ConversionPending) return;
+  var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", CheckFileExists = true };
+  if (dialog.ShowDialog(this) != true) return;
+  await RunPacketOperationAsync(cancellation => _packets.ConvertExistingAsync(dialog.FileName, cancellation), conversion: true);
+ }
+ private async Task RunPacketOperationAsync(Func<CancellationToken, Task<string>> operation, bool conversion)
+ {
+  _busy = true;
+  PacketsButton.IsEnabled = ConvertEtlButton.IsEnabled = DeferPacketConversionButton.IsEnabled = false;
+  using var cancellation = new CancellationTokenSource();
+  if (conversion)
+  {
+   _packetConversion = cancellation;
+   CancelPacketConversionButton.IsEnabled = true;
+   PacketStatus.Text = "Preparando PCAPNG…";
+  }
   try
   {
-   if (_packets.Running || _packets.ConversionPending)
-   {
-    using var conversion = new CancellationTokenSource();
-    _packetConversion = conversion;
-    CancelPacketConversionButton.IsEnabled = true;
-    PacketStatus.Text = "Preparando PCAPNG…";
-    PacketStatus.Text = "Captura salva: " + await _packets.StopAsync(conversion.Token);
-   }
-   else { await _packets.StartAsync(path); PacketStatus.Text = "Capturando pacotes (128 MB circular): " + path; }
+   var path = await operation(cancellation.Token);
+   PacketStatus.Text = conversion ? "Captura salva: " + path : "Capturando pacotes (128 MB circular): " + path;
   }
   catch (OperationCanceledException) { PacketStatus.Text = $"Conversão cancelada. ETL preservado em {_packets.FilePath}."; }
   catch (Exception ex) { ShowPacketError(ex); }
@@ -165,8 +182,16 @@ public partial class WorkflowsWindow : Window
   {
    _packetConversion = null;
    CancelPacketConversionButton.IsEnabled = false;
-   _busy = false; PacketsButton.IsEnabled = true; RefreshPacketControls();
+   _busy = false;
+   RefreshPacketControls();
   }
+ }
+ private void DeferPacketConversion_Click(object sender, RoutedEventArgs e)
+ {
+  if (_busy || !_packets.ConversionPending) return;
+  try { PacketStatus.Text = $"ETL preservado em {_packets.DeferConversion()}."; }
+  catch (Exception ex) { ShowPacketError(ex); }
+  RefreshPacketControls();
  }
  private void CancelPacketConversion_Click(object sender, RoutedEventArgs e)
  {
@@ -181,6 +206,9 @@ public partial class WorkflowsWindow : Window
  }
  private void RefreshPacketControls()
  {
+  PacketsButton.IsEnabled = !_busy;
+  ConvertEtlButton.IsEnabled = !_busy && !_packets.Running && !_packets.ConversionPending;
+  DeferPacketConversionButton.IsEnabled = !_busy && _packets.ConversionPending;
   PacketsButton.Content = _packets.Running ? "Parar e salvar PCAPNG"
       : _packets.ConversionPending ? "Tentar salvar PCAPNG" : "Capturar pacotes…";
  }

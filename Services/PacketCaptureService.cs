@@ -62,31 +62,69 @@ public sealed class PacketCaptureService
                 Running = false;
             }
 
-            conversionCancellation.ThrowIfCancellationRequested();
-            var directory = Path.GetDirectoryName(path)!;
-            var destination = Path.ChangeExtension(path, ".pcapng");
-            if (File.Exists(destination))
-                destination = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(path)}-{Guid.NewGuid():N}.pcapng");
-
-            var temporary = Path.Combine(directory, $".pktmon-{Guid.NewGuid():N}.pcapng");
-            try
-            {
-                await _run(["etl2pcap", path, "--out", temporary], conversionCancellation);
-                conversionCancellation.ThrowIfCancellationRequested();
-                if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
-                    throw new IOException("O Pktmon não gerou um arquivo PCAPNG.");
-                File.Move(temporary, destination, overwrite: false);
-                FilePath = null;
-                return destination;
-            }
-            finally
-            {
-                try { File.Delete(temporary); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
+            return await ConvertPendingAsync(path, conversionCancellation);
         }
         finally { _operation.Release(); }
+    }
+
+    public async Task<string> ConvertExistingAsync(string path, CancellationToken cancellation)
+    {
+        if (!await _operation.WaitAsync(0))
+            throw new InvalidOperationException("Já existe uma operação de captura de pacotes em andamento.");
+        try
+        {
+            if (FilePath != null)
+                throw new InvalidOperationException("Encerre e salve a captura anterior antes de abrir outro ETL.");
+            path = Path.GetFullPath(path);
+            if (!string.Equals(Path.GetExtension(path), ".etl", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                throw new IOException("Selecione um arquivo ETL existente.");
+            cancellation.ThrowIfCancellationRequested();
+            FilePath = path;
+            return await ConvertPendingAsync(path, cancellation);
+        }
+        finally { _operation.Release(); }
+    }
+
+    public string DeferConversion()
+    {
+        if (!_operation.Wait(0))
+            throw new InvalidOperationException("Já existe uma operação de captura de pacotes em andamento.");
+        try
+        {
+            if (!ConversionPending)
+                throw new InvalidOperationException("Não há conversão pendente.");
+            var path = FilePath!;
+            FilePath = null;
+            return path;
+        }
+        finally { _operation.Release(); }
+    }
+
+    private async Task<string> ConvertPendingAsync(string path, CancellationToken conversionCancellation)
+    {
+        conversionCancellation.ThrowIfCancellationRequested();
+        var directory = Path.GetDirectoryName(path)!;
+        var destination = Path.ChangeExtension(path, ".pcapng");
+        if (File.Exists(destination))
+            destination = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(path)}-{Guid.NewGuid():N}.pcapng");
+
+        var temporary = Path.Combine(directory, $".pktmon-{Guid.NewGuid():N}.pcapng");
+        try
+        {
+            await _run(["etl2pcap", path, "--out", temporary], conversionCancellation);
+            conversionCancellation.ThrowIfCancellationRequested();
+            if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
+                throw new IOException("O Pktmon não gerou um arquivo PCAPNG.");
+            File.Move(temporary, destination, overwrite: false);
+            FilePath = null;
+            return destination;
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task RunAsync(string[] args, CancellationToken cancellation)
