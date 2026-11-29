@@ -65,6 +65,102 @@ static void TestCertificateRecovery()
     finally { directory.Delete(recursive: true); }
 }
 
+static void TestCertificateJournal(X509Certificate2 certificate)
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, certificate.Thumbprint + ".json");
+        var installed = false;
+        var removals = 0;
+        void Add()
+        {
+            Check(File.Exists(path) && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                "Complete recovery record is published before the certificate store changes");
+            installed = true;
+        }
+        void Remove(string thumbprint, string? sha256)
+        {
+            Check(TemporaryRootTrust.MatchesCertificate(certificate, thumbprint, sha256),
+                "Certificate mutation receives the journal identity");
+            installed = false;
+            removals++;
+        }
+        try
+        {
+            _ = new TemporaryRootTrust(certificate, directory.FullName, () => true, Add, Remove);
+            throw new Exception("Pre-existing trust should not be adopted or removed.");
+        }
+        catch (InvalidOperationException)
+        {
+            Check(!File.Exists(path) && !installed && removals == 0,
+                "Pre-existing trust is preserved without creating an ownership record");
+        }
+
+        using (var active = new TemporaryRootTrust(certificate, directory.FullName, () => false, Add, Remove))
+        {
+            var original = File.ReadAllText(path);
+            using (RecoveryJournalFile.AcquireLock(Path.Combine(directory.FullName, "certificate-recovery"), "busy"))
+            {
+                try
+                {
+                    TemporaryRootTrust.RecoverOrphaned(directory.FullName, (_, _) => false, Remove);
+                    throw new InvalidOperationException("Recovery should respect the shared lock.");
+                }
+                catch (IOException)
+                {
+                    Check(installed && removals == 0 && File.Exists(path),
+                        "Busy certificate journal prevents concurrent recovery");
+                }
+            }
+            try
+            {
+                _ = new TemporaryRootTrust(certificate, directory.FullName, () => false, Add, Remove);
+                throw new Exception("Duplicate journal should block installation.");
+            }
+            catch (InvalidOperationException)
+            {
+                Check(File.ReadAllText(path) == original && installed && removals == 0,
+                    "A second installation preserves the active certificate and journal");
+            }
+            File.WriteAllText(path, "null");
+            try
+            {
+                active.Dispose();
+                throw new InvalidOperationException("Changed ownership should block cleanup.");
+            }
+            catch (IOException)
+            {
+                Check(installed && removals == 0 && File.ReadAllText(path) == "null",
+                    "Cleanup preserves a replaced journal and skips certificate removal");
+            }
+            File.WriteAllText(path, original);
+            active.Dispose();
+            active.Dispose();
+            Check(!installed && removals == 1 && !File.Exists(path), "Owned cleanup is idempotent");
+        }
+
+        try
+        {
+            _ = new TemporaryRootTrust(certificate, directory.FullName, () => false, () =>
+            {
+                Add();
+                throw new IOException("simulated install failure");
+            }, (_, _) => throw new IOException("simulated cleanup failure"));
+            throw new InvalidOperationException("Expected installation and rollback to fail.");
+        }
+        catch (AggregateException error)
+        {
+            Check(error.InnerExceptions.Count == 2 && installed && File.Exists(path),
+                "Failed installation and rollback preserve both errors and the recovery record");
+        }
+
+        TemporaryRootTrust.RecoverOrphaned(directory.FullName, (_, _) => false, Remove);
+        Check(!installed && removals == 2 && !File.Exists(path), "Orphan recovery completes deferred certificate cleanup");
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -141,6 +237,7 @@ if (args.Contains("--shutdown-retry"))
     });
     trustCapture.Start(trustPort, decryptHttps: true, systemProxy: false);
     Check(root is { HasPrivateKey: true }, "Temporary certificate is initialized with its private key");
+    TestCertificateJournal(root!);
     var sha256 = root!.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
     Check(TemporaryRootTrust.MatchesCertificate(root, root.Thumbprint, sha256)
         && TemporaryRootTrust.MatchesCertificate(root, root.Thumbprint, null)
