@@ -1,0 +1,194 @@
+using System.Net;
+using System.Security.Cryptography;
+using MaestriniDev.Models;
+using MaestriniDev.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+const int previewLimit = 1024 * 1024;
+var builder = WebApplication.CreateBuilder();
+builder.Logging.ClearProviders();
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+await using var server = builder.Build();
+
+server.MapGet("/preview/{size:int}", async (HttpContext context, int size) =>
+{
+    if (context.Request.Query.ContainsKey("binary"))
+        context.Response.ContentType = "application/octet-stream";
+    var buffer = Enumerable.Repeat((byte)'a', 8192).ToArray();
+    for (var remaining = size; remaining > 0; remaining -= buffer.Length)
+        await context.Response.Body.WriteAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)));
+});
+server.MapGet("/typed/{kind}", (string kind) => kind switch
+{
+    "binary" => Results.Bytes([0, 255, 128, 9], "application/octet-stream"),
+    "json" => Results.Text("{\"ok\":true}", "application/json"),
+    "latin1" => Results.Bytes([0xE9], "text/plain; charset=iso-8859-1"),
+    "unknown-charset" => Results.Bytes([0xC3, 0xA9], "text/plain; charset=x-panda-unknown"),
+    "svg" => Results.Text("<svg/>", "image/svg+xml"),
+    _ => Results.NotFound()
+});
+server.MapPost("/upload/{kind}", async (HttpContext context, string kind) =>
+{
+    if (kind == "binary")
+    {
+        Check(context.Request.ContentType == "application/octet-stream", "binary upload content type");
+        return Results.Text(Convert.ToHexString(await SHA256.HashDataAsync(context.Request.Body)));
+    }
+
+    var form = await context.Request.ReadFormAsync();
+    var file = form.Files.GetFile("attachment");
+    Check(form["mode"] == "test" && file?.FileName == "fixture.bin"
+        && file.ContentType == "application/octet-stream", "multipart upload metadata");
+    await using var body = file!.OpenReadStream();
+    return Results.Text(Convert.ToHexString(await SHA256.HashDataAsync(body)));
+});
+
+var uploadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var releaseUpload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+server.MapPost("/cancel-upload", async (HttpContext context) =>
+{
+    context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+    await context.Request.Body.ReadExactlyAsync(new byte[1]);
+    uploadStarted.TrySetResult();
+    await releaseUpload.Task;
+    context.Abort();
+});
+
+var slowResponses = new Dictionary<string, TaskCompletionSource>
+{
+    ["timeout"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+    ["cancel"] = new(TaskCreationOptions.RunContinuationsAsynchronously)
+};
+server.MapGet("/slow/{kind}", async (HttpContext context, string kind) =>
+{
+    await context.Response.Body.WriteAsync(new byte[] { 65 }, context.RequestAborted);
+    await context.Response.Body.FlushAsync(context.RequestAborted);
+    slowResponses[kind].TrySetResult();
+    await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+});
+
+await server.StartAsync();
+var origin = server.Urls.Single();
+using var client = new NativeApiService();
+foreach (var size in new[] { 0, 3, previewLimit, previewLimit + 1 })
+{
+    var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/preview/{size}" }, CancellationToken.None);
+    Check(response.Status == 200 && response.Bytes == Math.Min(size, previewLimit)
+        && response.Body.Length == response.Bytes && response.IsTruncated == (size > previewLimit)
+        && !response.IsBinary, $"preview of {size} bytes");
+}
+
+var binary = await client.SendAsync(new ApiRequest { Url = $"{origin}/typed/binary" }, CancellationToken.None);
+Check(binary.Status == 200 && binary.IsBinary && !binary.IsTruncated && binary.Bytes == 4 && binary.Body.Length == 0,
+    "binary response keeps byte count without decoding content");
+Check(ApiTrafficMonitor.Snapshot().Entries.First().ResponseBody.Length == 0, "binary response body is absent from Flow");
+var largeBinary = await client.SendAsync(
+    new ApiRequest { Url = $"{origin}/preview/{previewLimit + 1}?binary" }, CancellationToken.None);
+Check(largeBinary.IsBinary && largeBinary.IsTruncated && largeBinary.Bytes == previewLimit && largeBinary.Body.Length == 0,
+    "oversized binary response respects the preview limit");
+foreach (var (kind, expected) in new[] { ("json", "{\"ok\":true}"), ("svg", "<svg/>") })
+{
+    var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/typed/{kind}" }, CancellationToken.None);
+    Check(response.Status == 200 && !response.IsBinary && !response.UsedCharsetFallback && response.Body == expected, $"{kind} remains textual");
+}
+
+foreach (var (kind, fallback) in new[] { ("latin1", false), ("unknown-charset", true) })
+{
+    var response = await client.SendAsync(new ApiRequest { Url = $"{origin}/typed/{kind}" }, CancellationToken.None);
+    Check(response.Status == 200 && response.Body == "é" && response.UsedCharsetFallback == fallback,
+        $"decoding {kind} reports the expected charset fallback");
+}
+
+foreach (var (kind, state) in new[] { ("timeout", "Timeout"), ("cancel", "Cancelada") })
+{
+    using var cancellation = new CancellationTokenSource();
+    var request = new ApiRequest { Url = $"{origin}/slow/{kind}", TimeoutMs = kind == "timeout" ? 2000 : 0 };
+    var pending = client.SendAsync(request, cancellation.Token);
+    try
+    {
+        await slowResponses[kind].Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(!pending.IsCompleted, $"response headers and partial body sent before {kind}");
+        if (kind == "cancel")
+            cancellation.Cancel();
+        try
+        {
+            await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException($"FAIL: expected {kind} during response body read");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(ApiTrafficMonitor.Snapshot().Entries.First().State == state, $"Flow records {kind} during response body read");
+        }
+    }
+    finally
+    {
+        cancellation.Cancel();
+    }
+}
+
+var directory = Directory.CreateTempSubdirectory();
+try
+{
+    var path = Path.Combine(directory.FullName, "fixture.bin");
+    await using (var file = File.Create(path))
+    {
+        for (var i = 0; i < 128; i++)
+            await file.WriteAsync(RandomNumberGenerator.GetBytes(65536));
+    }
+    string expected;
+    await using (var file = File.OpenRead(path))
+        expected = Convert.ToHexString(await SHA256.HashDataAsync(file));
+
+    foreach (var (kind, payload) in new[] { ("binary", "Binário"), ("multipart", "Multipart") })
+    {
+        var response = await client.SendAsync(new ApiRequest
+        {
+            Url = $"{origin}/upload/{kind}", Method = "POST", Payload = payload,
+            FilePath = path, FileField = "attachment", Body = "mode=test"
+        }, CancellationToken.None);
+        Check(response.Status == 200 && response.Body == expected, $"{kind} upload preserves file hash");
+        using var releasedFile = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+    using (var file = File.OpenWrite(path))
+        file.SetLength(128L * 1024 * 1024);
+    using var cancellation = new CancellationTokenSource();
+    var pending = client.SendAsync(new ApiRequest
+    {
+        Url = $"{origin}/cancel-upload", Method = "POST", Payload = "Binário", FilePath = path
+    }, cancellation.Token);
+    try
+    {
+        await uploadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(!pending.IsCompleted, "upload is in progress before cancellation");
+        cancellation.Cancel();
+        try
+        {
+            await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException("FAIL: upload should have been canceled");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            Check(ApiTrafficMonitor.Snapshot().Entries.First().State == "Cancelada", "Flow records upload cancellation");
+        }
+        using var releasedFile = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+    finally
+    {
+        cancellation.Cancel();
+        releaseUpload.TrySetResult();
+    }
+}
+finally
+{
+    directory.Delete(recursive: true);
+}
+
+static void Check(bool condition, string name)
+{
+    if (!condition)
+        throw new InvalidOperationException($"FAIL: {name}");
+    Console.WriteLine($"PASS: {name}");
+}

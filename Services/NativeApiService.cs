@@ -111,11 +111,31 @@ public sealed class NativeApiService : IDisposable
   var bytes = new byte[MaxResponsePreviewBytes + 1];
   var read = await body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: cancellation);
   var previewLength = Math.Min(read, MaxResponsePreviewBytes);
+  var isBinary = IsBinaryMediaType(response.Content.Headers.ContentType?.MediaType);
   var encoding = Encoding.UTF8;
-  try { if (response.Content.Headers.ContentType?.CharSet is string charset) encoding = Encoding.GetEncoding(charset.Trim('"')); } catch (ArgumentException) { }
-  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
-  { IsTruncated = read > previewLength };
+  var usedCharsetFallback = false;
+  if (!isBinary && response.Content.Headers.ContentType?.CharSet is string charset)
+  {
+   try { encoding = Encoding.GetEncoding(charset.Trim('"')); }
+   catch (Exception error) when (error is ArgumentException or NotSupportedException)
+   {
+    usedCharsetFallback = true;
+   }
+  }
+  return new((int)response.StatusCode, response.ReasonPhrase ?? "", string.Join("\n", response.Headers.Concat(response.Content.Headers).SelectMany(h => h.Value.Select(v => h.Key + ": " + v))), isBinary ? "" : encoding.GetString(bytes, 0, previewLength), previewLength, watch.ElapsedMilliseconds)
+  { IsBinary = isBinary, IsTruncated = read > previewLength, UsedCharsetFallback = usedCharsetFallback };
  }
+ private static bool IsBinaryMediaType(string? mediaType)
+ {
+  if (mediaType is null) return false;
+  var normalized = mediaType.ToLowerInvariant();
+  return normalized is "application/octet-stream" or "application/pdf" or "application/zip" or "application/gzip"
+      || (normalized.StartsWith("image/", StringComparison.Ordinal) && normalized != "image/svg+xml")
+      || normalized.StartsWith("audio/", StringComparison.Ordinal)
+      || normalized.StartsWith("video/", StringComparison.Ordinal)
+      || normalized.StartsWith("font/", StringComparison.Ordinal);
+ }
+
  private static StreamContent OpenUpload(string path, CancellationToken cancellation)
  {
   cancellation.ThrowIfCancellationRequested();

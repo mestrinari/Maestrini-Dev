@@ -16,6 +16,7 @@ public partial class ApiWindow : Window
  private bool _storeAvailable = true;
  private Guid? _selectedId;
  private string _rawResponse = "";
+ private bool _canFormatResponse;
  private List<ApiRequest> _saved = [];
  private static ApiRequest? _sessionAuth;
  public ApiWindow()
@@ -60,17 +61,20 @@ public partial class ApiWindow : Window
   try { input = Capture(); } catch (Exception error) { StatusText.Text = error.Message; return; }
   using var pending = new CancellationTokenSource(); _cancellation = pending;
   SendButton.IsEnabled = false; CancelButton.IsEnabled = true; StatusText.Foreground = Brushes.LightSkyBlue;
-  StatusText.Text = "Enviando requisição..."; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; _rawResponse = "";
+  StatusText.Text = "Enviando requisição..."; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; _rawResponse = ""; _canFormatResponse = false;
   try
   {
    var response = await _http.SendAsync(input, pending.Token);
    if (_closed) return;
-   _rawResponse = response.Body; ResponseBox.Text = response.IsTruncated ? response.Body : Pretty(response.Body); ResponseHeadersBox.Text = response.Headers;
+   _canFormatResponse = !response.IsBinary && !response.IsTruncated;
+   _rawResponse = response.Body; ResponseBox.Text = _canFormatResponse ? Pretty(response.Body) : response.Body; ResponseHeadersBox.Text = response.Headers;
    StatusText.Text = $"{response.Status} {response.StatusText} · {response.DurationMs:N0} ms";
    StatusText.Foreground = response.Status is >= 200 and < 300 ? Brushes.LightGreen : Brushes.Orange;
    FooterText.Text = $"{response.Bytes:N0} bytes · {input.Method} · Transporte .NET";
+   if (response.IsBinary) FooterText.Text += " · Corpo binário sem prévia textual";
    if (response.IsTruncated) FooterText.Text += " · Corpo truncado na prévia";
-   else PopulateTree(response.Body);
+   if (response.UsedCharsetFallback) FooterText.Text += " · Charset não suportado, prévia em UTF-8";
+   if (_canFormatResponse) PopulateTree(response.Body);
   }
   catch (OperationCanceledException) { if (!_closed) StatusText.Text = pending.IsCancellationRequested ? "Cancelado pelo usuário." : "Tempo limite excedido."; }
   catch (Exception error) { if (!_closed) { StatusText.Text = "Não foi possível concluir a chamada: " + error.Message; StatusText.Foreground = Brushes.Salmon; } }
@@ -104,8 +108,8 @@ public partial class ApiWindow : Window
  private void FormatBody_Click(object sender, RoutedEventArgs e) { try { using var doc = JsonDocument.Parse(BodyBox.Text); BodyBox.Text = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { StatusText.Text = "O body não é JSON válido."; } }
  private static string Pretty(string text) { try { using var doc = JsonDocument.Parse(text); return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }); } catch (JsonException) { return text; } }
  private void Raw_Click(object sender, RoutedEventArgs e) => ResponseBox.Text = _rawResponse;
- private void FormatResponse_Click(object sender, RoutedEventArgs e) => ResponseBox.Text = Pretty(_rawResponse);
- private void Clear_Click(object sender, RoutedEventArgs e) { _rawResponse = ""; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; StatusText.Text = "Pronto"; }
+ private void FormatResponse_Click(object sender, RoutedEventArgs e) { if (_canFormatResponse) ResponseBox.Text = Pretty(_rawResponse); }
+ private void Clear_Click(object sender, RoutedEventArgs e) { _rawResponse = ""; _canFormatResponse = false; ResponseBox.Clear(); ResponseHeadersBox.Clear(); JsonTree.Items.Clear(); FooterText.Text = ""; StatusText.Text = "Pronto"; }
  private void Copy_Click(object sender, RoutedEventArgs e) { try { if (ResponseBox.Text.Length > 0) Clipboard.SetText(ResponseBox.Text); } catch (Exception error) { StatusText.Text = "Falha ao copiar: " + error.Message; } }
  private void PasteCurl_Click(object sender, RoutedEventArgs e) { try { CurlBox.Text = Clipboard.GetText(); } catch (Exception error) { StatusText.Text = "Falha ao colar: " + error.Message; } }
  private void ImportCurl_Click(object sender, RoutedEventArgs e)

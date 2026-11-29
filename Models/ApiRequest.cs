@@ -25,5 +25,7 @@ public sealed class ApiRequest
 }
 public sealed record ApiResponse(int Status, string StatusText, string Headers, string Body, long Bytes, long DurationMs)
 {
+    public bool IsBinary { get; init; }
     public bool IsTruncated { get; init; }
+    public bool UsedCharsetFallback { get; init; }
 }
