@@ -208,6 +208,64 @@ static void ExpectTransitionRejected(Action operation)
     throw new Exception("Expected overlapping capture operation to be rejected.");
 }
 
+static async Task TestCaptureSessionCompletionAsync()
+{
+    static Guid Begin(string suffix) =>
+        ApiTrafficMonitor.BeginExternal("GET", $"http://localhost/{suffix}", "Session test", "");
+    static void CloseRequest(HttpCaptureSession.Request request) =>
+        ApiTrafficMonitor.Fail(request.Id, "Captura encerrada", request.Clock.ElapsedMilliseconds, "");
+    static string Status(HttpCaptureSession.Request request) =>
+        ApiTrafficMonitor.Snapshot().Entries.Single(item => item.Id == request.Id).State;
+
+    var session = new HttpCaptureSession();
+    var completed = session.Begin(() => Begin("completed"), hasBody: true)!;
+    var pending = session.Begin(() => Begin("pending"), hasBody: false)!;
+    using var allowCompletion = new ManualResetEventSlim();
+    var completionEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var completion = Task.Run(() => session.Update(completed, complete: true, () =>
+    {
+        completionEntered.TrySetResult();
+        if (!allowCompletion.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        ApiTrafficMonitor.Fail(completed.Id, "Concluída", 0, "");
+    }));
+    Task? close = null;
+    try
+    {
+        await completionEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        close = Task.Run(() => session.Close(CloseRequest));
+    }
+    finally
+    {
+        allowCompletion.Set();
+        await completion;
+    }
+    await close!;
+    Check(Status(completed) == "Concluída" && Status(pending) == "Captura encerrada",
+        "Shutdown keeps completed requests and closes only pending requests");
+    session.Update(pending, complete: true, () => throw new Exception("Late completion must be ignored."));
+    session.Update(completed, complete: false, () => throw new Exception("Late progress must be ignored."));
+    session.WhileOpen(() => throw new Exception("A late tunnel must not be recorded."));
+    Check(session.Begin(() => throw new Exception("A late request must not be recorded."), hasBody: false) is null
+        && Status(pending) == "Captura encerrada", "Closed sessions reject new requests, tunnels and late callbacks");
+
+    var next = new HttpCaptureSession();
+    var request = next.Begin(() => Begin("next"), hasBody: false)!;
+    next.Update(pending, complete: true, () => throw new Exception("Cannot update a different session."));
+    next.Update(request, complete: false, () => ApiTrafficMonitor.Fail(request.Id, "Recebendo", 0, ""));
+    Check(Status(request) == "Recebendo" && Status(pending) == "Captura encerrada",
+        "A restarted capture has an independent request lifecycle");
+    try
+    {
+        next.Update(request, complete: true, () => throw new IOException("simulated history failure"));
+        throw new InvalidOperationException("Expected the completion write to fail.");
+    }
+    catch (IOException)
+    {
+        next.Close(CloseRequest);
+        Check(Status(request) == "Captura encerrada", "A failed completion write can still be closed by shutdown");
+    }
+}
+
 if (args.Contains("--shutdown-retry"))
 {
     var fakeLease = new RetryProxyLease();
@@ -308,6 +366,7 @@ if (args.Contains("--shutdown-retry"))
 
     TestCertificateRecovery();
     await TestCaptureTransitionsAsync();
+    await TestCaptureSessionCompletionAsync();
     return;
 }
 
