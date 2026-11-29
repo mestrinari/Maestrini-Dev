@@ -681,6 +681,21 @@ static void TestProxySettingsRollback()
         (_, _) => throw new InvalidOperationException("FAIL: recovery modified external proxy settings"), () => refreshes++);
     Check(refreshes == 1 && Equals(current["ProxyServer"], "external-proxy"), "external proxy ownership prevents rollback");
 
+    foreach (var changedAfter in new[] { "ProxyEnable", "AutoConfigURL" })
+    {
+        current = ProxySettingsRollback.InstalledValues(server);
+        var writes = new List<string>();
+        ProxySettingsRollback.Restore(server, saved, name => current[name], (name, value) =>
+        {
+            writes.Add(name);
+            current[name] = value;
+            if (name == changedAfter) current["ProxyServer"] = "external-proxy";
+        }, () => refreshes++);
+        Check(writes.Count > 0 && writes[^1] == changedAfter && !writes.Contains("ProxyServer")
+            && Equals(current["ProxyServer"], "external-proxy") && refreshes == 1,
+            $"proxy rollback stops if ownership changes after writing {changedAfter}");
+    }
+
     current = ProxySettingsRollback.InstalledValues(server);
     try
     {

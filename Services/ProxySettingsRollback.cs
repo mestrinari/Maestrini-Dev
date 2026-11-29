@@ -26,15 +26,17 @@ internal static class ProxySettingsRollback
             {
                 if (name == "ProxyServer") continue;
                 var currentValue = read(name);
-                if (Equals(currentValue, installedValue) && !Equals(currentValue, saved[name]))
-                    write(name, saved[name]);
+                if (!Equals(currentValue, installedValue) || Equals(currentValue, saved[name])) continue;
+                if (!Equals(read("ProxyServer"), server)) return;
+                write(name, saved[name]);
             }
 
             // Restore the owner marker last, so a failed field write can be retried.
+            if (!Equals(read("ProxyServer"), server)) return;
             if (!Equals(currentServer, saved["ProxyServer"]))
                 write("ProxyServer", saved["ProxyServer"]);
 
-            refresh();
+            if (Equals(read("ProxyServer"), saved["ProxyServer"])) refresh();
         }
         else if (Equals(currentServer, saved["ProxyServer"]))
         {
