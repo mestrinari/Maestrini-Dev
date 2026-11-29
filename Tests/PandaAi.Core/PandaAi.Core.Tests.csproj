@@ -14,5 +14,6 @@
     <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
+    <Compile Include="../../Services/PetAi/PiperPlaybackAudio.cs" />
   </ItemGroup>
 </Project>

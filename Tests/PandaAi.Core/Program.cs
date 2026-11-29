@@ -186,6 +186,18 @@ try
         Check(source.Position == 0 && source.ReadByte() == (byte)'R', "a transcrição no Ubuntu recebe o WAV validado desde o cabeçalho");
     Check(File.ReadAllBytes(originalWave).SequenceEqual(originalBytes), "finalizar a preparação preserva o arquivo fornecido");
 
+    var speechStream = new MemoryStream(originalBytes);
+    using (var playback = PiperPlaybackAudio.Prepare(speechStream, default))
+        Check(playback.Levels is [0d] && playback.Reader.Position == 0 && speechStream.CanRead,
+            "a leitura em voz alta calcula a animação e rebobina o áudio para reprodução");
+    Check(!speechStream.CanRead, "finalizar a reprodução libera o leitor e o áudio em memória");
+
+    var canceledSpeech = new MemoryStream(originalBytes);
+    await CheckFailure<OperationCanceledException>(() => Task.FromResult(
+        PiperPlaybackAudio.Prepare(canceledSpeech, new CancellationToken(canceled: true))), "",
+        "a preparação da reprodução respeita o cancelamento");
+    Check(!canceledSpeech.CanRead, "cancelar a preparação libera o áudio sintetizado");
+
     var longWave = Path.Combine(waveDirectory.FullName, "longo.wav");
     using (var writer = new WaveFileWriter(longWave, new WaveFormat(1, 8, 1)))
         writer.Write(new byte[901], 0, 901);

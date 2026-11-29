@@ -14,7 +14,6 @@ namespace MaestriniDev.Windows;
 
 public partial class PetVoiceWindow : Window
 {
-    private const int SpeechFrameMilliseconds = 32;
     private static readonly WhisperModelOption BaseModel =
         WhisperTranscriptionService.SupportedModels.Single(model => model.FileName == "ggml-base.bin");
 
@@ -24,8 +23,8 @@ public partial class PetVoiceWindow : Window
     private object? _speechVoice;
     private CancellationTokenSource? _speechSynthesis;
     private WaveOutEvent? _piperOutput;
-    private WaveFileReader? _piperAudio;
-    private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(SpeechFrameMilliseconds) };
+    private PiperPlaybackAudio? _piperAudio;
+    private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private double[]? _speechLevels;
     private int _windowsSpeechFrame;
@@ -91,7 +90,7 @@ public partial class PetVoiceWindow : Window
         if (Reply is null)
             return;
 
-        var idle = !_recording && !_finalizing && _operation is null;
+        var idle = CanStartRecording;
         Microphones.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
         RecordButton.IsEnabled = idle && Microphones.SelectedIndex >= 0;
@@ -106,10 +105,12 @@ public partial class PetVoiceWindow : Window
         AskButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
-        StopSpeakingButton.IsEnabled = _speechTimer.IsEnabled || _speechSynthesis is not null || _piperOutput is not null;
+        StopSpeakingButton.IsEnabled = !_closeRequested &&
+            (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } || _piperOutput is not null);
     }
 
-    internal bool CanStartRecording => !_recording && !_finalizing && _operation is null && !_closeRequested;
+    internal bool CanStartRecording =>
+        !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested;
 
     private void Record_Click(object sender, RoutedEventArgs e) => StartRecording();
 
@@ -220,7 +221,7 @@ public partial class PetVoiceWindow : Window
 
     private async Task TranscribeAsync()
     {
-        if (_audioPath is not { } audioPath || _operation is not null || _recording || _finalizing)
+        if (_audioPath is not { } audioPath || !CanStartRecording)
             return;
 
         var revision = _transcriptRevision;
@@ -302,7 +303,7 @@ public partial class PetVoiceWindow : Window
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
     {
-        if (_recording || _finalizing || _operation is not null || _closeRequested)
+        if (!CanStartRecording)
             return;
 
         var text = Transcript.Text.Trim();
@@ -331,7 +332,8 @@ public partial class PetVoiceWindow : Window
             Reply.Text = result;
             Status.Text = "Resposta recebida.";
             if (SpeakAutomatically.IsChecked == true)
-                await SpeakTextAsync(Reply.Text);
+                await SpeakTextAsync(Reply.Text, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -412,20 +414,29 @@ public partial class PetVoiceWindow : Window
 
     private void StopSpeaking_Click(object sender, RoutedEventArgs e)
     {
-        try { StopSpeaking(); UpdateButtons(); }
+        try
+        {
+            StopSpeaking();
+            Status.Text = "Leitura interrompida.";
+            UpdateButtons();
+        }
         catch (COMException ex) { Status.Text = $"Não foi possível parar a voz. {ex.Message}"; }
     }
 
-    private async Task SpeakTextAsync(string text)
+    private async Task SpeakTextAsync(string text, CancellationToken cancellationToken = default)
     {
+        if (_closeRequested || _speechSynthesis is not null || string.IsNullOrWhiteSpace(text))
+            return;
+
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             StopSpeaking();
             if (VoiceEngine.SelectedIndex == 1)
             {
                 if (VoiceRegion.SelectedItem is not string region || PiperModel.SelectedItem is not string model)
                     throw new InvalidOperationException("Selecione uma região com um modelo instalado.");
-                await SpeakWithPiperAsync(text, region, model);
+                await SpeakWithPiperAsync(text, region, model, cancellationToken);
                 return;
             }
 
@@ -456,52 +467,64 @@ public partial class PetVoiceWindow : Window
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            Status.Text = $"Não foi possível falar a resposta. {ex.Message}";
+            if (!_closeRequested)
+                Status.Text = $"Não foi possível falar a resposta. {ex.Message}";
         }
-        finally { UpdateButtons(); }
+        finally
+        {
+            if (!_closeRequested)
+                UpdateButtons();
+            FinishDeferredClose();
+        }
     }
 
-    private async Task SpeakWithPiperAsync(string text, string region, string model)
+    private async Task SpeakWithPiperAsync(string text, string region, string model, CancellationToken cancellationToken)
     {
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _speechSynthesis = cancellation;
         UpdateButtons();
         Status.Text = "Gerando a voz no Ubuntu…";
-        MemoryStream? audio = null;
+        PiperPlaybackAudio? prepared = null;
         try
         {
-            audio = await WslPiperVoice.SynthesizeAsync(text, region, model, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            _piperAudio = new WaveFileReader(audio);
-            audio = null;
-            var levels = ReadSpeechLevels(_piperAudio);
+            var token = cancellation.Token;
+            prepared = await Task.Run(async () =>
+            {
+                var audio = await WslPiperVoice.SynthesizeAsync(text, region, model, token);
+                return PiperPlaybackAudio.Prepare(audio, token);
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (_closeRequested)
+                return;
+
+            var playback = _piperAudio = prepared;
+            prepared = null;
             var output = new WaveOutEvent();
             _piperOutput = output;
             output.PlaybackStopped += (_, args) => Dispatcher.InvokeAsync(() =>
             {
-                if (_piperOutput != output)
+                if (_closeRequested || _piperOutput != output)
                     return;
                 EndSpeechAnimation();
                 ReleasePiperAudio();
                 Status.Text = args.Exception is null ? "Leitura finalizada." : args.Exception.Message;
                 UpdateButtons();
             });
-            output.Init(_piperAudio);
+            output.Init(playback.Reader);
             output.Play();
-            BeginSpeechAnimation(levels);
+            BeginSpeechAnimation(playback.Levels);
             Status.Text = $"Falando com {model}.";
         }
         catch
         {
-            if (_speechSynthesis == cancellation)
-                ReleasePiperAudio();
+            ReleasePiperAudio();
+            cancellation.Token.ThrowIfCancellationRequested();
             throw;
         }
         finally
         {
-            audio?.Dispose();
-            if (_speechSynthesis == cancellation)
-                _speechSynthesis = null;
+            prepared?.Dispose();
+            _speechSynthesis = null;
         }
     }
 
@@ -516,28 +539,11 @@ public partial class PetVoiceWindow : Window
         voice.Speak("", 1 | 2 | 16);
     }
 
-    private static double[] ReadSpeechLevels(WaveFileReader wav)
-    {
-        var samples = wav.ToSampleProvider();
-        var size = Math.Max(1, samples.WaveFormat.SampleRate * SpeechFrameMilliseconds / 1000)
-            * samples.WaveFormat.Channels;
-        var buffer = new float[size];
-        var levels = new List<double>();
-        int count;
-        while ((count = samples.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            double energy = 0;
-            for (var index = 0; index < count; index++)
-                energy += buffer[index] * buffer[index];
-            var rms = Math.Sqrt(energy / count);
-            levels.Add(Math.Clamp((rms - 0.015) * 5, 0, 1));
-        }
-        wav.Position = 0;
-        return levels.ToArray();
-    }
-
     private void BeginSpeechAnimation(double[]? levels = null)
     {
+        if (_closeRequested)
+            return;
+
         _speakingPet = Application.Current.Windows.OfType<PetWindow>().FirstOrDefault();
         _speakingPet?.BeginSpeechAnimation();
         _speechLevels = levels;
@@ -552,7 +558,7 @@ public partial class PetVoiceWindow : Window
             if (_piperOutput is { } output && _speechLevels is { } levels)
             {
                 var milliseconds = output.GetPosition() * 1000.0 / output.OutputWaveFormat.AverageBytesPerSecond;
-                var frame = (int)(milliseconds / SpeechFrameMilliseconds);
+                var frame = (int)(milliseconds / PiperPlaybackAudio.FrameMilliseconds);
                 _speakingPet?.SetSpeechLevel(frame >= 0 && frame < levels.Length ? levels[frame] : 0);
                 return;
             }
@@ -585,10 +591,11 @@ public partial class PetVoiceWindow : Window
     private void ReleasePiperAudio()
     {
         var output = _piperOutput;
+        var audio = _piperAudio;
         _piperOutput = null;
-        output?.Dispose();
-        _piperAudio?.Dispose();
         _piperAudio = null;
+        try { output?.Dispose(); }
+        finally { audio?.Dispose(); }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelOperation();
@@ -606,14 +613,19 @@ public partial class PetVoiceWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (_operation is null && !_finalizing && !_recording)
+        if (e.Cancel)
+            return;
+
+        _closeRequested = true;
+        if (_operation is null && !_finalizing && !_recording && _speechSynthesis is null)
             return;
 
         e.Cancel = true;
-        _closeRequested = true;
         if (_recording && !_finalizing)
             Dispatcher.BeginInvoke(() => { _ = FinishRecordingAsync(); });
         CancelOperation();
+        try { StopSpeaking(); }
+        catch (COMException) { }
     }
 
     protected override void OnClosed(EventArgs e)
@@ -632,7 +644,7 @@ public partial class PetVoiceWindow : Window
 
     private void FinishDeferredClose()
     {
-        if (_closeRequested)
+        if (_closeRequested && _operation is null && !_finalizing && !_recording && _speechSynthesis is null)
             Close();
     }
 }
