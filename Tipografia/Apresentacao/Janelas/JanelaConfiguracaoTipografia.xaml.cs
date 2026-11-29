@@ -104,11 +104,21 @@ public partial class JanelaConfiguracaoTipografia : Window
     private readonly List<BlocoQuebraCabecaRegex> _blocosQuebraCabeca = new();
     private readonly List<(CheckBox Caixa, string[] Codigos)> _caixasLinguagemRegra = new();
     private PerfilTipografia _perfil;
+    private readonly bool _recebeuPerfilInicial;
     private IntegradorEditorAvalonEdit? _integrador;
     private bool _carregandoCampos;
     private bool _atualizandoLinguagensRegra;
 
     public event EventHandler<PerfilTipografia>? PerfilSalvo;
+    public event EventHandler<PerfilTipografia>? PerfilAplicado;
+
+    internal void HabilitarAplicacaoNoEditor() => BotaoAplicarNoEditor.Visibility = Visibility.Visible;
+
+    private void AoAplicarNoEditor(object sender, RoutedEventArgs e)
+    {
+        PerfilAplicado?.Invoke(this, _perfil);
+        ExibirFeedback("Perfil aplicado aos documentos C# desta janela do editor.", ehErro: false);
+    }
 
     public PerfilTipografia PerfilAtual => _perfil;
 
@@ -116,6 +126,7 @@ public partial class JanelaConfiguracaoTipografia : Window
     {
         InitializeComponent();
 
+        _recebeuPerfilInicial = perfilInicial is not null;
         _perfil = perfilInicial ?? FabricaPerfilTipografia.CriarPadraoRoslynCompleto();
 
         PreencherControlesFixos();
@@ -156,7 +167,7 @@ public partial class JanelaConfiguracaoTipografia : Window
         try
         {
             var carregado = await _repositorio.CarregarAsync(CaminhoPerfilPadrao);
-            if (carregado != null)
+            if (carregado != null && !_recebeuPerfilInicial)
             {
                 _perfil = carregado;
                 _integrador?.DefinirPerfil(_perfil);
