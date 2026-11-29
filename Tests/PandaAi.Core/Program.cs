@@ -601,16 +601,25 @@ try
     Check(await conflictingProposal.SaveConfirmedAsync(retryStore, 8, default) == null,
         "um conflito encerra as tentativas da proposta");
 
-    using var lateCancellation = new CancellationTokenSource();
-    store.WriteInterceptor = (_, _) => lateCancellation.Cancel();
+    using var canceledWrite = new CancellationTokenSource();
+    var canceledDuringWrite = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 9);
+    store.WriteInterceptor = (_, _) => canceledWrite.Cancel();
+    await CheckFailure<OperationCanceledException>(
+        () => canceledDuringWrite.SaveConfirmedAsync(store, 9, canceledWrite.Token),
+        "", "cancelar enquanto o arquivo temporário é gravado impede a publicação");
+    Check(store.LoadAll().Notes.Count == 0 && !notesDirectory.EnumerateFiles("*.tmp").Any(),
+        "cancelar a gravação limpa o temporário sem deixar uma tarefa no destino");
+    store.WriteInterceptor = null;
+    Check(await canceledDuringWrite.SaveConfirmedAsync(store, 9, default) == null,
+        "uma proposta cancelada durante a gravação não pode ser reutilizada");
+
     const string submittedExcerpt = "Trecho enviado\r\nAção com acento.";
     var proposal = PetTaskProposal.Create(suggestion, submittedExcerpt, transcriptRevision: 9);
     suggestion.Steps[0] = "Texto alterado após montar a proposta";
-    var saving = proposal.SaveConfirmedAsync(store, 9, lateCancellation.Token);
+    var saving = proposal.SaveConfirmedAsync(store, 9, default);
     var repeated = proposal.SaveConfirmedAsync(store, 9, default);
     var saved = await saving;
-    Check(lateCancellation.IsCancellationRequested && saved is { Title: "Organizar testes" },
-        "um cancelamento durante a escrita preserva o resultado do salvamento concluído");
+    Check(saved is { Title: "Organizar testes" }, "uma gravação concluída retorna o resultado do salvamento");
     var document = store.Load(saved!.Value.Path);
     Check(document is { Title: "Organizar testes", Notes: submittedExcerpt } &&
           document.Checklist.Select(step => step.Text).SequenceEqual(new[] { "Conferir saída", "Revisar relatórios" }) &&
