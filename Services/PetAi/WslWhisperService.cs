@@ -9,6 +9,8 @@ internal static class WslWhisperService
     private const int MissingModelExitCode = 74;
     private const int MissingRuntimeExitCode = 75;
     private const int MissingTokenizerExitCode = 76;
+    private const int TranscriptLimitExitCode = 77;
+    private const int MaximumTranscriptBytes = 1024 * 1024;
 
     private static readonly string PythonCode = $$"""
         import os, shutil, stat, sys, tempfile
@@ -42,7 +44,18 @@ internal static class WslWhisperService
             shutil.copyfileobj(sys.stdin.buffer, audio)
             audio.seek(0)
             segments, _ = model.transcribe(audio, language="pt", beam_size=5, vad_filter=True)
-            print(" ".join(segment.text.strip() for segment in segments))
+            remaining = {{MaximumTranscriptBytes}}
+            separator = ""
+            for segment in segments:
+                text = segment.text.strip()
+                if not text:
+                    continue
+                chunk = (separator + text).encode("utf-8")
+                if len(chunk) > remaining:
+                    sys.exit({{TranscriptLimitExitCode}})
+                sys.stdout.buffer.write(chunk)
+                remaining -= len(chunk)
+                separator = " "
         """;
 
     public static async Task<string> TranscribeAsync(string wavPath, string model, CancellationToken cancellationToken)
@@ -61,7 +74,7 @@ internal static class WslWhisperService
         using var output = new MemoryStream();
         try
         {
-            await PetProcessRunner.RunAsync(start, wav, output, 1024 * 1024, "faster-whisper no WSL",
+            await PetProcessRunner.RunAsync(start, wav, output, MaximumTranscriptBytes, "faster-whisper no WSL",
                 TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
         }
         catch (PetProcessExitException error) when (error.ExitCode == MissingModelExitCode)
@@ -78,6 +91,11 @@ internal static class WslWhisperService
         {
             throw new InvalidOperationException(
                 $"O tokenizer.json do modelo {model} está ausente, vazio ou inacessível. Confira o cache local do faster-whisper.", error);
+        }
+        catch (PetProcessExitException error) when (error.ExitCode == TranscriptLimitExitCode)
+        {
+            throw new InvalidDataException(
+                $"A transcrição do faster-whisper excedeu {MaximumTranscriptBytes / (1024 * 1024)} MiB. Use um trecho de áudio menor.", error);
         }
 
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();
