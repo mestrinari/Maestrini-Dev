@@ -168,13 +168,17 @@ public sealed class HttpCaptureService : IDisposable
             foreach (var capture in _pending.Values)
                 ApiTrafficMonitor.Fail(capture.Id, "Captura encerrada", capture.Clock.ElapsedMilliseconds, "A captura foi encerrada antes da conclusão.");
             _pending.Clear();
-            if (_trust != null)
+            try
             {
-                _trust.Dispose();
+                _trust?.Dispose();
                 _trust = null;
             }
-            _root?.Dispose();
-            _root = null;
+            finally
+            {
+                // The trust lease can retry by certificate identity after the private key is released.
+                _root?.Dispose();
+                _root = null;
+            }
         }
     }
 }
