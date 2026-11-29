@@ -27,6 +27,9 @@ if (args is ["--child", var mode])
         case "cancel":
             await output.WriteAsync(new byte[] { 1 });
             break;
+        case "exit-error":
+            Environment.ExitCode = 73;
+            return;
     }
 
     await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -271,6 +274,16 @@ foreach (var channel in new[] { "overflow", "error-overflow" })
     await CheckFailure<InvalidDataException>(
         () => RunChild(channel, Stream.Null, output, 1024, TimeSpan.FromSeconds(5)),
         "limite de saída", $"o processo é interrompido ao atingir o limite de {channel}");
+}
+try
+{
+    await RunChild("exit-error", Stream.Null, Stream.Null, 1024, TimeSpan.FromSeconds(5));
+    Check(false, "o código de saída de um processo que falha deve ser propagado");
+}
+catch (PetProcessExitException error)
+{
+    Check(error.ExitCode == 73 && error.Message.Contains("Provedor sintético", StringComparison.Ordinal),
+        "a falha do processo preserva o código de saída e o nome do provedor");
 }
 await CheckFailure<TimeoutException>(() => RunChild("wait", Stream.Null, Stream.Null, 1024, TimeSpan.FromMilliseconds(250)),
     "tempo limite", "o tempo limite interrompe um processo local ocupado");
