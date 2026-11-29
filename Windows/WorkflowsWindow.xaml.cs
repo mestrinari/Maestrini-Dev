@@ -90,10 +90,11 @@ public partial class WorkflowsWindow : Window
  private async void Capture_Click(object sender, RoutedEventArgs e)
  {
   if (_busy) return;
-  var stopping = _capture.Running || _capture.CleanupPending;
+  var stopping = _capture.State is HttpCaptureState.Running or HttpCaptureState.CleanupPending;
   if (!stopping && (!int.TryParse(ProxyPort.Text, out var candidate) || candidate is < 1024 or > 65535))
   { CaptureStatus.Text = "Escolha uma porta entre 1024 e 65535."; return; }
-  _busy = true; CaptureButton.IsEnabled = false;
+  _busy = true; RefreshCaptureControls();
+  CaptureStatus.Text = stopping ? "Encerrando captura HTTP…" : "Iniciando captura HTTP…";
   try
   {
    if (stopping)
@@ -113,7 +114,7 @@ public partial class WorkflowsWindow : Window
   catch (Exception ex) { ShowCaptureError(ex); }
   finally
   {
-   _busy = false; CaptureButton.IsEnabled = true;
+   _busy = false;
    RefreshCaptureControls();
   }
  }
@@ -128,8 +129,15 @@ public partial class WorkflowsWindow : Window
  }
  private void RefreshCaptureControls()
  {
-  CaptureButton.Content = _capture.CleanupPending ? "Tentar encerrar novamente" : _capture.Running ? "Parar proxy" : "Iniciar proxy";
-  ProxyPort.IsEnabled = UseSystemProxy.IsEnabled = DecryptHttps.IsEnabled = !_capture.Running && !_capture.CleanupPending;
+  var state = _capture.State;
+  CaptureButton.Content = state switch
+  {
+   HttpCaptureState.CleanupPending => "Tentar encerrar novamente",
+   HttpCaptureState.Running => "Parar proxy",
+   _ => "Iniciar proxy"
+  };
+  CaptureButton.IsEnabled = !_busy && state is not (HttpCaptureState.Starting or HttpCaptureState.Stopping);
+  ProxyPort.IsEnabled = UseSystemProxy.IsEnabled = DecryptHttps.IsEnabled = !_busy && state == HttpCaptureState.Stopped;
  }
  private async void Packets_Click(object sender, RoutedEventArgs e)
  {

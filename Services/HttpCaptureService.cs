@@ -11,9 +11,19 @@ using Titanium.Web.Proxy.Models;
 
 namespace MaestriniDev.Services;
 
+public enum HttpCaptureState
+{
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    CleanupPending
+}
+
 public sealed class HttpCaptureService : IDisposable
 {
-    private ProxyServer? _server;
+    private volatile ProxyServer? _server;
+    private int _state;
     private ISystemProxyLease? _lease;
     private X509Certificate2? _root;
     private IDisposable? _trust;
@@ -35,26 +45,29 @@ public sealed class HttpCaptureService : IDisposable
         public bool HasRequestBody;
     }
     public bool Running => _server?.ProxyRunning == true;
-    public bool CleanupPending { get; private set; }
+    public HttpCaptureState State => (HttpCaptureState)Volatile.Read(ref _state);
+    public bool CleanupPending => State == HttpCaptureState.CleanupPending;
     public int Port { get; private set; }
 
     public void Start(int port, bool decryptHttps, bool systemProxy)
     {
-        if (_server != null || CleanupPending) throw new InvalidOperationException("A captura já foi iniciada.");
-        // The library defaults to trusting a CA: explicitly disable those defaults.
-        var server = new ProxyServer(userTrustRootCertificate: false, machineTrustRootCertificate: false, trustRootCertificateAsAdmin: false)
-        {
-            EnableHttp2 = true,
-            ReuseSocket = false,
-            MaxConcurrentClientConnections = 256,
-            EnableDecryptFailureBypass = true,
-            IgnoreServerCertificateErrors = false
-        };
-        _server = server;
-        Port = port;
-        _decryptHttps = decryptHttps;
+        if (!TryTransition(HttpCaptureState.Stopped, HttpCaptureState.Starting))
+            throw new InvalidOperationException("A captura já está ativa ou tem uma operação pendente.");
+
         try
         {
+            // The library defaults to trusting a CA: explicitly disable those defaults.
+            var server = new ProxyServer(userTrustRootCertificate: false, machineTrustRootCertificate: false, trustRootCertificateAsAdmin: false)
+            {
+                EnableHttp2 = true,
+                ReuseSocket = false,
+                MaxConcurrentClientConnections = 256,
+                EnableDecryptFailureBypass = true,
+                IgnoreServerCertificateErrors = false
+            };
+            _server = server;
+            Port = port;
+            _decryptHttps = decryptHttps;
             if (decryptHttps)
             {
                 using var key = RSA.Create(2048);
@@ -78,10 +91,12 @@ public sealed class HttpCaptureService : IDisposable
                 _lease = _createLease();
                 _lease.Enable(port);
             }
+            SetState(HttpCaptureState.Running);
         }
         catch (Exception startError)
         {
-            try { Dispose(); }
+            SetState(HttpCaptureState.Stopping);
+            try { CompleteStop(); }
             catch (Exception cleanupError)
             {
                 throw new AggregateException("Falha ao iniciar e encerrar a captura HTTP.", startError, cleanupError);
@@ -143,14 +158,30 @@ public sealed class HttpCaptureService : IDisposable
 
     public void Dispose()
     {
+        var state = State;
+        if (state == HttpCaptureState.Stopped) return;
+        if (state is not (HttpCaptureState.Running or HttpCaptureState.CleanupPending)
+            || !TryTransition(state, HttpCaptureState.Stopping))
+            throw new InvalidOperationException("Já existe uma operação de captura em andamento.");
+
+        CompleteStop();
+    }
+
+    private bool TryTransition(HttpCaptureState from, HttpCaptureState to) =>
+        Interlocked.CompareExchange(ref _state, (int)to, (int)from) == (int)from;
+
+    private void SetState(HttpCaptureState state) => Volatile.Write(ref _state, (int)state);
+
+    private void CompleteStop()
+    {
         try
         {
             StopAndRelease();
-            CleanupPending = false;
+            SetState(HttpCaptureState.Stopped);
         }
         catch
         {
-            CleanupPending = true;
+            SetState(HttpCaptureState.CleanupPending);
             throw;
         }
     }
@@ -160,10 +191,11 @@ public sealed class HttpCaptureService : IDisposable
         // Restore Windows before stopping the listener. If restoration fails, keep it available for retry.
         _lease?.Dispose();
         _lease = null;
-        try { if (_server?.ProxyRunning == true) _server.Stop(); }
+        var server = _server;
+        try { if (server?.ProxyRunning == true) server.Stop(); }
         finally
         {
-            _server?.Dispose();
+            server?.Dispose();
             _server = null;
             foreach (var capture in _pending.Values)
                 ApiTrafficMonitor.Fail(capture.Id, "Captura encerrada", capture.Clock.ElapsedMilliseconds, "A captura foi encerrada antes da conclusão.");
