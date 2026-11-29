@@ -48,37 +48,19 @@ internal static class WslPiperVoice
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardErrorEncoding = Encoding.UTF8
+            RedirectStandardError = true
         };
         foreach (var argument in new[] { "-d", "Ubuntu", "-u", "mestrinari", "--exec",
             "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python", "-X", "utf8", "-c", SynthesisCode,
             $"{LinuxModelRoot}/{region}/{model}.onnx" })
             start.ArgumentList.Add(argument);
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível abrir o Ubuntu.");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         var audio = new MemoryStream();
-        var output = process.StandardOutput.BaseStream.CopyToAsync(audio, cancellationToken);
-        var errors = process.StandardError.ReadToEndAsync(cancellationToken);
         try
         {
-            IOException? pipeError = null;
-            try
-            {
-                await using var input = process.StandardInput.BaseStream;
-                await input.WriteAsync(Encoding.UTF8.GetBytes(text), cancellationToken);
-            }
-            catch (IOException ex) { pipeError = ex; }
-
-            await process.WaitForExitAsync(cancellationToken);
-            await output;
-            var diagnostics = (await errors).Replace("\0", "").Trim();
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException(diagnostics.Length == 0
-                    ? $"Piper encerrou com código {process.ExitCode}."
-                    : diagnostics.Split('\n')[^1].Trim());
-            if (pipeError is not null)
-                throw new IOException("Não foi possível enviar o texto ao Piper.", pipeError);
+            await PetProcessRunner.RunAsync(start, input, audio, 64 * 1024 * 1024, "Piper no Ubuntu",
+                TimeSpan.FromMinutes(2), cancellationToken);
             if (audio.Length <= 44)
                 throw new InvalidOperationException("O Piper não gerou áudio.");
 
@@ -87,14 +69,6 @@ internal static class WslPiperVoice
         }
         catch
         {
-            if (!process.HasExited)
-            {
-                try { process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) { }
-            }
-            try { await output; }
-            catch (OperationCanceledException) { }
-            catch (IOException) { }
             audio.Dispose();
             throw;
         }

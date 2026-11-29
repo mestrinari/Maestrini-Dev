@@ -33,52 +33,15 @@ internal static class WslWhisperService
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
+            RedirectStandardError = true
         };
         foreach (var argument in new[] { "-d", "Ubuntu", "-u", "mestrinari", "--exec",
             "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", "-X", "utf8", "-c", PythonCode, model })
             start.ArgumentList.Add(argument);
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível abrir o Ubuntu.");
-        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var errors = process.StandardError.ReadToEndAsync(cancellationToken);
-        try
-        {
-            IOException? pipeError = null;
-            try
-            {
-                await using var input = process.StandardInput.BaseStream;
-                await wav.CopyToAsync(input, cancellationToken);
-            }
-            catch (IOException ex)
-            {
-                pipeError = ex;
-            }
-
-            await process.WaitForExitAsync(cancellationToken);
-            var transcript = await output;
-            var diagnostics = (await errors).Replace("\0", "").Trim();
-            if (process.ExitCode != 0)
-            {
-                var detail = diagnostics.Length > 0 ? diagnostics.Split('\n')[^1].Trim() : $"Código {process.ExitCode}.";
-                throw new InvalidOperationException($"O faster-whisper no Ubuntu falhou. {detail}");
-            }
-
-            if (pipeError is not null)
-                throw new IOException("Não foi possível enviar o áudio completo ao Ubuntu.", pipeError);
-
-            return transcript.Trim();
-        }
-        finally
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException) { }
-        }
+        using var output = new MemoryStream();
+        await PetProcessRunner.RunAsync(start, wav, output, 1024 * 1024, "faster-whisper no Ubuntu",
+            TimeSpan.FromMinutes(10), cancellationToken);
+        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();
     }
 }
