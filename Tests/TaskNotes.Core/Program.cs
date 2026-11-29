@@ -20,6 +20,7 @@ try
     CancelingNotesScanStopsReading(Path.Combine(root.FullName, "listagem"));
     await ReloadPreservesEditsMadeDuringRead(Path.Combine(root.FullName, "recarga-em-uso"));
     await ReloadRejectsAnotherNote(Path.Combine(root.FullName, "identidade"));
+    OpenSavedNoteRejectsReplacedFile(Path.Combine(root.FullName, "abrir-identidade"));
     await QueuedReloadRejectsOldPath(Path.Combine(root.FullName, "recarga-caminho"));
     await MarkdownExportUsesConfirmedSnapshot(Path.Combine(root.FullName, "markdown"));
     await MarkdownExportPreservesExistingFilesOnFailure(Path.Combine(root.FullName, "markdown-falha"));
@@ -27,6 +28,33 @@ try
 finally
 {
     root.Delete(recursive: true);
+}
+
+static void OpenSavedNoteRejectsReplacedFile(string directory)
+{
+    var store = new TaskNoteStore(directory);
+    var original = TaskNoteDocument.Create("Tarefa original");
+    var path = store.Save(original);
+    using var active = TaskNoteSession.OpenShared(path, store, expectedId: original.Id);
+
+    var replacement = TaskNoteDocument.Create("Outra tarefa");
+    store.Save(path, replacement);
+    var rejected = false;
+    try
+    {
+        using var unexpected = TaskNoteSession.OpenShared(path, store, expectedId: original.Id);
+    }
+    catch (InvalidDataException error) when (error.Message.Contains("outra tarefa", StringComparison.Ordinal))
+    {
+        rejected = true;
+    }
+    Check(rejected && store.Load(path).Id == replacement.Id,
+        "A abertura deve recusar o arquivo substituto mesmo se a sessão original já estiver aberta.");
+
+    store.Save(path, original);
+    Check(ReferenceEquals(TaskNoteSession.OpenShared(path, store, expectedId: original.Id), active),
+        "Restaurar o arquivo original permite retornar à sessão já aberta.");
+    Console.WriteLine("PASS: abertura por identidade valida o arquivo atual e aceita a tarefa restaurada.");
 }
 
 static async Task ConcurrentSavesPreserveBothVersions(string directory)

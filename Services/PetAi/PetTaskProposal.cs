@@ -41,7 +41,7 @@ internal sealed class PetTaskProposal
 
     public string NotesPreview => _document.Notes;
 
-    public async Task<(string Path, string Title)?> SaveConfirmedAsync(
+    public async Task<(Guid Id, string Path, string Title)?> SaveConfirmedAsync(
         TaskNoteStore store, long currentRevision, CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _confirmationHandled, 1) != 0)
@@ -54,7 +54,7 @@ internal sealed class PetTaskProposal
         try
         {
             var path = await Task.Run(() => store.SaveNew(_document, cancellationToken), cancellationToken).ConfigureAwait(false);
-            return (path, _document.Title);
+            return (_document.Id, path, _document.Title);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
             (error is IOException and not TaskNoteConcurrencyException or UnauthorizedAccessException))

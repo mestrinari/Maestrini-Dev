@@ -20,7 +20,7 @@ public partial class PetVoiceWindow : Window
 
     private readonly AudioRecorderService _recorder = new();
     private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
-    private readonly Action<string, TaskNoteStore> _openTask;
+    private readonly Action<Guid, string, TaskNoteStore> _openTask;
     private WhisperTranscriptionService? _whisper;
     private CancellationTokenSource? _operation;
     private object? _speechVoice;
@@ -31,7 +31,7 @@ public partial class PetVoiceWindow : Window
     private int _windowsSpeechFrame;
     private string? _audioPath;
     private string? _modelPath;
-    private (string Path, string Title, TaskNoteStore Store)? _taskToOpen;
+    private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
     private bool _recording;
@@ -46,10 +46,10 @@ public partial class PetVoiceWindow : Window
     }
 
     internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama,
-        Action<string, TaskNoteStore>? openTask = null)
+        Action<Guid, string, TaskNoteStore>? openTask = null)
     {
         _askOllama = askOllama;
-        _openTask = openTask ?? ((path, store) => TaskNoteWindow.OpenFromFile(path, store));
+        _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
         _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, BaseModel.FileName);
@@ -432,7 +432,7 @@ public partial class PetVoiceWindow : Window
             return "Criação da tarefa cancelada.";
 
         var store = new TaskNoteStore();
-        (string Path, string Title)? result;
+        (Guid Id, string Path, string Title)? result;
         while (true)
         {
             Status.Text = "Salvando tarefa…";
@@ -466,21 +466,21 @@ public partial class PetVoiceWindow : Window
         if (_closeRequested || cancellationToken.IsCancellationRequested)
             return $"A tarefa {saved.Title} foi salva em {saved.Path}.";
 
-        return OpenSavedTask(saved.Path, saved.Title, store);
+        return OpenSavedTask(saved.Id, saved.Path, saved.Title, store);
     }
 
-    internal string OpenSavedTask(string path, string title, TaskNoteStore store)
+    internal string OpenSavedTask(Guid id, string path, string title, TaskNoteStore store)
     {
         try
         {
-            _openTask(path, store);
-            if (_taskToOpen is { } pending && string.Equals(pending.Path, path, StringComparison.OrdinalIgnoreCase))
+            _openTask(id, path, store);
+            if (_taskToOpen is { } pending && pending.Id == id && string.Equals(pending.Path, path, StringComparison.OrdinalIgnoreCase))
                 _taskToOpen = null;
             return $"A tarefa {title} foi aberta.";
         }
         catch (Exception ex)
         {
-            _taskToOpen = (path, title, store);
+            _taskToOpen = (id, path, title, store);
             return $"A tarefa {title} foi salva em {path}. Falha ao abrir: {ex.Message}";
         }
         finally
@@ -492,7 +492,7 @@ public partial class PetVoiceWindow : Window
     private void RetryOpenTask_Click(object sender, RoutedEventArgs e)
     {
         if (CanStartRecording && _taskToOpen is { } pending)
-            Reply.Text = OpenSavedTask(pending.Path, pending.Title, pending.Store);
+            Reply.Text = OpenSavedTask(pending.Id, pending.Path, pending.Title, pending.Store);
     }
 
     private void VoiceSelection_Changed(object sender, SelectionChangedEventArgs e) => RefreshVoices();

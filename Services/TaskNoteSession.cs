@@ -195,18 +195,24 @@ public sealed class TaskNoteSession : IDisposable
     /// <summary>
     /// Opens a .manote file or returns the already active shared session if the same note is already open in another window.
     /// </summary>
-    public static TaskNoteSession OpenShared(string path, TaskNoteStore? store = null)
+    public static TaskNoteSession OpenShared(string path, TaskNoteStore? store = null) =>
+        OpenShared(path, store, expectedId: null);
+
+    internal static TaskNoteSession OpenShared(string path, TaskNoteStore? store, Guid? expectedId)
     {
         var actualStore = store ?? new TaskNoteStore();
         var fullPath = TaskNoteStore.NormalizeDocumentPath(path);
 
-        lock (RegistryLock)
+        if (expectedId is null)
         {
-            if (ActiveByPath.TryGetValue(fullPath, out var existingByPath) && !existingByPath._disposed)
-                return existingByPath;
+            lock (RegistryLock)
+            {
+                if (ActiveByPath.TryGetValue(fullPath, out var existingByPath) && !existingByPath._disposed)
+                    return existingByPath;
+            }
         }
 
-        if (!File.Exists(fullPath))
+        if (expectedId is null && !File.Exists(fullPath))
         {
             var pathRecovery = actualStore.TryLoadRecoveryForPath(fullPath);
             if (pathRecovery != null)
@@ -225,9 +231,15 @@ public sealed class TaskNoteSession : IDisposable
         }
 
         var loaded = actualStore.Load(fullPath);
+        if (expectedId is { } id && loaded.Id != id)
+            throw new InvalidDataException("O arquivo no destino pertence a outra tarefa.");
 
         lock (RegistryLock)
         {
+            if (expectedId is not null && ActiveByPath.TryGetValue(fullPath, out var existingByPath) &&
+                !existingByPath._disposed && existingByPath.Document.Id != loaded.Id)
+                throw new TaskNoteConcurrencyException("O destino está aberto em uma sessão de outra tarefa.");
+
             if (ActiveById.TryGetValue(loaded.Id, out var existingById) && !existingById._disposed)
             {
                 if (existingById.FilePath == null)
