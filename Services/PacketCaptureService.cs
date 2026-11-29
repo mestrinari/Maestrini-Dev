@@ -7,7 +7,7 @@ namespace MaestriniDev.Services;
 
 public sealed class PacketCaptureService
 {
-    private readonly Func<string[], Task> _run;
+    private readonly Func<string[], CancellationToken, Task> _run;
     private readonly Func<bool> _isAdministrator;
     private readonly SemaphoreSlim _operation = new(1, 1);
     public string? FilePath { get; private set; }
@@ -16,7 +16,7 @@ public sealed class PacketCaptureService
 
     public PacketCaptureService() : this(RunAsync, IsAdministrator) { }
 
-    internal PacketCaptureService(Func<string[], Task> run, Func<bool> isAdministrator)
+    internal PacketCaptureService(Func<string[], CancellationToken, Task> run, Func<bool> isAdministrator)
     {
         _run = run;
         _isAdministrator = isAdministrator;
@@ -40,14 +40,16 @@ public sealed class PacketCaptureService
             if (FilePath != null)
                 throw new InvalidOperationException("Encerre e salve a captura anterior antes de iniciar outra.");
             path = Path.GetFullPath(path);
-            await _run(["start", "--capture", "--pkt-size", "0", "--file-size", "128", "--log-mode", "circular", "--file-name", path]);
+            await _run(["start", "--capture", "--pkt-size", "0", "--file-size", "128", "--log-mode", "circular", "--file-name", path], CancellationToken.None);
             FilePath = path;
             Running = true;
         }
         finally { _operation.Release(); }
     }
 
-    public async Task<string> StopAsync()
+    public Task<string> StopAsync() => StopAsync(CancellationToken.None);
+
+    public async Task<string> StopAsync(CancellationToken conversionCancellation)
     {
         if (!await _operation.WaitAsync(0))
             throw new InvalidOperationException("Já existe uma operação de captura de pacotes em andamento.");
@@ -56,10 +58,11 @@ public sealed class PacketCaptureService
             var path = FilePath ?? throw new InvalidOperationException("Não há captura de pacotes iniciada por esta janela.");
             if (Running)
             {
-                await _run(["stop"]);
+                await _run(["stop"], CancellationToken.None);
                 Running = false;
             }
 
+            conversionCancellation.ThrowIfCancellationRequested();
             var directory = Path.GetDirectoryName(path)!;
             var destination = Path.ChangeExtension(path, ".pcapng");
             if (File.Exists(destination))
@@ -68,7 +71,8 @@ public sealed class PacketCaptureService
             var temporary = Path.Combine(directory, $".pktmon-{Guid.NewGuid():N}.pcapng");
             try
             {
-                await _run(["etl2pcap", path, "--out", temporary]);
+                await _run(["etl2pcap", path, "--out", temporary], conversionCancellation);
+                conversionCancellation.ThrowIfCancellationRequested();
                 if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
                     throw new IOException("O Pktmon não gerou um arquivo PCAPNG.");
                 File.Move(temporary, destination, overwrite: false);
@@ -85,31 +89,34 @@ public sealed class PacketCaptureService
         finally { _operation.Release(); }
     }
 
-    private static async Task RunAsync(params string[] args)
+    private static async Task RunAsync(string[] args, CancellationToken cancellation)
     {
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pktmon.exe"))
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) info.ArgumentList.Add(arg);
         var timeout = args[0] == "etl2pcap" ? TimeSpan.FromMinutes(2) : Timeout.InfiniteTimeSpan;
-        var result = await RunDiagnosticProcessAsync(info, timeout);
+        var result = await RunDiagnosticProcessAsync(info, timeout, cancellation);
         if (result.ExitCode != 0)
             throw new IOException($"Pktmon ({result.ExitCode}): {result.Output} {result.Error}");
     }
 
     internal static async Task<(int ExitCode, string Output, string Error)> RunDiagnosticProcessAsync(
-        ProcessStartInfo info, TimeSpan timeout)
+        ProcessStartInfo info, TimeSpan timeout, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellation);
+        var token = stopping.Token;
         using var process = Process.Start(info) ?? throw new IOException("Não foi possível iniciar o Pktmon.");
-        var output = ReadDiagnosticAsync(process.StandardOutput, deadline.Token);
-        var error = ReadDiagnosticAsync(process.StandardError, deadline.Token);
-        var completed = Task.WhenAll(process.WaitForExitAsync(deadline.Token), output, error);
+        var output = ReadDiagnosticAsync(process.StandardOutput, token);
+        var error = ReadDiagnosticAsync(process.StandardError, token);
+        var completed = Task.WhenAll(process.WaitForExitAsync(token), output, error);
         try
         {
-            await completed.WaitAsync(deadline.Token);
+            await completed.WaitAsync(token);
             return (process.ExitCode, await output, await error);
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Only the converter process started by this call is eligible for termination.
             try
@@ -118,6 +125,7 @@ public sealed class PacketCaptureService
             }
             catch (InvalidOperationException) when (process.HasExited) { }
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.ThrowIfCancellationRequested();
             throw new TimeoutException("A conversão para PCAPNG excedeu o tempo limite.");
         }
     }

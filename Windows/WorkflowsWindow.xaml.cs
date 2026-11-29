@@ -17,6 +17,7 @@ public partial class WorkflowsWindow : Window
  private readonly DispatcherTimer _networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
  private readonly ConnectionViewState _connectionView = new();
  private bool _sampling, _closing, _canClose, _busy;
+ private CancellationTokenSource? _packetConversion;
  public WorkflowsWindow()
  {
   InitializeComponent();
@@ -148,11 +149,29 @@ public partial class WorkflowsWindow : Window
   _busy = true; PacketsButton.IsEnabled = false;
   try
   {
-   if (_packets.Running || _packets.ConversionPending) PacketStatus.Text = "Captura salva: " + await _packets.StopAsync();
+   if (_packets.Running || _packets.ConversionPending)
+   {
+    using var conversion = new CancellationTokenSource();
+    _packetConversion = conversion;
+    CancelPacketConversionButton.IsEnabled = true;
+    PacketStatus.Text = "Preparando PCAPNG…";
+    PacketStatus.Text = "Captura salva: " + await _packets.StopAsync(conversion.Token);
+   }
    else { await _packets.StartAsync(path); PacketStatus.Text = "Capturando pacotes (128 MB circular): " + path; }
   }
+  catch (OperationCanceledException) { PacketStatus.Text = $"Conversão cancelada. ETL preservado em {_packets.FilePath}."; }
   catch (Exception ex) { ShowPacketError(ex); }
-  finally { _busy = false; PacketsButton.IsEnabled = true; RefreshPacketControls(); }
+  finally
+  {
+   _packetConversion = null;
+   CancelPacketConversionButton.IsEnabled = false;
+   _busy = false; PacketsButton.IsEnabled = true; RefreshPacketControls();
+  }
+ }
+ private void CancelPacketConversion_Click(object sender, RoutedEventArgs e)
+ {
+  _packetConversion?.Cancel();
+  CancelPacketConversionButton.IsEnabled = false;
  }
  private void ShowPacketError(Exception error)
  {

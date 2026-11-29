@@ -475,7 +475,7 @@ static async Task TestPacketCaptureRecoveryAsync()
         var convertAttempts = 0;
         var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var service = new PacketCaptureService(async args =>
+        var service = new PacketCaptureService(async (args, _) =>
         {
             commands.Add(args[0]);
             switch (args[0])
@@ -500,7 +500,7 @@ static async Task TestPacketCaptureRecoveryAsync()
             }
         }, () => true);
 
-        var denied = new PacketCaptureService(_ => throw new Exception("Command must not run without privilege."), () => false);
+        var denied = new PacketCaptureService((_, _) => throw new Exception("Command must not run without privilege."), () => false);
         try
         {
             await denied.StartAsync(etl);
@@ -566,6 +566,70 @@ static async Task TestPacketCaptureRecoveryAsync()
     }
 }
 
+static async Task TestPacketConversionCancellationAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var etl = Path.Combine(directory.FullName, "capture.etl");
+        File.WriteAllText(etl, "synthetic ETL");
+        var stopped = 0;
+        var conversions = 0;
+        var converting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new PacketCaptureService(async (args, token) =>
+        {
+            if (args[0] == "stop")
+            {
+                Check(!token.CanBeCanceled, "Stopping capture is independent of conversion cancellation");
+                stopped++;
+            }
+            else if (args[0] == "etl2pcap")
+            {
+                File.WriteAllText(args[^1], "synthetic PCAPNG");
+                if (++conversions == 1)
+                {
+                    converting.SetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+            }
+        }, () => true);
+        await service.StartAsync(etl);
+
+        using var skipped = new CancellationTokenSource();
+        skipped.Cancel();
+        try
+        {
+            await service.StopAsync(skipped.Token);
+            throw new InvalidOperationException("Expected conversion to be skipped.");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(stopped == 1 && conversions == 0 && service.ConversionPending, "Cancellation before conversion still stops capture");
+        }
+
+        using var active = new CancellationTokenSource();
+        var convertingTask = service.StopAsync(active.Token);
+        await converting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        active.Cancel();
+        try
+        {
+            await convertingTask.WaitAsync(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException("Expected active conversion to be canceled.");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(service.ConversionPending && File.Exists(etl)
+                && !Directory.EnumerateFiles(directory.FullName, "*.pcapng").Any(),
+                "Canceling active conversion preserves ETL and clears partial output");
+        }
+
+        var saved = await service.StopAsync();
+        Check(File.Exists(saved) && stopped == 1 && conversions == 2 && !service.ConversionPending,
+            "Canceling conversion allows a successful retry without a second stop");
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
 static async Task TestPacketCommandDeadlineAsync()
 {
     var directory = Directory.CreateTempSubdirectory();
@@ -602,6 +666,25 @@ static async Task TestPacketCommandDeadlineAsync()
             var identity = File.ReadAllText(marker).Split(' ');
             Check(!ProcessIdentity.IsRunning(int.Parse(identity[0]), long.Parse(identity[1])),
                 "A timed-out conversion command terminates its own child process before returning");
+        }
+
+        File.Delete(marker);
+        using var cancellation = new CancellationTokenSource();
+        var pending = PacketCaptureService.RunDiagnosticProcessAsync(Probe("hang"), TimeSpan.FromSeconds(15), cancellation.Token);
+        using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!File.Exists(marker) || new FileInfo(marker).Length == 0)
+            await Task.Delay(10, readiness.Token);
+        cancellation.Cancel();
+        try
+        {
+            await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException("Expected user cancellation.");
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token)
+        {
+            var identity = File.ReadAllText(marker).Split(' ');
+            Check(!ProcessIdentity.IsRunning(int.Parse(identity[0]), long.Parse(identity[1])),
+                "User cancellation shuts down the converter and surfaces the caller's cancellation");
         }
     }
     finally { directory.Delete(recursive: true); }
@@ -713,6 +796,7 @@ if (args.Contains("--shutdown-retry"))
     TestFlowFilters();
     await TestPacketCaptureRecoveryAsync();
     await TestPacketCommandDeadlineAsync();
+    await TestPacketConversionCancellationAsync();
     return;
 }
 
