@@ -5,6 +5,12 @@ namespace MaestriniDev.Windows;
 // Document state is shared; zoom, mouse capture and crop previews belong to each view.
 internal sealed class ImageEditorSession
 {
+    internal sealed class ViewChanged : EventArgs
+    {
+        public static readonly ViewChanged Instance = new();
+        private ViewChanged() { }
+    }
+
     public ImageDocument Document { get; set; } = new();
     public ImageHistory History { get; } = new();
     public string? SelectedId { get; set; }
@@ -60,11 +66,11 @@ internal sealed class ImageEditorSession
         History.Push(Document);
     }
 
-    public void NotifyChanged(object source)
+    public void NotifyChanged(object source, bool redrawContent = true)
     {
         if (_notifying) return;
         _notifying = true;
-        try { Changed?.Invoke(source, EventArgs.Empty); }
+        try { Changed?.Invoke(source, redrawContent ? EventArgs.Empty : ViewChanged.Instance); }
         finally { _notifying = false; }
     }
 }
