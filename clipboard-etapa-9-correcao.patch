@@ -1,0 +1,87 @@
+--- a/Services/ClipboardCacheService.cs
++++ b/Services/ClipboardCacheService.cs
+@@ -570,6 +570,9 @@
+     public Task<bool> ExportarSaveParaArquivoAsync(
+         string saveId, string caminhoArquivo, CancellationToken cancellationToken = default)
+     {
++        if (cancellationToken.IsCancellationRequested)
++            return Task.FromCanceled<bool>(cancellationToken);
++
+         ClipboardSavePack? save;
+         lock (_sync)
+             save = _saves.FirstOrDefault(s => s.Id == saveId)?.Clonar();
+@@ -586,6 +589,7 @@
+ 
+         return Task.Run(() =>
+         {
++            cancellationToken.ThrowIfCancellationRequested();
+             ClipboardJsonStorage.Write(caminhoArquivo, save, cancellationToken.ThrowIfCancellationRequested);
+             return true;
+         }, cancellationToken);
+--- a/Tests/TaskNotes/Program.cs
++++ b/Tests/TaskNotes/Program.cs
+@@ -1674,8 +1674,19 @@
+ 
+         var destination = Path.Combine(folder, "exportar.json");
+         File.WriteAllText(destination, "versão anterior");
+-        var canceled = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination, new CancellationToken(canceled: true));
+-        Check(canceled.IsCanceled && File.ReadAllText(destination) == "versão anterior",
++        var previousDestination = File.ReadAllBytes(destination);
++        var token = new CancellationToken(canceled: true);
++        var canceled = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination, token);
++        try
++        {
++            WaitForDispatcherTask(canceled);
++            throw new InvalidOperationException("A exportação deveria ter sido cancelada.");
++        }
++        catch (OperationCanceledException error)
++        {
++            Check(error.CancellationToken == token, "clipboard export observes the requested cancellation");
++        }
++        Check(File.ReadAllBytes(destination).SequenceEqual(previousDestination),
+             "a canceled clipboard export preserves the destination");
+ 
+         var export = clipboard.ExportarSaveParaArquivoAsync(saved.Id, destination);
+--- a/Tests/Clipboard.Core/Program.cs
++++ b/Tests/Clipboard.Core/Program.cs
+@@ -11,6 +11,7 @@
+     ClipboardFilesRejectOversizedReads();
+     ClipboardFilesKeepPreviousVersionWhenWriteExceedsLimit();
+     ConfirmedWritesReportFailuresAndAllowRetry();
++    CanceledReplacementPreservesDestination();
+ }
+ finally
+ {
+@@ -202,6 +203,32 @@
+     Console.WriteLine("PASS: gravações confirmadas sinalizam falhas e permitem uma nova tentativa.");
+ }
+ 
++void CanceledReplacementPreservesDestination()
++{
++    var path = Path.Combine(root.FullName, "exportacao-cancelada.json");
++    ClipboardJsonStorage.Write(path, new ClipboardSavePack { Nome = "versão anterior" });
++    var previous = File.ReadAllBytes(path);
++    using var cancellation = new CancellationTokenSource();
++
++    try
++    {
++        ClipboardJsonStorage.Write(path, new ClipboardSavePack { Nome = "nova versão" }, () =>
++        {
++            cancellation.Cancel();
++            cancellation.Token.ThrowIfCancellationRequested();
++        });
++        throw new InvalidOperationException("A substituição deveria ter sido cancelada.");
++    }
++    catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token)
++    {
++        Check(File.ReadAllBytes(path).SequenceEqual(previous) &&
++              !Directory.EnumerateFiles(root.FullName, ".clipboard-*.tmp").Any(),
++            "O cancelamento antes da substituição deve preservar o destino e limpar o temporário.");
++    }
++
++    Console.WriteLine("PASS: exportação cancelada antes da substituição preserva o destino.");
++}
++
+ static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(
+     string path, long maximumBytes = ClipboardJsonStorage.MaximumFileBytes) =>
+     new(path, "histórico", ClipboardJsonStorage.ValidItems, maximumBytes);
