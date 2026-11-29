@@ -425,7 +425,8 @@ public partial class PetVoiceWindow : Window
 
     private async void Speak_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(Reply.Text);
 
-    private async void ReadTranscript_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(Transcript.Text);
+    private async void ReadTranscript_Click(object sender, RoutedEventArgs e) =>
+        await SpeakTextAsync(Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text);
 
     private void StopSpeaking_Click(object sender, RoutedEventArgs e)
     {
@@ -446,6 +447,7 @@ public partial class PetVoiceWindow : Window
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            PetSpeechText.Validate(text);
             StopSpeaking();
             if (VoiceEngine.SelectedIndex == 1)
             {
@@ -483,7 +485,7 @@ public partial class PetVoiceWindow : Window
         catch (Exception ex)
         {
             if (!_closeRequested)
-                Status.Text = $"Não foi possível falar a resposta. {ex.Message}";
+                Status.Text = $"Não foi possível iniciar a leitura. {ex.Message}";
         }
         finally
         {

@@ -96,6 +96,22 @@ options["MAESTRINI_WSL_DISTRO"] = "--help";
 await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "Brasil", "voz")),
     "MAESTRINI_WSL_DISTRO", "um nome de distribuição inválido gera um diagnóstico específico");
 
+const int speechByteLimit = 16 * 1024;
+var speechAtLimit = new string('é', (speechByteLimit - 4) / 2) + "🎧";
+Task SynthesizeWithNoModel(string text, CancellationToken token = default) =>
+    WslPiperVoice.SynthesizeAsync(text, "Região de teste", "voz sintética", token);
+
+await CheckFailure<InvalidOperationException>(() => SynthesizeWithNoModel(speechAtLimit),
+    "modelo Piper disponível", "a leitura aceita texto no limite UTF-8 e passa à escolha do modelo");
+await CheckFailure<InvalidOperationException>(() => SynthesizeWithNoModel(speechAtLimit + "a"),
+    "16 KiB", "um byte extra em UTF-8 é recusado antes de procurar o modelo Piper");
+await CheckFailure<InvalidOperationException>(() => SynthesizeWithNoModel(new string('a', speechByteLimit + 1)),
+    "trecho menor", "a leitura orienta a seleção de um trecho menor para texto ASCII longo");
+await CheckFailure<ArgumentException>(() => SynthesizeWithNoModel(" \t\r\n"),
+    "Escolha um texto", "o Piper recusa leitura em branco antes de procurar o modelo");
+await CheckFailure<OperationCanceledException>(() => SynthesizeWithNoModel("Texto", new CancellationToken(canceled: true)),
+    "", "a leitura pelo Piper respeita um cancelamento já solicitado");
+
 var valid = JsonSerializer.Serialize(new
 {
     message = new { content = """{"action":"chat","reply":"Resposta sintética","title":"","steps":[]}""" }
