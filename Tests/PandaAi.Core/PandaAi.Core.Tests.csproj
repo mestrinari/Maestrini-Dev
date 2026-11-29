@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <Compile Include="../../Models/TaskNoteDocument.cs" />
+    <Compile Include="../../Services/TaskNoteStore.cs" />
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />

@@ -38,12 +38,19 @@ internal sealed class PetTaskProposal
     public string Preview => _document.Title + Environment.NewLine + Environment.NewLine +
         string.Join(Environment.NewLine, _document.Checklist.Select((step, index) => $"{index + 1}. {step.Text}"));
 
-    public TaskNoteDocument? Confirm(long currentRevision, CancellationToken cancellationToken)
+    public async Task<(string Path, string Title)?> SaveConfirmedAsync(
+        TaskNoteStore store, long currentRevision, CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _confirmationHandled, 1) != 0)
             return null;
 
         cancellationToken.ThrowIfCancellationRequested();
-        return currentRevision == _transcriptRevision ? _document : null;
+        if (currentRevision != _transcriptRevision)
+            return null;
+
+        var path = store.GetPath(_document.Id);
+        await Task.Run(() => store.SaveIfUnchanged(path, _document, expectedOnDisk: null, forceOverwrite: false,
+            cancellationToken: cancellationToken), cancellationToken).ConfigureAwait(false);
+        return (path, _document.Title);
     }
 }

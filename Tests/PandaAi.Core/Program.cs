@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
 using NAudio.Wave;
 
@@ -210,24 +211,50 @@ Check(!PetTaskProposal.CanCreate(suggestion with { Action = "chat" }) &&
       !PetTaskProposal.CanCreate(suggestion with { Steps = [new string('x', 501)] }),
     "somente propostas de tarefa com campos válidos podem ser confirmadas");
 
-var stale = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 3);
-Check(stale.Confirm(5, default) == null && stale.Confirm(3, default) == null,
-    "editar a transcrição invalida a proposta anterior mesmo se o texto voltar ao original");
+var notesDirectory = Directory.CreateTempSubdirectory("panda-proposal-test-");
+try
+{
+    var store = new TaskNoteStore(notesDirectory.FullName);
+    var stale = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 3);
+    Check(await stale.SaveConfirmedAsync(store, 5, default) == null &&
+          await stale.SaveConfirmedAsync(store, 3, default) == null,
+        "editar a transcrição invalida a proposta anterior mesmo se o texto voltar ao original");
 
-var canceledProposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 7);
-await CheckFailure<OperationCanceledException>(
-    () => Task.FromResult(canceledProposal.Confirm(7, new CancellationToken(canceled: true))),
-    "", "cancelar uma confirmação impede a criação do documento");
-Check(canceledProposal.Confirm(7, default) == null, "uma confirmação cancelada não pode ser reutilizada");
+    var canceledProposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 7);
+    await CheckFailure<OperationCanceledException>(
+        () => canceledProposal.SaveConfirmedAsync(store, 7, new CancellationToken(canceled: true)),
+        "", "cancelar antes da gravação impede o salvamento");
+    Check(await canceledProposal.SaveConfirmedAsync(store, 7, default) == null && store.LoadAll().Notes.Count == 0,
+        "uma confirmação cancelada ou obsoleta não produz arquivo");
 
-var proposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 9);
-suggestion.Steps[0] = "Texto alterado após montar a proposta";
-var document = proposal.Confirm(9, default);
-Check(document is { Title: "Organizar testes", Notes: transcript } &&
-      document.Checklist.Select(step => step.Text).SequenceEqual(new[] { "Conferir saída", "Revisar relatórios" }) &&
-      proposal.Preview.Contains("1. Conferir saída", StringComparison.Ordinal),
-    "a confirmação cria a nota com os mesmos campos normalizados da prévia");
-Check(proposal.Confirm(9, default) == null, "uma proposta aceita só pode produzir uma nota");
+    store.WriteInterceptor = (_, _) => throw new IOException("falha de gravação sintética");
+    var failingProposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 8);
+    await CheckFailure<IOException>(() => failingProposal.SaveConfirmedAsync(store, 8, default),
+        "falha de gravação sintética", "a falha de escrita chega ao chamador");
+    Check(store.LoadAll().Notes.Count == 0 && !notesDirectory.EnumerateFiles("*.tmp").Any(),
+        "uma falha de escrita não publica a nota e remove o temporário");
+
+    using var lateCancellation = new CancellationTokenSource();
+    store.WriteInterceptor = (_, _) => lateCancellation.Cancel();
+    var proposal = PetTaskProposal.Create(suggestion, transcript, transcriptRevision: 9);
+    suggestion.Steps[0] = "Texto alterado após montar a proposta";
+    var saving = proposal.SaveConfirmedAsync(store, 9, lateCancellation.Token);
+    var repeated = proposal.SaveConfirmedAsync(store, 9, default);
+    var saved = await saving;
+    Check(lateCancellation.IsCancellationRequested && saved is { Title: "Organizar testes" },
+        "um cancelamento durante a escrita preserva o resultado do salvamento concluído");
+    var document = store.Load(saved!.Value.Path);
+    Check(document is { Title: "Organizar testes", Notes: transcript } &&
+          document.Checklist.Select(step => step.Text).SequenceEqual(new[] { "Conferir saída", "Revisar relatórios" }) &&
+          proposal.Preview.Contains("1. Conferir saída", StringComparison.Ordinal),
+        "o arquivo salvo contém os mesmos campos normalizados da prévia");
+    Check(await repeated == null && store.LoadAll().Notes.Count == 1,
+        "pedidos repetidos de gravação da mesma proposta só produzem uma nota");
+}
+finally
+{
+    notesDirectory.Delete(recursive: true);
+}
 
 var completed = await PetOperationDeadline.RunAsync(_ => Task.FromResult("concluída"), TimeSpan.FromSeconds(5),
     "Prazo da transcrição.", default);
