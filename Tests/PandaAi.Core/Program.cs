@@ -1,6 +1,35 @@
+using System.Diagnostics;
 using System.Net;
+using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using MaestriniDev.Services.PetAi;
+
+if (args is ["--child", var mode])
+{
+    using var input = Console.OpenStandardInput();
+    using var output = Console.OpenStandardOutput();
+    using var errors = Console.OpenStandardError();
+    switch (mode)
+    {
+        case "echo":
+            await errors.WriteAsync(new byte[32 * 1024]);
+            await input.CopyToAsync(output);
+            return;
+        case "overflow":
+            await output.WriteAsync(new byte[8192]);
+            break;
+        case "error-overflow":
+            await errors.WriteAsync(new byte[70 * 1024]);
+            break;
+        case "cancel":
+            await output.WriteAsync(new byte[] { 1 });
+            break;
+    }
+
+    await Task.Delay(Timeout.InfiniteTimeSpan);
+    return;
+}
 
 var valid = JsonSerializer.Serialize(new
 {
@@ -50,6 +79,50 @@ using (var client = Respond(new StreamContent(blocked)))
 {
     await CheckFailure<TimeoutException>(() => PetChatService.AskAsync(client, "Teste", TimeSpan.FromMilliseconds(200), default),
         "tempo limite", "o prazo da consulta também cobre a leitura do corpo");
+}
+
+using (var input = new MemoryStream(Encoding.UTF8.GetBytes("áudio sintético")))
+using (var output = new MemoryStream())
+{
+    await RunChild("echo", input, output, 1024, TimeSpan.FromSeconds(5));
+    Check(Encoding.UTF8.GetString(output.ToArray()) == "áudio sintético",
+        "o processo recebe a entrada e drena a saída e os diagnósticos");
+}
+foreach (var channel in new[] { "overflow", "error-overflow" })
+{
+    using var output = new MemoryStream();
+    await CheckFailure<InvalidDataException>(
+        () => RunChild(channel, Stream.Null, output, 1024, TimeSpan.FromSeconds(5)),
+        "limite de saída", $"o processo é interrompido ao atingir o limite de {channel}");
+}
+await CheckFailure<TimeoutException>(() => RunChild("wait", Stream.Null, Stream.Null, 1024, TimeSpan.FromMilliseconds(250)),
+    "tempo limite", "o tempo limite interrompe um processo local ocupado");
+
+using (var output = new SignallingOutput())
+using (var cancellation = new CancellationTokenSource())
+{
+    var pending = RunChild("cancel", Stream.Null, output, 1024, TimeSpan.FromSeconds(10), cancellation.Token);
+    await output.Received.WaitAsync(TimeSpan.FromSeconds(5));
+    cancellation.Cancel();
+    await CheckFailure<OperationCanceledException>(() => pending, "", "o cancelamento interrompe um processo local em execução");
+}
+
+static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default)
+{
+    var executable = Environment.ProcessPath!;
+    var start = new ProcessStartInfo(executable)
+    {
+        UseShellExecute = false,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        CreateNoWindow = true
+    };
+    if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+    start.ArgumentList.Add("--child");
+    start.ArgumentList.Add(mode);
+    return PetProcessRunner.RunAsync(start, input, output, limit, "Provedor sintético", timeout, token);
 }
 
 static HttpClient Respond(HttpContent content, HttpStatusCode status = HttpStatusCode.OK) =>
@@ -115,5 +188,18 @@ sealed class BlockingStream : Stream
         _reading.TrySetResult();
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         return 0;
+    }
+}
+
+sealed class SignallingOutput : MemoryStream
+{
+    private readonly TaskCompletionSource _received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task Received => _received.Task;
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        var write = base.WriteAsync(buffer, cancellationToken);
+        _received.TrySetResult();
+        return write;
     }
 }
