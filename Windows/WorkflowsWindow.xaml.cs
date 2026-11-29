@@ -145,7 +145,7 @@ public partial class WorkflowsWindow : Window
    return;
   }
 
-  var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.etl" };
+  var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "Captura Pktmon (*.etl)|*.etl", FileName = $"maestrini-network-{DateTime.Now:yyyyMMdd-HHmmss}.etl", OverwritePrompt = false };
   if (dialog.ShowDialog(this) != true) return;
   await RunPacketOperationAsync(async _ =>
   {

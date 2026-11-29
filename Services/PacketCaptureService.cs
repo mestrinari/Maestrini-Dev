@@ -9,17 +9,21 @@ public sealed class PacketCaptureService
 {
     private readonly Func<string[], CancellationToken, Task> _run;
     private readonly Func<bool> _isAdministrator;
+    private readonly string _captureLockPath;
+    private FileStream? _captureLease;
     private readonly SemaphoreSlim _operation = new(1, 1);
     public string? FilePath { get; private set; }
     public bool Running { get; private set; }
     public bool ConversionPending => !Running && FilePath != null;
 
-    public PacketCaptureService() : this(RunAsync, IsAdministrator) { }
+    public PacketCaptureService() : this(RunAsync, IsAdministrator,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "pktmon-capture")) { }
 
-    internal PacketCaptureService(Func<string[], CancellationToken, Task> run, Func<bool> isAdministrator)
+    internal PacketCaptureService(Func<string[], CancellationToken, Task> run, Func<bool> isAdministrator, string captureLockPath)
     {
         _run = run;
         _isAdministrator = isAdministrator;
+        _captureLockPath = captureLockPath;
     }
 
     private static bool IsAdministrator()
@@ -40,9 +44,25 @@ public sealed class PacketCaptureService
             if (FilePath != null)
                 throw new InvalidOperationException("Encerre e salve a captura anterior antes de iniciar outra.");
             path = Path.GetFullPath(path);
-            await _run(["start", "--capture", "--pkt-size", "0", "--file-size", "128", "--log-mode", "circular", "--file-name", path], CancellationToken.None);
-            FilePath = path;
-            Running = true;
+            if (!string.Equals(Path.GetExtension(path), ".etl", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Escolha um destino com extensão ETL.");
+
+            var lease = RecoveryJournalFile.AcquireLock(_captureLockPath,
+                "Outra instância do Maestrini Dev está usando a captura de pacotes.");
+            try
+            {
+                if (File.Exists(path) || Directory.Exists(path))
+                    throw new IOException("O destino ETL já existe. Escolha um novo arquivo para a captura.");
+                await _run(["start", "--capture", "--pkt-size", "0", "--file-size", "128", "--log-mode", "circular", "--file-name", path], CancellationToken.None);
+                _captureLease = lease;
+                FilePath = path;
+                Running = true;
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
         }
         finally { _operation.Release(); }
     }
@@ -60,6 +80,8 @@ public sealed class PacketCaptureService
             {
                 await _run(["stop"], CancellationToken.None);
                 Running = false;
+                _captureLease?.Dispose();
+                _captureLease = null;
             }
 
             return await ConvertPendingAsync(path, conversionCancellation);
