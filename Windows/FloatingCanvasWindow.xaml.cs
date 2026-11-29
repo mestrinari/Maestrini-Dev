@@ -28,6 +28,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private ImageHistory _history => _session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
     private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly ImagePreviewQueue _gesturePreview;
     private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => _session.Path; set => _session.Path = value; }
     private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
@@ -87,6 +88,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
 
     public FloatingCanvasWindow()
     {
+        _gesturePreview = new(Dispatcher, PaintGesturePreview);
         InitializeComponent();
         ImageEditorMenu.Attach(this, this);
         _history.Reset(_document);
@@ -96,6 +98,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
         Closed += (_, _) =>
         {
             _closed = true;
+            _gesturePreview.Dispose();
             _draftTimer.Stop();
             _session.Changed -= Session_Changed;
             if (_linkedEditor != null) _linkedEditor.Closed -= LinkedEditor_Closed;
@@ -647,14 +650,33 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             if (_gesture == "crop")
             {
                 _crop = new Rect(_start, position);
-                DrawAdorners();
+                _gesturePreview.Request(redrawContent: false);
             }
             else if (Selected is { } item)
             {
                 ImageGeometry.ApplyItemGesture(item, _original, _gesture, _handle, _start, position,
                     Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
-                Refresh(false);
+                _gesturePreview.Request(redrawContent: true);
             }
+        }
+        catch (Exception error)
+        {
+            if (_beforeGesture != null) CancelGesture();
+            StatusInfoText.Text = $"Não foi possível concluir a edição: {error.Message}";
+        }
+    }
+
+    private void PaintGesturePreview(bool redrawContent)
+    {
+        if (_closed || _beforeGesture is null)
+            return;
+
+        try
+        {
+            if (redrawContent)
+                Refresh(false);
+            else
+                DrawAdorners();
         }
         catch (Exception error)
         {
@@ -860,6 +882,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private void Refresh(bool reRender = true)
     {
         if (!_ready) return;
+        _gesturePreview.Cancel();
         UpdateToolToggleState(_tool);
         Surface.Cursor = _tool == "Select" ? Cursors.Arrow : Cursors.Cross;
         Surface.Width = _document.Width;

@@ -64,6 +64,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private ImageHistory _history => Session.History;
     private readonly Dictionary<string, BitmapSource> _bitmaps = [];
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly ImagePreviewQueue _gesturePreview;
     private readonly string _draftDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "ImageEditor", "Drafts");
     private string? _path { get => Session.Path; set => Session.Path = value; }
     private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
@@ -129,6 +130,7 @@ public partial class Page1Window : Window, IImageEditorHost
 
     public Page1Window()
     {
+        _gesturePreview = new(Dispatcher, PaintGesturePreview);
         InitializeComponent();
         ImageEditorMenu.Attach(this, this);
         foreach (var color in new[] { "#000001", "#0EA5E9", "#22C55E", "#E9EB71", "#F59E0B", "#A855F7", "#C3C3D4", "#FFFFFF", "#EF4444" })
@@ -147,7 +149,14 @@ public partial class Page1Window : Window, IImageEditorHost
         Session.Changed += Session_Changed;
         _ready = true;
         Loaded += (_, _) => { Refresh(); Fit(); };
-        Closed += (_, _) => { _closed = true; Session.Changed -= Session_Changed; _draftTimer.Stop(); _bitmaps.Clear(); };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _gesturePreview.Dispose();
+            Session.Changed -= Session_Changed;
+            _draftTimer.Stop();
+            _bitmaps.Clear();
+        };
     }
 
     private void Session_Changed(object? sender, EventArgs e)
@@ -250,6 +259,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private void Refresh(bool lists = true)
     {
         if (!_ready) return;
+        _gesturePreview.Cancel();
         _sync = true;
         try
         {
@@ -527,14 +537,28 @@ public partial class Page1Window : Window, IImageEditorHost
             if (_gesture == "crop")
             {
                 _crop = new Rect(_start, position);
-                DrawAdorners();
+                _gesturePreview.Request(redrawContent: false);
             }
             else if (Selected is { } item)
             {
                 ImageGeometry.ApplyItemGesture(item, _original, _gesture, _handle, _start, position,
                     Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
-                Refresh(false);
+                _gesturePreview.Request(redrawContent: true);
             }
+        }, cancelGestureOnError: true);
+    }
+
+    private void PaintGesturePreview(bool redrawContent)
+    {
+        if (_closed || _beforeGesture is null)
+            return;
+
+        Guard(() =>
+        {
+            if (redrawContent)
+                Refresh(false);
+            else
+                DrawAdorners();
         }, cancelGestureOnError: true);
     }
 
