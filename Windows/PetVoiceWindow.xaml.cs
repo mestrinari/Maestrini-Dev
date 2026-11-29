@@ -338,15 +338,15 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
-            var result = reply.Action == "create_task"
-                ? ConfirmAndCreateTask(PetTaskProposal.Create(reply, text, revision), cancellation.Token)
+            var createsTask = reply.Action == "create_task";
+            Reply.Text = createsTask
+                ? await ConfirmAndCreateTaskAsync(PetTaskProposal.Create(reply, text, revision), cancellation.Token)
                 : reply.Reply;
-            cancellation.Token.ThrowIfCancellationRequested();
-            Reply.Text = result;
             Status.Text = "Resposta recebida.";
-            if (SpeakAutomatically.IsChecked == true)
+            if (!cancellation.IsCancellationRequested && SpeakAutomatically.IsChecked == true)
                 await SpeakTextAsync(Reply.Text, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
+            if (!createsTask)
+                cancellation.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -364,7 +364,7 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private string ConfirmAndCreateTask(PetTaskProposal proposal, CancellationToken cancellationToken)
+    private async Task<string> ConfirmAndCreateTaskAsync(PetTaskProposal proposal, CancellationToken cancellationToken)
     {
         var preview = proposal.Preview;
         Reply.Text = preview;
@@ -373,20 +373,22 @@ public partial class PetVoiceWindow : Window
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return "Criação da tarefa cancelada.";
 
-        var document = proposal.Confirm(_transcriptRevision, cancellationToken);
-        if (document is null)
+        var store = new TaskNoteStore();
+        Status.Text = "Salvando tarefa…";
+        if (await proposal.SaveConfirmedAsync(store, _transcriptRevision, cancellationToken) is not { } saved)
             return "A transcrição mudou. Envie uma nova consulta para criar a tarefa.";
 
-        var store = new TaskNoteStore();
-        var path = store.Save(document);
+        if (_closeRequested || cancellationToken.IsCancellationRequested)
+            return $"A tarefa {saved.Title} foi salva em {saved.Path}.";
+
         try
         {
-            TaskNoteWindow.OpenFromFile(path, store);
-            return $"A tarefa {document.Title} foi criada e aberta.";
+            TaskNoteWindow.OpenFromFile(saved.Path, store);
+            return $"A tarefa {saved.Title} foi criada e aberta.";
         }
         catch (Exception ex)
         {
-            return $"A tarefa {document.Title} foi salva em {path}. Falha ao abrir: {ex.Message}";
+            return $"A tarefa {saved.Title} foi salva em {saved.Path}. Falha ao abrir: {ex.Message}";
         }
     }
 
