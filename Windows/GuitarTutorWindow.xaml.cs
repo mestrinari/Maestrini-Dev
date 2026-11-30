@@ -204,6 +204,8 @@ public partial class GuitarTutorWindow : Window
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
+        ExportMusicXmlButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
+        ExportPdfButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
         AskTutorButton.IsEnabled = idle && _lastSession is not null;
         VoiceRegion.IsEnabled = idle;
         PiperModel.IsEnabled = idle;
@@ -531,6 +533,55 @@ public partial class GuitarTutorWindow : Window
             _operation = null;
             UpdateButtons();
             FinishDeferredClose();
+        }
+    }
+
+    private void ExportMusicXml_Click(object sender, RoutedEventArgs e) =>
+        ExportTranscriptionScore(
+            "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
+            ".xml",
+            "MusicXML",
+            (path, tr, inst, harm) => MusicXmlExporter.ExportToFile(path, tr, inst, harm));
+
+    private void ExportPdf_Click(object sender, RoutedEventArgs e) =>
+        ExportTranscriptionScore(
+            "Partitura PDF (*.pdf)|*.pdf",
+            ".pdf",
+            "Partitura PDF",
+            (path, tr, inst, harm) => SheetMusicPdfExporter.ExportToFile(path, tr, inst, harm));
+
+    private void ExportTranscriptionScore(
+        string filter,
+        string defaultExt,
+        string formatLabel,
+        Action<string, TranscriptionResult, string, HarmonicSummary?> exportAction)
+    {
+        if (!IsIdle || _lastAnalysis?.Transcription is not { Notes.Count: > 0 } transcription)
+            return;
+
+        var baseName = _audioPath is not null ? Path.GetFileNameWithoutExtension(_audioPath) : "transcricao";
+        var dialog = new SaveFileDialog
+        {
+            Filter = filter,
+            FileName = $"{baseName}{defaultExt}",
+            DefaultExt = defaultExt
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var instrumentName = StemsListBox.SelectedItem is StemFileInfo stem
+            && string.Equals(stem.WindowsPath, _audioPath, StringComparison.OrdinalIgnoreCase)
+            ? stem.Name
+            : "Violão / Guitarra";
+
+        try
+        {
+            exportAction(dialog.FileName, transcription, instrumentName, _lastSession?.Harmony);
+            StatusText.Text = $"{formatLabel} exportado em {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha ao exportar {formatLabel}: {ex.Message}";
         }
     }
 
