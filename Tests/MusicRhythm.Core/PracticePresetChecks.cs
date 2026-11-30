@@ -63,12 +63,44 @@ internal static class PracticePresetChecks
 
             pendingSave = store.SaveAsync(path, replacement, CancellationToken.None);
             using var previous = await System.Text.Json.JsonDocument.ParseAsync(input);
-            check(previous.RootElement.GetProperty("speedPercent").GetInt32() == 75 && !pendingSave.IsCompleted,
+            check(previous.RootElement.GetProperty("presets")[0].GetProperty("preset").GetProperty("speedPercent").GetInt32() == 75 && !pendingSave.IsCompleted,
                 "A save waits for the preset reader and a canceled wait preserves the old setting");
         }
 
         await pendingSave.WaitAsync(TimeSpan.FromSeconds(5));
         check(await store.LoadAsync(path, CancellationToken.None) == replacement
             && Directory.GetFiles(directory, "*.json").Length == 1, "Saving after the reader releases the lock replaces the preset atomically");
+
+        await File.WriteAllTextAsync(presetPath, System.Text.Json.JsonSerializer.Serialize(preset,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        check((await store.ListAsync(path, CancellationToken.None)).SequenceEqual([new("Padrão", preset)]),
+            "A legacy single-preset file remains readable as Padrão");
+
+        var verse = preset with { SpeedPercent = 85 };
+        var solo = preset with { SpeedPercent = 60 };
+        await Task.WhenAll(store.SaveAsync(path, verse, CancellationToken.None, "Verso"),
+            new PracticePresetStore(directory).SaveAsync(path, solo, CancellationToken.None, "Solo"));
+        var entries = await store.ListAsync(path, CancellationToken.None);
+        check(entries.Select(entry => entry.Name).SequenceEqual(["Padrão", "Solo", "Verso"])
+            && await store.LoadAsync(path, CancellationToken.None) == preset
+            && await store.LoadAsync(path, CancellationToken.None, "solo") == solo,
+            "Concurrent named saves preserve the legacy default and both newly saved settings");
+
+        await store.SaveAsync(path, replacement, CancellationToken.None, " SOLO ");
+        check((await store.ListAsync(path, CancellationToken.None)).Length == 3
+            && await store.LoadAsync(path, CancellationToken.None, "solo") == replacement
+            && await store.LoadAsync(path, CancellationToken.None, "Verso") == verse,
+            "Updating a name is case-insensitive and preserves other named presets");
+
+        try
+        {
+            await store.SaveAsync(path, preset, CancellationToken.None, new string('a', 49));
+            throw new InvalidOperationException("Invalid preset name accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            check((await store.ListAsync(path, CancellationToken.None)).Length == 3,
+                "An invalid name leaves the saved catalog intact");
+        }
     }
 }

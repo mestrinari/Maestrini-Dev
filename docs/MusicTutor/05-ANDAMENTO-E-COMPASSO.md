@@ -195,9 +195,13 @@ trecho continuam indicados em segundos da gravação original, e os cliques
 acompanham a escala de tempo da prévia. O áudio preparado é cacheado por
 velocidade. Esta configuração vale apenas para ouvir e praticar.
 
-Para voltar aos mesmos pontos depois, use **Salvar ajuste de estudo** na aba
-**Ritmo**. O Panda guarda início, fim, repetição, velocidade e volume dos cliques
-em um ajuste por conteúdo do WAV ou stem. Salvar novamente substitui o ajuste
-daquele áudio. Ao reabrir a gravação, analise o ritmo e use **Carregar ajuste de
-estudo**. Uma cópia idêntica do arquivo reaproveita o ajuste. O armazenamento
-fica em `%LOCALAPPDATA%\MaestriniDev\MusicTutor\PracticePresets`.
+Para voltar aos mesmos pontos depois, digite um nome e use **Salvar ajuste
+de estudo** na aba **Ritmo**. O Panda guarda início, fim, repetição, velocidade
+e volume dos cliques para cada nome e conteúdo de WAV ou stem. Salvar com o
+mesmo nome atualiza aquele ajuste. O ajuste único salvo pelas versões anteriores
+aparece como **Padrão**.
+
+Ao reabrir a gravação, analise o ritmo e clique em **Carregar ajuste de estudo**
+para consultar a lista. Selecione o nome desejado e carregue. Uma cópia
+idêntica do arquivo reaproveita os ajustes. O armazenamento fica em
+`%LOCALAPPDATA%\MaestriniDev\MusicTutor\PracticePresets`.

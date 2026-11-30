@@ -194,6 +194,8 @@ public partial class GuitarTutorWindow
         ScoreRhythm = null;
         BeatGuideStatus.Text = string.Empty;
         PracticePresetStatus.Text = string.Empty;
+        PracticePresetNames.ItemsSource = null;
+        PracticePresetNames.Text = PracticePresetStore.DefaultName;
         ResetBeatPreviewRange();
         LoudnessText.Text = string.Empty;
         ClearStructureSections();
