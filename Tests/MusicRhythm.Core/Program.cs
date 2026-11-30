@@ -72,6 +72,7 @@ try
     await LoudnessChecks.RunAsync(root, Check, args.Contains("--loudness", StringComparer.Ordinal));
     await StructureChecks.RunAsync(root, Check, args.Contains("--structure", StringComparer.Ordinal));
     await MusicAnalysisReportChecks.RunAsync(root, Check);
+    await AudacitySectionLabelsChecks.RunAsync(root, Check);
     SectionPlaybackChecks.Run(root, Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {

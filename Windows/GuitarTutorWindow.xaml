@@ -224,12 +224,15 @@
                 <DockPanel Margin="10" LastChildFill="True">
                     <WrapPanel DockPanel.Dock="Top">
                         <Button x:Name="StructureButton" Padding="10,4" Content="Detectar seções" Click="Structure_Click"/>
+                        <Button x:Name="ExportSectionLabelsButton" Padding="10,4" Content="Exportar marcadores do Audacity…"
+                                Click="ExportSectionLabels_Click"/>
                         <Button x:Name="PlaySectionButton" Padding="10,4" Content="Ouvir seção" Click="PlaySection_Click"/>
                         <Button x:Name="PracticeSectionButton" Padding="10,4" Content="Praticar com cliques" Click="PracticeSection_Click"
                                 ToolTip="Repete a seção com os cliques da análise rítmica deste áudio"/>
                         <Button x:Name="StopSectionButton" Padding="10,4" Content="Parar seção" Click="StopSection_Click"/>
                     </WrapPanel>
                     <TextBlock DockPanel.Dock="Top" x:Name="StructureSummary" TextWrapping="Wrap"/>
+                    <TextBlock DockPanel.Dock="Top" x:Name="SectionExportStatus" TextWrapping="Wrap"/>
                     <ListBox x:Name="StructureSections" DisplayMemberPath="Label" SelectionChanged="StructureSelection_Changed"
                              MouseDoubleClick="StructureSections_MouseDoubleClick"
                              AutomationProperties.Name="Seções estimadas do áudio"/>

@@ -1,7 +1,9 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using MaestriniDev.Services.MusicTutor.Rhythm;
+using Microsoft.Win32;
 
 namespace MaestriniDev.Windows;
 
@@ -49,16 +51,51 @@ public partial class GuitarTutorWindow
     {
         StructureSections.ItemsSource = null;
         StructureSummary.Text = string.Empty;
+        SectionExportStatus.Text = string.Empty;
     }
 
     private void StructureSelection_Changed(object sender, SelectionChangedEventArgs e) => UpdateSectionPlaybackButtons();
 
     private void UpdateSectionPlaybackButtons()
     {
-        if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null) return;
+        if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null || ExportSectionLabelsButton is null) return;
         PlaySectionButton.IsEnabled = IsIdle && _audioPath is not null && StructureSections.SelectedItem is SectionChoice;
         PracticeSectionButton.IsEnabled = PlaySectionButton.IsEnabled;
+        ExportSectionLabelsButton.IsEnabled = IsIdle && _audioPath is not null
+            && StructureSections.ItemsSource is SectionChoice[] { Length: > 0 };
         StopSectionButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Structure;
+    }
+
+    private async void ExportSectionLabels_Click(object sender, RoutedEventArgs e)
+    {
+        if (!ExportSectionLabelsButton.IsEnabled || _audioPath is not { } audio) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Marcadores do Audacity (*.txt)|*.txt",
+            DefaultExt = ".txt",
+            FileName = Path.GetFileNameWithoutExtension(audio) + "-secoes.txt",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) == true)
+            await ExportSectionLabelsAsync(dialog.FileName);
+    }
+
+    internal Task ExportSectionLabelsAsync(string destination)
+    {
+        if (!IsIdle || _audioPath is not { } audio
+            || StructureSections.ItemsSource is not SectionChoice[] { Length: > 0 } choices)
+            return Task.CompletedTask;
+
+        var sections = choices.Select(choice => choice.Section).ToArray();
+        var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(async token =>
+        {
+            await AudacitySectionLabels.ExportAsync(destination, audio, sections, token).ConfigureAwait(false);
+            return destination;
+        }, () => ReferenceEquals(revision, _rhythmAudioRevision),
+            "Exportando marcadores…", "Exportação de marcadores",
+            text => SectionExportStatus.Text = text, path => $"Marcadores salvos em: {path}", preserveCompletedResult: true);
     }
 
     private void PlaySection_Click(object sender, RoutedEventArgs e) => PlaySelectedSection();

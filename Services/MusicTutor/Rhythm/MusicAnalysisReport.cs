@@ -23,35 +23,13 @@ internal sealed record MusicAnalysisReport(
         if (rhythm is null && structure is null && loudness is null)
             throw new InvalidOperationException("Nenhuma análise disponível para exportar.");
 
-        destination = Path.GetFullPath(destination);
-        if (!string.Equals(Path.GetExtension(destination), ".json", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(destination, Path.GetFullPath(audio),
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            throw new IOException("Escolha um arquivo JSON distinto do áudio original.");
-
         rhythm?.Validate();
         var report = new MusicAnalysisReport(1, Path.GetFileName(audio),
             rhythm is null ? null : beatSource == BeatSource.Hpss ? "hpss" : "direct", rhythm,
             structure is null ? null : new SectionMap(structure.Engine, structure.DurationSeconds, structure.GetSections()),
             loudness);
-        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".music-report-{Guid.NewGuid():N}.tmp");
-        var ownsTemporary = false;
-        try
-        {
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                4096, FileOptions.Asynchronous))
-            {
-                ownsTemporary = true;
-                await JsonSerializer.SerializeAsync(output, report, JsonOptions, token).ConfigureAwait(false);
-            }
-
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, destination, overwrite: true);
-            ownsTemporary = false;
-        }
-        finally
-        {
-            if (ownsTemporary) File.Delete(temporary);
-        }
+        await RhythmTextExport.WriteAsync(destination, audio, ".json",
+            (output, cancellation) => JsonSerializer.SerializeAsync(output, report, JsonOptions, cancellation),
+            token).ConfigureAwait(false);
     }
 }

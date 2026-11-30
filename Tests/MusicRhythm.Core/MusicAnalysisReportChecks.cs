@@ -41,12 +41,12 @@ internal static class MusicAnalysisReportChecks
             BeatSource.Direct, rhythm, null, null, new CancellationToken(true)));
         await RejectAsync<InvalidOperationException>(() => MusicAnalysisReport.ExportAsync(destination, audio,
             BeatSource.Direct, null, null, null, default));
-        check(await File.ReadAllTextAsync(destination) == previous && !Directory.EnumerateFiles(root, ".music-report-*").Any(),
+        check(await File.ReadAllTextAsync(destination) == previous && !Directory.EnumerateFiles(root, ".music-export-*").Any(),
             "Canceled and empty exports preserve an existing report");
 
         await RejectAsync<ArgumentException>(() => MusicAnalysisReport.ExportAsync(destination, audio,
             BeatSource.Direct, null, null, new(1, 10, double.NaN, -3), default));
-        check(await File.ReadAllTextAsync(destination) == previous && !Directory.EnumerateFiles(root, ".music-report-*").Any(),
+        check(await File.ReadAllTextAsync(destination) == previous && !Directory.EnumerateFiles(root, ".music-export-*").Any(),
             "A serialization failure removes the temporary file and preserves the previous report");
 
         await RejectAsync<IOException>(() => MusicAnalysisReport.ExportAsync(audio, audio,
