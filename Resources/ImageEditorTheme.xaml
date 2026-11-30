@@ -216,8 +216,8 @@
     </Style>
 
     <Style x:Key="EditorComboStyle" TargetType="ComboBox">
-        <Setter Property="Foreground" Value="{StaticResource EditorTextPrimary}"/>
-        <Setter Property="Background" Value="{StaticResource EditorInput}"/>
+        <Setter Property="Foreground" Value="Black"/>
+        <Setter Property="Background" Value="White"/>
         <Setter Property="BorderBrush" Value="{StaticResource EditorInputBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="MinHeight" Value="36"/>
