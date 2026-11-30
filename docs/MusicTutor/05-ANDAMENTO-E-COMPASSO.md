@@ -141,12 +141,8 @@ Abra um WAV ou stem e use **Estrutura → Detectar seções**. O adaptador calcu
 características espectrais em mono e usa o algoritmo Foote do MSAF para sugerir
 fronteiras. O C# valida as fronteiras, ignora divisões que criariam fragmentos
 menores que dois segundos e reaproveita resultados íntegros pelo cache.
-O resultado lista intervalos numerados e agrupa seções com descritores espectrais
-parecidos. Uma sequência A–B–A indica que a primeira e a terceira seções se
-parecem pelo timbre. O C# compara uma seção com todos os membros do grupo e
-atribui letras pela ordem de ocorrência. A quantidade de grupos depende do
-áudio. As letras não classificam verso, refrão ou progressão harmônica.
-O processo funciona sem checkpoint do Beat This!.
+O resultado é uma lista de intervalos numerados, sem rótulos de verso, refrão
+ou grupos de repetição. O processo funciona sem checkpoint do Beat This!.
 
 Para executar o worker real com o áudio sintético anotado:
 

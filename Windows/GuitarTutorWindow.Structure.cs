@@ -25,9 +25,6 @@ public partial class GuitarTutorWindow
                     : $"{sections.Count} seções estimadas · MSAF (Foote)";
                 if (cached) title += " · cache";
                 return string.Join(Environment.NewLine, sections.Select((section, index) =>
-                {
-                    var group = section.Group is null ? "" : $" · grupo {section.Group}";
-                    return $"Seção {index + 1}{group} · {section.StartSeconds:F2}s–{section.EndSeconds:F2}s";
-                }).Prepend(title));
+                    $"Seção {index + 1} · {section.StartSeconds:F2}s–{section.EndSeconds:F2}s").Prepend(title));
             });
 }
