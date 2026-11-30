@@ -293,12 +293,13 @@ public partial class GuitarTutorWindow : Window
             SelectAudio(dialog.FileName);
     }
 
-    private void SelectAudio(string path)
+    internal void SelectAudio(string path)
     {
+        StopSpeaking();
         _audioPath = path;
+        SetAnalysis(null, null);
         AudioLabel.Text = $"Arquivo: {Path.GetFileName(path)}";
         StatusText.Text = "Áudio pronto. Clique em Analisar.";
-        UpdateButtons();
     }
 
     private async void Health_Click(object sender, RoutedEventArgs e)
@@ -363,12 +364,7 @@ public partial class GuitarTutorWindow : Window
             var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
             var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
 
-            _lastAnalysis = analysis;
-            _lastSession = session;
-            _lastFeedback = null;
-            TutorFeedbackBox.Text = string.Empty;
-
-            RenderAnalysis(analysis, session);
+            SetAnalysis(analysis, session);
             StatusText.Text = analysis.Warnings.Count > 0
                 ? $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas."
                 : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).";
@@ -389,9 +385,20 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
-    private void RenderAnalysis(MusicAnalysisResult analysis, MusicTutorSessionPayload session)
+    internal void SetAnalysis(MusicAnalysisResult? analysis, MusicTutorSessionPayload? session)
     {
-        if (session.Tuning.Count > 0)
+        _lastAnalysis = analysis;
+        _lastSession = session;
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
+
+        RenderAnalysis(analysis, session);
+        UpdateButtons();
+    }
+
+    private void RenderAnalysis(MusicAnalysisResult? analysis, MusicTutorSessionPayload? session)
+    {
+        if (session?.Tuning.Count > 0)
         {
             var primary = session.Tuning[0];
             TunerStringText.Text = $"Corda: {primary.StringName} ({primary.TargetHz:F2} Hz)";
@@ -404,7 +411,7 @@ public partial class GuitarTutorWindow : Window
             var sb = new StringBuilder();
             foreach (var entry in session.Tuning)
             {
-                var latency = analysis.Tuner?.Engines.TryGetValue(entry.Engine, out var raw) == true
+                var latency = analysis?.Tuner?.Engines.TryGetValue(entry.Engine, out var raw) == true
                     ? $"{raw.LatencyMs:F1} ms"
                     : "-";
                 sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
@@ -415,14 +422,14 @@ public partial class GuitarTutorWindow : Window
         else
         {
             TunerStringText.Text = "Corda: —";
-            TunerHzCentsText.Text = "Nenhum frame monofônico confiável detectado.";
+            TunerHzCentsText.Text = analysis is null ? "Detectado: —" : "Nenhum frame monofônico confiável detectado.";
             CentsGaugeBar.Value = 0;
             TunerActionText.Text = "Ação: —";
             OctaveWarningText.Visibility = Visibility.Collapsed;
             TunerDetailsBox.Text = string.Empty;
         }
 
-        if (session.Harmony is { } harmony)
+        if (session?.Harmony is { } harmony)
         {
             HarmonyKeyText.Text = harmony.EstimatedKey is not null
                 ? $"Tonalidade estimada: {harmony.EstimatedKey} ({harmony.KeyConfidence:P0}) · Motor principal: {harmony.PrimaryEngine}"
@@ -443,7 +450,7 @@ public partial class GuitarTutorWindow : Window
             HarmonySequenceBox.Text = string.Empty;
         }
 
-        if (analysis.Chords is { } rawChords)
+        if (analysis?.Chords is { } rawChords)
         {
             var sb = new StringBuilder();
             foreach (var (engineName, engineData) in rawChords.Engines)
@@ -460,7 +467,7 @@ public partial class GuitarTutorWindow : Window
             ChordsComparisonBox.Text = string.Empty;
         }
 
-        if (session.Transcription is { } trSummary && analysis.Transcription is { } trRaw)
+        if (session?.Transcription is { } trSummary && analysis?.Transcription is { } trRaw)
         {
             TranscriptionSummaryText.Text = string.Create(CultureInfo.InvariantCulture,
                 $"Motor: {trSummary.BaseModel} · {trSummary.TotalNotes} notas · Polifonia média: {trSummary.AveragePolyphony:F2} · Predominantes: {string.Join(", ", trSummary.PredominantNotes)} ({trRaw.LatencyMs:F1} ms)");

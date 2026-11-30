@@ -65,6 +65,7 @@ internal static class Program
             Test38_PetVoiceClosesDuringPendingQuery();
             Test39_PetVoiceRetriesOpeningSavedTask();
             HttpFlowWindowChecks.Run(_tempRoot, Check);
+            GuitarTutorWindowChecks.Run(Check);
             NotesEditorBaseline.Run(Check);
             NotesEditorBaseline.TestFormatSnapshot(Check, WaitForDispatcherTask);
             NotesEditorBaseline.TestCSharpTypography(Check);
