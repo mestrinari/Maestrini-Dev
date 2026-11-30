@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Services.PetAi;
 using Microsoft.Win32;
 using NAudio.Wave;
@@ -553,23 +554,35 @@ public partial class GuitarTutorWindow : Window
             "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
             ".xml",
             "MusicXML",
-            (path, tr, inst, harm) => MusicXmlExporter.ExportWithRhythm(path, tr, inst, harm, ScoreRhythm));
+            MusicXmlExporter.ExportWithRhythm);
 
     private void ExportPdf_Click(object sender, RoutedEventArgs e) =>
         ExportTranscriptionScore(
             "Partitura PDF (*.pdf)|*.pdf",
             ".pdf",
             "Partitura PDF",
-            (path, tr, inst, harm) => SheetMusicPdfExporter.ExportWithRhythm(path, tr, inst, harm, ScoreRhythm));
+            SheetMusicPdfExporter.ExportWithRhythm);
 
     private void ExportTranscriptionScore(
         string filter,
         string defaultExt,
         string formatLabel,
-        Action<string, TranscriptionResult, string, HarmonicSummary?> exportAction)
+        Action<string, TranscriptionResult, string, HarmonicSummary?, RhythmAnalysis?> exportAction)
     {
         if (!IsIdle || _lastAnalysis?.Transcription is not { Notes.Count: > 0 } transcription)
             return;
+
+        RhythmAnalysis? exportRhythm;
+        try
+        {
+            exportRhythm = GetExportRhythm(transcription);
+        }
+        catch (FormatException error)
+        {
+            MainTabs.SelectedItem = RhythmTab;
+            StatusText.Text = error.Message;
+            return;
+        }
 
         var baseName = _audioPath is not null ? Path.GetFileNameWithoutExtension(_audioPath) : "transcricao";
         var dialog = new SaveFileDialog
@@ -588,7 +601,7 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
-            exportAction(dialog.FileName, transcription, instrumentName, _lastSession?.Harmony);
+            exportAction(dialog.FileName, transcription, instrumentName, _lastSession?.Harmony, exportRhythm);
             StatusText.Text = $"{formatLabel} exportado em {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception ex)

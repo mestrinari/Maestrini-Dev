@@ -56,3 +56,15 @@ fórmula de compasso no início de cada pauta e onde ela muda. Quando há vária
 marcações de andamento no mesmo compasso, o PDF mostra a primeira e a última
 como intervalo. A exportação padrão permanece disponível em 4/4 e 120 BPM
 quando não há um mapa rítmico aproveitável.
+
+## Ajustar o ritmo da exportação
+
+Na aba **Ritmo**, preencha **BPM (semínima)**, **Compasso** ou ambos em **Na
+exportação**. Os valores manuais valem para toda a partitura em MusicXML e PDF.
+Campo em branco usa o mapa automático. Sem mapa, os valores padrão são 120 BPM
+e 4/4. Em 6/8, se o andamento conhecido for de 100 pulsações de semínima
+pontuada por minuto, informe 150 BPM no campo manual, que usa semínimas.
+
+Os ajustes funcionam também com uma transcrição sem análise rítmica. Trocar
+o WAV ou stem limpa os campos. Rodar novamente a análise rítmica do mesmo
+arquivo preserva os valores que você digitou.
