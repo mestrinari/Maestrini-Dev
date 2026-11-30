@@ -4,6 +4,7 @@ using System.Threading;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
@@ -24,6 +25,10 @@ internal sealed class ClassificadorMarkdown : IClassificadorCodigo
         .Build();
 
     public bool IdentificaRegioesSintaticas => false;
+    public bool DependeDaOpcaoRoslyn => false;
+
+    public IEnumerable<DefinicaoCategoria> CriarCategorias(string linguagem) => CategoriasLexicas.Criar(
+        OrigemClassificacao.MarkdownSintatico, CategoriaCabecalho, CategoriaLink, CategoriaCodigo);
 
     public bool SuportaLinguagem(string linguagem) =>
         string.Equals(linguagem, "Markdown", StringComparison.OrdinalIgnoreCase)

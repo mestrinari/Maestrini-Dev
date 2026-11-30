@@ -11,14 +11,15 @@ using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
 using System.Windows.Threading;
+using MaestriniDev.Services;
 using MaestriniDev.Tipografia.Aplicacao.Coordenadores;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Tipografia.Apresentacao.Janelas;
-using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
+using MaestriniDev.Tipografia.Infraestrutura;
 using MaestriniDev.Tipografia.Infraestrutura.Css;
 using MaestriniDev.Tipografia.Infraestrutura.JavaScript;
 using MaestriniDev.Tipografia.Infraestrutura.Json;
@@ -45,15 +46,14 @@ public partial class ConsoleWindow
     private readonly Dictionary<string, TypographySettings> _tokenStyles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SelectionStyle> _selectionStyles = new();
     private TokenTypographyTransformer? _typographyTransformer;
-    private PerfilTipografia? _perfilTipograficoCSharp;
-    private bool _perfilCSharpEscolhidoNestaJanela;
+    private readonly Dictionary<string, PerfilTipografia> _perfisTipograficos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _linguagensComEscolhaManual = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _padroesConsultados = new(StringComparer.OrdinalIgnoreCase);
     private IntegradorEditorAvalonEdit? _integradorTipografia;
-    private static readonly ClassificadorMarkdown MarkdownClassifier = new();
-    private static readonly IClassificadorCodigo[] ClassificadoresTipografia =
-        [MarkdownClassifier, new ClassificadorJson(), new ClassificadorCss(), new ClassificadorJavaScript()];
     private CoordenadorTipografiaDocumento? _coordenadorTipografia;
     private long _versaoTipografia;
-    internal ResultadoClassificacao? ClassificacaoTipograficaAtual => _coordenadorTipografia?.UltimoResultado;
+    internal ResultadoClassificacao? ClassificacaoTipograficaAtual =>
+        _integradorTipografia?.Coordenador.UltimoResultado ?? _coordenadorTipografia?.UltimoResultado;
     private Window? _typographyDialog;
     private static readonly string TypographyPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -153,29 +153,44 @@ public partial class ConsoleWindow
 
     private void AbrirConfiguracaoTipografica()
     {
-        var janela = new JanelaConfiguracaoTipografia(_perfilTipograficoCSharp?.Clonar(_perfilTipograficoCSharp.Nome)) { Owner = this };
-        janela.HabilitarAplicacaoNoEditor();
-        janela.PerfilAplicado += (_, perfil) => DefinirPerfilTipograficoCSharp(perfil);
+        var janela = CriarConfiguracaoTipografica();
+        janela.Owner = this;
         janela.Show();
     }
 
-    internal void DefinirPerfilTipograficoCSharp(PerfilTipografia? perfil)
+    internal JanelaConfiguracaoTipografia CriarConfiguracaoTipografica()
     {
-        _perfilCSharpEscolhidoNestaJanela = true;
-        AplicarPerfilTipograficoCSharp(perfil);
+        var alvo = SelectedLanguage;
+        _perfisTipograficos.TryGetValue(alvo, out var perfilAtual);
+        var janela = new JanelaConfiguracaoTipografia(perfilAtual?.Clonar(perfilAtual.Nome));
+        janela.HabilitarAplicacaoNoEditor(alvo, alvo == "CS" ? string.Empty : DocumentText);
+        janela.PerfilAplicado += (_, perfil) => DefinirPerfilTipografico(alvo, perfil);
+        return janela;
     }
 
-    private async void AoCarregarPerfilPadraoCSharp(object sender, RoutedEventArgs e)
+    internal void DefinirPerfilTipograficoCSharp(PerfilTipografia? perfil) =>
+        DefinirPerfilTipografico("CS", perfil);
+
+    internal void DefinirPerfilTipografico(string linguagem, PerfilTipografia? perfil)
     {
-        Loaded -= AoCarregarPerfilPadraoCSharp;
+        linguagem = NoteLanguages.Get(linguagem).Id;
+        _linguagensComEscolhaManual.Add(linguagem);
+        GuardarPerfilTipografico(linguagem, perfil);
+    }
+
+    private async void CarregarPadraoDaLinguagemAtual()
+    {
+        var linguagem = SelectedLanguage;
         var repositorio = new RepositorioPerfilTipografiaJson();
-        await CarregarPerfilPadraoCSharpAsync(token =>
-            repositorio.CarregarPadraoCSharpAsync(RepositorioPerfilTipografiaJson.CaminhoPadraoCSharp, token));
+        await CarregarPerfilPadraoAsync(linguagem, token =>
+            repositorio.CarregarPadraoAsync(RepositorioPerfilTipografiaJson.CaminhoPadrao(linguagem), linguagem, token));
     }
 
-    internal async Task CarregarPerfilPadraoCSharpAsync(Func<CancellationToken, Task<PerfilTipografia?>> carregar)
+    internal async Task CarregarPerfilPadraoAsync(string linguagem, Func<CancellationToken, Task<PerfilTipografia?>> carregar)
     {
-        if (_perfilCSharpEscolhidoNestaJanela || _lifetime.IsCancellationRequested) return;
+        linguagem = NoteLanguages.Get(linguagem).Id;
+        if (_linguagensComEscolhaManual.Contains(linguagem) || _lifetime.IsCancellationRequested || !_padroesConsultados.Add(linguagem))
+            return;
         PerfilTipografia? perfil;
         try
         {
@@ -184,32 +199,39 @@ public partial class ConsoleWindow
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
         catch (Exception erro) when (erro is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
         {
-            System.Diagnostics.Debug.WriteLine($"Erro ao carregar o perfil padrão C#: {erro.Message}");
+            System.Diagnostics.Debug.WriteLine($"Erro ao carregar o perfil padrão de {linguagem}: {erro.Message}");
             return;
         }
 
-        if (perfil is not null && !_perfilCSharpEscolhidoNestaJanela && !_lifetime.IsCancellationRequested)
-            AplicarPerfilTipograficoCSharp(perfil);
+        if (perfil is not null && !_linguagensComEscolhaManual.Contains(linguagem) && !_lifetime.IsCancellationRequested)
+            GuardarPerfilTipografico(linguagem, perfil);
     }
 
-    private void AplicarPerfilTipograficoCSharp(PerfilTipografia? perfil)
+    private void GuardarPerfilTipografico(string linguagem, PerfilTipografia? perfil)
     {
-        _perfilTipograficoCSharp = perfil?.Clonar(perfil.Nome);
-        AtualizarIntegradorTipografico();
+        if (perfil is null)
+            _perfisTipograficos.Remove(linguagem);
+        else
+            _perfisTipograficos[linguagem] = perfil.Clonar(perfil.Nome);
+
+        if (SelectedLanguage == linguagem) AtualizarTipografiaDoEditor();
     }
 
-    private void AtualizarIntegradorTipografico()
+    private void AtualizarTipografiaDoEditor()
     {
-        if (SelectedLanguage == "CS" && _perfilTipograficoCSharp is { } perfil)
+        if (_perfisTipograficos.TryGetValue(SelectedLanguage, out var perfil))
         {
+            EncerrarTipografiaEspecializada();
             if (_integradorTipografia is null)
-                _integradorTipografia = new IntegradorEditorAvalonEdit(EditorTextBox, () => "C#", perfil);
+                _integradorTipografia = new IntegradorEditorAvalonEdit(EditorTextBox,
+                    () => SelectedLanguage == "CS" ? "C#" : SelectedLanguage, perfil);
             else
                 _integradorTipografia.DefinirPerfil(perfil);
         }
         else
         {
             EncerrarIntegradorTipografico();
+            AtualizarTipografiaEspecializada();
         }
         EnsureTypographyTransformerLast();
     }
@@ -223,7 +245,7 @@ public partial class ConsoleWindow
     private void AtualizarTipografiaEspecializada()
     {
         var linguagem = SelectedLanguage;
-        if (!ClassificadoresTipografia.Any(classificador => classificador.SuportaLinguagem(linguagem)))
+        if (!CatalogoClassificadoresTipografia.SemRoslyn.Any(classificador => classificador.SuportaLinguagem(linguagem)))
         {
             EncerrarTipografiaEspecializada();
             return;
@@ -235,7 +257,7 @@ public partial class ConsoleWindow
             return;
         }
 
-        var servico = new ServicoClassificacaoTipografia(ClassificadoresTipografia, new MotorRegrasManuaisRegex());
+        var servico = new ServicoClassificacaoTipografia(CatalogoClassificadoresTipografia.SemRoslyn, new MotorRegrasManuaisRegex());
         _coordenadorTipografia = new CoordenadorTipografiaDocumento(servico, PerfilTipografia.CriarVazio("Notes"));
         _coordenadorTipografia.ClassificacaoAtualizada += AoAtualizarClassificacaoTipografica;
         SolicitarTipografiaEspecializada(imediata: true);
@@ -631,7 +653,7 @@ public partial class ConsoleWindow
         private void ApplyManualTypographyRules(DocumentLine line, string text, string language,
             bool hasCurrentAnalysis, IReadOnlyList<TrechoClassificado> classified)
         {
-            var hasSpecializedRegions = ClassificadoresTipografia.Any(classifier =>
+            var hasSpecializedRegions = CatalogoClassificadoresTipografia.SemRoslyn.Any(classifier =>
                 classifier.IdentificaRegioesSintaticas && classifier.SuportaLinguagem(language));
             var activeRules = ManualTypographyRules
                 .Where(rule => rule.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))

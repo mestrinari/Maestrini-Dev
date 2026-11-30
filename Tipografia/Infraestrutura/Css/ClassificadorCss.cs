@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
@@ -32,6 +33,12 @@ internal sealed class ClassificadorCss : IClassificadorCodigo
         """,
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.IgnorePatternWhitespace);
 
+    public bool DependeDaOpcaoRoslyn => false;
+
+    public IEnumerable<DefinicaoCategoria> CriarCategorias(string linguagem) => CategoriasLexicas.Criar(
+        OrigemClassificacao.CssLexico, CategoriaVariavel, CategoriasLexicas.Comentarios,
+        CategoriasLexicas.Strings, CategoriasLexicas.PalavrasChave, CategoriasLexicas.Numeros, CategoriasLexicas.Operadores);
+
     public bool SuportaLinguagem(string linguagem) =>
         string.Equals(linguagem, "CSS", StringComparison.OrdinalIgnoreCase);
 
@@ -53,12 +60,12 @@ internal sealed class ClassificadorCss : IClassificadorCodigo
             var intervalo = new IntervaloTexto(token.Index, token.Length);
             var (categoria, regiao) = token switch
             {
-                _ when token.Groups["comentario"].Success => ("Comentários", (RegiaoCodigo?)RegiaoCodigo.Comentario),
-                _ when token.Groups["texto"].Success => ("Strings", RegiaoCodigo.TextoLiteral),
+                _ when token.Groups["comentario"].Success => (CategoriasLexicas.Comentarios, (RegiaoCodigo?)RegiaoCodigo.Comentario),
+                _ when token.Groups["texto"].Success => (CategoriasLexicas.Strings, RegiaoCodigo.TextoLiteral),
                 _ when token.Groups["variavel"].Success => (CategoriaVariavel, null),
-                _ when token.Groups["diretiva"].Success => ("Palavras-chave", null),
-                _ when token.Groups["numero"].Success => ("Números", null),
-                _ when token.Groups["pontuacao"].Success => ("Operadores", null),
+                _ when token.Groups["diretiva"].Success => (CategoriasLexicas.PalavrasChave, null),
+                _ when token.Groups["numero"].Success => (CategoriasLexicas.Numeros, null),
+                _ when token.Groups["pontuacao"].Success => (CategoriasLexicas.Operadores, null),
                 _ => (null, null)
             };
             if (categoria is not null)

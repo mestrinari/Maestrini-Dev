@@ -8,8 +8,8 @@ using MaestriniDev.Tipografia.Aplicacao.Coordenadores;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Infraestrutura;
 using MaestriniDev.Tipografia.Infraestrutura.RegrasManuais;
-using MaestriniDev.Tipografia.Infraestrutura.Roslyn;
 
 namespace MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 
@@ -44,10 +44,8 @@ public sealed class IntegradorEditorAvalonEdit : IDisposable
         _editor = editor;
         _obterLinguagemAtual = obterLinguagemAtual;
 
-        var analisador = new AnalisadorSintaticoRoslyn();
-        var classificador = new ClassificadorSintaticoRoslyn(analisador);
         var motorManuais = new MotorRegrasManuaisRegex();
-        var servico = new ServicoClassificacaoTipografia([classificador], motorManuais);
+        var servico = new ServicoClassificacaoTipografia(CatalogoClassificadoresTipografia.Todos, motorManuais);
 
         Coordenador = new CoordenadorTipografiaDocumento(servico, perfilInicial, opcoes);
         Transformador = new TransformadorTipografiaAvalonEdit(

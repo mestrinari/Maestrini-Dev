@@ -326,8 +326,8 @@ public partial class ConsoleWindow
         AddMenuItem(typography.Items, "Tamanho da fonte...", () => OpenTypographyDialog("size"));
         AddMenuItem(typography.Items, "Cor da fonte [por tipo]...", () => OpenTypographyDialog("color"));
         AddMenuItem(typography.Items, "Editar todos os atributos...", () => OpenTypographyDialog("all"));
-        AddMenuItem(typography.Items, "Configurar tipografia Roslyn…", AbrirConfiguracaoTipografica);
-        AddMenuItem(typography.Items, "Usar tipografia anterior neste editor", () => DefinirPerfilTipograficoCSharp(null));
+        AddMenuItem(typography.Items, "Configurar tipografia…", AbrirConfiguracaoTipografica);
+        AddMenuItem(typography.Items, "Usar tipografia anterior nesta linguagem", () => DefinirPerfilTipografico(SelectedLanguage, null));
         AddMenuItem(typography.Items, "Limpar estilos da seleção", ClearSelectionStyle);
         AddMenuItem(typography.Items, "Restaurar cores e tamanhos por tipo", ResetTypeStyles);
         items.Add(typography);

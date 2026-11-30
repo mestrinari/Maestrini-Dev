@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
@@ -12,8 +13,8 @@ namespace MaestriniDev.Tipografia.Infraestrutura.Json;
 internal sealed class ClassificadorJson : IClassificadorCodigo
 {
     public const string CategoriaPropriedade = "Propriedades JSON";
-    public const string CategoriaTexto = "Strings";
-    public const string CategoriaComentario = "Comentários";
+    public const string CategoriaTexto = CategoriasLexicas.Strings;
+    public const string CategoriaComentario = CategoriasLexicas.Comentarios;
 
     private const RegexOptions Opcoes = RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
     private static readonly Regex Tokens = new(
@@ -22,6 +23,12 @@ internal sealed class ClassificadorJson : IClassificadorCodigo
     private static readonly Regex Numero = new(
         """\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+\-]?[0-9]+)?\z""",
         Opcoes);
+
+    public bool DependeDaOpcaoRoslyn => false;
+
+    public IEnumerable<DefinicaoCategoria> CriarCategorias(string linguagem) => CategoriasLexicas.Criar(
+        OrigemClassificacao.JsonLexico, CategoriaPropriedade, CategoriaTexto, CategoriaComentario,
+        CategoriasLexicas.PalavrasChave, CategoriasLexicas.Numeros, CategoriasLexicas.Operadores);
 
     public bool SuportaLinguagem(string linguagem) =>
         string.Equals(linguagem, "JSON", StringComparison.OrdinalIgnoreCase);
@@ -58,13 +65,13 @@ internal sealed class ClassificadorJson : IClassificadorCodigo
             {
                 var palavra = texto.AsSpan(intervalo.Inicio, intervalo.Comprimento);
                 if (palavra is "true" or "false" or "null")
-                    trechos.Add(new("Palavras-chave", intervalo, OrigemClassificacao.JsonLexico));
+                    trechos.Add(new(CategoriasLexicas.PalavrasChave, intervalo, OrigemClassificacao.JsonLexico));
                 else if (Numero.IsMatch(palavra))
-                    trechos.Add(new("Números", intervalo, OrigemClassificacao.JsonLexico));
+                    trechos.Add(new(CategoriasLexicas.Numeros, intervalo, OrigemClassificacao.JsonLexico));
             }
             else
             {
-                trechos.Add(new("Operadores", intervalo, OrigemClassificacao.JsonLexico));
+                trechos.Add(new(CategoriasLexicas.Operadores, intervalo, OrigemClassificacao.JsonLexico));
             }
         }
 

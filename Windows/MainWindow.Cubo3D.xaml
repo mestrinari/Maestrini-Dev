@@ -146,7 +146,7 @@
                                     <Button Style="{StaticResource FaceButton}" Tag="http-client" Click="Module_Click">
                                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="⌁" HorizontalAlignment="Center" Foreground="#51D8FF" FontSize="47"/>
-                                            <TextBlock Text="HTTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
+                                            <TextBlock Text="HTTP" HorizontalAlignment="Center" Foreground="#EAF8FF"
                                                        FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0"/>
                                         </StackPanel>
                                     </Button>
@@ -244,6 +244,11 @@
                 </ModelVisual3D>
             </Viewport3D>
         </Grid>
-        
+        <Grid Grid.Row="2" Margin="10,0,10,3">
+            <TextBlock x:Name="StatusText" Text="Gire com a roda do mouse" Foreground="#9AB3C9"
+                       HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="10"/>
+            <TextBlock x:Name="TransformText" Text="Y 0°" Foreground="#9AB3C9"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas" FontSize="10"/>
+        </Grid>
     </Grid>
 </Window>

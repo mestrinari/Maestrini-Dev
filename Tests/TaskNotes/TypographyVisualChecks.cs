@@ -24,6 +24,10 @@ internal static class TypographyVisualChecks
         TestGeometryWithoutReclassification(check);
         TestStyleInspection(check);
         TestRuleDiagnostics(check);
+        TestPreviewClassifiers(check);
+        TestProfilesByLanguage(check);
+        TestDefaultsByLanguage(check);
+        TestAddLanguageCategories(check);
     }
 
     public static void TestProfileOverlay(string tempRoot, Action<bool, string> check, Action<Task> wait)
@@ -110,12 +114,12 @@ internal static class TypographyVisualChecks
             var path = Path.Combine(tempRoot, "padrao-csharp-teste.json");
             var profile = PerfilTipografia.CriarVazio("Padrão C#");
             var repo = new RepositorioPerfilTipografiaJson();
-            wait(repo.DefinirPadraoCSharpAsync(path, profile));
+            wait(repo.DefinirPadraoAsync(path, "CS", profile));
             editorWindow.ChooseLanguage("TXT");
             var editor = (TextEditor)editorWindow.FindName("EditorTextBox");
             editorWindow.DocumentText = "class Exemplo {}";
             editor.Select(0, 5);
-            wait(editorWindow.CarregarPerfilPadraoCSharpAsync(token => repo.CarregarPadraoCSharpAsync(path, token)));
+            wait(editorWindow.CarregarPerfilPadraoAsync("CS", token => repo.CarregarPadraoAsync(path, "CS", token)));
             check(!HasProfile(editorWindow), "The default C# profile leaves the plain text editor on its current rendering path");
             editorWindow.ChooseLanguage("CS");
             check(HasProfile(editorWindow) && editor.SelectionStart == 0 && editor.SelectionLength == 5
@@ -123,13 +127,13 @@ internal static class TypographyVisualChecks
 
             manualWindow.ChooseLanguage("CS");
             var pending = new TaskCompletionSource<PerfilTipografia?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var loading = manualWindow.CarregarPerfilPadraoCSharpAsync(_ => pending.Task);
+            var loading = manualWindow.CarregarPerfilPadraoAsync("CS", _ => pending.Task);
             manualWindow.DefinirPerfilTipograficoCSharp(null);
             pending.SetResult(profile);
             wait(loading);
             check(!HasProfile(manualWindow), "A manual choice in this window wins over a pending default read");
 
-            wait(repo.DefinirPadraoCSharpAsync(path, null));
+            wait(repo.DefinirPadraoAsync(path, "CS", null));
             check(HasProfile(editorWindow), "Disabling the global default does not remove a profile from an open editor");
         }
         finally
@@ -190,6 +194,153 @@ internal static class TypographyVisualChecks
             editor.Text = string.Empty;
             check(button.Visibility == Visibility.Collapsed && window.ObterDiagnosticosRegrasTeste().Length == 0,
                 "Editing the preview immediately clears diagnostics from the previous revision");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void TestPreviewClassifiers(Action<bool, string> check)
+    {
+        var profile = PerfilTipografia.CriarVazio("Prévia", usarAnaliseRoslyn: false)
+            .AdicionarOuAtualizarCategoria(new("marcador", "Marcador", estiloPadrao: new(corHex: "#115577")))
+            .AdicionarOuAtualizarRegraManual(new("literal-json", "marcador", "TODO", ["JSON"], RegiaoCodigo.TextoLiteral))
+            .AdicionarOuAtualizarRegraManual(new("comentario", "marcador", "TODO", ["CSS", "JS", "TSX"], RegiaoCodigo.Comentario));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            var selector = (ComboBox)window.FindName("ComboLinguagemTeste");
+            var editor = (TextEditor)window.FindName("EditorTeste");
+            foreach (var (language, text, rule, highlighting) in new[]
+            {
+                ("JSON", """{"x":"TODO"}""", "literal-json", "JavaScript"),
+                ("CSS", "/* TODO */", "comentario", "CSS"),
+                ("JS", "// TODO", "comentario", "JavaScript"),
+                ("TSX", "const V = <>{/* TODO */}</>;", "comentario", "JavaScript")
+            })
+            {
+                selector.SelectedItem = language;
+                editor.Text = text;
+                editor.Select(text.IndexOf("TODO", StringComparison.Ordinal), 4);
+                check(SpinWait.SpinUntil(() => window.InspecionarEstiloTeste(out _)?.Propriedades.Any(item =>
+                    item.Nome == "Cor do texto" && item.Fonte?.RegraId == rule) == true,
+                    TimeSpan.FromSeconds(5)) && window.ObterDiagnosticosRegrasTeste().Length == 0,
+                    $"The {language} preview applies the rule in the correct syntax region");
+                check(editor.SyntaxHighlighting?.Name == highlighting,
+                    $"The {language} preview uses the same built-in highlighting as the editor");
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    private static void TestProfilesByLanguage(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        JanelaConfiguracaoTipografia? config = null;
+        try
+        {
+            const string source = "{\"x\":\"SIGNAL-FROM-PROFILE\"}";
+            window.ChooseLanguage("JSON");
+            window.DocumentText = source;
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            editor.Document.UndoStack.ClearAll();
+            editor.AppendText("\n");
+            editor.Select(6, 4);
+            config = window.CriarConfiguracaoTipografica();
+            var preview = (TextEditor)config.FindName("EditorTeste");
+            var apply = (Button)config.FindName("BotaoAplicarNoEditor");
+            check(preview.Text == source + "\n" && Equals(apply.Content, "Aplicar ao editor JSON"),
+                "Opening the profile configuration starts with the current language and an independent copy of the source");
+            check(Equals(((Button)config.FindName("BotaoDefinirPadrao")).Content, "Usar como padrão JSON"),
+                "The default profile command identifies the original language of the configuration dialog");
+            config.PerfilAtual
+                .AdicionarOuAtualizarCategoria(new("json-marcador", "Marcador JSON", estiloPadrao: new(tachado: true)))
+                .AdicionarOuAtualizarRegraManual(new("perfil-json", "json-marcador", "SIGNAL-FROM-PROFILE",
+                    linguagens: ["JSON"], regiao: RegiaoCodigo.TextoLiteral));
+
+            window.ChooseLanguage("CSS");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(!editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any(),
+                "The apply dialog keeps its original language target when the editor switches languages");
+
+            window.ChooseLanguage("JSON");
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "JSON" } resultado
+                && resultado.Trechos.Any(trecho => trecho.RegraId == "perfil-json"), TimeSpan.FromSeconds(5)),
+                "Returning to JSON applies the profile and evaluates the rule in the string region");
+            var first = editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Single();
+
+            var cssProfile = PerfilTipografia.CriarVazio("Perfil CSS")
+                .AdicionarOuAtualizarCategoria(new("css-marcador", "Marcador CSS"))
+                .AdicionarOuAtualizarRegraManual(new("perfil-css", "css-marcador", "SIGNAL-FROM-PROFILE", linguagens: ["CSS"]));
+            window.DefinirPerfilTipografico("CSS", cssProfile);
+            window.ChooseLanguage("CSS");
+            check(SpinWait.SpinUntil(() => window.ClassificacaoTipograficaAtual is { Linguagem: "CSS" } resultado
+                && resultado.Trechos.Any(trecho => trecho.RegraId == "perfil-css"), TimeSpan.FromSeconds(5))
+                && ReferenceEquals(first, editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Single()),
+                "Switching between languages uses each selected profile with a single profile renderer");
+
+            window.DefinirPerfilTipografico("CSS", null);
+            check(!editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any(),
+                "Restoring the previous typography clears only the active language profile");
+            window.ChooseLanguage("JSON");
+            check(editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Count() == 1
+                && window.DocumentText == source + "\n" && editor.SelectionStart == 6 && editor.SelectionLength == 4
+                && editor.Document.UndoStack.CanUndo, "Removing CSS typography leaves the JSON profile and the document intact");
+            editor.Document.UndoStack.Undo();
+            check(window.DocumentText == source, "Undo remains available after applying and removing language profiles");
+        }
+        finally
+        {
+            config?.Close();
+            window.Close();
+        }
+    }
+
+    private static void TestDefaultsByLanguage(Action<bool, string> check)
+    {
+        var window = new ConsoleWindow();
+        try
+        {
+            var editor = (TextEditor)window.FindName("EditorTextBox");
+            var profile = PerfilTipografia.CriarVazio("JSON preferido");
+            window.ChooseLanguage("CSS");
+            window.DefinirPerfilTipografico("CSS", null);
+            window.CarregarPerfilPadraoAsync("CSS", _ =>
+                throw new InvalidOperationException("A escolha explícita de CSS deve impedir a leitura do padrão.")).GetAwaiter().GetResult();
+            window.CarregarPerfilPadraoAsync("JSON", _ => Task.FromResult<PerfilTipografia?>(profile)).GetAwaiter().GetResult();
+            check(!editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any(),
+                "A default loaded for JSON does not affect the active CSS editor");
+            window.ChooseLanguage("JSON");
+            check(editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Count() == 1,
+                "The default JSON profile is used when that language becomes active");
+            window.CarregarPerfilPadraoAsync("JSON", _ =>
+                throw new InvalidOperationException("O padrão deve ser lido uma vez por linguagem.")).GetAwaiter().GetResult();
+            window.ChooseLanguage("CSS");
+            check(!editor.TextArea.TextView.LineTransformers.OfType<TransformadorTipografiaAvalonEdit>().Any(),
+                "Switching languages restores the separate manual choice for CSS");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void TestAddLanguageCategories(Action<bool, string> check)
+    {
+        var profile = PerfilTipografia.CriarVazio("Categorias")
+            .AdicionarOuAtualizarCategoria(new("Links Markdown", "Meus links", estiloPadrao: new(corHex: "#224466")));
+        var window = new JanelaConfiguracaoTipografia(profile);
+        try
+        {
+            var selector = (ComboBox)window.FindName("ComboLinguagemTeste");
+            var button = (Button)window.FindName("BotaoAdicionarCategoriasDaLinguagem");
+            var categories = (ListBox)window.FindName("ListaCategorias");
+            selector.SelectedItem = "TXTToMarkdown";
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(categories.Items.Count == 4 && profile.PossuiCategoria("Cabeçalhos Markdown")
+                && profile.PossuiCategoria("Código Markdown") && profile.ObterEstiloEfetivo("Links Markdown")?.CorHex == "#224466",
+                "Adding Markdown categories from the configuration exposes the supported fields and preserves customized links");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(categories.Items.Count == 4, "Adding the same language again does not duplicate categories");
+            selector.SelectedItem = "CSS";
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(categories.Items.Count == 10 && profile.PossuiCategoria("Variáveis CSS") && profile.PossuiCategoria("Código Markdown"),
+                "The command uses the preview language and retains categories from previously added languages");
         }
         finally { window.Close(); }
     }

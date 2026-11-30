@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
 
@@ -176,7 +177,7 @@ internal sealed partial class ClassificadorJavaScript
 
         private void RegistrarLiteral(int inicio, int fim)
         {
-            Registrar("Strings", inicio, fim);
+            Registrar(CategoriasLexicas.Strings, inicio, fim);
             regioes.Add(new(IntervaloTexto.PorLimites(inicio, fim), RegiaoCodigo.TextoLiteral));
         }
     }

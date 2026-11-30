@@ -17,15 +17,17 @@ var testes = new (string Nome, Func<Task> Executar)[]
     ("alterações visuais reaproveitam a análise e mudanças estruturais invalidam o resultado", ProfileInvalidationChecks.RunAsync),
     ("perfis JSON legados, validação e publicação", PerfilJsonChecks.RunAsync),
     ("composição de perfis por propriedade e precedência", ProfileCompositionChecks.RunAsync),
+    ("categorias reconhecidas por linguagem e inclusão sem sobrescrita", () => ExecutarSincrono(LanguageCategoryChecks.Run)),
     ("composição vinculada e recuperação de referências", LinkedProfileChecks.RunAsync),
-    ("perfil padrão C# por escolha explícita", DefaultCSharpProfileChecks.RunAsync),
+    ("perfis padrão por linguagem e compatibilidade C#", DefaultCSharpProfileChecks.RunAsync),
     ("precedência, cache e falhas isoladas de regras Regex", () => ExecutarSincrono(RegrasRegexChecks.Run)),
     ("inspeção de estilo mostra a origem de cada propriedade", () => ExecutarSincrono(StyleInspectionChecks.Run)),
     ("classificação Markdown e posições do texto-fonte", () => ExecutarSincrono(MarkdownChecks.Run)),
     ("classificação JSON e regras por região", () => ExecutarSincrono(JsonChecks.Run)),
     ("classificação CSS e regiões multilinha", () => ExecutarSincrono(CssChecks.Run)),
     ("classificação JavaScript e TypeScript durante edição", () => ExecutarSincrono(JavaScriptChecks.Run)),
-    ("classificação de JSX e TSX com expressões, atributos e genéricos", () => ExecutarSincrono(JsxChecks.Run))
+    ("classificação de JSX e TSX com expressões, atributos e genéricos", () => ExecutarSincrono(JsxChecks.Run)),
+    ("provedores especializados independentes da opção Roslyn", () => ExecutarSincrono(PreviewProviderChecks.Run))
 };
 
 foreach (var (nome, executar) in testes)
