@@ -6,6 +6,7 @@ public enum MusicAnalysisMode
 {
     Tuner,
     Chords,
+    Transcribe,
     Full
 }
 
@@ -50,13 +51,26 @@ public sealed record ChordEngineResult(
 public sealed record ChordsComparisonResult(
     [property: JsonPropertyName("engines")] IReadOnlyDictionary<string, ChordEngineResult> Engines);
 
+public sealed record TranscribedNote(
+    [property: JsonPropertyName("start")] double StartSeconds,
+    [property: JsonPropertyName("end")] double EndSeconds,
+    [property: JsonPropertyName("midi")] int Midi,
+    [property: JsonPropertyName("note")] string Note,
+    [property: JsonPropertyName("amplitude")] double Amplitude);
+
+public sealed record TranscriptionResult(
+    [property: JsonPropertyName("engine")] string Engine,
+    [property: JsonPropertyName("latency_ms")] double LatencyMs,
+    [property: JsonPropertyName("notes")] IReadOnlyList<TranscribedNote> Notes);
+
 public sealed record MusicAnalysisResult(
     [property: JsonPropertyName("schema_version")] string SchemaVersion,
     [property: JsonPropertyName("sample_rate")] int SampleRate,
     [property: JsonPropertyName("duration_s")] double DurationSeconds,
     [property: JsonPropertyName("tuner")] TunerComparisonResult? Tuner,
     [property: JsonPropertyName("chords")] ChordsComparisonResult? Chords,
-    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings);
+    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
+    [property: JsonPropertyName("transcription")] TranscriptionResult? Transcription = null);
 
 public sealed record GuitarStringTarget(string Name, double TargetHz);
 

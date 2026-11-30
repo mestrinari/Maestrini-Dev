@@ -30,9 +30,9 @@ MAX_FRAME_SAMPLES = 250
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Analisador musical CPU (SwiftF0, PESTO, Chordino, BTC)")
-    parser.add_argument("--mode", choices=("health", "tuner", "chords", "full"), default="full")
-    parser.add_argument("--engines", default="", help="Lista separada por vírgula: swiftf0,pesto,chordino,btc")
+    parser = argparse.ArgumentParser(description="Analisador musical CPU (SwiftF0, PESTO, Chordino, BTC, Basic Pitch)")
+    parser.add_argument("--mode", choices=("health", "tuner", "chords", "transcribe", "full"), default="full")
+    parser.add_argument("--engines", default="", help="Lista separada por vírgula: swiftf0,pesto,chordino,btc,basic_pitch")
     parser.add_argument("--wav", default="", help="Caminho opcional de WAV; se omitido, lê bytes WAV do stdin")
     parser.add_argument("--btc-repo", default=DEFAULT_BTC_REPO)
     parser.add_argument("--btc-checkpoint", default=DEFAULT_BTC_CHECKPOINT)
@@ -48,14 +48,22 @@ def resolve_requested_engines(mode: str, engines_arg: str) -> set[str]:
         return {"swiftf0", "pesto"}
     if mode == "chords":
         return {"chordino", "btc"}
+    if mode == "transcribe":
+        return {"basic_pitch"}
     if mode == "full":
-        return {"swiftf0", "pesto", "chordino", "btc"}
+        return {"swiftf0", "pesto", "chordino", "btc", "basic_pitch"}
     return set()
 
 
 def check_health(args: argparse.Namespace) -> dict[str, Any]:
     versions: dict[str, str] = {"python": sys.version.split()[0]}
-    engines: dict[str, bool] = {"swiftf0": False, "pesto": False, "chordino": False, "btc": False}
+    engines: dict[str, bool] = {
+        "swiftf0": False,
+        "pesto": False,
+        "chordino": False,
+        "btc": False,
+        "basic_pitch": False,
+    }
     warnings: list[str] = []
 
     try:
@@ -103,6 +111,14 @@ def check_health(args: argparse.Namespace) -> dict[str, Any]:
             warnings.append(f"Falha ao consultar sonic-annotator: {exc}")
     else:
         warnings.append(f"sonic-annotator não encontrado em {args.sonic_annotator}")
+
+    try:
+        from basic_pitch import ICASSP_2022_MODEL_PATH
+        from basic_pitch.inference import predict  # noqa: F401
+        onnx_candidate = Path(str(ICASSP_2022_MODEL_PATH) + ".onnx")
+        engines["basic_pitch"] = onnx_candidate.is_file() or Path(str(ICASSP_2022_MODEL_PATH)).exists()
+    except Exception as exc:
+        warnings.append(f"Basic Pitch indisponível: {exc}")
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -380,6 +396,48 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
     }
 
 
+def midi_to_note_name(midi: int) -> str:
+    names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    octave = (midi // 12) - 1
+    return f"{names[midi % 12]}{octave}"
+
+
+def run_basic_pitch(wav_path: str) -> dict[str, Any]:
+    started = time.perf_counter()
+    import contextlib
+    from basic_pitch import ICASSP_2022_MODEL_PATH
+    from basic_pitch.inference import predict
+
+    onnx_candidate = Path(str(ICASSP_2022_MODEL_PATH) + ".onnx")
+    model_path = str(onnx_candidate) if onnx_candidate.is_file() else str(ICASSP_2022_MODEL_PATH)
+    with contextlib.redirect_stdout(sys.stderr):
+        _, _, note_events = predict(wav_path, model_or_model_path=model_path)
+
+    notes: list[dict[str, Any]] = []
+    for event in sorted(note_events, key=lambda item: float(item[0])):
+        start_s = float(event[0])
+        end_s = float(event[1])
+        midi = int(event[2])
+        amplitude = float(event[3])
+        if end_s <= start_s:
+            continue
+        notes.append({
+            "start": round(start_s, 3),
+            "end": round(end_s, 3),
+            "midi": midi,
+            "note": midi_to_note_name(midi),
+            "amplitude": round(amplitude, 4),
+        })
+        if len(notes) >= 300:
+            break
+
+    return {
+        "engine": "basic_pitch",
+        "latency_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        "notes": notes,
+    }
+
+
 def main() -> int:
     args = parse_args()
 
@@ -407,6 +465,7 @@ def main() -> int:
         warnings: list[str] = []
         pitch_engines: dict[str, Any] = {}
         chord_engines: dict[str, Any] = {}
+        transcription_result: dict[str, Any] | None = None
 
         if "swiftf0" in requested:
             try:
@@ -432,12 +491,19 @@ def main() -> int:
             except Exception as exc:
                 warnings.append(f"BTC falhou: {exc}")
 
+        if "basic_pitch" in requested:
+            try:
+                transcription_result = run_basic_pitch(wav_path)
+            except Exception as exc:
+                warnings.append(f"Basic Pitch falhou: {exc}")
+
         payload = {
             "schema_version": SCHEMA_VERSION,
             "sample_rate": sr,
             "duration_s": round(duration, 3),
             "tuner": {"engines": pitch_engines} if pitch_engines else None,
             "chords": {"engines": chord_engines} if chord_engines else None,
+            "transcription": transcription_result,
             "warnings": warnings,
         }
         print(json.dumps(payload, ensure_ascii=False))

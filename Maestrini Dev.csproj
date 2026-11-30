@@ -53,7 +53,7 @@
     <Error Condition="!$(RuntimeIdentifier.StartsWith('win-'))" Text="VerifyWindowsPublish requires a Windows runtime identifier." />
     <ItemGroup>
       <RequiredPublishFile Include="$(AssemblyName).exe;$(AssemblyName).dll;$(AssemblyName).deps.json;$(AssemblyName).runtimeconfig.json" />
-      <RequiredPublishFile Include="Tools/Formatter/format.mjs;Tools/Formatter/node_modules/prettier/index.mjs" />
+      <RequiredPublishFile Include="Tools/Formatter/format.mjs;Tools/Formatter/node_modules/prettier/index.mjs;Tools/MusicAudio/analyze_music.py" />
       <RequiredPublishFile Include="runtimes/$(RuntimeIdentifier)/whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-base-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-cpu-whisper.dll" />
       <PublishedPandaManifest Include="$(PublishRoot)assets/Panda/colecao-metal-panda/**/pet.json" />
     </ItemGroup>

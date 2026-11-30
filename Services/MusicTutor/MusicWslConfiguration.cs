@@ -28,6 +28,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         {
             MusicAnalysisMode.Tuner => "tuner",
             MusicAnalysisMode.Chords => "chords",
+            MusicAnalysisMode.Transcribe => "transcribe",
             _ => "full"
         };
         return Create(mode, options.Engines);

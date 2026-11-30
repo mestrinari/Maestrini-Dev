@@ -1,0 +1,752 @@
+using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.PetAi;
+using Microsoft.Win32;
+using NAudio.Wave;
+
+namespace MaestriniDev.Windows;
+
+public partial class GuitarTutorWindow : Window
+{
+    private readonly MusicAudioCaptureService _capture = new();
+    private readonly LiveGuitarTunerSession _liveTuner = new();
+    private readonly DispatcherTimer _speechTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds)
+    };
+
+    private CancellationTokenSource? _operation;
+    private CancellationTokenSource? _speechSynthesis;
+    private PiperPlaybackSession? _piperPlayback;
+    private PetWindow? _speakingPet;
+    private string? _audioPath;
+    private MusicAnalysisResult? _lastAnalysis;
+    private MusicTutorSessionPayload? _lastSession;
+    private MusicTutorFeedback? _lastFeedback;
+    private bool _recording;
+    private bool _finalizing;
+    private bool _closeRequested;
+    private bool _isClosed;
+    private TaskCompletionSource<bool>? _deferredClose;
+
+    public GuitarTutorWindow()
+    {
+        InitializeComponent();
+        _capture.AudioLevelChanged += OnCaptureLevelChanged;
+        _liveTuner.LevelChanged += OnCaptureLevelChanged;
+        _liveTuner.ReadingUpdated += OnLiveReadingUpdated;
+        _speechTimer.Tick += UpdateSpeechAnimation;
+
+        VoiceRegion.ItemsSource = WslPiperVoice.Regions;
+        VoiceRegion.SelectedIndex = 0;
+        RefreshVoices();
+        RefreshMicrophones();
+        UpdateButtons();
+    }
+
+    private static string RecordingDataPath(string fileName) =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev", "MusicTutor", "Recordings", fileName);
+
+    private void OnCaptureLevelChanged(double level)
+    {
+        if (_isClosed)
+            return;
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isClosed)
+                InputLevelBar.Value = level;
+        });
+    }
+
+    private bool IsIdle =>
+        !_liveTuner.IsRunning && !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested;
+
+    private string? SelectedExpectedString()
+    {
+        if (TargetStringBox.SelectedItem is not ComboBoxItem item)
+            return null;
+        var tag = item.Tag?.ToString();
+        return string.IsNullOrWhiteSpace(tag) ? null : tag;
+    }
+
+    private void TargetStringBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_liveTuner is not null && TargetStringBox is not null)
+            _liveTuner.ExpectedString = SelectedExpectedString();
+    }
+
+    private void OnLiveReadingUpdated(TuningDeviationResult? reading)
+    {
+        if (_isClosed)
+            return;
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_isClosed || !_liveTuner.IsRunning)
+                return;
+
+            if (reading is null)
+            {
+                TunerActionText.Text = "Ação: Toque uma corda…";
+                OctaveWarningText.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            TunerStringText.Text = $"Corda: {reading.StringName} ({reading.TargetHz:F2} Hz)";
+            TunerHzCentsText.Text = string.Create(CultureInfo.InvariantCulture,
+                $"Detectado: {reading.DetectedHz:F2} Hz · Desvio: {reading.Cents:+0.0;-0.0;0.0} cents (conf. {reading.Confidence:P0})");
+            CentsGaugeBar.Value = Math.Clamp(reading.Cents, -50.0, 50.0);
+            TunerActionText.Text = $"Ação ({reading.Status}): {FormatMechanicalAction(reading.MechanicalAction)}";
+            OctaveWarningText.Visibility = reading.PossibleOctaveError ? Visibility.Visible : Visibility.Collapsed;
+        });
+    }
+
+    private void LiveTuner_Click(object sender, RoutedEventArgs e)
+    {
+        if (_liveTuner.IsRunning)
+        {
+            StopLiveTuner();
+            StatusText.Text = "Afinador ao vivo parado.";
+            return;
+        }
+
+        if (!IsIdle)
+            return;
+
+        try
+        {
+            if (Microphones.SelectedIndex < 0)
+                throw new InvalidOperationException("Selecione um dispositivo de entrada.");
+
+            StopSpeaking();
+            _liveTuner.ExpectedString = SelectedExpectedString();
+            _liveTuner.Start(Microphones.SelectedIndex);
+            LiveTunerButton.Content = "Parar Afinador Ao Vivo";
+            TunerActionText.Text = "Ação: Toque uma corda…";
+            StatusText.Text = "Afinador ao vivo ativo (< 50 ms).";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Não foi possível iniciar o afinador ao vivo: {ex.Message}";
+        }
+
+        UpdateButtons();
+    }
+
+    private void StopLiveTuner()
+    {
+        if (!_liveTuner.IsRunning)
+            return;
+
+        _liveTuner.Stop();
+        LiveTunerButton.Content = "Iniciar Afinador Ao Vivo";
+        UpdateButtons();
+    }
+
+    private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshMicrophones();
+
+    private void Microphones_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+
+    private void RefreshMicrophones()
+    {
+        try
+        {
+            var devices = MusicAudioCaptureService.GetInputDevices();
+            Microphones.ItemsSource = devices;
+            Microphones.SelectedIndex = devices.Count > 0 ? 0 : -1;
+            StatusText.Text = devices.Count == 0
+                ? "Nenhum dispositivo de áudio encontrado. Você ainda pode abrir um WAV."
+                : "Pronto para gravar violão em 44.1 kHz ou abrir um WAV.";
+        }
+        catch (Exception ex)
+        {
+            Microphones.ItemsSource = null;
+            StatusText.Text = $"Não foi possível listar dispositivos: {ex.Message}";
+        }
+
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        if (StatusText is null)
+            return;
+
+        var idle = IsIdle;
+        Microphones.IsEnabled = idle;
+        RefreshButton.IsEnabled = idle;
+        RecordButton.IsEnabled = idle && Microphones.SelectedIndex >= 0;
+        StopButton.IsEnabled = _recording && !_finalizing;
+        OpenButton.IsEnabled = idle;
+        ModeBox.IsEnabled = idle;
+        TargetStringBox.IsEnabled = idle || _liveTuner.IsRunning;
+        LiveTunerButton.IsEnabled = !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested &&
+            (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
+        AnalyzeButton.IsEnabled = idle && _audioPath is not null;
+        HealthButton.IsEnabled = idle;
+        CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
+        AskTutorButton.IsEnabled = idle && _lastSession is not null;
+        VoiceRegion.IsEnabled = idle;
+        PiperModel.IsEnabled = idle;
+        SpeakFeedbackButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastFeedback?.ShortPandaSpeech);
+        StopSpeakingButton.IsEnabled = !_closeRequested &&
+            (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
+             _piperPlayback is { StopRequested: false });
+    }
+
+    private void Record_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle)
+            return;
+
+        try
+        {
+            if (Microphones.SelectedIndex < 0)
+                throw new InvalidOperationException("Selecione um dispositivo de entrada.");
+
+            StopSpeaking();
+            var path = RecordingDataPath($"violao-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.wav");
+            _capture.StartRecording(path, Microphones.SelectedIndex);
+            _recording = true;
+            StatusText.Text = "Gravando violão (44.1 kHz mono)…";
+            if (_capture.RecordingCompletion is { } completion)
+                _ = ObserveRecordingCompletionAsync(completion);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Não foi possível iniciar a gravação: {ex.Message}";
+        }
+
+        UpdateButtons();
+    }
+
+    private async Task ObserveRecordingCompletionAsync(Task<string> completion)
+    {
+        try { await completion; }
+        catch { /* FinishRecordingAsync reporta o erro original. */ }
+
+        if (ReferenceEquals(completion, _capture.RecordingCompletion))
+            await FinishRecordingAsync();
+    }
+
+    private async void Stop_Click(object sender, RoutedEventArgs e) => await FinishRecordingAsync();
+
+    private async Task FinishRecordingAsync()
+    {
+        if (!_recording || _finalizing)
+            return;
+
+        _finalizing = true;
+        UpdateButtons();
+        try
+        {
+            SelectAudio(await _capture.StopRecordingAsync());
+            if (_capture.ReachedDurationLimit)
+                StatusText.Text = "Gravação encerrada ao atingir 5 minutos. Clique em Analisar.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Erro ao finalizar gravação: {ex.Message}";
+        }
+        finally
+        {
+            _recording = false;
+            _finalizing = false;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private void Open_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
+        if (dialog.ShowDialog(this) == true)
+            SelectAudio(dialog.FileName);
+    }
+
+    private void SelectAudio(string path)
+    {
+        _audioPath = path;
+        AudioLabel.Text = $"Arquivo: {Path.GetFileName(path)}";
+        StatusText.Text = "Áudio pronto. Clique em Analisar.";
+        UpdateButtons();
+    }
+
+    private async void Health_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle)
+            return;
+
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+        StatusText.Text = "Verificando motores SwiftF0, PESTO, Chordino e BTC no WSL…";
+
+        try
+        {
+            var report = await WslMusicAnalysisService.RunHealthCheckAsync(cancellation.Token);
+            var summary = string.Join(", ", report.Engines.Select(kv => $"{kv.Key}: {(kv.Value ? "OK" : "OFF")}"));
+            StatusText.Text = report.Warnings.Count > 0
+                ? $"Motores: {summary} | Avisos: {string.Join("; ", report.Warnings)}"
+                : $"Todos os motores verificados: {summary}";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Verificação cancelada.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha no health-check: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private async void Analyze_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || _audioPath is not { } wavPath)
+            return;
+
+        var modeTag = ((ComboBoxItem)ModeBox.SelectedItem).Tag?.ToString() ?? "full";
+        var mode = modeTag switch
+        {
+            "tuner" => MusicAnalysisMode.Tuner,
+            "chords" => MusicAnalysisMode.Chords,
+            "transcribe" => MusicAnalysisMode.Transcribe,
+            _ => MusicAnalysisMode.Full
+        };
+        var expectedString = ((ComboBoxItem)TargetStringBox.SelectedItem).Tag?.ToString();
+        if (string.IsNullOrWhiteSpace(expectedString))
+            expectedString = null;
+
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+        StatusText.Text = "Analisando áudio no WSL (100% CPU)…";
+
+        try
+        {
+            var options = new MusicAnalysisOptions(Mode: mode);
+            var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
+            var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
+
+            _lastAnalysis = analysis;
+            _lastSession = session;
+            _lastFeedback = null;
+            TutorFeedbackBox.Text = string.Empty;
+
+            RenderAnalysis(analysis, session);
+            StatusText.Text = analysis.Warnings.Count > 0
+                ? $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas."
+                : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Análise cancelada.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha na análise: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private void RenderAnalysis(MusicAnalysisResult analysis, MusicTutorSessionPayload session)
+    {
+        if (session.Tuning.Count > 0)
+        {
+            var primary = session.Tuning[0];
+            TunerStringText.Text = $"Corda: {primary.StringName} ({primary.TargetHz:F2} Hz)";
+            TunerHzCentsText.Text = string.Create(CultureInfo.InvariantCulture,
+                $"Detectado: {primary.DetectedHz:F2} Hz · Desvio: {primary.Cents:+0.0;-0.0;0.0} cents (conf. {primary.Confidence:P0})");
+            CentsGaugeBar.Value = Math.Clamp(primary.Cents, -50.0, 50.0);
+            TunerActionText.Text = $"Ação ({primary.Status}): {FormatMechanicalAction(primary.MechanicalAction)}";
+            OctaveWarningText.Visibility = primary.PossibleOctaveError ? Visibility.Visible : Visibility.Collapsed;
+
+            var sb = new StringBuilder();
+            foreach (var entry in session.Tuning)
+            {
+                var latency = analysis.Tuner?.Engines.TryGetValue(entry.Engine, out var raw) == true
+                    ? $"{raw.LatencyMs:F1} ms"
+                    : "-";
+                sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{entry.Engine,-8} | {entry.StringName} | {entry.DetectedHz,7:F2} Hz | {entry.Cents:+0.0;-0.0;0.0} cents | conf {entry.Confidence:F3} | {latency}"));
+            }
+            TunerDetailsBox.Text = sb.ToString().TrimEnd();
+        }
+        else
+        {
+            TunerStringText.Text = "Corda: —";
+            TunerHzCentsText.Text = "Nenhum frame monofônico confiável detectado.";
+            CentsGaugeBar.Value = 0;
+            TunerActionText.Text = "Ação: —";
+            OctaveWarningText.Visibility = Visibility.Collapsed;
+            TunerDetailsBox.Text = string.Empty;
+        }
+
+        if (session.Harmony is { } harmony)
+        {
+            HarmonyKeyText.Text = harmony.EstimatedKey is not null
+                ? $"Tonalidade estimada: {harmony.EstimatedKey} ({harmony.KeyConfidence:P0}) · Motor principal: {harmony.PrimaryEngine}"
+                : $"Tonalidade não definida · Motor principal: {harmony.PrimaryEngine}";
+
+            HarmonySequenceBox.Text = harmony.Chords.Count > 0
+                ? string.Join(Environment.NewLine, harmony.Chords.Select(c =>
+                {
+                    var roman = c.RomanNumeral is not null ? $"  ({c.RomanNumeral})" : "";
+                    return string.Create(CultureInfo.InvariantCulture,
+                        $"{c.StartSeconds,5:F2}s – {c.EndSeconds,5:F2}s  |  {c.Chord,-8}{roman}");
+                }))
+                : "Nenhum acorde estável identificado.";
+        }
+        else
+        {
+            HarmonyKeyText.Text = "Tonalidade estimada: —";
+            HarmonySequenceBox.Text = string.Empty;
+        }
+
+        if (analysis.Chords is { } rawChords)
+        {
+            var sb = new StringBuilder();
+            foreach (var (engineName, engineData) in rawChords.Engines)
+            {
+                sb.AppendLine($"[{engineName}] ({engineData.LatencyMs:F1} ms)");
+                sb.AppendLine(string.Join(" → ", engineData.Segments.Select(s =>
+                    string.Create(CultureInfo.InvariantCulture, $"{s.Chord}({s.StartSeconds:F1}-{s.EndSeconds:F1}s)"))));
+                sb.AppendLine();
+            }
+            ChordsComparisonBox.Text = sb.ToString().TrimEnd();
+        }
+        else
+        {
+            ChordsComparisonBox.Text = string.Empty;
+        }
+
+        if (session.Transcription is { } trSummary && analysis.Transcription is { } trRaw)
+        {
+            TranscriptionSummaryText.Text = string.Create(CultureInfo.InvariantCulture,
+                $"Motor: {trSummary.BaseModel} · {trSummary.TotalNotes} notas · Polifonia média: {trSummary.AveragePolyphony:F2} · Predominantes: {string.Join(", ", trSummary.PredominantNotes)} ({trRaw.LatencyMs:F1} ms)");
+            TranscriptionNotesBox.Text = string.Join(Environment.NewLine, trRaw.Notes.Select(n =>
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{n.StartSeconds,5:F2}s – {n.EndSeconds,5:F2}s  |  {n.Note,-4} (MIDI {n.Midi,3})  |  amp {n.Amplitude:F2}")));
+        }
+        else
+        {
+            TranscriptionSummaryText.Text = "Notas polifônicas: —";
+            TranscriptionNotesBox.Text = string.Empty;
+        }
+    }
+
+    private static string FormatMechanicalAction(string action) => action switch
+    {
+        "apertar_tarraxa" => "Apertar tarraxa (subir afinação)",
+        "afrouxar_tarraxa" => "Afrouxar tarraxa (baixar afinação)",
+        _ => "Manter (afinada)"
+    };
+
+    private async void AskTutor_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || _lastSession is not { } session)
+            return;
+
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+        StatusText.Text = "Consultando Tutor de Violão no Ollama…";
+
+        try
+        {
+            var feedback = await MusicTutorChatService.AskAsync(session, cancellation.Token);
+            _lastFeedback = feedback;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Resumo:");
+            sb.AppendLine(feedback.Summary);
+            sb.AppendLine();
+            if (feedback.TuningTips.Length > 0)
+            {
+                sb.AppendLine("Ajustes de Afinação:");
+                foreach (var tip in feedback.TuningTips)
+                    sb.AppendLine($"- {tip}");
+                sb.AppendLine();
+            }
+            sb.AppendLine("Análise Harmônica:");
+            sb.AppendLine(feedback.HarmonicAnalysis);
+            sb.AppendLine();
+            sb.AppendLine("Exercício Sugerido:");
+            sb.AppendLine(feedback.SuggestedExercise);
+            sb.AppendLine();
+            sb.AppendLine("Fala do Panda:");
+            sb.AppendLine(feedback.ShortPandaSpeech);
+
+            TutorFeedbackBox.Text = sb.ToString().TrimEnd();
+            StatusText.Text = "Feedback do Tutor Panda recebido.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Consulta ao tutor cancelada.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha ao consultar Ollama: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private void VoiceSelection_Changed(object sender, SelectionChangedEventArgs e) => RefreshVoices();
+
+    private void RefreshVoices()
+    {
+        if (VoiceRegion is null || PiperModel is null)
+            return;
+
+        var previous = PiperModel.SelectedItem as string;
+        try
+        {
+            var voices = VoiceRegion.SelectedItem is string region ? WslPiperVoice.ListModels(region) : [];
+            PiperModel.ItemsSource = voices;
+            PiperModel.SelectedItem = previous is not null && voices.Contains(previous)
+                ? previous
+                : voices.FirstOrDefault();
+        }
+        catch
+        {
+            PiperModel.ItemsSource = null;
+        }
+    }
+
+    private async void SpeakFeedback_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closeRequested || _speechSynthesis is not null || string.IsNullOrWhiteSpace(_lastFeedback?.ShortPandaSpeech))
+            return;
+
+        if (VoiceRegion.SelectedItem is not string region || PiperModel.SelectedItem is not string model)
+        {
+            StatusText.Text = "Selecione uma região com modelo Piper instalado.";
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        _speechSynthesis = cancellation;
+        UpdateButtons();
+        StatusText.Text = "Gerando fala do Panda no WSL…";
+        PiperPlaybackAudio? prepared = null;
+
+        try
+        {
+            var speechText = _lastFeedback.ShortPandaSpeech;
+            var token = cancellation.Token;
+            prepared = await Task.Run(async () =>
+            {
+                var audio = await WslPiperVoice.SynthesizeAsync(speechText, region, model, token);
+                return PiperPlaybackAudio.Prepare(audio, token);
+            }, token);
+
+            token.ThrowIfCancellationRequested();
+            if (_closeRequested)
+                return;
+
+            var output = new WaveOutEvent();
+            var audio = prepared;
+            prepared = null;
+            var playback = _piperPlayback = PiperPlaybackSession.Start(output, audio);
+            _ = ObservePiperPlaybackAsync(playback);
+            if (playback.Completion.IsCompleted)
+                return;
+
+            BeginSpeechAnimation();
+            StatusText.Text = $"Panda falando com {model}…";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Fala cancelada.";
+        }
+        catch (Exception ex)
+        {
+            _piperPlayback?.RequestStop();
+            StatusText.Text = $"Não foi possível reproduzir a voz: {ex.Message}";
+        }
+        finally
+        {
+            prepared?.Dispose();
+            _speechSynthesis = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private async Task ObservePiperPlaybackAsync(PiperPlaybackSession playback)
+    {
+        var error = await playback.Completion;
+        if (_piperPlayback != playback)
+            return;
+
+        _piperPlayback = null;
+        if (!_closeRequested)
+        {
+            EndSpeechAnimation();
+            StatusText.Text = error is null ? "Leitura finalizada." : error.Message;
+            UpdateButtons();
+        }
+        FinishDeferredClose();
+    }
+
+    private void StopSpeaking_Click(object sender, RoutedEventArgs e)
+    {
+        StopSpeaking();
+        StatusText.Text = "Fala interrompida.";
+        UpdateButtons();
+    }
+
+    private void StopSpeaking()
+    {
+        EndSpeechAnimation();
+        _speechSynthesis?.Cancel();
+        _piperPlayback?.RequestStop();
+    }
+
+    private void BeginSpeechAnimation()
+    {
+        if (_closeRequested)
+            return;
+
+        _speakingPet = Application.Current.Windows.OfType<PetWindow>().FirstOrDefault();
+        _speakingPet?.BeginSpeechAnimation();
+        _speechTimer.Start();
+    }
+
+    private void UpdateSpeechAnimation(object? sender, EventArgs e)
+    {
+        if (_piperPlayback is { StopRequested: false } playback)
+        {
+            _speakingPet?.SetSpeechLevel(playback.GetLevel());
+            return;
+        }
+
+        EndSpeechAnimation();
+        UpdateButtons();
+    }
+
+    private void EndSpeechAnimation()
+    {
+        _speechTimer.Stop();
+        _speakingPet?.EndSpeechAnimation();
+        _speakingPet = null;
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_operation is null)
+            return;
+
+        _operation.Cancel();
+        StatusText.Text = "Cancelando operação…";
+        UpdateButtons();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel)
+            return;
+
+        _closeRequested = true;
+        if (CanClose)
+            return;
+
+        e.Cancel = true;
+        if (_deferredClose is not null)
+            return;
+
+        _deferredClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.BeginInvoke(StopWorkForClose);
+    }
+
+    internal Task<bool> RequestCloseAsync()
+    {
+        if (!_isClosed && _deferredClose is null)
+            Close();
+
+        return _deferredClose?.Task ?? Task.FromResult(_isClosed);
+    }
+
+    private bool CanClose =>
+        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null;
+
+    private void StopWorkForClose()
+    {
+        if (_isClosed)
+            return;
+
+        StopLiveTuner();
+        _operation?.Cancel();
+        StopSpeaking();
+        if (_recording && !_finalizing)
+            _ = FinishRecordingAsync();
+        FinishDeferredClose();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _isClosed = true;
+        _closeRequested = true;
+        try
+        {
+            _capture.AudioLevelChanged -= OnCaptureLevelChanged;
+            _liveTuner.LevelChanged -= OnCaptureLevelChanged;
+            _liveTuner.ReadingUpdated -= OnLiveReadingUpdated;
+            _operation?.Cancel();
+            _liveTuner.Dispose();
+            _capture.Dispose();
+            StopSpeaking();
+            base.OnClosed(e);
+        }
+        finally
+        {
+            _deferredClose?.TrySetResult(true);
+        }
+    }
+
+    private void FinishDeferredClose()
+    {
+        if (_isClosed || _deferredClose is not { } deferredClose || !CanClose)
+            return;
+
+        Close();
+        if (_isClosed)
+            return;
+
+        _closeRequested = false;
+        _deferredClose = null;
+        UpdateButtons();
+        deferredClose.TrySetResult(false);
+    }
+}
+

@@ -622,6 +622,7 @@ public partial class PetWindow : Window
         var menu = new ContextMenu();
         _petMenuItems.Clear();
         menu.Items.Add(CreateMenuItem("Pet AI · Voz e transcrição", () => AbrirOuFocarJanela<PetVoiceWindow>()));
+        menu.Items.Add(CreateMenuItem("🎸 Tutor de Violão", () => AbrirOuFocarJanela<GuitarTutorWindow>()));
         menu.Items.Add(new Separator());
 
         // === CUBOS 3D (acesso direto em 1 clique) ===
@@ -792,6 +793,13 @@ public partial class PetWindow : Window
                 }
 
                 ClearBellyPress();
+                if (application.Windows.OfType<GuitarTutorWindow>().FirstOrDefault() is { } guitar)
+                {
+                    if (!await guitar.RequestCloseAsync())
+                        return;
+                    continue;
+                }
+
                 if (application.Windows.OfType<PetVoiceWindow>().FirstOrDefault() is not { } voice)
                     break;
 
