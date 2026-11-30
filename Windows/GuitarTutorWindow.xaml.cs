@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -30,6 +31,8 @@ public partial class GuitarTutorWindow : Window
     private PiperPlaybackSession? _piperPlayback;
     private PetWindow? _speakingPet;
     private string? _audioPath;
+    private string? _stemInputPath;
+    private string? _lastStemsOutputDir;
     private MusicAnalysisResult? _lastAnalysis;
     private MusicTutorSessionPayload? _lastSession;
     private MusicTutorFeedback? _lastFeedback;
@@ -205,6 +208,11 @@ public partial class GuitarTutorWindow : Window
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
              _piperPlayback is { StopRequested: false });
+        PickStemInputButton.IsEnabled = idle;
+        StemModelBox.IsEnabled = idle;
+        SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
+        UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
     private void Record_Click(object sender, RoutedEventArgs e)
@@ -623,6 +631,82 @@ public partial class GuitarTutorWindow : Window
         StopSpeaking();
         StatusText.Text = "Fala interrompida.";
         UpdateButtons();
+    }
+
+    private void PickStemInput_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = "Áudio (*.wav;*.mp3;*.flac;*.ogg;*.m4a)|*.wav;*.mp3;*.flac;*.ogg;*.m4a|Todos (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        _stemInputPath = dialog.FileName;
+        StemInputLabel.Text = $"Música para separar: {Path.GetFileName(_stemInputPath)}";
+        UpdateButtons();
+    }
+
+    private async void SeparateStems_Click(object sender, RoutedEventArgs e)
+    {
+        var inputPath = _stemInputPath ?? _audioPath;
+        if (!IsIdle || string.IsNullOrWhiteSpace(inputPath))
+            return;
+
+        var model = ((ComboBoxItem)StemModelBox.SelectedItem).Tag?.ToString() ?? "htdemucs_6s";
+        var outputRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev", "MusicTutor", "Stems");
+
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+        StatusText.Text = $"Separando instrumentos com Demucs ({model}) no WSL CPU…";
+
+        try
+        {
+            var result = await WslStemSeparationService.SeparateAsync(inputPath, outputRoot, model, cancellation.Token);
+            _lastStemsOutputDir = result.OutputDirectory;
+            StemsListBox.ItemsSource = result.Stems;
+            StemsListBox.SelectedItem =
+                result.Stems.FirstOrDefault(s => s.Name.Equals("guitar", StringComparison.OrdinalIgnoreCase))
+                ?? result.Stems.FirstOrDefault();
+
+            StatusText.Text = $"Separação concluída ({result.Stems.Count} stems em {result.LatencyMs / 1000.0:F1} s).";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Separação de stems cancelada.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha ao separar stems: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private void StemsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+
+    private void UseSelectedStem_Click(object sender, RoutedEventArgs e)
+    {
+        if (StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
+            return;
+
+        SelectAudio(stem.WindowsPath);
+        StatusText.Text = $"Stem '{stem.Name}' carregado. Clique em Analisar para extrair acordes/notas.";
+    }
+
+    private void OpenStemsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_lastStemsOutputDir) || !Directory.Exists(_lastStemsOutputDir))
+            return;
+
+        Process.Start(new ProcessStartInfo("explorer.exe", _lastStemsOutputDir) { UseShellExecute = true });
     }
 
     private void StopSpeaking()

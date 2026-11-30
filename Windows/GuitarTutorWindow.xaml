@@ -136,6 +136,30 @@
                              VerticalScrollBarVisibility="Auto" />
                 </DockPanel>
             </TabItem>
+
+            <TabItem Header="Stems (Demucs)">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <WrapPanel Margin="0,0,0,6">
+                            <Button x:Name="PickStemInputButton" Content="Escolher Música..." Padding="10,4" Click="PickStemInput_Click" />
+                            <ComboBox x:Name="StemModelBox" Width="210" Margin="8,0,0,0" SelectedIndex="0"
+                                      AutomationProperties.Name="Modelo Demucs">
+                                <ComboBoxItem Content="6 Stems (inclui guitarra)" Tag="htdemucs_6s" />
+                                <ComboBoxItem Content="4 Stems (mais rápido)" Tag="htdemucs" />
+                            </ComboBox>
+                            <Button x:Name="SeparateStemsButton" Content="Separar Instrumentos" Margin="8,0,0,0"
+                                    Padding="12,4" Click="SeparateStems_Click" />
+                            <Button x:Name="UseSelectedStemButton" Content="Analisar Stem Selecionado" Margin="8,0,0,0"
+                                    Padding="10,4" Click="UseSelectedStem_Click" />
+                            <Button x:Name="OpenStemsFolderButton" Content="Abrir Pasta" Margin="6,0,0,0"
+                                    Padding="10,4" Click="OpenStemsFolder_Click" />
+                        </WrapPanel>
+                        <TextBlock x:Name="StemInputLabel" TextWrapping="Wrap"
+                                   Text="Escolha uma música (.wav/.mp3/.flac) ou use o áudio já aberto acima." />
+                    </StackPanel>
+                    <ListBox x:Name="StemsListBox" SelectionChanged="StemsList_SelectionChanged" />
+                </DockPanel>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>
