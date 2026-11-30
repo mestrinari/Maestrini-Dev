@@ -21,6 +21,7 @@ internal sealed record PracticePreset(int SchemaVersion, double StartSeconds, do
 }
 
 internal sealed record NamedPracticePreset(string Name, PracticePreset Preset);
+internal sealed record PracticePresetImport(NamedPracticePreset[] Entries, int Added, int Skipped);
 
 internal sealed class PracticePresetStore(string directory)
 {
@@ -29,6 +30,7 @@ internal sealed class PracticePresetStore(string directory)
     private const int CatalogVersion = 2;
     private readonly string _directory = Path.GetFullPath(directory);
     private sealed record Catalog(int SchemaVersion, NamedPracticePreset[] Presets);
+    private sealed record Backup(int SchemaVersion, string AudioSha256, NamedPracticePreset[] Presets);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
@@ -109,26 +111,94 @@ internal sealed class PracticePresetStore(string directory)
         CancellationToken token)
     {
         var destination = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
+        return await MutateCatalogAsync(destination, mutate, token).ConfigureAwait(false);
+    }
+
+    private async Task<NamedPracticePreset[]> MutateCatalogAsync(string destination, Action<List<NamedPracticePreset>> mutate,
+        CancellationToken token)
+    {
         Directory.CreateDirectory(_directory);
         using var lease = await StageArtifactStore.AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
         var entries = (await ReadCatalogAsync(destination, token).ConfigureAwait(false)).ToList();
         mutate(entries);
 
         var ordered = entries.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        await WriteAtomicAsync(destination, new Catalog(CatalogVersion, ordered), token).ConfigureAwait(false);
+        return ordered;
+    }
+
+    internal async Task<int> ExportBackupAsync(string audioPath, string backupPath, CancellationToken token)
+    {
+        var destination = Path.GetFullPath(backupPath);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(destination, Path.GetFullPath(audioPath), comparison)
+            || string.Equals(Path.GetDirectoryName(destination), Path.TrimEndingDirectorySeparator(_directory), comparison))
+            throw new IOException("Escolha um destino separado do áudio e do catálogo interno de ajustes.");
+
+        var catalogPath = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
+        var entries = await ReadWithLeaseAsync(catalogPath, token).ConfigureAwait(false);
+        if (entries.Length == 0)
+            throw new InvalidDataException("Não há ajustes salvos para exportar deste áudio.");
+
+        var hash = Path.GetFileNameWithoutExtension(catalogPath);
+        await WriteAtomicAsync(destination, new Backup(1, hash, entries), token).ConfigureAwait(false);
+        return entries.Length;
+    }
+
+    internal async Task<PracticePresetImport> ImportBackupAsync(string audioPath, string backupPath, CancellationToken token)
+    {
+        var catalogPath = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
+        Backup? backup;
         try
         {
-            var json = JsonSerializer.Serialize(new Catalog(CatalogVersion, ordered), Options);
-            await File.WriteAllTextAsync(temporary, json, token).ConfigureAwait(false);
+            using var document = await ReadDocumentAsync(backupPath, token).ConfigureAwait(false);
+            backup = document.RootElement.Deserialize<Backup>(Options);
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("O backup de ajustes não é um JSON válido.", error);
+        }
+
+        if (backup?.SchemaVersion != 1 || backup.Presets is not { Length: > 0 })
+            throw new InvalidDataException("O backup de ajustes tem formato incompatível ou está vazio.");
+        if (!string.Equals(backup.AudioSha256, Path.GetFileNameWithoutExtension(catalogPath), StringComparison.Ordinal))
+            throw new InvalidDataException("O backup pertence a outro conteúdo de áudio.");
+        ValidateEntries(backup.Presets);
+
+        var added = 0;
+        var skipped = 0;
+        var entries = await MutateCatalogAsync(catalogPath, current =>
+        {
+            foreach (var preset in backup.Presets)
+            {
+                if (Find(current, preset.Name) >= 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                current.Add(preset);
+                added++;
+            }
+            if (current.Count > MaximumPresets)
+                throw new InvalidDataException($"A importação ultrapassaria o limite de {MaximumPresets} ajustes deste áudio.");
+        }, token).ConfigureAwait(false);
+        return new PracticePresetImport(entries, added, skipped);
+    }
+
+    private static async Task WriteAtomicAsync<T>(string path, T value, CancellationToken token)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(value, Options), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, destination, overwrite: true);
+            File.Move(temporary, path, overwrite: true);
         }
         finally
         {
             File.Delete(temporary);
         }
-
-        return ordered;
     }
 
     internal async Task<PracticePreset?> LoadAsync(string audioPath, CancellationToken token, string? name = null)
@@ -141,6 +211,11 @@ internal sealed class PracticePresetStore(string directory)
     internal async Task<NamedPracticePreset[]> ListAsync(string audioPath, CancellationToken token)
     {
         var destination = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
+        return await ReadWithLeaseAsync(destination, token).ConfigureAwait(false);
+    }
+
+    private static async Task<NamedPracticePreset[]> ReadWithLeaseAsync(string destination, CancellationToken token)
+    {
         try
         {
             using var lease = await StageArtifactStore.AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
@@ -149,15 +224,20 @@ internal sealed class PracticePresetStore(string directory)
         catch (DirectoryNotFoundException) { return []; }
     }
 
+    private static async Task<JsonDocument> ReadDocumentAsync(string path, CancellationToken token)
+    {
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 4096, FileOptions.Asynchronous);
+        if (input.Length > 65536)
+            throw new InvalidDataException("O arquivo de ajustes de estudo está acima do tamanho esperado.");
+        return await JsonDocument.ParseAsync(input, cancellationToken: token).ConfigureAwait(false);
+    }
+
     private static async Task<NamedPracticePreset[]> ReadCatalogAsync(string path, CancellationToken token)
     {
         try
         {
-            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                bufferSize: 4096, FileOptions.Asynchronous);
-            if (input.Length > 65536)
-                throw new InvalidDataException("O arquivo de ajustes de estudo está acima do tamanho esperado.");
-            using var document = await JsonDocument.ParseAsync(input, cancellationToken: token).ConfigureAwait(false);
+            using var document = await ReadDocumentAsync(path, token).ConfigureAwait(false);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var version))
                 throw new InvalidDataException("Arquivo de ajustes de estudo inválido.");
@@ -172,23 +252,29 @@ internal sealed class PracticePresetStore(string directory)
             }
 
             var catalog = root.Deserialize<Catalog>(Options);
-            if (catalog?.SchemaVersion != CatalogVersion || catalog.Presets is null || catalog.Presets.Length > MaximumPresets)
+            if (catalog?.SchemaVersion != CatalogVersion || catalog.Presets is null)
                 throw new InvalidDataException("Catálogo de ajustes de estudo inválido.");
-
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in catalog.Presets)
-            {
-                if (item?.Preset is null || item.Name != NormalizeName(item.Name) || !names.Add(item.Name))
-                    throw new InvalidDataException("O catálogo de ajustes tem nomes inválidos ou repetidos.");
-                item.Preset.Validate();
-            }
-
+            ValidateEntries(catalog.Presets);
             return catalog.Presets;
         }
         catch (FileNotFoundException) { return []; }
         catch (JsonException error)
         {
             throw new InvalidDataException("O ajuste de estudo salvo contém JSON inválido.", error);
+        }
+    }
+
+    private static void ValidateEntries(NamedPracticePreset[] presets)
+    {
+        if (presets.Length > MaximumPresets)
+            throw new InvalidDataException("O arquivo contém ajustes demais.");
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in presets)
+        {
+            if (item?.Preset is null || item.Name != NormalizeName(item.Name) || !names.Add(item.Name))
+                throw new InvalidDataException("O arquivo de ajustes tem nomes inválidos ou repetidos.");
+            item.Preset.Validate();
         }
     }
 

@@ -143,6 +143,9 @@ internal static class GuitarTutorWindowChecks
             var load = (Button)window.FindName("LoadPracticePresetButton");
             var rename = (Button)window.FindName("RenamePracticePresetButton");
             var delete = (Button)window.FindName("DeletePracticePresetButton");
+            var export = (Button)window.FindName("ExportPracticeBackupButton");
+            var import = (Button)window.FindName("ImportPracticeBackupButton");
+            var backup = System.IO.Path.Combine(folder.FullName, "backup.json");
             var start = (Slider)window.FindName("BeatPreviewStart");
             var end = (Slider)window.FindName("BeatPreviewEnd");
             var loop = (CheckBox)window.FindName("BeatPreviewLoop");
@@ -151,6 +154,7 @@ internal static class GuitarTutorWindowChecks
             var status = (TextBlock)window.FindName("PracticePresetStatus");
             window.SelectAudio(path);
             check(!save.IsEnabled && !load.IsEnabled, "Practice preset controls need an analysis for the current WAV");
+            check(export.IsEnabled && import.IsEnabled, "Backup works for a selected audio before analysis");
 
             var rhythm = new RhythmAnalysis(2, 4, [new(0, true, null)], [], []);
             wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
@@ -187,6 +191,9 @@ internal static class GuitarTutorWindowChecks
             check(start.Value == 1 && speed.SelectedIndex == 3, "Selecting Solo restores its independent preview settings");
 
             check(rename.IsEnabled && delete.IsEnabled, "A selected saved preset opens management actions");
+            wait(window.ExportPracticeBackupAsync(store, backup));
+            check(System.IO.File.Exists(backup) && status.Text.Contains("2 ajuste"),
+                "The window exports all saved presets in a single backup");
             wait(window.RenamePracticePresetAsync(store, "Solo", "Padrão"));
             check(names.Items.Count == 2 && names.Text == "Solo" && status.Text.Contains("Já existe"),
                 "A conflicting rename leaves the selected preset in place");
@@ -197,6 +204,10 @@ internal static class GuitarTutorWindowChecks
             check(names.Items.Count == 1 && names.Text == "Padrão" && status.Text.Contains("excluído")
                 && start.Value == 1 && speed.SelectedIndex == 3,
                 "Deleting a saved preset keeps the current in-memory preview settings");
+            wait(window.ImportPracticeBackupAsync(store, backup));
+            check(names.Items.Count == 2 && names.Items.Contains("Solo") && status.Text.Contains("1 ajuste(s) importado(s)")
+                && start.Value == 1 && speed.SelectedIndex == 3,
+                "Restoring a backup refreshes the names without applying new playback settings");
 
             window.SelectAudio("outro.wav");
             check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0 && names.Items.Count == 0 && !rename.IsEnabled && !delete.IsEnabled,

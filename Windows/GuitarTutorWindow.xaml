@@ -149,6 +149,10 @@
                                     Click="RenamePracticePreset_Click"/>
                             <Button x:Name="DeletePracticePresetButton" Content="Excluir…" Padding="10,4"
                                     Click="DeletePracticePreset_Click"/>
+                            <Button x:Name="ExportPracticeBackupButton" Content="Exportar ajustes…" Padding="10,4"
+                                    Click="ExportPracticeBackup_Click"/>
+                            <Button x:Name="ImportPracticeBackupButton" Content="Importar ajustes…" Padding="10,4"
+                                    Click="ImportPracticeBackup_Click"/>
                             <TextBlock x:Name="PracticePresetStatus" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         </WrapPanel>
                         <WrapPanel Margin="0,2,0,2">

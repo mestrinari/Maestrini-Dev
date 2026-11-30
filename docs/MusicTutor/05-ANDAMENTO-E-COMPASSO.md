@@ -211,3 +211,9 @@ renomeação aceita alterar maiúsculas e minúsculas do mesmo nome. Se o nome
 já pertencer a outro ajuste, o Panda preserva os dois. A exclusão pede
 confirmação e remove apenas a configuração salva, mantendo os controles
 atuais e o WAV ou stem.
+
+Para guardar uma cópia dos ajustes, use **Exportar ajustes**. O JSON inclui
+todos os ajustes salvos e o identificador do conteúdo do áudio. Para recuperar,
+abra o mesmo WAV ou uma cópia idêntica e use **Importar ajustes**. Nomes
+duplicados preservam os valores locais. A janela mostra a quantidade importada
+e a quantidade já existente. A transferência funciona antes de analisar o ritmo.
