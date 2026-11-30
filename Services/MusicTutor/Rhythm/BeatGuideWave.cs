@@ -6,7 +6,6 @@ namespace MaestriniDev.Services.MusicTutor.Rhythm;
 internal static class BeatGuideWave
 {
     internal const int SampleRate = 44100;
-    private const int ClickFrames = SampleRate / 20;
     private const int MaximumDurationSeconds = 15 * 60;
 
     internal static void Export(string destination, string sourceAudio, RhythmAnalysis analysis, CancellationToken token)
@@ -41,8 +40,7 @@ internal static class BeatGuideWave
     {
         using var writer = new WaveFileWriter(path, new WaveFormat(SampleRate, 16, 1));
         var silence = new short[8192];
-        var regularClick = SynthesizeClick(1050, 0.4);
-        var downbeatClick = SynthesizeClick(1600, 0.8);
+        var clicks = new BeatClickSounds(SampleRate);
         var position = 0;
         for (var i = 0; i < beats.Length; i++)
         {
@@ -51,8 +49,8 @@ internal static class BeatGuideWave
             var next = i + 1 < beats.Length ? FrameAt(beats[i + 1].Seconds) : frameCount;
             if (next <= start) continue;
             WriteSilenceTo(start);
-            var click = beats[i].IsDownbeat ? downbeatClick : regularClick;
-            var length = Math.Min(ClickFrames, next - start);
+            var click = clicks.Get(beats[i].IsDownbeat);
+            var length = Math.Min(click.Length, next - start);
             writer.WriteSamples(click, 0, length);
             position += length;
         }
@@ -71,17 +69,5 @@ internal static class BeatGuideWave
                 position += count;
             }
         }
-    }
-
-    private static short[] SynthesizeClick(double frequency, double gain)
-    {
-        var click = new short[ClickFrames];
-        for (var i = 0; i < click.Length; i++)
-        {
-            var time = i / (double)SampleRate;
-            var envelope = Math.Exp(-time / 0.012) * (1 - i / (double)ClickFrames);
-            click[i] = (short)Math.Round(short.MaxValue * gain * envelope * Math.Sin(2 * Math.PI * frequency * time));
-        }
-        return click;
     }
 }

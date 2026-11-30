@@ -111,6 +111,7 @@ public partial class GuitarTutorWindow
     {
         if (!IsIdle || _audioPath is not { } path) return;
 
+        if (_audioPreview == AudioPreview.BeatGuide) StopAudioPlayback();
         var revision = _rhythmAudioRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
@@ -190,6 +191,21 @@ public partial class GuitarTutorWindow
         ScoreMeterBox.Clear();
         RhythmSummaryText.Text = "Aguardando análise rítmica.";
         RhythmResultsBox.Clear();
+    }
+
+    private void PlayBeatGuide_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || !HasExportableBeats || _audioPath is not { } path || ScoreRhythm is not { } analysis)
+            return;
+        StartAudioPlayback(path, "áudio com guia de cliques", beats: analysis.Beats);
+    }
+
+    private void StopBeatGuide_Click(object sender, RoutedEventArgs e)
+    {
+        if (_audioPreview != AudioPreview.BeatGuide) return;
+        StopAudioPlayback();
+        if (_operation is null) StatusText.Text = "Prévia com cliques interrompida.";
+        UpdateButtons();
     }
 
     private async void ExportBeatGuide_Click(object sender, RoutedEventArgs e)

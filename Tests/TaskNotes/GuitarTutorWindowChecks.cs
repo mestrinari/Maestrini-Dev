@@ -54,7 +54,10 @@ internal static class GuitarTutorWindowChecks
         var cancel = (Button)window.FindName("CancelButton");
         var analyze = (Button)window.FindName("RhythmAnalyzeButton");
         var guide = (Button)window.FindName("ExportBeatGuideButton");
-        check(!guide.IsEnabled, "The click guide requires detected beats");
+        var listen = (Button)window.FindName("PlayBeatGuideButton");
+        var stopListening = (Button)window.FindName("StopBeatGuideButton");
+        check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
+            "Click export and preview require detected beats");
         var rhythm = new RhythmAnalysis(2, 2, [new(0, true, null)],
             [new(0, 2, 120, 120, 1, 4, TempoTrend.Stable)], [new(0, 2, 4, 4, 0.75)]);
 
@@ -67,7 +70,8 @@ internal static class GuitarTutorWindowChecks
         check(results.Text.Contains("BPM") && results.Text.Contains("4/4")
             && summary.Text.Contains("cache") && window.ScoreRhythm == rhythm, "Rhythm results show tempo, meter and cache status");
 
-        check(guide.IsEnabled, "A successful rhythm result enables the click guide");
+        check(guide.IsEnabled && listen.IsEnabled && !stopListening.IsEnabled,
+            "A successful rhythm result enables export and playback without starting playback");
 
         var bpm = (TextBox)window.FindName("ScoreBpmBox");
         var meter = (TextBox)window.FindName("ScoreMeterBox");
@@ -79,7 +83,8 @@ internal static class GuitarTutorWindowChecks
             && window.ScoreRhythm == rhythm, "The export uses the manual values while retaining the detected rhythm");
 
         window.SelectAudio("terceiro.wav");
-        check(!guide.IsEnabled, "Switching audio disables the click guide until analysis completes");
+        check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
+            "Switching audio disables the click guide and preview until analysis completes");
         check(bpm.Text.Length == 0 && meter.Text.Length == 0 && window.GetExportRhythm(transcription) is null,
             "Changing the audio clears manual timing overrides");
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,

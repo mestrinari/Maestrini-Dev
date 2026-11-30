@@ -23,7 +23,7 @@ public partial class GuitarTutorWindow
     internal Task AnalyzeStructureAsync(Func<string, CancellationToken, Task<(StructureEstimate Estimate, bool Cached)>> analyze)
     {
         if (!IsIdle || _audioPath is null) return Task.CompletedTask;
-        if (_playingStructureSection) StopAudioPlayback();
+        if (_audioPreview == AudioPreview.Structure) StopAudioPlayback();
         ClearStructureSections();
 
         return RunAudioInspectionAsync(analyze, "Detectando seções com MSAF…", "Análise de estrutura",
@@ -56,7 +56,7 @@ public partial class GuitarTutorWindow
     {
         if (StructureSections is null || StopSectionButton is null) return;
         PlaySectionButton.IsEnabled = IsIdle && _audioPath is not null && StructureSections.SelectedItem is SectionChoice;
-        StopSectionButton.IsEnabled = !_closeRequested && _playingStructureSection;
+        StopSectionButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Structure;
     }
 
     private void PlaySection_Click(object sender, RoutedEventArgs e) => PlaySelectedSection();
@@ -77,7 +77,7 @@ public partial class GuitarTutorWindow
 
     private void StopSection_Click(object sender, RoutedEventArgs e)
     {
-        if (!_playingStructureSection) return;
+        if (_audioPreview != AudioPreview.Structure) return;
         StopAudioPlayback();
         if (_operation is null) StatusText.Text = "Reprodução da seção interrompida.";
         UpdateButtons();
