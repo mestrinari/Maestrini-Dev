@@ -1,0 +1,87 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using MaestriniDev.Services.PetAi;
+
+namespace MaestriniDev.Services.MusicTutor.Rhythm;
+
+internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
+{
+    private const int SampleRate = 44100;
+    private const int Channels = 2;
+    private const int MaximumSeconds = 15 * 60;
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
+
+    internal async Task<StageArtifact> NormalizeAsync(string source, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        source = Path.GetFullPath(source);
+        await using var version = new MemoryStream();
+        await RunAsync(["-version"], version, 64 * 1024, token).ConfigureAwait(false);
+        var ffmpeg = Convert.ToHexStringLower(SHA256.HashData(version.ToArray()));
+        var inputHash = await StageArtifactStore.HashFileAsync(source, token).ConfigureAwait(false);
+        var key = StageArtifactStore.StageKey(inputHash, "canonical-audio", "1", ffmpeg,
+            new Dictionary<string, string> { ["format"] = "pcm_s16le", ["sampleRate"] = "44100", ["channels"] = "2" });
+        return await store.GetOrCreateAsync(key, async (output, cancellation) =>
+        {
+            // O FFmpeg abre uma cópia estável, inclusive quando a origem está sendo editada.
+            var snapshot = Path.Combine(Path.GetDirectoryName(output)!, "source");
+            try
+            {
+                await using (var input = File.OpenRead(source))
+                await using (var copy = File.Create(snapshot))
+                    await input.CopyToAsync(copy, cancellation).ConfigureAwait(false);
+                if (inputHash != await StageArtifactStore.HashFileAsync(snapshot, cancellation).ConfigureAwait(false))
+                    throw new IOException("O áudio mudou durante a normalização. Tente novamente.");
+
+                await RunAsync([
+                    "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file",
+                    "-i", WorkerPath(snapshot), "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
+                    "-t", (MaximumSeconds + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "-ar", SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "-ac", Channels.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "-c:a", "pcm_s16le", "-fflags", "+bitexact", "-f", "wav", WorkerPath(output)
+                ], Stream.Null, 64 * 1024, cancellation).ConfigureAwait(false);
+
+                // O WAV bit-exact tem cabeçalho PCM de 44 bytes.
+                var pcmBytes = new FileInfo(output).Length - 44;
+                if (pcmBytes <= 0 || pcmBytes > (long)SampleRate * Channels * sizeof(short) * MaximumSeconds)
+                    throw new InvalidDataException("Áudio vazio ou com duração acima de 15 minutos.");
+            }
+            finally
+            {
+                File.Delete(snapshot);
+            }
+        }, token).ConfigureAwait(false);
+    }
+
+    private static string WorkerPath(string path) =>
+        OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(path) : path;
+
+    private static Task RunAsync(string[] arguments, Stream output, int outputLimit, CancellationToken token)
+    {
+        var windows = OperatingSystem.IsWindows();
+        var start = new ProcessStartInfo(windows ? "wsl.exe" : "ffmpeg")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        if (windows)
+        {
+            start.ArgumentList.Add("-d");
+            start.ArgumentList.Add(Environment.GetEnvironmentVariable("MAESTRINI_WSL_DISTRO") ?? "Ubuntu");
+            start.ArgumentList.Add("-u");
+            start.ArgumentList.Add(Environment.GetEnvironmentVariable("MAESTRINI_WSL_USER") ?? "mestrinari");
+            start.ArgumentList.Add("--exec");
+            start.ArgumentList.Add("ffmpeg");
+        }
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+
+        return PetProcessRunner.RunAsync(start, Stream.Null, output, outputLimit, "FFmpeg local", Timeout, token);
+    }
+}

@@ -1,0 +1,105 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace MaestriniDev.Services.MusicTutor.Rhythm;
+
+internal sealed record StageArtifact(string Path, string Sha256, bool CacheHit);
+
+internal sealed class StageArtifactStore(string root)
+{
+    private readonly string _root = Path.GetFullPath(root);
+
+    private sealed record Manifest(string Key, string Sha256);
+
+    internal static string StageKey(string audioHash, string stage, string version, string model,
+        IReadOnlyDictionary<string, string> parameters)
+    {
+        var ordered = parameters.OrderBy(parameter => parameter.Key, StringComparer.Ordinal).ToArray();
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { Audio = audioHash, Stage = stage, Version = version, Model = model, Parameters = ordered })));
+    }
+
+    internal async Task<StageArtifact> GetOrCreateAsync(string key,
+        Func<string, CancellationToken, Task> produce, CancellationToken token = default)
+    {
+        if (key.Length != 64 || key.Any(character => !Uri.IsHexDigit(character)) || key != key.ToLowerInvariant())
+            throw new ArgumentException("Chave SHA-256 inválida.", nameof(key));
+
+        token.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(_root);
+        var destination = Path.Combine(_root, key);
+        using var lease = await AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
+        var cached = await VerifyAsync(destination, key, token).ConfigureAwait(false);
+        if (cached is not null)
+            return cached;
+
+        var staging = destination + ".tmp";
+        if (Directory.Exists(staging))
+            Directory.Delete(staging, recursive: true);
+        Directory.CreateDirectory(staging);
+
+        try
+        {
+            var output = Path.Combine(staging, "artifact");
+            await produce(output, token).ConfigureAwait(false);
+            if (new FileInfo(output).Length == 0)
+                throw new InvalidDataException("O estágio produziu um artefato vazio.");
+
+            var hash = await HashFileAsync(output, token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(staging, "manifest.json"),
+                JsonSerializer.Serialize(new Manifest(key, hash)), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (Directory.Exists(destination))
+                Directory.Delete(destination, recursive: true);
+            Directory.Move(staging, destination);
+            return new StageArtifact(Path.Combine(destination, "artifact"), hash, false);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    internal static async Task<string> HashFileAsync(string path, CancellationToken token)
+    {
+        await using var input = File.OpenRead(path);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+    }
+
+    private static async Task<StageArtifact?> VerifyAsync(string directory, string key, CancellationToken token)
+    {
+        var output = Path.Combine(directory, "artifact");
+        try
+        {
+            var manifest = JsonSerializer.Deserialize<Manifest>(await File.ReadAllTextAsync(
+                Path.Combine(directory, "manifest.json"), token).ConfigureAwait(false));
+            if (manifest?.Key == key && new FileInfo(output).Length > 0
+                && manifest.Sha256 == await HashFileAsync(output, token).ConfigureAwait(false))
+                return new StageArtifact(output, manifest.Sha256, true);
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (JsonException) { }
+
+        return null;
+    }
+
+    private static async Task<FileStream> AcquireAsync(string path, CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                // O arquivo de lock permanece para que todos os processos usem a mesma identidade.
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error) when ((error.HResult & 0xffff) is 11 or 32 or 33)
+            {
+                await Task.Delay(50, token).ConfigureAwait(false);
+            }
+        }
+    }
+}
