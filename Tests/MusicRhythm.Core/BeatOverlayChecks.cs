@@ -33,6 +33,30 @@ internal static class BeatOverlayChecks
         check(LeftPeak(14400, 2400) > LeftPeak(4800, 2400) * 1.7
             && output.All(sample => Math.Abs(sample) < 1),
             "The downbeat is stronger and the blend leaves headroom");
+
+        var start = BeatOverlaySampleProvider.StartFrame(0.105, rate, length);
+        var resumed = new BeatOverlaySampleProvider(new StereoSignal(rate, length - (int)start),
+            [new(0.1, false, null), new(0.3, true, null)], start);
+        var preview = new float[512];
+        var first = resumed.Read(preview, 0, 128);
+        check(start == 5040 && first == 128
+            && preview[..first].SequenceEqual(output[(2 + (int)start * 2)..(2 + (int)start * 2 + first)]),
+            "Starting mid-click keeps the original phase and timeline");
+
+        resumed.ClickVolume = 0;
+        var muted = resumed.Read(preview, 0, 128);
+        check(muted == 128 && Enumerable.Range(0, muted).All(index =>
+            Math.Abs(preview[index] - (index % 2 == 0 ? 0.36f : -0.18f)) < 1e-6),
+            "Muting the click during playback leaves the source level intact");
+        resumed.ClickVolume = 1;
+        var unmuted = resumed.Read(preview, 0, 128);
+        check(unmuted == 128 && preview[..unmuted].Any(sample => Math.Abs(sample - 0.36f) > 0.02f
+            && Math.Abs(sample + 0.18f) > 0.02f) && preview[..unmuted].All(sample => Math.Abs(sample) < 1),
+            "Restoring the click volume takes effect on the next audio buffer");
+
+        check(BeatOverlaySampleProvider.StartFrame(2, rate, length) == length - 1
+            && BeatOverlaySampleProvider.StartFrame(-1, rate, length) == 0,
+            "Preview start is clamped to the available source frames");
     }
 
     private sealed class StereoSignal(int sampleRate, int frames) : ISampleProvider

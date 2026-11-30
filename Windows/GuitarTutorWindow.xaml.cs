@@ -34,6 +34,7 @@ public partial class GuitarTutorWindow : Window
     private AudioFileReader? _audioReader;
     private enum AudioPreview { Stem, Structure, BeatGuide }
     private AudioPreview? _audioPreview;
+    private BeatOverlaySampleProvider? _beatOverlay;
     private PetWindow? _speakingPet;
     private string? _audioPath;
     private string? _stemInputPath;
@@ -210,6 +211,9 @@ public partial class GuitarTutorWindow : Window
         ExportBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
+        BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
+        BeatPreviewClickVolume.IsEnabled = !_closeRequested && HasExportableBeats
+            && (idle || _audioPreview == AudioPreview.BeatGuide);
         LoudnessButton.IsEnabled = idle && _audioPath is not null;
         StructureButton.IsEnabled = idle && _audioPath is not null;
         RhythmCheckpointButton.IsEnabled = idle;
@@ -803,7 +807,7 @@ public partial class GuitarTutorWindow : Window
     }
 
     private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
-        BeatEvent[]? beats = null)
+        BeatEvent[]? beats = null, double beatStartSeconds = 0)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -840,7 +844,16 @@ public partial class GuitarTutorWindow : Window
             }
             else if (beats is not null)
             {
-                output.Init(new BeatOverlaySampleProvider(reader, beats).ToWaveProvider());
+                var format = reader.WaveFormat;
+                var start = BeatOverlaySampleProvider.StartFrame(beatStartSeconds, format.SampleRate,
+                    reader.Length / format.BlockAlign);
+                reader.Position = start * format.BlockAlign;
+                var overlay = new BeatOverlaySampleProvider(reader, beats, start)
+                {
+                    ClickVolume = (float)(BeatPreviewClickVolume.Value / 100)
+                };
+                _beatOverlay = overlay;
+                output.Init(overlay.ToWaveProvider());
             }
             else
             {
@@ -885,6 +898,7 @@ public partial class GuitarTutorWindow : Window
         _audioOutput = null;
         _audioReader = null;
         _audioPreview = null;
+        _beatOverlay = null;
         output?.Dispose();
         reader?.Dispose();
     }

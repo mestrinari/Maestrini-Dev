@@ -2,20 +2,31 @@ using NAudio.Wave;
 
 namespace MaestriniDev.Services.MusicTutor.Rhythm;
 
-internal sealed class BeatOverlaySampleProvider(ISampleProvider source, BeatEvent[] beats) : ISampleProvider
+internal sealed class BeatOverlaySampleProvider(ISampleProvider source, BeatEvent[] beats, long startFrame = 0) : ISampleProvider
 {
     private readonly BeatClickSounds _sounds = new(source.WaveFormat.SampleRate);
     private readonly (long Frame, bool Downbeat)[] _events = beats
         .Select(beat => ((long)Math.Round(beat.Seconds * source.WaveFormat.SampleRate), beat.IsDownbeat)).ToArray();
-    private long _samplesRead;
+    private long _samplesRead = checked(startFrame * source.WaveFormat.Channels);
+    private float _clickVolume = 0.8f;
     private int _eventIndex;
 
     public WaveFormat WaveFormat => source.WaveFormat;
+
+    internal float ClickVolume
+    {
+        get => Volatile.Read(ref _clickVolume);
+        set => Volatile.Write(ref _clickVolume, Math.Clamp(value, 0f, 1f));
+    }
+
+    internal static long StartFrame(double seconds, int sampleRate, long totalFrames) =>
+        (long)Math.Clamp(Math.Ceiling(seconds * sampleRate), 0, Math.Max(0, totalFrames - 1));
 
     public int Read(float[] buffer, int offset, int count)
     {
         var read = source.Read(buffer, offset, count);
         var channels = WaveFormat.Channels;
+        var clickGain = ClickVolume * 0.35f;
         for (var i = 0; i < read; i++)
         {
             var frame = (_samplesRead + i) / channels;
@@ -33,7 +44,7 @@ internal sealed class BeatOverlaySampleProvider(ISampleProvider source, BeatEven
             }
 
             // Give the mix headroom and keep one click sample across every channel of a frame.
-            buffer[offset + i] = Math.Clamp(buffer[offset + i], -1f, 1f) * 0.72f + click * 0.28f;
+            buffer[offset + i] = Math.Clamp(buffer[offset + i], -1f, 1f) * 0.72f + click * clickGain;
         }
 
         _samplesRead += read;
