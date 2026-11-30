@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../Services/MusicTutor/Rhythm/*.cs" />
     <None Include="../../Tools/MusicAudio/measure_loudness.py" Link="Tools/MusicAudio/measure_loudness.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Tools/MusicAudio/segment_tempo.py" Link="Tools/MusicAudio/segment_tempo.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Tools/MusicAudio/detect_onsets.py" Link="Tools/MusicAudio/detect_onsets.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Tools/MusicAudio/track_beats.py" Link="Tools/MusicAudio/track_beats.py" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />

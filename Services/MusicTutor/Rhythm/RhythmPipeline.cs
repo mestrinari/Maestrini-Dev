@@ -14,7 +14,7 @@ internal sealed class RhythmPipeline(StageArtifactStore store)
         var (beats, cacheHit) = await tracker.TrackAsync(audio, checkpoint, source, token).ConfigureAwait(false);
 
         IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null;
-        string? warning = null;
+        var warnings = new List<string>();
         if (SubdivisionEvidence.NeedsEvidence(beats))
         {
             try
@@ -25,11 +25,23 @@ internal sealed class RhythmPipeline(StageArtifactStore store)
             }
             catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException)
             {
-                warning = $"Subdivisão rítmica indisponível: {error.Message}";
+                warnings.Add($"Subdivisão rítmica indisponível: {error.Message}");
             }
         }
 
+        int[] changePoints = [];
+        try
+        {
+            var curve = RhythmAnalyzer.EstimateTempoCurve(beats.Beats);
+            changePoints = await TempoChangeService.ProposeAsync(beats.Beats, curve, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException)
+        {
+            warnings.Add($"Segmentação de andamento indisponível: {error.Message}");
+        }
+
         token.ThrowIfCancellationRequested();
-        return (RhythmAnalyzer.Analyze(beats, subdivisions), cacheHit, warning);
+        var warning = warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings);
+        return (RhythmAnalyzer.Analyze(beats, subdivisions, changePoints), cacheHit, warning);
     }
 }

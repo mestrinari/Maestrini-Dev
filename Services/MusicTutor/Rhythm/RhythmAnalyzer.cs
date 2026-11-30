@@ -6,13 +6,13 @@ internal enum PulseSubdivision { Unknown, Binary, Ternary }
 internal static class RhythmAnalyzer
 {
     internal static RhythmAnalysis Analyze(BeatTrackingResult tracking,
-        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null)
+        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null, int[]? changePoints = null)
     {
         tracking.Validate();
         var strong = tracking.Downbeats.ToHashSet();
         var beats = tracking.Beats.Select(time => new BeatEvent(time, strong.Contains(time), null)).ToArray();
         var meter = InferMeter(beats, tracking.DurationSeconds, subdivisions);
-        var tempo = DescribeTempo(tracking.Beats, meter);
+        var tempo = DescribeTempo(tracking.Beats, meter, changePoints ?? []);
         return new RhythmAnalysis(RhythmAnalysis.CurrentVersion, tracking.DurationSeconds, beats, tempo, meter);
     }
 
@@ -76,7 +76,9 @@ internal static class RhythmAnalyzer
         }
     }
 
-    private static TempoSegment[] DescribeTempo(double[] beats, MeterSection[] meter)
+    internal const int MinimumTrendIntervals = 8;
+
+    internal static double[] EstimateTempoCurve(double[] beats)
     {
         if (beats.Length < 4) return [];
         var intervals = new double[beats.Length - 1];
@@ -117,6 +119,15 @@ internal static class RhythmAnalyzer
         for (var i = 1; i + 1 < bpms.Length; i++)
             smooth[i] = Median(bpms[i - 1], bpms[i], bpms[i + 1]);
 
+        return smooth;
+    }
+
+    private static TempoSegment[] DescribeTempo(double[] beats, MeterSection[] meter, int[] changePoints)
+    {
+        var smooth = EstimateTempoCurve(beats);
+        if (smooth.Length == 0) return [];
+        var candidates = changePoints.Distinct().Order().ToArray();
+        var candidateIndex = 0;
         var segments = new List<TempoSegment>();
         var first = 0;
         var abrupt = false;
@@ -128,13 +139,13 @@ internal static class RhythmAnalyzer
             var jump = IsJump(i);
             if (jump || nextPulse != pulse)
             {
-                AddSegment(i);
+                AddSegments(i);
                 first = i;
                 abrupt = jump;
                 pulse = nextPulse;
             }
         }
-        AddSegment(smooth.Length);
+        AddSegments(smooth.Length);
         return [.. segments];
 
         (int?, int?) PulseAt(double time)
@@ -158,10 +169,33 @@ internal static class RhythmAnalyzer
             return Math.Abs(right - left) >= threshold && Math.Abs(smooth[index] - smooth[index - 1]) >= threshold;
         }
 
-        void AddSegment(int end)
+        void AddSegments(int end)
+        {
+            const int minimumIntervals = MinimumTrendIntervals;
+            var start = first;
+            var jump = abrupt;
+            while (candidateIndex < candidates.Length && candidates[candidateIndex] < end)
+            {
+                var candidate = candidates[candidateIndex++];
+                if (candidate - start < minimumIntervals || end - candidate < minimumIntervals)
+                    continue;
+
+                // The worker proposes boundaries. The domain admits only distinct sustained regimes.
+                var before = Fit(candidate - minimumIntervals, candidate, false);
+                var after = Fit(candidate, candidate + minimumIntervals, false);
+                if (before.Trend == after.Trend || before.Trend == TempoTrend.Variable || after.Trend == TempoTrend.Variable)
+                    continue;
+
+                segments.Add(Fit(start, candidate, jump));
+                start = candidate;
+                jump = false;
+            }
+            segments.Add(Fit(start, end, jump));
+        }
+
+        TempoSegment Fit(int first, int end, bool abrupt)
         {
             var count = end - first;
-            if (count == 0) return;
             var startTime = beats[first];
             var endTime = beats[end];
             var meanTime = 0d;
@@ -198,8 +232,7 @@ internal static class RhythmAnalyzer
             var varying = trend is TempoTrend.Accelerando or TempoTrend.Ritardando;
             var startBpm = varying ? meanBpm - slope * meanTime : meanBpm;
             var endBpm = varying ? startBpm + variation : meanBpm;
-            segments.Add(new TempoSegment(startTime, endTime, startBpm, endBpm,
-                pulse.Item1, pulse.Item2, trend));
+            return new TempoSegment(startTime, endTime, startBpm, endBpm, pulse.Item1, pulse.Item2, trend);
         }
     }
 

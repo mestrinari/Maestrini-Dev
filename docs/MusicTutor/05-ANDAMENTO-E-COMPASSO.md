@@ -105,3 +105,25 @@ Para executar o teste com FFmpeg e pyloudnorm reais:
 ```powershell
 dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --ffmpeg --loudness
 ```
+
+## Segmentar mudanças graduais de andamento
+
+Para habilitar a segmentação na análise de ritmo, instale Ruptures no ambiente
+Python do worker:
+
+```bash
+"$HOME/.local/bin/uv" pip install --python "$HOME/AI-LAB/venvs/audio-rhythm/bin/python" ruptures
+```
+
+O Ruptures recebe apenas a curva de BPM e os timestamps, e sugere fronteiras
+por ajuste linear. O C# valida as sugestões e mantém os saltos confirmados e
+as mudanças de unidade de pulso. Curvas quase planas ou curtas são tratadas
+diretamente pelo C#. Se o worker opcional falhar, a análise mantém a
+estimativa local e mostra um aviso na aba **Ritmo**.
+
+O teste abaixo executa o worker real com sequências de batidas anotadas,
+sem carregar o Beat This!:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --tempo-changes
+```
