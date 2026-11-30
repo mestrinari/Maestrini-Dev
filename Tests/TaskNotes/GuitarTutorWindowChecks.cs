@@ -306,6 +306,9 @@ internal static class GuitarTutorWindowChecks
         var summary = (TextBlock)window.FindName("StructureSummary");
         var play = (Button)window.FindName("PlaySectionButton");
         var practice = (Button)window.FindName("PracticeSectionButton");
+        var prepare = (Button)window.FindName("PrepareSectionLoopButton");
+        var stopPreview = (Button)window.FindName("StopBeatGuideButton");
+        var status = (TextBlock)window.FindName("StatusText");
         var tabs = (TabControl)window.FindName("MainTabs");
         var rhythmTab = (TabItem)window.FindName("RhythmTab");
         var start = (Slider)window.FindName("BeatPreviewStart");
@@ -322,6 +325,7 @@ internal static class GuitarTutorWindowChecks
         };
         window.SelectAudio("estrutura.wav");
         check(!exportMarkers.IsEnabled, "Structure markers require a completed estimate");
+        check(!prepare.IsEnabled, "Preparing a loop requires a selected section");
         wait(window.AnalyzeStructureAsync((path, _) =>
         {
             check(path == "estrutura.wav", "Structure analysis uses the selected WAV or stem");
@@ -371,6 +375,15 @@ internal static class GuitarTutorWindowChecks
                 (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((rhythm, false, null)));
         }
 
+        wait(window.PracticeSelectedSectionAsync(Analyze));
+        check(prepare.IsEnabled && analyses == 1 && !stopPreview.IsEnabled && tabs.SelectedItem == rhythmTab
+            && repeat.IsChecked == true && start.Value == 10 && end.Value == 14.9 && status.Text.Contains("Loop da seção pronto"),
+            "Preparing a section analyzes missing rhythm and sets the clipped loop without opening playback");
+        results.SelectedIndex = 0;
+        wait(window.PracticeSelectedSectionAsync(Analyze));
+        check(analyses == 1 && !stopPreview.IsEnabled && repeat.IsChecked == true && start.Value == 0 && end.Value == 5,
+            "Preparing another section reuses the current rhythm and replaces the loop");
+        results.SelectedIndex = 2;
         wait(window.PracticeSelectedSectionAsync(Analyze, Play));
         check(analyses == 1 && plays == 1 && tabs.SelectedItem == rhythmTab && repeat.IsChecked == true
             && start.Value == 10 && end.Value == 14.9,
@@ -395,7 +408,7 @@ internal static class GuitarTutorWindowChecks
         wait(pending);
         check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled && !practice.IsEnabled
             && !exportMarkers.IsEnabled && exportStatus.Text.Length == 0
-            && !previousGroup.IsEnabled && !nextGroup.IsEnabled,
+            && !previousGroup.IsEnabled && !nextGroup.IsEnabled && !prepare.IsEnabled,
             "Late structure results cannot enable playback or label export after switching audio");
 
         var ungrouped = new StructureEstimate(1, "msaf-foote", 15, [5, 10]);
