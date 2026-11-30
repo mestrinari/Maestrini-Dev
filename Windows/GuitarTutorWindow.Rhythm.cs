@@ -118,6 +118,7 @@ public partial class GuitarTutorWindow
         UpdateButtons();
         ScoreRhythm = null;
         BeatGuideStatus.Text = string.Empty;
+        BeatPreviewStart.Maximum = 0;
         RhythmResultsBox.Clear();
         RhythmSummaryText.Text = "Analisando ritmo…";
         StatusText.Text = "Analisando ritmo com Beat This! em CPU…";
@@ -155,6 +156,7 @@ public partial class GuitarTutorWindow
 
                 RenderRhythm(analysis);
                 ScoreRhythm = analysis;
+                BeatPreviewStart.Maximum = Math.Max(0, analysis.DurationSeconds - 0.01);
                 var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
                 RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
                     + (cached ? " · batidas reaproveitadas do cache" : "")
@@ -185,6 +187,7 @@ public partial class GuitarTutorWindow
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
         BeatGuideStatus.Text = string.Empty;
+        BeatPreviewStart.Maximum = 0;
         LoudnessText.Text = string.Empty;
         ClearStructureSections();
         ScoreBpmBox.Clear();
@@ -197,7 +200,14 @@ public partial class GuitarTutorWindow
     {
         if (!IsIdle || !HasExportableBeats || _audioPath is not { } path || ScoreRhythm is not { } analysis)
             return;
-        StartAudioPlayback(path, "áudio com guia de cliques", beats: analysis.Beats);
+        StartAudioPlayback(path, "áudio com guia de cliques", beats: analysis.Beats,
+            beatStartSeconds: BeatPreviewStart.Value);
+    }
+
+    private void BeatPreviewClickVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> args)
+    {
+        if (_beatOverlay is { } overlay)
+            overlay.ClickVolume = (float)(args.NewValue / 100);
     }
 
     private void StopBeatGuide_Click(object sender, RoutedEventArgs e)

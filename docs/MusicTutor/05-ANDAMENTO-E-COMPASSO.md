@@ -172,3 +172,8 @@ Para conferir o alinhamento no próprio Panda, use **Ritmo → Ouvir com
 cliques** depois de analisar o WAV ou stem. A prévia mistura os cliques ao
 áudio selecionado na taxa de amostragem dele. Use **Parar prévia** para
 interromper. Trocar de áudio ou rodar outra análise invalida a prévia atual.
+
+Para começar em outro ponto, ajuste **Início da prévia** antes de ouvir.
+Durante a reprodução, **Volume dos cliques** muda apenas o nível dos cliques.
+Em 0%, só a gravação é ouvida. Para trocar o ponto de início, pare a prévia,
+ajuste a posição e volte a tocar.
