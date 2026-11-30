@@ -65,37 +65,59 @@ public partial class GuitarTutorWindow
         RhythmSummaryText.Text = "Analisando ritmo…";
         StatusText.Text = "Analisando ritmo com Beat This! em CPU…";
 
+        RhythmAnalysis? analysis = null;
+        var cached = false;
+        Exception? failure = null;
         try
         {
-            var (analysis, cached) = await analyze(path, checkpoint, source, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (!ReferenceEquals(revision, _rhythmAudioRevision)) return;
-
-            RenderRhythm(analysis);
-            var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
-            RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
-                + (cached ? " · batidas reaproveitadas do cache" : "");
-            StatusText.Text = "Análise rítmica concluída.";
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            if (ReferenceEquals(revision, _rhythmAudioRevision))
-                RhythmSummaryText.Text = StatusText.Text = "Análise rítmica cancelada.";
+            (analysis, cached) = await analyze(path, checkpoint, source, cancellation.Token).ConfigureAwait(false);
         }
         catch (Exception error)
         {
-            if (ReferenceEquals(revision, _rhythmAudioRevision))
-            {
-                RhythmResultsBox.Clear();
-                RhythmSummaryText.Text = StatusText.Text = $"Falha na análise rítmica: {error.Message}";
-            }
+            failure = error;
         }
-        finally
+
+        // The worker may finish without a WPF synchronization context.
+        await Dispatcher.InvokeAsync(() =>
         {
-            _operation = null;
-            UpdateButtons();
-            FinishDeferredClose();
-        }
+            try
+            {
+                if (!ReferenceEquals(revision, _rhythmAudioRevision)) return;
+                if (cancellation.IsCancellationRequested)
+                {
+                    RhythmSummaryText.Text = StatusText.Text = "Análise rítmica cancelada.";
+                    return;
+                }
+
+                if (failure is not null || analysis is null)
+                {
+                    ShowRhythmFailure(failure?.Message ?? "Resultado da análise rítmica ausente.");
+                    return;
+                }
+
+                RenderRhythm(analysis);
+                var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
+                RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
+                    + (cached ? " · batidas reaproveitadas do cache" : "");
+                StatusText.Text = "Análise rítmica concluída.";
+            }
+            catch (Exception error)
+            {
+                ShowRhythmFailure(error.Message);
+            }
+            finally
+            {
+                _operation = null;
+                UpdateButtons();
+                FinishDeferredClose();
+            }
+        });
+    }
+
+    private void ShowRhythmFailure(string message)
+    {
+        RhythmResultsBox.Clear();
+        RhythmSummaryText.Text = StatusText.Text = $"Falha na análise rítmica: {message}";
     }
 
     private void ClearRhythm()
