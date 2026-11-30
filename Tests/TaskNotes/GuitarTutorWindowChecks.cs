@@ -59,6 +59,8 @@ internal static class GuitarTutorWindowChecks
         var stopListening = (Button)window.FindName("StopBeatGuideButton");
         var pause = (Button)window.FindName("PauseBeatGuideButton");
         var playbackPosition = (TextBlock)window.FindName("BeatPreviewPositionText");
+        var markStart = (Button)window.FindName("MarkBeatPreviewStartButton");
+        var markEnd = (Button)window.FindName("MarkBeatPreviewEndButton");
         var start = (Slider)window.FindName("BeatPreviewStart");
         var volume = (Slider)window.FindName("BeatPreviewClickVolume");
         var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
@@ -80,7 +82,7 @@ internal static class GuitarTutorWindowChecks
 
         check(guide.IsEnabled && listen.IsEnabled && !stopListening.IsEnabled,
             "A successful rhythm result enables export and playback without starting playback");
-        check(!pause.IsEnabled && pause.Content is "Pausar prévia" && playbackPosition.Text.Length == 0,
+        check(!pause.IsEnabled && pause.Content is "Pausar prévia" && playbackPosition.Text.Length == 0 && !markStart.IsEnabled && !markEnd.IsEnabled,
             "Pause and the position display stay idle until click playback starts");
         check(start.IsEnabled && start.Maximum > 1 && volume.IsEnabled && volume.Value == 80,
             "An analysis opens the preview range and exposes the default click volume");
@@ -89,6 +91,12 @@ internal static class GuitarTutorWindowChecks
         loop.IsChecked = true;
         check(end.IsEnabled, "Selecting repeat enables the B marker");
         end.Value = 1.5;
+        check(window.ApplyBeatPreviewMarker(markStart: true, seconds: 0.4)
+            && window.ApplyBeatPreviewMarker(markStart: false, seconds: 1.1)
+            && start.Value == 0.4 && end.Value == 1.1 && loop.IsChecked == true,
+            "Marking positions fills the next preview range and keeps repeat enabled");
+        check(!window.ApplyBeatPreviewMarker(markStart: false, seconds: 0.42)
+            && end.Value == 1.1, "An invalid end marker leaves the previous range intact");
         check(speed.IsEnabled && speed.SelectedIndex == 0 && speed.Items.Count == 4,
             "Practice exposes the original and three slower preview speeds");
         start.Value = 1;
