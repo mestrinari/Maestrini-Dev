@@ -168,6 +168,7 @@ internal static class GuitarTutorWindowChecks
             var start = (Slider)window.FindName("BeatPreviewStart");
             var end = (Slider)window.FindName("BeatPreviewEnd");
             var loop = (CheckBox)window.FindName("BeatPreviewLoop");
+            var countIn = (CheckBox)window.FindName("BeatPreviewCountIn");
             var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
             var volume = (Slider)window.FindName("BeatPreviewClickVolume");
             var status = (TextBlock)window.FindName("PracticePresetStatus");
@@ -181,6 +182,7 @@ internal static class GuitarTutorWindowChecks
             start.Value = 0.5;
             end.Value = 2;
             loop.IsChecked = true;
+            countIn.IsChecked = true;
             speed.SelectedIndex = 2;
             volume.Value = 35;
             wait(window.SavePracticePresetAsync(store));
@@ -189,6 +191,7 @@ internal static class GuitarTutorWindowChecks
             start.Value = 0;
             end.Value = 4;
             loop.IsChecked = false;
+            countIn.IsChecked = false;
             speed.SelectedIndex = 0;
             volume.Value = 80;
             wait(window.LoadPracticePresetAsync(store));
@@ -196,7 +199,10 @@ internal static class GuitarTutorWindowChecks
                 && speed.SelectedIndex == 2 && volume.Value == 35 && status.Text.Contains("carregado"),
                 "Loading the preset restores the markers, repeat, speed and click volume together");
 
+            check(countIn.IsChecked == true, "Loading the preset restores the enabled count-in");
+
             names.Text = "Solo";
+            countIn.IsChecked = false;
             start.Value = 1;
             speed.SelectedIndex = 3;
             wait(window.SavePracticePresetAsync(store));
@@ -208,6 +214,7 @@ internal static class GuitarTutorWindowChecks
             names.SelectedItem = "Solo";
             wait(window.LoadPracticePresetAsync(store));
             check(start.Value == 1 && speed.SelectedIndex == 3, "Selecting Solo restores its independent preview settings");
+            check(countIn.IsChecked == false, "Loading a preset with count-in disabled clears the current selection");
 
             check(rename.IsEnabled && delete.IsEnabled, "A selected saved preset opens management actions");
             wait(window.ExportPracticeBackupAsync(store, backup));

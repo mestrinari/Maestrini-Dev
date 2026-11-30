@@ -258,3 +258,7 @@ com a repetição ativada. Se precisar, o Guitar Tutor analisa as batidas
 primeiro. Ajuste a velocidade, o volume dos cliques e a contagem inicial
 antes de clicar em **Ouvir com cliques**. **Praticar com cliques** continua
 disponível para iniciar a reprodução logo após preparar o trecho.
+
+**Salvar** guarda também o estado de **Contagem inicial (4)** junto
+com os demais ajustes de estudo, inclusive nos backups. Ao carregar
+um ajuste antigo, a contagem fica desativada.

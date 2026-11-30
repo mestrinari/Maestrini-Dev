@@ -9,6 +9,9 @@ internal sealed record PracticePreset(int SchemaVersion, double StartSeconds, do
 {
     internal const int CurrentVersion = 1;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CountIn { get; init; }
+
     internal void Validate()
     {
         if (SchemaVersion != CurrentVersion || !double.IsFinite(StartSeconds) || StartSeconds < 0
