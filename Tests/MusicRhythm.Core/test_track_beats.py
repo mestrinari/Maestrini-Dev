@@ -3,6 +3,7 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -26,22 +27,34 @@ class BeatWorkerChecks(unittest.TestCase):
         hpss = Mock(return_value=([0] * 40, percussive))
         beat_this = ModuleType("beat_this")
         beat_this.__path__ = []
-        with patch.dict(sys.modules, {
+        with TemporaryDirectory() as directory, patch.dict(sys.modules, {
             "beat_this": beat_this, "beat_this.inference": SimpleNamespace(Audio2Beats=factory),
             "soundfile": soundfile, "librosa": SimpleNamespace(effects=SimpleNamespace(hpss=hpss)),
         }):
-            direct = worker.track("input.wav", Path("final0.ckpt"), "direct")
+            checkpoint = Path(directory) / "final0.ckpt"
+            checkpoint.write_bytes(b"weights")
+            direct = worker.track("input.wav", checkpoint, "direct")
             predictor.assert_called_once_with(signal, 20)
             hpss.assert_not_called()
-            filtered = worker.track("input.wav", Path("final0.ckpt"), "hpss")
+            filtered = worker.track("input.wav", checkpoint, "hpss")
             predictor.assert_called_with(percussive, 20)
             hpss.assert_called_once_with(signal.mean.return_value)
 
-        factory.assert_called_with(checkpoint_path="final0.ckpt", device="cpu", float16=False, dbn=False)
+        options = factory.call_args.kwargs.copy()
+        file = options.pop("checkpoint_path")
+        self.assertTrue(file.closed)
+        self.assertEqual(Path(file.name), checkpoint)
+        self.assertEqual(options, {"device": "cpu", "float16": False, "dbn": False})
         self.assertEqual(direct["beats"], [0, 0.5, 1])
         self.assertEqual(direct["downbeats"], [0, 1])
         self.assertEqual(direct["durationSeconds"], 2)
         self.assertEqual(filtered["source"], "hpss")
+
+    def test_checkpoint_check_loads_without_audio(self):
+        with patch.object(worker, "load_local_model") as load, patch.object(worker.metadata, "version", return_value="1.0"):
+            result = worker.check_checkpoint(Path("local.ckpt"))
+        load.assert_called_once_with(Path("local.ckpt"))
+        self.assertEqual(result, {"schemaVersion": 1, "device": "cpu", "beatThisVersion": "1.0", "torchVersion": "1.0"})
 
     def test_environment_identity_includes_hpss_dependencies_only_when_needed(self):
         with patch.object(worker.metadata, "version", return_value="1.0"):

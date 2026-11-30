@@ -38,6 +38,14 @@ try
         return;
     }
 
+    if (args is ["--check-checkpoint", var checkpointPath])
+    {
+        var report = await new BeatThisWorker().CheckCheckpointAsync(Path.GetFullPath(checkpointPath), CancellationToken.None);
+        Console.WriteLine($"Checkpoint carregado em {report.Device.ToUpperInvariant()} · "
+            + $"Beat This! {report.BeatThisVersion} · PyTorch {report.TorchVersion}");
+        return;
+    }
+
     if (args is ["--benchmark-beats", var checkpoint])
     {
         await BeatTrackingChecks.BenchmarkAsync(root, checkpoint);

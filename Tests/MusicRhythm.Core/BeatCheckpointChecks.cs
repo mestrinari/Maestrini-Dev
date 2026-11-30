@@ -31,5 +31,19 @@ internal static class BeatCheckpointChecks
         File.Delete(settings.DefaultPath);
         check(settings.Resolve(null) == selected && !BeatCheckpointSettings.IsAvailable(selected),
             "A removed checkpoint remains identifiable when no default is available");
+        var report = BeatCheckpointReport.Parse(
+            """{"schemaVersion":1,"device":"cpu","beatThisVersion":"1.1","torchVersion":"2.8+cpu"}""");
+        check(report is { Device: "cpu", BeatThisVersion: "1.1", TorchVersion: "2.8+cpu" },
+            "The checkpoint diagnostic reports CPU, Beat This! and PyTorch");
+        try
+        {
+            BeatCheckpointReport.Parse(
+                """{"schemaVersion":1,"device":"cuda","beatThisVersion":"1.1","torchVersion":"2.8"}""");
+            throw new InvalidOperationException("A non-CPU checkpoint diagnostic was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            check(true, "Non-CPU checkpoint diagnostics are rejected");
+        }
     }
 }
