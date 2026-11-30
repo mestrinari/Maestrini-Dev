@@ -39,6 +39,7 @@ internal static class GuitarTutorWindowChecks
             CheckRhythm(window, check, wait);
             CheckLoudness(window, check, wait);
             CheckStructure(window, check, wait);
+            CheckCheckpoint(window, check, wait);
         }
         finally
         {
@@ -158,6 +159,31 @@ internal static class GuitarTutorWindowChecks
         wait(pending);
         check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled,
             "Late structure results cannot enable playback after switching audio");
+    }
+
+    private static void CheckCheckpoint(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var label = (TextBlock)window.FindName("RhythmCheckpointCheckText");
+        var verify = (Button)window.FindName("RhythmCheckCheckpointButton");
+        var cancel = (Button)window.FindName("CancelButton");
+        check(verify.IsEnabled, "Checkpoint verification is available on the window");
+        wait(window.VerifyCheckpointAsync("local.ckpt", (path, _) =>
+        {
+            check(path == "local.ckpt", "The chosen checkpoint is passed to the diagnostic");
+            return Task.FromResult(new BeatCheckpointReport(1, "cpu", "1.1", "2.8+cpu"));
+        }));
+        check(label.Text.Contains("carregado em CPU") && label.Text.Contains("PyTorch"),
+            "Checkpoint verification shows package versions and CPU success");
+
+        var pending = window.VerifyCheckpointAsync("local.ckpt", async (_, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new BeatCheckpointReport(1, "cpu", "1.1", "2.8+cpu");
+        });
+        check(!verify.IsEnabled && cancel.IsEnabled, "Checkpoint verification shares the window cancellation state");
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        wait(pending);
+        check(label.Text.Contains("cancelada") && verify.IsEnabled, "Canceling the checkpoint check frees the window");
     }
 
     private static void CheckTheme(Action<bool, string> check)

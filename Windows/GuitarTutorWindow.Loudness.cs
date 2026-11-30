@@ -25,26 +25,34 @@ public partial class GuitarTutorWindow
                 return $"{loudness} · {peak}" + (cached ? " · cache" : "");
             });
 
-    private async Task RunAudioInspectionAsync<TResult>(
+    private Task RunAudioInspectionAsync<TResult>(
         Func<string, CancellationToken, Task<(TResult Result, bool Cached)>> inspect,
         string progress, string operation, Action<string> show, Func<TResult, bool, string> format)
         where TResult : class
     {
-        if (!IsIdle || _audioPath is not { } path) return;
+        if (_audioPath is not { } path) return Task.CompletedTask;
 
         var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(token => inspect(path, token), () => ReferenceEquals(revision, _rhythmAudioRevision),
+            progress, operation, show, pair => format(pair.Result, pair.Cached));
+    }
+
+    private async Task RunInspectionAsync<TResult>(Func<CancellationToken, Task<TResult>> inspect,
+        Func<bool> stillCurrent, string progress, string operation, Action<string> show, Func<TResult, string> format)
+    {
+        if (!IsIdle) return;
+
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
         StatusText.Text = progress;
         show(progress);
 
-        TResult? result = null;
-        var cached = false;
+        TResult? result = default;
         string? failure = null;
         try
         {
-            (result, cached) = await inspect(path, cancellation.Token).ConfigureAwait(false);
+            result = await inspect(cancellation.Token).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -55,21 +63,21 @@ public partial class GuitarTutorWindow
         {
             try
             {
-                if (!ReferenceEquals(revision, _rhythmAudioRevision)) return;
+                if (!stillCurrent()) return;
                 if (cancellation.IsCancellationRequested)
                 {
                     StatusText.Text = $"{operation} cancelada.";
                     show(StatusText.Text);
                     return;
                 }
-                if (result is null)
+                if (failure is not null || result is null)
                 {
                     StatusText.Text = $"{operation} indisponível: {failure ?? "resultado ausente"}";
                     show(StatusText.Text);
                     return;
                 }
 
-                show(format(result, cached));
+                show(format(result));
                 StatusText.Text = $"{operation} concluída.";
             }
             finally

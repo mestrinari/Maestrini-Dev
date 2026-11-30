@@ -209,6 +209,7 @@ public partial class GuitarTutorWindow : Window
         LoudnessButton.IsEnabled = idle && _audioPath is not null;
         StructureButton.IsEnabled = idle && _audioPath is not null;
         RhythmCheckpointButton.IsEnabled = idle;
+        RhythmCheckCheckpointButton.IsEnabled = idle;
         RhythmSourceBox.IsEnabled = idle;
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };

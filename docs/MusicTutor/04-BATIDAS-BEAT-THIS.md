@@ -41,3 +41,17 @@ A tabela mostra F1 de batidas e tempos fortes com tolerância de 70 ms, além do
 tempo decorrido da chamada C# em cache frio. Para escolher a entrada padrão,
 complemente esses cliques com gravações reais anotadas e compare os dois modos.
 Os testes normais usam respostas simuladas e dispensam a instalação do modelo.
+
+## Verificar o checkpoint
+
+Na aba **Ritmo**, escolha seu arquivo local e clique em **Verificar checkpoint**.
+O diagnóstico carrega os pesos em CPU e mostra as versões do Beat This! e do
+PyTorch. Ele funciona antes de abrir um WAV. Carregar os pesos confirma que o
+modelo e o ambiente são compatíveis. Para medir precisão, use o benchmark
+com amostras anotadas.
+
+O mesmo diagnóstico pode ser executado no PowerShell:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --check-checkpoint 'D:\Modelos\BeatThis\final0.ckpt'
+```

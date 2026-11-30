@@ -38,6 +38,7 @@ public partial class GuitarTutorWindow
         }
 
         _rhythmCheckpoint = dialog.FileName;
+        RhythmCheckpointCheckText.Text = string.Empty;
         try
         {
             _checkpointSettings.Save(dialog.FileName);
@@ -79,6 +80,24 @@ public partial class GuitarTutorWindow
         var source = RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
         await AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
     }
+
+    private async void RhythmCheckCheckpoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle) return;
+        if (!BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
+        {
+            ShowRhythmCheckpoint();
+            if (!SelectRhythmCheckpoint()) return;
+        }
+
+        await VerifyCheckpointAsync(_rhythmCheckpoint!, new BeatThisWorker().CheckCheckpointAsync);
+    }
+
+    internal Task VerifyCheckpointAsync(string checkpoint, Func<string, CancellationToken, Task<BeatCheckpointReport>> verify) =>
+        RunInspectionAsync(token => verify(checkpoint, token), () => true,
+            "Carregando checkpoint do Beat This! em CPU…", "Verificação do checkpoint",
+            text => RhythmCheckpointCheckText.Text = text,
+            report => $"Checkpoint carregado em CPU · Beat This! {report.BeatThisVersion} · PyTorch {report.TorchVersion}");
 
     private static StageArtifactStore CreateRhythmStore() => new(Path.Combine(RhythmDataDirectory, "RhythmArtifacts"));
 

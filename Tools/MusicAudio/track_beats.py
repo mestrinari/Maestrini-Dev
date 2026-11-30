@@ -16,16 +16,28 @@ def describe(mode):
     return {"python": sys.version, **{name: metadata.version(name) for name in packages}}
 
 
-def track(audio, checkpoint, mode):
-    import soundfile as sf
+def load_local_model(checkpoint):
     from beat_this.inference import Audio2Beats
 
+    # Open the file ourselves so a missing path cannot trigger the upstream downloader.
+    with checkpoint.open("rb") as weights:
+        return Audio2Beats(checkpoint_path=weights, device="cpu", float16=False, dbn=False)
+
+
+def check_checkpoint(checkpoint):
+    load_local_model(checkpoint)
+    return {"schemaVersion": 1, "device": "cpu", "beatThisVersion": metadata.version("beat-this"),
+            "torchVersion": metadata.version("torch")}
+
+
+def track(audio, checkpoint, mode):
+    import soundfile as sf
     signal, sample_rate = sf.read(audio, dtype="float32", always_2d=True)
     if mode == "hpss":
         import librosa
         _, signal = librosa.effects.hpss(signal.mean(axis=1))
 
-    predict = Audio2Beats(checkpoint_path=str(checkpoint), device="cpu", float16=False, dbn=False)
+    predict = load_local_model(checkpoint)
     # Audio2Beats returns (beats, downbeats), as does the upstream postprocessor.
     beats, downbeats = predict(signal, sample_rate)
     duration = len(signal) / sample_rate
@@ -38,19 +50,23 @@ def track(audio, checkpoint, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("direct", "hpss"), required=True)
-    parser.add_argument("--describe", action="store_true")
-    parser.add_argument("--audio", type=Path)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--describe", action="store_true")
+    action.add_argument("--check-checkpoint", action="store_true")
+    action.add_argument("--audio", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     args = parser.parse_args()
     if args.describe:
         result = describe(args.mode)
     else:
-        if not args.audio or not args.audio.is_file():
-            parser.error("Provide a local audio file.")
         if not args.checkpoint or not args.checkpoint.is_file():
-            parser.error("Provide a local Beat This! checkpoint.")
+            parser.error("Informe um checkpoint local do Beat This!.")
+        if args.audio is not None and not args.audio.is_file():
+            parser.error("Informe um arquivo de áudio local.")
+        checkpoint = args.checkpoint.resolve()
         with redirect_stdout(sys.stderr):
-            result = track(args.audio, args.checkpoint.resolve(), args.mode)
+            result = (check_checkpoint(checkpoint) if args.check_checkpoint
+                      else track(args.audio, checkpoint, args.mode))
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))
 
 
