@@ -137,6 +137,13 @@
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
+                        <WrapPanel>
+                            <Button x:Name="SavePracticePresetButton" Content="Salvar ajuste de estudo" Padding="10,4"
+                                    Click="SavePracticePreset_Click"/>
+                            <Button x:Name="LoadPracticePresetButton" Content="Carregar ajuste de estudo" Padding="10,4"
+                                    Click="LoadPracticePreset_Click"/>
+                            <TextBlock x:Name="PracticePresetStatus" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </WrapPanel>
                         <WrapPanel Margin="0,2,0,2">
                             <TextBlock Text="Início da prévia" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <Slider x:Name="BeatPreviewStart" Minimum="0" Maximum="0" Width="134"

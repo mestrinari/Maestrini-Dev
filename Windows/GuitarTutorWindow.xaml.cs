@@ -214,6 +214,8 @@ public partial class GuitarTutorWindow : Window
         BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
         BeatPreviewLoop.IsEnabled = BeatPreviewStart.IsEnabled;
         BeatPreviewSpeed.IsEnabled = BeatPreviewStart.IsEnabled;
+        SavePracticePresetButton.IsEnabled = BeatPreviewStart.IsEnabled;
+        LoadPracticePresetButton.IsEnabled = BeatPreviewStart.IsEnabled;
         BeatPreviewEnd.IsEnabled = BeatPreviewStart.IsEnabled && BeatPreviewLoop.IsChecked == true;
         BeatPreviewClickVolume.IsEnabled = !_closeRequested && HasExportableBeats
             && (idle || _audioPreview == AudioPreview.BeatGuide);

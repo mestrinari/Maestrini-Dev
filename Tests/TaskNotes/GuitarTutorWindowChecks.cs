@@ -37,6 +37,7 @@ internal static class GuitarTutorWindowChecks
             check(notes.Text.Length == 0 && feedback.Text.Length == 0,
                 "Selecting another WAV clears the previous transcription and feedback");
             CheckRhythm(window, check, wait);
+            CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
             CheckStructure(window, check, wait);
             CheckCheckpoint(window, check, wait);
@@ -127,6 +128,56 @@ internal static class GuitarTutorWindowChecks
         wait(stale);
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "A result finishing after an audio change does not appear");
+    }
+
+    private static void CheckPracticePreset(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var folder = System.IO.Directory.CreateTempSubdirectory("panda-practice-test-");
+        try
+        {
+            var path = System.IO.Path.Combine(folder.FullName, "ensaio.wav");
+            System.IO.File.WriteAllText(path, "conteúdo");
+            var store = new PracticePresetStore(System.IO.Path.Combine(folder.FullName, "presets"));
+            var save = (Button)window.FindName("SavePracticePresetButton");
+            var load = (Button)window.FindName("LoadPracticePresetButton");
+            var start = (Slider)window.FindName("BeatPreviewStart");
+            var end = (Slider)window.FindName("BeatPreviewEnd");
+            var loop = (CheckBox)window.FindName("BeatPreviewLoop");
+            var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
+            var volume = (Slider)window.FindName("BeatPreviewClickVolume");
+            var status = (TextBlock)window.FindName("PracticePresetStatus");
+            window.SelectAudio(path);
+            check(!save.IsEnabled && !load.IsEnabled, "Practice preset controls need an analysis for the current WAV");
+
+            var rhythm = new RhythmAnalysis(2, 4, [new(0, true, null)], [], []);
+            wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
+                (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((rhythm, false, null))));
+            start.Value = 0.5;
+            end.Value = 2;
+            loop.IsChecked = true;
+            speed.SelectedIndex = 2;
+            volume.Value = 35;
+            wait(window.SavePracticePresetAsync(store));
+            check(save.IsEnabled && status.Text.Contains("salvo"), "The current practice settings are saved after analysis");
+
+            start.Value = 0;
+            end.Value = 4;
+            loop.IsChecked = false;
+            speed.SelectedIndex = 0;
+            volume.Value = 80;
+            wait(window.LoadPracticePresetAsync(store));
+            check(start.Value == 0.5 && end.Value == 2 && loop.IsChecked == true
+                && speed.SelectedIndex == 2 && volume.Value == 35 && status.Text.Contains("carregado"),
+                "Loading the preset restores the markers, repeat, speed and click volume together");
+
+            window.SelectAudio("outro.wav");
+            check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0,
+                "Switching audio clears the preset status and waits for the new rhythm");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     private static void CheckLoudness(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
