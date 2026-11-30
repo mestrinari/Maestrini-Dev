@@ -32,7 +32,8 @@ public partial class GuitarTutorWindow : Window
     private PiperPlaybackSession? _piperPlayback;
     private IWavePlayer? _audioOutput;
     private AudioFileReader? _audioReader;
-    private bool _playingStructureSection;
+    private enum AudioPreview { Stem, Structure, BeatGuide }
+    private AudioPreview? _audioPreview;
     private PetWindow? _speakingPet;
     private string? _audioPath;
     private string? _stemInputPath;
@@ -207,6 +208,8 @@ public partial class GuitarTutorWindow : Window
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
         RhythmAnalyzeButton.IsEnabled = idle && _audioPath is not null;
         ExportBeatGuideButton.IsEnabled = idle && HasExportableBeats;
+        PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
+        StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
         LoudnessButton.IsEnabled = idle && _audioPath is not null;
         StructureButton.IsEnabled = idle && _audioPath is not null;
         RhythmCheckpointButton.IsEnabled = idle;
@@ -228,7 +231,7 @@ public partial class GuitarTutorWindow : Window
         SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
-        StopStemButton.IsEnabled = !_closeRequested && _audioOutput is not null && !_playingStructureSection;
+        StopStemButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Stem;
         UpdateSectionPlaybackButtons();
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
@@ -799,7 +802,8 @@ public partial class GuitarTutorWindow : Window
         StartAudioPlayback(stem.WindowsPath, $"stem '{stem.Name}'");
     }
 
-    private void StartAudioPlayback(string path, string label, StructuralSection? section = null)
+    private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
+        BeatEvent[]? beats = null)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -808,7 +812,8 @@ public partial class GuitarTutorWindow : Window
         {
             var reader = _audioReader = new AudioFileReader(path);
             var output = _audioOutput = new WaveOutEvent();
-            _playingStructureSection = section is not null;
+            _audioPreview = section is not null ? AudioPreview.Structure
+                : beats is not null ? AudioPreview.BeatGuide : AudioPreview.Stem;
             output.PlaybackStopped += (_, args) =>
             {
                 if (_isClosed) return;
@@ -825,17 +830,21 @@ public partial class GuitarTutorWindow : Window
                 });
             };
 
-            if (section is null)
-            {
-                output.Init(reader);
-            }
-            else
+            if (section is not null)
             {
                 var format = reader.WaveFormat;
                 var (first, frames) = SectionSampleProvider.FramesFor(section, format.SampleRate,
                     reader.Length / format.BlockAlign);
                 reader.Position = first * format.BlockAlign;
                 output.Init(new SectionSampleProvider(reader, frames).ToWaveProvider());
+            }
+            else if (beats is not null)
+            {
+                output.Init(new BeatOverlaySampleProvider(reader, beats).ToWaveProvider());
+            }
+            else
+            {
+                output.Init(reader);
             }
 
             output.Play();
@@ -852,7 +861,7 @@ public partial class GuitarTutorWindow : Window
 
     private void StopStem_Click(object sender, RoutedEventArgs e)
     {
-        if (_playingStructureSection) return;
+        if (_audioPreview != AudioPreview.Stem) return;
         StopAudioPlayback();
         StatusText.Text = "Reprodução do stem interrompida.";
         UpdateButtons();
@@ -875,7 +884,7 @@ public partial class GuitarTutorWindow : Window
         var reader = _audioReader;
         _audioOutput = null;
         _audioReader = null;
-        _playingStructureSection = false;
+        _audioPreview = null;
         output?.Dispose();
         reader?.Dispose();
     }

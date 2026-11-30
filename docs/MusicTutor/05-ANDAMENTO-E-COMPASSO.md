@@ -167,3 +167,8 @@ Cada clique acompanha o timestamp detectado e os tempos fortes recebem um
 som mais agudo e mais forte. Abra o guia e a gravação como duas faixas alinhadas
 no início para conferir o sincronismo. As correções manuais de BPM e compasso
 se aplicam à partitura. O guia representa as batidas detectadas.
+
+Para conferir o alinhamento no próprio Panda, use **Ritmo → Ouvir com
+cliques** depois de analisar o WAV ou stem. A prévia mistura os cliques ao
+áudio selecionado na taxa de amostragem dele. Use **Parar prévia** para
+interromper. Trocar de áudio ou rodar outra análise invalida a prévia atual.

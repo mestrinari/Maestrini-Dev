@@ -128,6 +128,10 @@
                                     Click="RhythmCheckCheckpoint_Click"/>
                             <Button x:Name="ExportBeatGuideButton" Content="Exportar guia de cliques…" Padding="10,4"
                                     Click="ExportBeatGuide_Click"/>
+                            <Button x:Name="PlayBeatGuideButton" Content="Ouvir com cliques" Padding="10,4"
+                                    Click="PlayBeatGuide_Click"/>
+                            <Button x:Name="StopBeatGuideButton" Content="Parar prévia" Padding="10,4"
+                                    Click="StopBeatGuide_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="RhythmCheckpointText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
