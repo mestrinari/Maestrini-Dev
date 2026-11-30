@@ -46,6 +46,7 @@ try
 
     await BeatTrackingChecks.RunAsync(root, Check);
     RhythmAnalyzerChecks.Run(root, Check);
+    await TempoChangeChecks.RunAsync(Check, args.Contains("--tempo-changes", StringComparer.Ordinal));
     MusicXmlRhythmChecks.Run(Check);
     PdfRhythmChecks.Run(root, Check);
     ScoreTimingOverrideChecks.Run(Check);
