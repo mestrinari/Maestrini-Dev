@@ -59,3 +59,9 @@ o usuário WSL e o Python configurado. Se a mensagem indicar um módulo ausente,
 instale a dependência no Python que o Panda realmente usa. Para revisar um
 ajuste que aparece vazio, selecione o WAV original ou uma cópia de conteúdo
 idêntico e consulte novamente com **Listar ajustes**.
+
+Quando o Beat This! identifica um módulo ou pacote ausente, o diagnóstico mostra seu
+nome. Se o WSL falhar ao iniciar o interpretador, confira se o executável
+configurado em `MAESTRINI_BEAT_THIS_PYTHON` existe para o usuário e a
+distribuição usados pelo Panda. Depois do ajuste, use **Verificar checkpoint**
+para confirmar que o modelo carrega.
