@@ -36,6 +36,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Tools\Formatter\format.mjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Tools\MusicAudio\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="assets\Panda\colecao-metal-panda\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="assets\Panda\super-panda\*.png" />
   </ItemGroup>
