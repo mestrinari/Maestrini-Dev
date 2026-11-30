@@ -29,6 +29,8 @@ public partial class GuitarTutorWindow : Window
     private CancellationTokenSource? _operation;
     private CancellationTokenSource? _speechSynthesis;
     private PiperPlaybackSession? _piperPlayback;
+    private IWavePlayer? _stemOutput;
+    private AudioFileReader? _stemReader;
     private PetWindow? _speakingPet;
     private string? _audioPath;
     private string? _stemInputPath;
@@ -135,6 +137,7 @@ public partial class GuitarTutorWindow : Window
                 throw new InvalidOperationException("Selecione um dispositivo de entrada.");
 
             StopSpeaking();
+            StopStemPlayback();
             _liveTuner.ExpectedString = SelectedExpectedString();
             _liveTuner.Start(Microphones.SelectedIndex);
             LiveTunerButton.Content = "Parar Afinador Ao Vivo";
@@ -212,6 +215,8 @@ public partial class GuitarTutorWindow : Window
         StemModelBox.IsEnabled = idle;
         SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        StopStemButton.IsEnabled = !_closeRequested && _stemOutput is not null;
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
@@ -226,6 +231,7 @@ public partial class GuitarTutorWindow : Window
                 throw new InvalidOperationException("Selecione um dispositivo de entrada.");
 
             StopSpeaking();
+            StopStemPlayback();
             var path = RecordingDataPath($"violao-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.wav");
             _capture.StartRecording(path, Microphones.SelectedIndex);
             _recording = true;
@@ -701,6 +707,75 @@ public partial class GuitarTutorWindow : Window
         StatusText.Text = $"Stem '{stem.Name}' carregado. Clique em Analisar para extrair acordes/notas.";
     }
 
+    private void PlayStem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
+            return;
+
+        StopSpeaking();
+        StopStemPlayback();
+
+        try
+        {
+            var reader = new AudioFileReader(stem.WindowsPath);
+            var output = new WaveOutEvent();
+            _stemReader = reader;
+            _stemOutput = output;
+            output.PlaybackStopped += (_, _) =>
+            {
+                if (_isClosed)
+                    return;
+
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (ReferenceEquals(_stemOutput, output))
+                    {
+                        DisposeStemPlayback();
+                        UpdateButtons();
+                    }
+                });
+            };
+            output.Init(reader);
+            output.Play();
+            StatusText.Text = $"Reproduzindo stem '{stem.Name}'…";
+            UpdateButtons();
+        }
+        catch (Exception ex)
+        {
+            DisposeStemPlayback();
+            StatusText.Text = $"Não foi possível reproduzir o stem: {ex.Message}";
+            UpdateButtons();
+        }
+    }
+
+    private void StopStem_Click(object sender, RoutedEventArgs e)
+    {
+        StopStemPlayback();
+        StatusText.Text = "Reprodução do stem interrompida.";
+        UpdateButtons();
+    }
+
+    private void StopStemPlayback()
+    {
+        var output = _stemOutput;
+        if (output is null)
+            return;
+
+        try { output.Stop(); }
+        catch { /* Ignora erro ao parar reprodução. */ }
+        DisposeStemPlayback();
+    }
+
+    private void DisposeStemPlayback()
+    {
+        var output = _stemOutput;
+        var reader = _stemReader;
+        _stemOutput = null;
+        _stemReader = null;
+        output?.Dispose();
+        reader?.Dispose();
+    }
+
     private void OpenStemsFolder_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_lastStemsOutputDir) || !Directory.Exists(_lastStemsOutputDir))
@@ -790,6 +865,7 @@ public partial class GuitarTutorWindow : Window
             return;
 
         StopLiveTuner();
+        StopStemPlayback();
         _operation?.Cancel();
         StopSpeaking();
         if (_recording && !_finalizing)
@@ -807,6 +883,7 @@ public partial class GuitarTutorWindow : Window
             _liveTuner.LevelChanged -= OnCaptureLevelChanged;
             _liveTuner.ReadingUpdated -= OnLiveReadingUpdated;
             _operation?.Cancel();
+            StopStemPlayback();
             _liveTuner.Dispose();
             _capture.Dispose();
             StopSpeaking();

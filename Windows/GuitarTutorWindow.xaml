@@ -151,6 +151,10 @@
                                     Padding="12,4" Click="SeparateStems_Click" />
                             <Button x:Name="UseSelectedStemButton" Content="Analisar Stem Selecionado" Margin="8,0,0,0"
                                     Padding="10,4" Click="UseSelectedStem_Click" />
+                            <Button x:Name="PlayStemButton" Content="Ouvir Stem" Margin="6,0,0,0"
+                                    Padding="10,4" Click="PlayStem_Click" />
+                            <Button x:Name="StopStemButton" Content="Parar Stem" Margin="6,0,0,0"
+                                    Padding="10,4" Click="StopStem_Click" />
                             <Button x:Name="OpenStemsFolderButton" Content="Abrir Pasta" Margin="6,0,0,0"
                                     Padding="10,4" Click="OpenStemsFolder_Click" />
                         </WrapPanel>
