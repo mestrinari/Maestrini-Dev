@@ -300,15 +300,24 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
     import numpy as np
     import torch
 
+    if not hasattr(np, "float"):
+        np.float = float  # type: ignore[attr-defined]
+    if not hasattr(np, "int"):
+        np.int = int  # type: ignore[attr-defined]
+
+    import types
+    import yaml
+
     if btc_repo not in sys.path:
         sys.path.insert(0, btc_repo)
 
     from btc_model import BTC_model
-    from utils.hparams import HParams
     from utils.mir_eval_modules import idx2chord, idx2voca_chord
 
     config_path = Path(btc_repo) / "run_config.yaml"
-    config = HParams.load(str(config_path))
+    with open(config_path, "r", encoding="utf-8") as cfg_file:
+        raw_cfg = yaml.safe_load(cfg_file)
+    config = types.SimpleNamespace(**raw_cfg)
     large_voca = "large_voca" in Path(btc_checkpoint).name.lower()
     if large_voca:
         config.model["num_chords"] = 170
@@ -348,7 +357,8 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
     with torch.no_grad():
         for offset in range(0, feature.shape[0], timestep):
             chunk = torch.from_numpy(feature[offset : offset + timestep]).unsqueeze(0).to(dtype=torch.float32)
-            prediction, _, _ = model.self_attn_layers(chunk)
+            attn_out = model.self_attn_layers(chunk)
+            prediction = attn_out[0] if isinstance(attn_out, tuple) else attn_out
             logits = model.output_layer(prediction)
             preds = torch.argmax(logits, dim=-1).squeeze(0).cpu().numpy()
             for local_idx, chord_idx in enumerate(preds):
