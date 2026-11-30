@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor.Rhythm;
+using Microsoft.Win32;
 
 namespace MaestriniDev.Windows;
 
@@ -67,10 +68,12 @@ public partial class GuitarTutorWindow
 
     private void UpdatePracticeManagementButtons()
     {
-        if (RenamePracticePresetButton is null || DeletePracticePresetButton is null) return;
+        if (RenamePracticePresetButton is null || ImportPracticeBackupButton is null) return;
         var available = CanEditPracticePreset && PracticePresetNames.SelectedItem is string;
         RenamePracticePresetButton.IsEnabled = available;
         DeletePracticePresetButton.IsEnabled = available;
+        ExportPracticeBackupButton.IsEnabled = CanTransferPracticePresets;
+        ImportPracticeBackupButton.IsEnabled = CanTransferPracticePresets;
     }
 
     private async void RenamePracticePreset_Click(object sender, RoutedEventArgs e)
@@ -115,6 +118,52 @@ public partial class GuitarTutorWindow
             {
                 ShowPracticeNames(entries, entries.FirstOrDefault()?.Name ?? PracticePresetStore.DefaultName);
                 return $"Ajuste excluído: {name}.";
+            }, preserveCompletedResult: true);
+    }
+
+    private bool CanTransferPracticePresets => IsIdle && _audioPath is not null && _audioPreview != AudioPreview.BeatGuide;
+
+    private async void ExportPracticeBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanTransferPracticePresets || _audioPath is not { } audio) return;
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Backup de ajustes do Panda (*.json)|*.json", DefaultExt = ".json",
+            FileName = Path.GetFileNameWithoutExtension(audio) + "-ajustes.json", OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) == true)
+            await ExportPracticeBackupAsync(CreatePracticePresetStore(), dialog.FileName);
+    }
+
+    private async void ImportPracticeBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanTransferPracticePresets) return;
+        var dialog = new OpenFileDialog { Filter = "Backup de ajustes do Panda (*.json)|*.json", CheckFileExists = true };
+        if (dialog.ShowDialog(this) == true)
+            await ImportPracticeBackupAsync(CreatePracticePresetStore(), dialog.FileName);
+    }
+
+    internal Task ExportPracticeBackupAsync(PracticePresetStore store, string destination)
+    {
+        if (!CanTransferPracticePresets || _audioPath is not { } audio) return Task.CompletedTask;
+        var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(token => store.ExportBackupAsync(audio, destination, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision), "Exportando ajustes…", "Exportação do backup",
+            text => PracticePresetStatus.Text = text, count => $"Backup salvo com {count} ajuste(s).",
+            preserveCompletedResult: true);
+    }
+
+    internal Task ImportPracticeBackupAsync(PracticePresetStore store, string source)
+    {
+        if (!CanTransferPracticePresets || _audioPath is not { } audio) return Task.CompletedTask;
+        var revision = _rhythmAudioRevision;
+        var selected = PracticePresetNames.SelectedItem as string;
+        return RunInspectionAsync(token => store.ImportBackupAsync(audio, source, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision), "Importando ajustes…", "Importação do backup",
+            text => PracticePresetStatus.Text = text, result =>
+            {
+                ShowPracticeNames(result.Entries, selected ?? result.Entries[0].Name);
+                return $"{result.Added} ajuste(s) importado(s) · {result.Skipped} já existia(m).";
             }, preserveCompletedResult: true);
     }
 
