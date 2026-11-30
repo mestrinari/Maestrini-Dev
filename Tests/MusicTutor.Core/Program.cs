@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.PetAi;
 
@@ -22,9 +23,49 @@ static async Task RunTestsAsync()
     TestGuitarTuningCalculator();
     TestRealtimePitchDetector();
     TestMusicSessionSummarizer();
+    TestMusicXmlExporter();
+    TestSheetMusicPdfExporter();
     TestMusicWslConfiguration();
     await TestMusicTutorChatServiceAsync();
     Console.WriteLine("PASS: MusicTutor.Core.Tests (all checks passed)");
+}
+
+static void TestMusicXmlExporter()
+{
+    var transcription = new TranscriptionResult("basic_pitch", 250.0,
+    [
+        new(0.0, 0.5, 60, "C4", 0.8),
+        new(0.0, 0.5, 64, "E4", 0.75),
+        new(0.5, 1.0, 67, "G4", 0.7)
+    ]);
+    var harmony = new HarmonicSummary("C major", 1.0, "chordino", [new SummarizedChordSegment("C", "I", 0.0, 1.0)]);
+
+    var xml = MusicXmlExporter.ExportToString(transcription, "guitar", harmony);
+    var doc = XDocument.Parse(xml);
+    AssertEqual("score-partwise", doc.Root?.Name.LocalName, "Root must be score-partwise");
+    AssertEqual("guitar", doc.Descendants("part-name").FirstOrDefault()?.Value, "Part name must match instrument");
+    Assert(doc.Descendants("note").Count() >= 3, "At least 3 notes expected");
+    Assert(doc.Descendants("chord").Any(), "Simultaneous notes must emit <chord/>");
+    Assert(doc.Descendants("harmony").Any(), "Harmonic chord symbols should be exported");
+}
+
+static void TestSheetMusicPdfExporter()
+{
+    var transcription = new TranscriptionResult("basic_pitch", 250.0,
+    [
+        new(0.0, 0.5, 60, "C4", 0.8),
+        new(0.0, 0.5, 64, "E4", 0.75),
+        new(0.5, 1.0, 67, "G4", 0.7),
+        new(1.0, 1.5, 61, "C#4", 0.65)
+    ]);
+    var harmony = new HarmonicSummary("C major", 1.0, "chordino", [new SummarizedChordSegment("C", "I", 0.0, 1.0)]);
+
+    var pdfBytes = SheetMusicPdfExporter.ExportToBytes(transcription, "guitar", harmony);
+    Assert(pdfBytes.Length > 400, "PDF output should not be empty");
+    var ascii = Encoding.ASCII.GetString(pdfBytes);
+    Assert(ascii.StartsWith("%PDF-1.4", StringComparison.Ordinal), "PDF header must start with %PDF-1.4");
+    Assert(ascii.Contains("/Type /Page", StringComparison.Ordinal), "PDF must contain at least one page");
+    Assert(ascii.TrimEnd().EndsWith("%%EOF", StringComparison.Ordinal), "PDF must terminate with %%EOF");
 }
 
 static void TestRealtimePitchDetector()

@@ -114,8 +114,16 @@
 
             <TabItem Header="Transcrição (Basic Pitch)">
                 <DockPanel Margin="10" LastChildFill="True">
-                    <TextBlock DockPanel.Dock="Top" x:Name="TranscriptionSummaryText" FontWeight="SemiBold"
-                               Margin="0,0,0,6" Text="Notas polifônicas: —" />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <WrapPanel DockPanel.Dock="Right">
+                            <Button x:Name="ExportMusicXmlButton" Margin="8,0,0,0"
+                                    Padding="10,4" Content="Exportar MusicXML (.xml)" Click="ExportMusicXml_Click" />
+                            <Button x:Name="ExportPdfButton" Margin="6,0,0,0"
+                                    Padding="10,4" Content="Exportar Partitura (.pdf)" Click="ExportPdf_Click" />
+                        </WrapPanel>
+                        <TextBlock x:Name="TranscriptionSummaryText" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Text="Notas polifônicas: —" />
+                    </DockPanel>
                     <TextBox x:Name="TranscriptionNotesBox" IsReadOnly="True" AcceptsReturn="True"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
                 </DockPanel>
