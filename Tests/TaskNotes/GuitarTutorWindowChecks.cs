@@ -62,7 +62,18 @@ internal static class GuitarTutorWindowChecks
         check(results.Text.Contains("BPM") && results.Text.Contains("4/4")
             && summary.Text.Contains("cache") && window.ScoreRhythm == rhythm, "Rhythm results show tempo, meter and cache status");
 
+        var bpm = (TextBox)window.FindName("ScoreBpmBox");
+        var meter = (TextBox)window.FindName("ScoreMeterBox");
+        var transcription = new TranscriptionResult("basic_pitch", 0, [new(0, 1.5, 60, "C4", 1)]);
+        bpm.Text = "96";
+        meter.Text = "6/8";
+        var manual = window.GetExportRhythm(transcription);
+        check(manual?.Tempo.Single().StartBpm == 96 && manual.Meter.Single().Numerator == 6
+            && window.ScoreRhythm == rhythm, "The export uses the manual values while retaining the detected rhythm");
+
         window.SelectAudio("terceiro.wav");
+        check(bpm.Text.Length == 0 && meter.Text.Length == 0 && window.GetExportRhythm(transcription) is null,
+            "Changing the audio clears manual timing overrides");
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "Selecting another file clears the rhythm result and cache status");
 

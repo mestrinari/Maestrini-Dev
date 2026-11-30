@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using Microsoft.Win32;
 
@@ -127,9 +128,14 @@ public partial class GuitarTutorWindow
     {
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
+        ScoreBpmBox.Clear();
+        ScoreMeterBox.Clear();
         RhythmSummaryText.Text = "Aguardando análise rítmica.";
         RhythmResultsBox.Clear();
     }
+
+    internal RhythmAnalysis? GetExportRhythm(TranscriptionResult transcription) =>
+        ScoreTimingOverride.Parse(ScoreBpmBox.Text, ScoreMeterBox.Text).Apply(ScoreRhythm, transcription);
 
     private void RenderRhythm(RhythmAnalysis analysis)
     {

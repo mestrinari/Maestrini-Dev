@@ -112,7 +112,7 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="Ritmo">
+            <TabItem x:Name="RhythmTab" Header="Ritmo">
                 <DockPanel Margin="10" LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <WrapPanel>
@@ -127,6 +127,15 @@
                         </WrapPanel>
                         <TextBlock x:Name="RhythmCheckpointText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
+                        <WrapPanel>
+                            <TextBlock Text="Na exportação" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Text="BPM (semínima)" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="ScoreBpmBox" Width="54" Margin="0,2,12,2" Padding="4"
+                                     AutomationProperties.Name="BPM manual em semínimas" ToolTip="Em branco usa o andamento automático"/>
+                            <TextBlock Text="Compasso" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="ScoreMeterBox" Width="62" Margin="0,2,8,2" Padding="4"
+                                     AutomationProperties.Name="Compasso manual" ToolTip="Exemplo: 6/8. Em branco usa o compasso automático"/>
+                        </WrapPanel>
                     </StackPanel>
                     <TextBox x:Name="RhythmResultsBox" IsReadOnly="True" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Andamento e compasso por trecho"/>
