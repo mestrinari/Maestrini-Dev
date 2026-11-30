@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -63,7 +64,7 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
     internal static string WorkerPath(string path) =>
         OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(path) : path;
 
-    internal static Task RunAsync(string[] arguments, Stream output, int outputLimit, CancellationToken token)
+    internal static async Task RunAsync(string[] arguments, Stream output, int outputLimit, CancellationToken token)
     {
         var windows = OperatingSystem.IsWindows();
         var start = new ProcessStartInfo(windows ? "wsl.exe" : "ffmpeg")
@@ -87,6 +88,26 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
 
-        return PetProcessRunner.RunAsync(start, Stream.Null, output, outputLimit, "FFmpeg local", Timeout, token);
+        try
+        {
+            await PetProcessRunner.RunAsync(start, Stream.Null, output, outputLimit, "FFmpeg local",
+                Timeout, token, includeErrorDetail: true).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException error) when (error.InnerException is Win32Exception { NativeErrorCode: 2 })
+        {
+            var location = windows ? "Verifique se o WSL está instalado e se wsl.exe pode ser iniciado."
+                : "Verifique se o FFmpeg está instalado e se ffmpeg está no PATH.";
+            throw new IOException(location, error);
+        }
+        catch (PetProcessExitException error) when (windows && IsMissingWslFfmpeg(error.Message))
+        {
+            throw new IOException("O WSL não encontrou o FFmpeg. Verifique se ffmpeg está instalado na distribuição "
+                + "configurada em MAESTRINI_WSL_DISTRO e acessível ao usuário MAESTRINI_WSL_USER.", error);
+        }
     }
+
+    internal static bool IsMissingWslFfmpeg(string message) =>
+        message.Contains("WSL", StringComparison.Ordinal)
+        && message.Contains("execvpe(ffmpeg)", StringComparison.Ordinal)
+        && message.Contains("No such file or directory", StringComparison.Ordinal);
 }

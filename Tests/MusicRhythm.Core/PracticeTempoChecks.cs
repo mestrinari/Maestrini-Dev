@@ -21,7 +21,29 @@ internal static class PracticeTempoChecks
             check(true, "Practice tempo rejects rates outside the supported range");
         }
 
+        const string missing = "<3>WSL ERROR: execvpe(ffmpeg) failed: No such file or directory";
+        check(CanonicalAudioNormalizer.IsMissingWslFfmpeg(missing), "Missing FFmpeg inside WSL has a distinct diagnostic");
+        check(!CanonicalAudioNormalizer.IsMissingWslFfmpeg("input.wav: No such file or directory"),
+            "A missing input is not mistaken for a missing FFmpeg installation");
+
         if (!runFfmpeg) return;
+
+        var invalid = Path.Combine(root, "invalid-audio.wav");
+        const string invalidContent = "This input is not audio.";
+        await File.WriteAllTextAsync(invalid, invalidContent);
+        var invalidCache = Path.Combine(root, "invalid-audio-cache");
+        try
+        {
+            await new CanonicalAudioNormalizer(new StageArtifactStore(invalidCache)).NormalizeAsync(invalid);
+            throw new InvalidOperationException("FFmpeg accepted an invalid audio file.");
+        }
+        catch (MaestriniDev.Services.PetAi.PetProcessExitException error)
+        {
+            check(error.Message.Contains("Invalid data found", StringComparison.OrdinalIgnoreCase)
+                && await File.ReadAllTextAsync(invalid) == invalidContent
+                && !Directory.EnumerateDirectories(invalidCache).Any(),
+                "FFmpeg exposes the decode error and preserves the source without publishing an artifact");
+        }
 
         var original = Path.Combine(root, "practice-440hz.wav");
         LoudnessChecks.WriteStereoWave(original, 2, time => 0.4 * Math.Sin(time * 2 * Math.PI * 440));

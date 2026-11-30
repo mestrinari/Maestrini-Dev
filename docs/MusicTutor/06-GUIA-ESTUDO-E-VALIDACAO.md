@@ -70,3 +70,9 @@ A análise de seções (MSAF), a medição de loudness, a detecção de
 transientes e a segmentação de andamento usam o mesmo diagnóstico do
 ambiente Python. Falhas dos workers auxiliares de transientes e andamento
 aparecem como avisos quando o mapa de ritmo ainda pode ser calculado.
+
+Quando a preparação de áudio falhar, o Panda mostra o diagnóstico do
+FFmpeg. Se o WSL indicar que o executável está ausente, confira se
+`ffmpeg -version` funciona na distribuição e no usuário configurados no
+Panda. Se o erro for de leitura do áudio, confira o WAV ou exporte uma nova
+cópia a partir da origem.
