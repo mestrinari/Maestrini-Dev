@@ -130,6 +130,8 @@
                                     Click="ExportBeatGuide_Click"/>
                             <Button x:Name="PlayBeatGuideButton" Content="Ouvir com cliques" Padding="10,4"
                                     Click="PlayBeatGuide_Click"/>
+                            <Button x:Name="PauseBeatGuideButton" Content="Pausar prévia" Padding="10,4"
+                                    Click="PauseBeatGuide_Click"/>
                             <Button x:Name="StopBeatGuideButton" Content="Parar prévia" Padding="10,4"
                                     Click="StopBeatGuide_Click"/>
                         </WrapPanel>
@@ -137,6 +139,8 @@
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="BeatPreviewPositionText" TextWrapping="Wrap"
+                                   AutomationProperties.Name="Posição atual na gravação original"/>
                         <WrapPanel>
                             <ComboBox x:Name="PracticePresetNames" Width="140" IsEditable="True" Text="Padrão"
                                       IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"

@@ -240,7 +240,7 @@ public partial class GuitarTutorWindow
                 || !ReferenceEquals(analysis, ScoreRhythm)) return;
             var rate = PracticeTempoAudio.Rate(percent);
             StartAudioPlayback(prepared.Path, $"{label} a {percent}%",
-                beats: PracticeTempoAudio.ToPreviewBeats(analysis.Beats, rate), preparedWave: true,
+                beats: PracticeTempoAudio.ToPreviewBeats(analysis.Beats, rate), preparedWave: true, beatPlaybackRate: rate,
                 beatStartSeconds: PracticeTempoAudio.ToPreviewSeconds(start, rate),
                 beatEndSeconds: end is double limit ? PracticeTempoAudio.ToPreviewSeconds(limit, rate) : null);
         });
