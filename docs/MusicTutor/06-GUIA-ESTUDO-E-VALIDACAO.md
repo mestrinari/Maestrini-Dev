@@ -1,0 +1,61 @@
+# Guitar Tutor no Windows e WSL
+
+O Panda executa a interface, os ajustes e as exportações no Windows. O WSL
+executa os workers de áudio em CPU. Abra um WAV local ou selecione um stem
+para analisar e estudar. Mantenha o WAV e o checkpoint em unidades acessíveis
+pelo WSL.
+
+## Configuração inicial
+
+- Use o SDK .NET 10 e o Node.js com npm para compilar o Panda.
+- Configure o [Beat This! e o checkpoint local](04-BATIDAS-BEAT-THIS.md).
+  A aba **Ritmo** mostra o arquivo ativo. **Verificar checkpoint** testa o
+  carregamento real do modelo no ambiente configurado.
+- Configure o [FFmpeg e os workers de áudio](05-ANDAMENTO-E-COMPASSO.md)
+  para seções com MSAF, loudness com pyloudnorm, transientes com SciPy e
+  mudanças de andamento com Ruptures.
+
+## Sessão de estudo
+
+1. Abra o WAV ou selecione um stem no **Tutor de Violão**.
+2. Em **Estrutura**, use **Detectar seções**. Se uma seção tiver outras
+   ocorrências do mesmo grupo, percorra-as com **Anterior do grupo** e
+   **Próxima do grupo**.
+3. Selecione a seção e use **Preparar loop**. Na aba **Ritmo**, confira os
+   limites, escolha a velocidade e ajuste o volume dos cliques. Ative
+   **Contagem inicial (4)** se quiser quatro pulsos antes de tocar.
+4. Use **Ouvir com cliques**. Depois de parar, dê um nome ao perfil e clique em
+   **Salvar ajuste de estudo**. **Listar ajustes** consulta os nomes; **Carregar
+   ajuste de estudo** aplica o perfil escolhido após a análise rítmica.
+5. Use **Exportar ajustes** para guardar perfis em um backup JSON. Para
+   recuperar os perfis, selecione um WAV com o mesmo conteúdo e use
+   **Importar ajustes**. Nomes já existentes preservam os valores locais.
+
+### Arquivos de saída
+
+| Controle | Saída |
+| --- | --- |
+| **Exportar ajustes** | Backup dos perfis de estudo para importar no Panda |
+| **Exportar relatório JSON** | Resultados concluídos de ritmo, estrutura e loudness para o áudio selecionado |
+| **Exportar marcadores do Audacity** | TXT com os intervalos das seções. Importe em **Arquivo → Importar → Rótulos** no Audacity |
+| **Exportar guia de cliques** | WAV com os cliques gerados a partir das batidas detectadas |
+
+## Validação
+
+Na raiz do Panda, execute no PowerShell a suíte integrada. Ela mostra as
+verificações aprovadas por projeto e encerra com o total.
+
+```powershell
+.\Tests\Run-Validation.ps1 -Configuration Release
+```
+
+Use também a [validação com WAV e checkpoint reais](05-ANDAMENTO-E-COMPASSO.md#validação-local-com-um-wav-real)
+para exercitar os workers do seu ambiente. O teste trabalha em uma pasta
+temporária. Para conferir reprodução e saída de áudio, use o mesmo WAV em uma
+sessão de estudo na interface.
+
+Se o teste falhar ao carregar o checkpoint, confira primeiro a distribuição,
+o usuário WSL e o Python configurado. Se a mensagem indicar um módulo ausente,
+instale a dependência no Python que o Panda realmente usa. Para revisar um
+ajuste que aparece vazio, selecione o WAV original ou uma cópia de conteúdo
+idêntico e consulte novamente com **Listar ajustes**.

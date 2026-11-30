@@ -23,6 +23,11 @@ Instale o SDK .NET 10 e o Node.js com npm para compilar a aplicação. A pasta R
 
 As janelas abrem de forma independente (`Show()`) e suportam o modo compacto **Picture-in-Picture (PiP)** sempre no topo (`Ctrl+Alt+P`).
 
+## Guitar Tutor
+
+Consulte o [guia de estudo e validação](docs/MusicTutor/06-GUIA-ESTUDO-E-VALIDACAO.md)
+para configurar os workers no WSL, praticar por seções e validar o fluxo com um WAV real.
+
 ## Cliente de API
 
 - GET, POST, PUT, PATCH, DELETE, HEAD e OPTIONS.

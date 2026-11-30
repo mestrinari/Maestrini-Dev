@@ -189,8 +189,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
     internal static string ConvertWindowsPathToWsl(string windowsPath)
     {
-        var full = Path.GetFullPath(windowsPath);
-        if (full.Length < 3 || full[1] != ':' || (full[2] != '\\' && full[2] != '/'))
+        var full = OperatingSystem.IsWindows() ? Path.GetFullPath(windowsPath) : windowsPath;
+        if (full.Length < 3 || !char.IsAsciiLetter(full[0]) || full[1] != ':' || (full[2] != '\\' && full[2] != '/'))
             throw new InvalidOperationException($"Caminho Windows inválido para conversão WSL: {windowsPath}");
 
         var drive = char.ToLowerInvariant(full[0]);
