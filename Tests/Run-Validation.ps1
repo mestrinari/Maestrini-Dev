@@ -16,6 +16,7 @@ $projects = @(
     'ImageEditor.Core/ImageEditor.Core.Tests.csproj'
     'PandaAi.Core/PandaAi.Core.Tests.csproj'
     'MusicTutor.Core/MusicTutor.Core.Tests.csproj'
+    'MusicRhythm.Core/MusicRhythm.Core.Tests.csproj'
     'HttpFlow.Core/HttpFlow.Core.Tests.csproj'
 )
 
