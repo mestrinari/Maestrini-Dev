@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Services/MusicTutor/Rhythm/*.cs" />
+    <None Include="../../Tools/MusicAudio/track_beats.py" Link="Tools/MusicAudio/track_beats.py" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />

@@ -1,0 +1,80 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MaestriniDev.Services.MusicTutor.Rhythm;
+
+internal enum BeatSource { Direct, Hpss }
+
+internal sealed record BeatTrackingResult(int SchemaVersion, string Source, double DurationSeconds,
+    double[] Beats, double[] Downbeats)
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    internal static BeatTrackingResult Parse(string json, BeatSource source)
+    {
+        var result = JsonSerializer.Deserialize<BeatTrackingResult>(json, Options);
+        if (result is null || result.SchemaVersion != 1 || result.Source != SourceName(source)
+            || !double.IsFinite(result.DurationSeconds) || result.DurationSeconds <= 0
+            || !ValidTimes(result.Beats, result.DurationSeconds) || !ValidTimes(result.Downbeats, result.DurationSeconds)
+            || result.Downbeats.Except(result.Beats).Any())
+            throw new InvalidDataException("Resultado de batidas inválido ou incompatível.");
+        return result;
+    }
+
+    internal static string SourceName(BeatSource source) => source switch
+    {
+        BeatSource.Direct => "direct",
+        BeatSource.Hpss => "hpss",
+        _ => throw new ArgumentOutOfRangeException(nameof(source))
+    };
+
+    private static bool ValidTimes(double[]? times, double duration)
+    {
+        if (times is null) return false;
+        var previous = -1d;
+        foreach (var time in times)
+        {
+            if (!double.IsFinite(time) || time < 0 || time >= duration || time <= previous) return false;
+            previous = time;
+        }
+        return true;
+    }
+}
+
+internal sealed class BeatTrackingService(StageArtifactStore store, BeatThisWorker worker)
+{
+    internal Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
+        BeatSource source, CancellationToken token = default) =>
+        TrackAsync(audio, checkpoint, source, worker.GetIdentityAsync, worker.TrackAsync, token);
+
+    internal async Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
+        BeatSource source, Func<BeatSource, CancellationToken, Task<string>> getWorkerIdentity,
+        Func<string, string, BeatSource, CancellationToken, Task<string>> run, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var mode = BeatTrackingResult.SourceName(source);
+        checkpoint = Path.GetFullPath(checkpoint);
+        var weights = await StageArtifactStore.HashFileAsync(checkpoint, token).ConfigureAwait(false);
+        var workerIdentity = await getWorkerIdentity(source, token).ConfigureAwait(false);
+        var key = StageArtifactStore.StageKey(audio.Sha256, "beat-this", "1", weights,
+            new Dictionary<string, string> { ["source"] = mode, ["worker"] = workerIdentity });
+        var artifact = await store.GetOrCreateAsync(key, async (output, cancellation) =>
+        {
+            var json = await run(audio.Path, checkpoint, source, cancellation).ConfigureAwait(false);
+            BeatTrackingResult.Parse(json, source);
+            if (weights != await StageArtifactStore.HashFileAsync(checkpoint, cancellation).ConfigureAwait(false))
+                throw new IOException("O checkpoint mudou durante a detecção de batidas.");
+            await File.WriteAllTextAsync(output, json, cancellation).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+
+        var cachedJson = await File.ReadAllTextAsync(artifact.Path, token).ConfigureAwait(false);
+        return (BeatTrackingResult.Parse(cachedJson, source), artifact.CacheHit);
+    }
+}
