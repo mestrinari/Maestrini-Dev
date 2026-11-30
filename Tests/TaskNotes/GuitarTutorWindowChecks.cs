@@ -57,6 +57,8 @@ internal static class GuitarTutorWindowChecks
         var guide = (Button)window.FindName("ExportBeatGuideButton");
         var listen = (Button)window.FindName("PlayBeatGuideButton");
         var stopListening = (Button)window.FindName("StopBeatGuideButton");
+        var pause = (Button)window.FindName("PauseBeatGuideButton");
+        var playbackPosition = (TextBlock)window.FindName("BeatPreviewPositionText");
         var start = (Slider)window.FindName("BeatPreviewStart");
         var volume = (Slider)window.FindName("BeatPreviewClickVolume");
         var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
@@ -78,6 +80,8 @@ internal static class GuitarTutorWindowChecks
 
         check(guide.IsEnabled && listen.IsEnabled && !stopListening.IsEnabled,
             "A successful rhythm result enables export and playback without starting playback");
+        check(!pause.IsEnabled && pause.Content is "Pausar prévia" && playbackPosition.Text.Length == 0,
+            "Pause and the position display stay idle until click playback starts");
         check(start.IsEnabled && start.Maximum > 1 && volume.IsEnabled && volume.Value == 80,
             "An analysis opens the preview range and exposes the default click volume");
         check(loop.IsEnabled && loop.IsChecked == false && !end.IsEnabled && end.Value == 2,

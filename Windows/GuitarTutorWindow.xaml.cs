@@ -51,6 +51,7 @@ public partial class GuitarTutorWindow : Window
     public GuitarTutorWindow()
     {
         InitializeComponent();
+        _beatPreviewTimer.Tick += BeatPreviewTimer_Tick;
         InitializeRhythmCheckpoint();
         _capture.AudioLevelChanged += OnCaptureLevelChanged;
         _liveTuner.LevelChanged += OnCaptureLevelChanged;
@@ -211,6 +212,9 @@ public partial class GuitarTutorWindow : Window
         ExportBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
+        PauseBeatGuideButton.IsEnabled = StopBeatGuideButton.IsEnabled;
+        PauseBeatGuideButton.Content = _audioPreview == AudioPreview.BeatGuide && _audioOutput?.PlaybackState == PlaybackState.Paused
+            ? "Retomar prévia" : "Pausar prévia";
         BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
         BeatPreviewLoop.IsEnabled = BeatPreviewStart.IsEnabled;
         BeatPreviewSpeed.IsEnabled = BeatPreviewStart.IsEnabled;
@@ -814,7 +818,7 @@ public partial class GuitarTutorWindow : Window
     }
 
     private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
-        BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null, bool preparedWave = false)
+        BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null, bool preparedWave = false, double beatPlaybackRate = 1)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -874,6 +878,10 @@ public partial class GuitarTutorWindow : Window
                     });
                 }
                 output.Init(preview.ToWaveProvider());
+                var duration = ScoreRhythm?.DurationSeconds ?? totalFrames / (double)format.SampleRate * beatPlaybackRate;
+                var previewFormat = preview.WaveFormat;
+                _beatPreviewPosition = new BeatPreviewPosition(previewFormat.SampleRate, previewFormat.BlockAlign,
+                    start, loopFrames, beatPlaybackRate, duration);
             }
             else
             {
@@ -881,6 +889,11 @@ public partial class GuitarTutorWindow : Window
             }
 
             output.Play();
+            if (_beatPreviewPosition is not null)
+            {
+                RefreshBeatPreviewPosition();
+                _beatPreviewTimer.Start();
+            }
             StatusText.Text = $"Reproduzindo {label}…";
             UpdateButtons();
         }
@@ -919,6 +932,9 @@ public partial class GuitarTutorWindow : Window
         _audioReader = null;
         _audioPreview = null;
         _beatOverlay = null;
+        _beatPreviewTimer.Stop();
+        _beatPreviewPosition = null;
+        BeatPreviewPositionText.Text = string.Empty;
         output?.Dispose();
         reader?.Dispose();
     }
@@ -1029,6 +1045,7 @@ public partial class GuitarTutorWindow : Window
             _capture.AudioLevelChanged -= OnCaptureLevelChanged;
             _liveTuner.LevelChanged -= OnCaptureLevelChanged;
             _liveTuner.ReadingUpdated -= OnLiveReadingUpdated;
+            _beatPreviewTimer.Tick -= BeatPreviewTimer_Tick;
             _operation?.Cancel();
             StopAudioPlayback();
             _liveTuner.Dispose();
