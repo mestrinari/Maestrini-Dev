@@ -160,6 +160,7 @@ internal static class GuitarTutorWindowChecks
             var names = (ComboBox)window.FindName("PracticePresetNames");
             var save = (Button)window.FindName("SavePracticePresetButton");
             var load = (Button)window.FindName("LoadPracticePresetButton");
+            var list = (Button)window.FindName("ListPracticePresetsButton");
             var rename = (Button)window.FindName("RenamePracticePresetButton");
             var delete = (Button)window.FindName("DeletePracticePresetButton");
             var export = (Button)window.FindName("ExportPracticeBackupButton");
@@ -175,6 +176,20 @@ internal static class GuitarTutorWindowChecks
             window.SelectAudio(path);
             check(!save.IsEnabled && !load.IsEnabled, "Practice preset controls need an analysis for the current WAV");
             check(export.IsEnabled && import.IsEnabled, "Backup works for a selected audio before analysis");
+            wait(window.ListPracticePresetsAsync(store));
+            check(list.IsEnabled && names.Items.Count == 0 && status.Text.Contains("não há ajuste"),
+                "Listing an audio without saved settings displays an empty catalog before analysis");
+
+            var stored = new PracticePreset(PracticePreset.CurrentVersion, 0.5, 2, true, 75, 35) { CountIn = true };
+            wait(store.SaveAsync(path, stored, CancellationToken.None));
+            names.Text = "Nome em edição";
+            countIn.IsChecked = false;
+            wait(window.ListPracticePresetsAsync(store));
+            check(names.Items.Count == 1 && names.Items.Contains("Padrão") && names.Text == "Nome em edição"
+                && status.Text.Contains("1 ajuste") && !load.IsEnabled && countIn.IsChecked == false,
+                "Listing discovers saved presets and preserves the draft name and playback settings");
+            names.Text = "Padrão";
+
 
             var rhythm = new RhythmAnalysis(2, 4, [new(0, true, null)], [], []);
             wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
@@ -236,6 +251,7 @@ internal static class GuitarTutorWindowChecks
                 "Restoring a backup refreshes the names without applying new playback settings");
 
             window.SelectAudio("outro.wav");
+            check(list.IsEnabled && names.Items.Count == 0, "Switching audio leaves the list action available and clears old entries");
             check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0 && names.Items.Count == 0 && !rename.IsEnabled && !delete.IsEnabled,
                 "Switching audio clears the preset status and waits for the new rhythm");
         }
