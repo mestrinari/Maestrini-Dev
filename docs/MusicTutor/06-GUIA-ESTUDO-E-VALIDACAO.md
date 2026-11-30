@@ -82,3 +82,17 @@ consulta FFmpeg, Beat This! no modo de entrada selecionado, MSAF, pyloudnorm,
 SciPy e Ruptures. Cada resultado aparece separadamente e você pode interromper
 a consulta com **Cancelar**. Para confirmar o carregamento do modelo, use
 também **Verificar checkpoint**.
+
+### Verificar ambiente pelo PowerShell
+
+Use o mesmo diagnóstico da aba **Ritmo** antes de abrir o Panda:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --check-environment
+```
+
+O modo padrão é áudio direto. Acrescente `hpss` após `--check-environment`
+para incluir as dependências específicas do modo percussivo. O comando
+mostra o resultado por worker e o total de verificações aprovadas na última
+linha. O código de saída é 0 se todos passarem, 1 em caso de falha e 130
+quando a verificação é cancelada com Ctrl+C.

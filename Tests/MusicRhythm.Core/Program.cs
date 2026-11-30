@@ -25,6 +25,27 @@ if (args is ["--fixtures", var directory])
     return;
 }
 
+if (args is ["--check-environment", ..])
+{
+    using var cancellation = new CancellationTokenSource();
+    ConsoleCancelEventHandler cancel = (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        cancellation.Cancel();
+    };
+    Console.CancelKeyPress += cancel;
+    try
+    {
+        Environment.ExitCode = await MusicEnvironmentCommand.RunAsync(args, MusicEnvironmentCheck.RunAsync,
+            Console.Out, cancellation.Token);
+    }
+    finally
+    {
+        Console.CancelKeyPress -= cancel;
+    }
+    return;
+}
+
 var root = Path.Combine(Path.GetTempPath(), $"panda-rhythm-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
 try
@@ -76,6 +97,7 @@ try
     BeatCheckpointChecks.Run(root, Check);
     BeatWorkerDiagnosticChecks.Run(Check);
     await MusicEnvironmentChecks.RunAsync(Check);
+    await MusicEnvironmentCommandChecks.RunAsync(Check);
     BeatGuideChecks.Run(root, Check);
     BeatOverlayChecks.Run(Check);
     LoopPreviewChecks.Run(Check);
