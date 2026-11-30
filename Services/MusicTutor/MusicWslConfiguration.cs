@@ -127,3 +127,4 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return path;
     }
 }
+

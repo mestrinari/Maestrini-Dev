@@ -89,3 +89,4 @@ public static class GuitarTuningCalculator
     private static bool IsPossibleOctaveError(double cents) =>
         Math.Abs(Math.Abs(cents) - 1200.0) <= 60.0;
 }
+
