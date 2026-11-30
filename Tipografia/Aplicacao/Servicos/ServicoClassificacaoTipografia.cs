@@ -44,33 +44,31 @@ public sealed class ServicoClassificacaoTipografia
         var trechos = new List<TrechoClassificado>();
         IReadOnlyList<RegiaoSintatica>? regioes = null;
 
-        if (perfil.UsarAnaliseRoslyn)
+        foreach (var classificador in _classificadores)
         {
-            foreach (var classificador in _classificadores)
-            {
-                if (cancelamento.IsCancellationRequested)
-                    return ResultadoClassificacao.Vazio;
+            if (cancelamento.IsCancellationRequested)
+                return ResultadoClassificacao.Vazio;
 
-                if (!classificador.SuportaLinguagem(documento.Linguagem))
-                    continue;
+            if ((classificador.DependeDaOpcaoRoslyn && !perfil.UsarAnaliseRoslyn)
+                || !classificador.SuportaLinguagem(documento.Linguagem))
+                continue;
 
-                var resultadoClassificador = classificador.Classificar(
-                    documento.Texto,
-                    documento.Linguagem,
-                    perfil,
-                    cancelamento);
+            var resultadoClassificador = classificador.Classificar(
+                documento.Texto,
+                documento.Linguagem,
+                perfil,
+                cancelamento);
 
-                if (cancelamento.IsCancellationRequested)
-                    return ResultadoClassificacao.Vazio;
+            if (cancelamento.IsCancellationRequested)
+                return ResultadoClassificacao.Vazio;
 
-                if (resultadoClassificador.Trechos.Count > 0)
-                    trechos.AddRange(resultadoClassificador.Trechos);
+            if (resultadoClassificador.Trechos.Count > 0)
+                trechos.AddRange(resultadoClassificador.Trechos);
 
-                if (classificador.IdentificaRegioesSintaticas)
-                    regioes = resultadoClassificador.Regioes;
+            if (classificador.IdentificaRegioesSintaticas)
+                regioes = resultadoClassificador.Regioes;
 
-                break;
-            }
+            break;
         }
 
         if (cancelamento.IsCancellationRequested)

@@ -100,7 +100,7 @@ public partial class ConsoleWindow : Window
         InputBindings.Add(new KeyBinding(openTaskNoteCommand, Key.O, ModifierKeys.Control | ModifierKeys.Alt));
         Closing += OnClosing;
         Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
-        Loaded += AoCarregarPerfilPadraoCSharp;
+        Loaded += (_, _) => CarregarPadraoDaLinguagemAtual();
         UpdateStatus();
         RefreshDrafts();
     }
@@ -480,8 +480,8 @@ public partial class ConsoleWindow : Window
         if (!_loading && _draftId != null) { _modified = true; UpdateStatus(); }
         var highlighting = NoteLanguages.Get(SelectedLanguage).Highlighting;
         EditorTextBox.SyntaxHighlighting = highlighting == null ? null : HighlightingManager.Instance.GetDefinition(highlighting);
-        AtualizarIntegradorTipografico();
-        AtualizarTipografiaEspecializada();
+        AtualizarTipografiaDoEditor();
+        if (IsLoaded) CarregarPadraoDaLinguagemAtual();
         UpdateFoldings();
     }
     private void Indent_Changed(object sender, SelectionChangedEventArgs e)

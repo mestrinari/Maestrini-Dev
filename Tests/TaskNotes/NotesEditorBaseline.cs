@@ -1,11 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
+using HtmlAgilityPack;
 using ICSharpCode.AvalonEdit;
 using MaestriniDev.Services;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
+using MaestriniDev.Tipografia.Dominio.Entidades;
+using MaestriniDev.Tipografia.Infraestrutura.Markdown;
 using MaestriniDev.Windows;
 
 internal static class NotesEditorBaseline
@@ -150,6 +154,8 @@ internal static class NotesEditorBaseline
             var editor = (TextEditor)window.FindName("EditorTextBox");
             var button = (Button)window.FindName("MarkdownReadingButton");
             var reader = (FlowDocumentScrollViewer)window.FindName("MarkdownReadingView");
+            var outline = (ComboBox)window.FindName("MarkdownOutline");
+            var outlinePanel = (FrameworkElement)window.FindName("MarkdownOutlinePanel");
             const string source = """
                 # Título Markdown
 
@@ -161,11 +167,16 @@ internal static class NotesEditorBaseline
 
                 ```cs
                 Console.WriteLine("olá");
+                # Dentro do código
                 ```
 
                 <b>HTML literal</b>
 
                 [Link externo](https://example.invalid/) ![Imagem](https://example.invalid/img.png)
+
+                > ## Resumo
+
+                ## Resumo
                 """;
             window.ChooseLanguage("TXT");
             check(button.Visibility == Visibility.Collapsed, "Notes hides Markdown reading for plain text");
@@ -175,6 +186,16 @@ internal static class NotesEditorBaseline
             editor.Document.Insert(editor.Document.TextLength, "\n\nEdição pendente");
             editor.Select(2, 6);
             var editedSource = window.DocumentText;
+            var profile = PerfilTipografia.CriarVazio("Leitura")
+                .AdicionarOuAtualizarCategoria(new(PerfilTipografia.IdCategoriaTextoComum, "Texto",
+                    estiloPadrao: new(sublinhado: true)))
+                .AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaCabecalho, "Título",
+                    estiloPadrao: new(corHex: "#AA6755", tamanhoFonte: 28)))
+                .AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaLink, "Link",
+                    estiloPadrao: new(corHex: "#5577AA")))
+                .AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaCodigo, "Código",
+                    estiloPadrao: new(familiaFonte: "Courier New", sublinhado: false, tachado: true)));
+            window.DefinirPerfilTipografico("Markdown", profile);
 
             check(button.Visibility == Visibility.Visible, "Notes offers reading for Markdown");
             wait(window.AlternarLeituraMarkdownAsync());
@@ -191,11 +212,40 @@ internal static class NotesEditorBaseline
             check(renderedText.Contains("<b>HTML literal</b>") && !renderedText.Contains("example.invalid")
                 && externalContent.Inlines.Cast<Inline>().All(IsTextOnly),
                 "Notes displays raw HTML literally and creates no navigable link or image");
+            var runs = rendered.Blocks.OfType<Paragraph>().SelectMany(paragraph => GetRuns(paragraph.Inlines)).ToArray();
+            var headingRun = runs.Single(run => run.Text.Contains("Título Markdown"));
+            var linkRun = runs.Single(run => run.Text.Contains("Link externo"));
+            var codeRun = runs.Single(run => run.Text.Contains("Console.WriteLine"));
+            check(headingRun.FontSize == 28 && HasColor(headingRun, Color.FromRgb(0xAA, 0x67, 0x55))
+                && HasColor(linkRun, Color.FromRgb(0x55, 0x77, 0xAA)),
+                "The Markdown reader applies the configured heading and link styles");
+            check(codeRun.FontFamily.Source == "Courier New"
+                && codeRun.TextDecorations.Single().Location == TextDecorationLocation.Strikethrough
+                && linkRun.TextDecorations.Any(item => item.Location == TextDecorationLocation.Underline),
+                "The Markdown reader applies code styles and per-property decoration overrides");
+
+            var titles = outline.Items.Cast<ConsoleWindow.TituloLeituraMarkdown>().ToArray();
+            check(outlinePanel.Visibility == Visibility.Visible
+                && titles.Select(item => item.Texto).SequenceEqual(["Título Markdown", "Resumo", "Resumo (2)"])
+                && titles.Select(item => item.Nivel).SequenceEqual([1, 2, 2])
+                && !ReferenceEquals(titles[1].Destino, titles[2].Destino),
+                "The Markdown outline lists nested and duplicate headings in document order");
+            Paragraph? destination = null;
+            var jump = new RequestBringIntoViewEventHandler((_, args) => destination = args.TargetObject as Paragraph);
+            titles[1].Destino.AddHandler(FrameworkElement.RequestBringIntoViewEvent, jump);
+            titles[2].Destino.AddHandler(FrameworkElement.RequestBringIntoViewEvent, jump);
+            outline.SelectedIndex = 1;
+            check(ReferenceEquals(destination, titles[1].Destino), "The first duplicate requests navigation to its paragraph");
+            outline.SelectedIndex = 2;
+            check(ReferenceEquals(destination, titles[2].Destino) && outline.SelectedIndex == -1,
+                "The second duplicate has its own destination and can be selected again");
 
             wait(window.AlternarLeituraMarkdownAsync());
             check(reader.Visibility == Visibility.Collapsed && reader.Document == null && editor.Visibility == Visibility.Visible
                 && window.DocumentText == editedSource && editor.SelectionStart == 2 && editor.SelectionLength == 6
                 && editor.Document.UndoStack.CanUndo, "Leaving Markdown reading preserves source, selection and undo history");
+            check(outline.Items.Count == 0 && outlinePanel.Visibility == Visibility.Collapsed,
+                "Leaving Markdown reading releases the heading destinations");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == source, "Undo still restores the original Markdown source after reading");
 
@@ -221,6 +271,43 @@ internal static class NotesEditorBaseline
                 TimeSpan.FromSeconds(5)), "Notes reclassifies the current Markdown snapshot after editing");
             window.ChooseLanguage("TXT");
             check(window.ClassificacaoTipograficaAtual == null, "Leaving Markdown stops its syntax classification");
+
+            window.ChooseLanguage("Markdown");
+            var pendente = new TaskCompletionSource<HtmlDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var token = CancellationToken.None;
+            var preparando = window.AlternarLeituraMarkdownAsync((_, cancelamento) =>
+            {
+                token = cancelamento;
+                return pendente.Task;
+            });
+            check(!button.IsEnabled, "Markdown reading prevents an overlapping preparation");
+            editor.AppendText("\n\nEdição durante a preparação");
+            check(token.IsCancellationRequested, "Editing the source cancels the Markdown preparation");
+            pendente.SetResult(PreparadorLeituraMarkdown.Preparar("# Resultado anterior", default));
+            wait(preparando);
+            check(button.IsEnabled && Equals(button.Content, "Ler Markdown") && reader.Document == null
+                && reader.Visibility == Visibility.Collapsed && window.DocumentText.EndsWith("Edição durante a preparação"),
+                "An obsolete preparation leaves the preview closed and the new text in the editor");
+
+            var falhaPendente = new TaskCompletionSource<HtmlDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var trocandoLinguagem = window.AlternarLeituraMarkdownAsync((_, _) => falhaPendente.Task);
+            window.ChooseLanguage("TXT");
+            window.ChooseLanguage("Markdown");
+            falhaPendente.SetException(new InvalidOperationException("Falha tardia da preparação anterior."));
+            wait(trocandoLinguagem);
+            check(button.IsEnabled && reader.Document == null, "Changing languages discards errors from obsolete preparations");
+
+            using var montagem = new CancellationTokenSource();
+            var documento = PreparadorLeituraMarkdown.Preparar("# Um\n\n# Dois", default);
+            var renderizando = ClipboardHtml.RenderPreparadoAsync(documento, (_, _) => montagem.Cancel(), montagem.Token);
+            try { wait(renderizando); }
+            catch (OperationCanceledException) { }
+            check(renderizando.IsCanceled, "Native Markdown rendering observes cancellation between blocks");
+
+            window.DocumentText = "Só um parágrafo.";
+            wait(window.AlternarLeituraMarkdownAsync());
+            check(reader.Visibility == Visibility.Visible && outline.Items.Count == 0
+                && outlinePanel.Visibility == Visibility.Collapsed, "Markdown without headings keeps the navigation hidden");
         }
         finally
         {
@@ -349,4 +436,16 @@ internal static class NotesEditorBaseline
 
     private static bool IsTextOnly(Inline inline) => inline is Run
         || inline is Span span && inline is not Hyperlink && span.Inlines.Cast<Inline>().All(IsTextOnly);
+
+    private static IEnumerable<Run> GetRuns(InlineCollection inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline is Run run) yield return run;
+            else if (inline is Span span)
+                foreach (var nested in GetRuns(span.Inlines)) yield return nested;
+        }
+    }
+
+    private static bool HasColor(Run run, Color color) => run.Foreground is SolidColorBrush brush && brush.Color == color;
 }

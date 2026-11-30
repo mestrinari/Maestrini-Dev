@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using ICSharpCode.AvalonEdit.Highlighting;
 using Microsoft.Win32;
+using MaestriniDev.Services;
 using MaestriniDev.Tipografia.Aplicacao.Modelos;
 using MaestriniDev.Tipografia.Aplicacao.Servicos;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
@@ -16,6 +18,7 @@ using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
 using MaestriniDev.Tipografia.Dominio.QuebraCabecaRegex;
+using MaestriniDev.Tipografia.Infraestrutura;
 using MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 
 namespace MaestriniDev.Tipografia.Apresentacao.Janelas;
@@ -108,26 +111,39 @@ public partial class JanelaConfiguracaoTipografia : Window
     private IntegradorEditorAvalonEdit? _integrador;
     private bool _carregandoCampos;
     private bool _atualizandoLinguagensRegra;
+    private string _nomeLinguagemAlvo = "C#";
+    private string _linguagemAlvo = "CS";
 
     public event EventHandler<PerfilTipografia>? PerfilSalvo;
     public event EventHandler<PerfilTipografia>? PerfilAplicado;
 
-    internal void HabilitarAplicacaoNoEditor()
+    internal void HabilitarAplicacaoNoEditor(string linguagem, string texto)
     {
+        var alvo = NoteLanguages.Get(linguagem);
+        _linguagemAlvo = alvo.Id;
+        _nomeLinguagemAlvo = alvo.Label;
+        BotaoAplicarNoEditor.Content = $"Aplicar ao editor {_nomeLinguagemAlvo}";
+        BotaoDefinirPadrao.Content = $"Usar como padrão {_nomeLinguagemAlvo}";
+        BotaoDesativarPadrao.Content = $"Desativar padrão {_nomeLinguagemAlvo}";
         BotaoAplicarNoEditor.Visibility = Visibility.Visible;
-        BotaoDefinirPadraoCSharp.Visibility = Visibility.Visible;
-        BotaoDesativarPadraoCSharp.Visibility = Visibility.Visible;
+        BotaoDefinirPadrao.Visibility = Visibility.Visible;
+        BotaoDesativarPadrao.Visibility = Visibility.Visible;
+        if (linguagem != "CS")
+        {
+            ComboLinguagemTeste.SelectedItem = linguagem;
+            EditorTeste.Text = texto;
+        }
     }
 
     private void AoAplicarNoEditor(object sender, RoutedEventArgs e)
     {
         PerfilAplicado?.Invoke(this, _perfil);
-        ExibirFeedback("Perfil aplicado aos documentos C# desta janela do editor.", ehErro: false);
+        ExibirFeedback($"Perfil aplicado a {_nomeLinguagemAlvo} nesta janela do editor.", ehErro: false);
     }
 
-    private async void AoAlterarPadraoCSharp(object sender, RoutedEventArgs e)
+    private async void AoAlterarPadrao(object sender, RoutedEventArgs e)
     {
-        var definir = ReferenceEquals(sender, BotaoDefinirPadraoCSharp);
+        var definir = ReferenceEquals(sender, BotaoDefinirPadrao);
         if (definir && _carregandoPerfilPadrao)
         {
             ExibirFeedback("Aguarde o carregamento do perfil salvo.", ehErro: true);
@@ -135,24 +151,24 @@ public partial class JanelaConfiguracaoTipografia : Window
         }
 
         var perfil = definir ? _perfil.Clonar(_perfil.Nome) : null;
-        BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadraoCSharp.IsEnabled = BotaoDesativarPadraoCSharp.IsEnabled = false;
+        BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadrao.IsEnabled = BotaoDesativarPadrao.IsEnabled = false;
         try
         {
-            await _repositorio.DefinirPadraoCSharpAsync(RepositorioPerfilTipografiaJson.CaminhoPadraoCSharp, perfil);
+            await _repositorio.DefinirPadraoAsync(RepositorioPerfilTipografiaJson.CaminhoPadrao(_linguagemAlvo), _linguagemAlvo, perfil);
             if (_integrador is null) return;
             if (perfil is not null) PerfilAplicado?.Invoke(this, perfil);
             ExibirFeedback(definir
-                ? "Perfil aplicado nesta janela e salvo como padrão para as próximas janelas."
-                : "Padrão C# desativado para as próximas janelas.", ehErro: false);
+                ? $"Perfil aplicado e salvo como padrão de {_nomeLinguagemAlvo}."
+                : $"Padrão de {_nomeLinguagemAlvo} desativado para as próximas janelas.", ehErro: false);
         }
         catch (Exception erro)
         {
             if (_integrador is not null)
-                ExibirFeedback($"Não foi possível atualizar o padrão C#: {erro.Message}", ehErro: true);
+                ExibirFeedback($"Não foi possível atualizar o perfil padrão: {erro.Message}", ehErro: true);
         }
         finally
         {
-            BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadraoCSharp.IsEnabled = BotaoDesativarPadraoCSharp.IsEnabled = true;
+            BotaoAplicarNoEditor.IsEnabled = BotaoDefinirPadrao.IsEnabled = BotaoDesativarPadrao.IsEnabled = true;
         }
     }
 
@@ -254,7 +270,7 @@ public partial class JanelaConfiguracaoTipografia : Window
         ComboRegraTamanhoFonte.Text = OpcaoPadrao;
         ComboRegraPesoFonte.SelectedItem = OpcaoPadrao;
 
-        foreach (var linguagem in new[] { "C#", "CS", ".cs", "TXT", "JSON", "Markdown" })
+        foreach (var linguagem in new[] { "C#", ".cs" }.Concat(NoteLanguages.All.Select(item => item.Id)))
             ComboLinguagemTeste.Items.Add(linguagem);
         ComboLinguagemTeste.SelectedIndex = 0;
 
@@ -788,8 +804,8 @@ public partial class JanelaConfiguracaoTipografia : Window
 
     private void AoReceberClassificacaoTeste(object? sender, ResultadoClassificacao resultado)
     {
-        var totalRoslyn = resultado.Trechos.Count(t => t.Origem == OrigemClassificacao.RoslynSintatico);
         var totalManuais = resultado.Trechos.Count(t => t.Origem == OrigemClassificacao.RegraManual);
+        var totalAutomaticos = resultado.Trechos.Count - totalManuais;
 
         Dispatcher.BeginInvoke(() =>
         {
@@ -798,7 +814,7 @@ public partial class JanelaConfiguracaoTipografia : Window
 
             TextoStatusAnalise.Text = EditorTeste.Document.TextLength > OpcoesCoordenadorTipografia.Padrao.LimiteCaracteres
                 ? "O texto excede o limite de classificação tipográfica."
-                : $"Classificados: {resultado.Trechos.Count} trechos ({totalRoslyn} Roslyn · {totalManuais} regras manuais) · Regiões: {resultado.Regioes.Count}";
+                : $"Classificados: {resultado.Trechos.Count} trechos ({totalAutomaticos} automáticos · {totalManuais} manuais) · Regiões: {resultado.Regioes.Count}";
             var totalDiagnosticos = resultado.DiagnosticosRegras.Count;
             BotaoDiagnosticosRegras.Content = $"Diagnósticos ({totalDiagnosticos})";
             BotaoDiagnosticosRegras.Visibility = totalDiagnosticos > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1034,6 +1050,29 @@ public partial class JanelaConfiguracaoTipografia : Window
         LimparFormularioCategoria();
         CampoCategoriaId.Focus();
         ExibirFeedback("Preencha os dados da nova categoria e clique em 'Aplicar categoria no perfil'.", ehErro: false);
+    }
+
+    private void AoAdicionarCategoriasDaLinguagem(object sender, RoutedEventArgs e)
+    {
+        if (_carregandoPerfilPadrao)
+        {
+            ExibirFeedback("Aguarde o carregamento do perfil salvo.", ehErro: true);
+            return;
+        }
+
+        var linguagem = ComboLinguagemTeste.SelectedItem?.ToString() ?? "C#";
+        var (categorias, mapeamentos) = FabricaPerfilTipografia.AdicionarCategoriasAusentes(
+            _perfil, linguagem, CatalogoClassificadoresTipografia.SemRoslyn);
+        if (categorias + mapeamentos == 0)
+        {
+            ExibirFeedback($"As categorias de {linguagem} já estão cadastradas neste perfil.", ehErro: false);
+            return;
+        }
+
+        AtualizarInterfaceCompleta();
+        var mensagem = $"Categorias adicionadas para {linguagem}: {categorias}.";
+        if (mapeamentos > 0) mensagem += $" Mapeamentos novos: {mapeamentos}.";
+        ExibirFeedback(mensagem, ehErro: false);
     }
 
     private void LimparFormularioCategoria()
@@ -2324,6 +2363,9 @@ public partial class JanelaConfiguracaoTipografia : Window
 
     private void AoAlterarLinguagemTeste(object sender, SelectionChangedEventArgs e)
     {
+        var linguagem = ComboLinguagemTeste.SelectedItem?.ToString() ?? "C#";
+        var destaque = NoteLanguages.Get(linguagem).Highlighting;
+        EditorTeste.SyntaxHighlighting = destaque is not null ? HighlightingManager.Instance.GetDefinition(destaque) : null;
         if (_integrador is null) return;
         LimparStatusAnalise();
         _integrador.SolicitarReclassificacao(imediata: true);

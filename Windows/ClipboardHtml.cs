@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HtmlAgilityPack;
 
 namespace MaestriniDev.Windows;
@@ -25,6 +27,8 @@ internal static class ClipboardHtml
     private static readonly SolidColorBrush QuoteBorderBrush = FreezeBrush(Color.FromArgb(127, 148, 163, 184));
     private static readonly SolidColorBrush TableBorderBrush = FreezeBrush(Color.FromArgb(90, 148, 163, 184));
     private static readonly SolidColorBrush HorizontalRuleBrush = FreezeBrush(Color.FromArgb(100, 148, 163, 184));
+
+    private sealed record ConfiguracaoHtml(Action<HtmlNode, Run>? ConfigurarRun, Action<int, Paragraph>? RegistrarTitulo);
 
     private sealed class InlineStyleState
     {
@@ -83,8 +87,39 @@ internal static class ClipboardHtml
             inBlockquote: false,
             compactMargin: false,
             defaultAlignment: null,
-            inheritedFontFamily: null);
+            inheritedFontFamily: null,
+            configuracao: null);
 
+        return FinalizarDocumento(document, ref activeParagraph);
+    }
+
+    internal static async Task<FlowDocument> RenderPreparadoAsync(HtmlDocument source, Action<HtmlNode, Run>? configurarRun,
+        CancellationToken cancelamento, Action<int, Paragraph>? registrarTitulo = null)
+    {
+        var configuracao = new ConfiguracaoHtml(configurarRun, registrarTitulo);
+        var document = new FlowDocument();
+        Paragraph? activeParagraph = null;
+        // Cede o Dispatcher entre blocos quando o lote passa de aproximadamente meio frame.
+        var intervalo = TimeSpan.FromMilliseconds(8);
+        var lote = Stopwatch.StartNew();
+        foreach (var node in source.DocumentNode.ChildNodes)
+        {
+            cancelamento.ThrowIfCancellationRequested();
+            AppendNode(node, document.Blocks, ref activeParagraph, preserveWhitespace: false,
+                inPre: false, inBlockquote: false, compactMargin: false, defaultAlignment: null,
+                inheritedFontFamily: null, configuracao);
+
+            if (lote.Elapsed < intervalo) continue;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            lote.Restart();
+        }
+
+        cancelamento.ThrowIfCancellationRequested();
+        return FinalizarDocumento(document, ref activeParagraph);
+    }
+
+    private static FlowDocument FinalizarDocumento(FlowDocument document, ref Paragraph? activeParagraph)
+    {
         FlushParagraph(document.Blocks, ref activeParagraph);
 
         if (document.Blocks.Count == 0)
@@ -102,7 +137,8 @@ internal static class ClipboardHtml
         bool inBlockquote,
         bool compactMargin,
         TextAlignment? defaultAlignment,
-        FontFamily? inheritedFontFamily)
+        FontFamily? inheritedFontFamily,
+        ConfiguracaoHtml? configuracao)
     {
         foreach (var child in nodes)
         {
@@ -115,7 +151,8 @@ internal static class ClipboardHtml
                 inBlockquote,
                 compactMargin,
                 defaultAlignment,
-                inheritedFontFamily);
+                inheritedFontFamily,
+                configuracao);
         }
     }
 
@@ -128,7 +165,8 @@ internal static class ClipboardHtml
         bool inBlockquote,
         bool compactMargin,
         TextAlignment? defaultAlignment,
-        FontFamily? inheritedFontFamily)
+        FontFamily? inheritedFontFamily,
+        ConfiguracaoHtml? configuracao)
     {
         if (node.NodeType == HtmlNodeType.Comment || IgnoredTags.Contains(node.Name))
             return;
@@ -152,7 +190,7 @@ internal static class ClipboardHtml
                     defaultAlignment,
                     inheritedFontFamily);
 
-                AppendPreservedText(paragraph.Inlines, raw, inheritedFontFamily);
+                AppendPreservedText(paragraph.Inlines, raw, inheritedFontFamily, textNode, configuracao);
                 return;
             }
 
@@ -171,7 +209,7 @@ internal static class ClipboardHtml
                 defaultAlignment,
                 inheritedFontFamily);
 
-            target.Inlines.Add(CreateStyledRun(collapsed, inheritedFontFamily));
+            target.Inlines.Add(CreateStyledRun(collapsed, inheritedFontFamily, textNode, configuracao));
             return;
         }
 
@@ -211,7 +249,7 @@ internal static class ClipboardHtml
         if (tag is "ul" or "ol")
         {
             FlushParagraph(blocks, ref activeParagraph);
-            var list = BuildList(node, tag == "ol", nextPreserve, inBlockquote, nextAlignment, nextFont);
+            var list = BuildList(node, tag == "ol", nextPreserve, inBlockquote, nextAlignment, nextFont, configuracao);
             if (list.ListItems.Count > 0)
                 blocks.Add(list);
             return;
@@ -220,7 +258,7 @@ internal static class ClipboardHtml
         if (tag == "table")
         {
             FlushParagraph(blocks, ref activeParagraph);
-            var table = BuildTable(node, nextPreserve, nextAlignment, nextFont);
+            var table = BuildTable(node, nextPreserve, nextAlignment, nextFont, configuracao);
             if (table.RowGroups.Count > 0 && table.RowGroups[0].Rows.Count > 0)
                 blocks.Add(table);
             return;
@@ -237,7 +275,8 @@ internal static class ClipboardHtml
             };
             var item = new ListItem();
             Paragraph? itemParagraph = null;
-            AppendNodes(node.ChildNodes, item.Blocks, ref itemParagraph, nextPreserve, nextPre, inBlockquote, true, nextAlignment, nextFont);
+            AppendNodes(node.ChildNodes, item.Blocks, ref itemParagraph, nextPreserve, nextPre, inBlockquote, true,
+                nextAlignment, nextFont, configuracao);
             FlushParagraph(item.Blocks, ref itemParagraph);
             if (item.Blocks.Count > 0)
             {
@@ -264,16 +303,21 @@ internal static class ClipboardHtml
                     blockQuoteHere,
                     compactMargin,
                     nextAlignment,
-                    nextFont);
+                    nextFont,
+                    configuracao);
                 FlushParagraph(blocks, ref nestedParagraph);
             }
             else
             {
                 var paragraph = CreateParagraph(nextPre, blockQuoteHere, compactMargin, nextAlignment, nextFont);
                 ApplyBlockStyle(paragraph, style);
-                AppendInlineChildren(node, paragraph.Inlines, nextPreserve, nextFont);
+                AppendInlineChildren(node, paragraph.Inlines, nextPreserve, nextFont, configuracao);
                 if (paragraph.Inlines.Count > 0)
+                {
                     blocks.Add(paragraph);
+                    if (tag.Length == 2 && tag[0] == 'h' && tag[1] is >= '1' and <= '6')
+                        configuracao?.RegistrarTitulo?.Invoke(tag[1] - '0', paragraph);
+                }
             }
             return;
         }
@@ -289,7 +333,7 @@ internal static class ClipboardHtml
 
         var span = new Span();
         ApplyInlineStyle(span, style);
-        AppendInlineChildren(node, span.Inlines, nextPreserve, nextFont);
+        AppendInlineChildren(node, span.Inlines, nextPreserve, nextFont, configuracao);
         if (span.Inlines.Count > 0)
             inlineTarget.Inlines.Add(span);
     }
@@ -298,7 +342,8 @@ internal static class ClipboardHtml
         HtmlNode parent,
         InlineCollection output,
         bool preserveWhitespace,
-        FontFamily? inheritedFontFamily)
+        FontFamily? inheritedFontFamily,
+        ConfiguracaoHtml? configuracao)
     {
         foreach (var child in parent.ChildNodes)
         {
@@ -313,7 +358,7 @@ internal static class ClipboardHtml
 
                 if (preserveWhitespace)
                 {
-                    AppendPreservedText(output, raw, inheritedFontFamily);
+                    AppendPreservedText(output, raw, inheritedFontFamily, textNode, configuracao);
                     continue;
                 }
 
@@ -324,7 +369,7 @@ internal static class ClipboardHtml
                 if (collapsed == " " && (output.Count == 0 || EndsWithBreakOrSpace(output)))
                     continue;
 
-                output.Add(CreateStyledRun(collapsed, inheritedFontFamily));
+                output.Add(CreateStyledRun(collapsed, inheritedFontFamily, textNode, configuracao));
                 continue;
             }
 
@@ -341,7 +386,7 @@ internal static class ClipboardHtml
 
             var span = new Span();
             ApplyInlineStyle(span, style);
-            AppendInlineChildren(child, span.Inlines, childPreserve, childFont);
+            AppendInlineChildren(child, span.Inlines, childPreserve, childFont, configuracao);
             if (span.Inlines.Count > 0)
                 output.Add(span);
         }
@@ -353,7 +398,8 @@ internal static class ClipboardHtml
         bool preserveWhitespace,
         bool inBlockquote,
         TextAlignment? defaultAlignment,
-        FontFamily? inheritedFontFamily)
+        FontFamily? inheritedFontFamily,
+        ConfiguracaoHtml? configuracao)
     {
         var list = new List
         {
@@ -379,7 +425,8 @@ internal static class ClipboardHtml
                 inBlockquote,
                 compactMargin: true,
                 style.TextAlignment ?? defaultAlignment,
-                style.FontFamily ?? inheritedFontFamily);
+                style.FontFamily ?? inheritedFontFamily,
+                configuracao);
             FlushParagraph(item.Blocks, ref p);
 
             if (item.Blocks.Count == 0)
@@ -395,7 +442,8 @@ internal static class ClipboardHtml
         HtmlNode tableNode,
         bool preserveWhitespace,
         TextAlignment? defaultAlignment,
-        FontFamily? inheritedFontFamily)
+        FontFamily? inheritedFontFamily,
+        ConfiguracaoHtml? configuracao)
     {
         var table = new Table
         {
@@ -437,7 +485,8 @@ internal static class ClipboardHtml
                     inBlockquote: false,
                     compactMargin: true,
                     style.TextAlignment ?? defaultAlignment,
-                    style.FontFamily ?? inheritedFontFamily);
+                    style.FontFamily ?? inheritedFontFamily,
+                    configuracao);
                 FlushParagraph(cell.Blocks, ref p);
 
                 if (cellTag == "th")
@@ -547,24 +596,26 @@ internal static class ClipboardHtml
         }
     }
 
-    private static void AppendPreservedText(InlineCollection output, string text, FontFamily? fontFamily)
+    private static void AppendPreservedText(InlineCollection output, string text, FontFamily? fontFamily,
+        HtmlNode origem, ConfiguracaoHtml? configuracao)
     {
         var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         var parts = normalized.Split('\n');
         for (var i = 0; i < parts.Length; i++)
         {
             if (parts[i].Length > 0)
-                output.Add(CreateStyledRun(parts[i], fontFamily));
+                output.Add(CreateStyledRun(parts[i], fontFamily, origem, configuracao));
             if (i < parts.Length - 1)
                 output.Add(new LineBreak());
         }
     }
 
-    private static Run CreateStyledRun(string text, FontFamily? fontFamily)
+    private static Run CreateStyledRun(string text, FontFamily? fontFamily, HtmlNode origem, ConfiguracaoHtml? configuracao)
     {
         var run = new Run(text);
         if (fontFamily != null)
             run.FontFamily = fontFamily;
+        configuracao?.ConfigurarRun?.Invoke(origem, run);
         return run;
     }
 

@@ -49,11 +49,57 @@ internal static class MarkdownChecks
             "Um bloco ainda sem fechamento deve classificar o conteúdo até o fim do texto.");
         var html = Markdown.ToHtml("<b>literal</b>", ClassificadorMarkdown.Pipeline);
         Verificar(html.Contains("&lt;b&gt;literal&lt;/b&gt;"), "A prévia deve continuar escapando HTML bruto.");
+        VerificarEstilosDeLeitura();
+        VerificarPreparacaoDeLeitura();
 
         string[] Textos(string categoria) => trechos
             .Where(trecho => trecho.CategoriaId.Valor == categoria)
             .Select(trecho => texto[trecho.Intervalo.Inicio..trecho.Intervalo.Fim])
             .ToArray();
+    }
+
+    private static void VerificarPreparacaoDeLeitura()
+    {
+        var documento = PreparadorLeituraMarkdown.Preparar(
+            "# Título\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<b>Literal</b>\n\n> ## Resumo\n\n## Resumo\n\n```\n# Código\n```", default);
+        Verificar(documento.DocumentNode.SelectSingleNode("//h1")?.InnerText == "Título"
+            && documento.DocumentNode.SelectSingleNode("//table") is not null
+            && documento.DocumentNode.SelectSingleNode("//b") is null,
+            "A preparação preserva a estrutura e mantém HTML bruto como texto.");
+        Verificar(documento.DocumentNode.SelectNodes("//h2")?.Select(item => item.InnerText).SequenceEqual(["Resumo", "Resumo"]) == true
+            && documento.DocumentNode.SelectSingleNode("//blockquote/h2") is not null
+            && documento.DocumentNode.SelectNodes("//h1")?.Count == 1,
+            "O parser deve preservar títulos repetidos e aninhados, identificando a cerca de código como texto.");
+
+        using var cancelamento = new CancellationTokenSource();
+        cancelamento.Cancel();
+        try
+        {
+            _ = PreparadorLeituraMarkdown.Preparar("# Cancelado", cancelamento.Token);
+            throw new InvalidOperationException("O preparo cancelado foi executado.");
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static void VerificarEstilosDeLeitura()
+    {
+        var perfil = PerfilTipografia.CriarVazio("Leitura");
+        Verificar(EstilosLeituraMarkdown.Criar(perfil) is null, "Um perfil sem estilos de leitura deve manter a apresentação padrão.");
+        perfil.AdicionarOuAtualizarCategoria(new(PerfilTipografia.IdCategoriaTextoComum, "Texto",
+            estiloPadrao: new(tamanhoFonte: 16, sublinhado: true, corFundoHex: "#556677")));
+        perfil.AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaCabecalho, "Título",
+            estiloPadrao: new(tamanhoFonte: 24, corHex: "#112233")));
+        perfil.AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaLink, "Link",
+            estiloPadrao: new(corHex: "#334455", italico: true)));
+        perfil.AdicionarOuAtualizarCategoria(new(ClassificadorMarkdown.CategoriaCodigo, "Código",
+            estiloPadrao: new(corHex: "#445566", sublinhado: false, corFundoHex: "#00000000")));
+        var estilos = EstilosLeituraMarkdown.Criar(perfil)!;
+        Verificar(estilos.Obter(false, false, false) is { TamanhoFonte: 16, Sublinhado: true },
+            "O texto comum deve receber seu estilo base.");
+        Verificar(estilos.Obter(true, true, false) is { TamanhoFonte: 24, CorHex: "#334455", Italico: true },
+            "Um link dentro de um título deve manter o tamanho do título e aplicar a cor do link.");
+        Verificar(estilos.Obter(true, true, true) is { TamanhoFonte: 24, CorHex: "#445566", Italico: true,
+            Sublinhado: false, CorFundoHex: "#00000000" }, "Código aninhado deve aplicar as últimas propriedades e desativações explícitas.");
     }
 
     private static void Verificar(bool condicao, string mensagem)

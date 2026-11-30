@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using MaestriniDev.Tipografia.Dominio.Catalogo;
+using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
 using MaestriniDev.Tipografia.Dominio.ObjetosValor;
@@ -12,6 +16,45 @@ namespace MaestriniDev.Tipografia.Aplicacao.Servicos;
 /// </summary>
 public static class FabricaPerfilTipografia
 {
+    internal static (int Categorias, int Mapeamentos) AdicionarCategoriasAusentes(
+        PerfilTipografia perfil, string linguagem, IEnumerable<IClassificadorCodigo> classificadores)
+    {
+        var ehCSharp = linguagem.Equals("CS", StringComparison.OrdinalIgnoreCase)
+            || linguagem.Equals("C#", StringComparison.OrdinalIgnoreCase)
+            || linguagem.Equals(".cs", StringComparison.OrdinalIgnoreCase)
+            || linguagem.Equals("CSharp", StringComparison.OrdinalIgnoreCase)
+            || linguagem.Equals("C#LogTOJSON", StringComparison.OrdinalIgnoreCase);
+        var padraoRoslyn = ehCSharp ? CriarPadraoRoslynCompleto(incluirExemplosRegrasManuais: false) : null;
+        var categorias = padraoRoslyn?.Categorias ?? CategoriasDaLinguagem().ToArray();
+        var adicionadas = 0;
+        foreach (var categoria in categorias)
+        {
+            if (perfil.PossuiCategoria(categoria.Id)) continue;
+            perfil.AdicionarOuAtualizarCategoria(categoria);
+            adicionadas++;
+        }
+
+        var mapeamentos = 0;
+        if (padraoRoslyn is not null)
+            foreach (var (elemento, categoria) in padraoRoslyn.MapeamentosRoslyn)
+            {
+                if (perfil.MapeamentosRoslyn.ContainsKey(elemento)) continue;
+                perfil.MapearElementoRoslyn(elemento, categoria);
+                mapeamentos++;
+            }
+
+        return (adicionadas, mapeamentos);
+
+        IEnumerable<DefinicaoCategoria> CategoriasDaLinguagem()
+        {
+            yield return new(PerfilTipografia.IdCategoriaTextoComum, "Texto comum", GrupoCategoria.Base, origem: OrigemClassificacao.Base);
+            var classificador = classificadores.FirstOrDefault(item => item.SuportaLinguagem(linguagem));
+            if (classificador is not null)
+                foreach (var categoria in classificador.CriarCategorias(linguagem))
+                    yield return categoria;
+        }
+    }
+
     /// <summary>
     /// Cria um perfil 100% vazio — nenhuma categoria, nenhum mapeamento e nenhuma regra manual.
     /// Ideal para construir sua própria tipagem do zero.

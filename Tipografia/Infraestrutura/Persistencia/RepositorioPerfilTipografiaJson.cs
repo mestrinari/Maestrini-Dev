@@ -20,10 +20,12 @@ namespace MaestriniDev.Tipografia.Infraestrutura.Persistencia;
 public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipografia
 {
     private const int VersaoAtual = 1;
-    private static readonly SemaphoreSlim GravacaoPadraoCSharp = new(1, 1);
-    internal static string CaminhoPadraoCSharp { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MaestriniDev", "TipografiaPadraoCSharp.json");
+    private const string CodigoCSharp = "CS";
+    private static readonly SemaphoreSlim GravacaoPadrao = new(1, 1);
+
+    internal static string CaminhoPadrao(string linguagem) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev",
+        EhCSharp(linguagem) ? "TipografiaPadraoCSharp.json" : $"TipografiaPadrao.{Uri.EscapeDataString(linguagem)}.json");
 
     private static readonly JsonSerializerOptions OpcoesJson = new()
     {
@@ -41,11 +43,18 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         return documento is null ? null : ConverterParaPerfil(documento);
     }
 
-    internal async Task<PerfilTipografia?> CarregarPadraoCSharpAsync(string caminho, CancellationToken cancelamento = default)
+    internal async Task<PerfilTipografia?> CarregarPadraoAsync(string caminho, string linguagem, CancellationToken cancelamento = default)
     {
         var documento = await LerDocumentoAsync(caminho, cancelamento).ConfigureAwait(false);
-        return documento is { PadraoCSharpAtivo: true } ? ConverterParaPerfil(documento) : null;
+        return documento is not null && PadraoAtivo(documento, linguagem) ? ConverterParaPerfil(documento) : null;
     }
+
+    private static bool PadraoAtivo(DocumentoPerfilJson documento, string linguagem) =>
+        documento.LinguagemPadrao is { } codigo
+            ? codigo.Equals(linguagem, StringComparison.OrdinalIgnoreCase)
+            : EhCSharp(linguagem) && documento.PadraoCSharpAtivo == true;
+
+    private static bool EhCSharp(string? linguagem) => string.Equals(linguagem, CodigoCSharp, StringComparison.OrdinalIgnoreCase);
 
     private static async Task<DocumentoPerfilJson?> LerDocumentoAsync(string caminhoArquivo, CancellationToken cancelamento)
     {
@@ -151,31 +160,33 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         PerfilTipografia perfil,
         string caminhoArquivo,
         CancellationToken cancelamento = default) =>
-        SalvarPerfilAsync(perfil, caminhoArquivo, padraoCSharpAtivo: null, cancelamento);
+        SalvarPerfilAsync(perfil, caminhoArquivo, linguagemPadrao: null, cancelamento);
 
-    internal async Task DefinirPadraoCSharpAsync(string caminho, PerfilTipografia? perfil, CancellationToken cancelamento = default)
+    internal async Task DefinirPadraoAsync(string caminho, string linguagem, PerfilTipografia? perfil, CancellationToken cancelamento = default)
     {
-        await GravacaoPadraoCSharp.WaitAsync(cancelamento).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(linguagem);
+        await GravacaoPadrao.WaitAsync(cancelamento).ConfigureAwait(false);
         try
         {
             if (perfil is not null)
             {
-                await SalvarPerfilAsync(perfil, caminho, padraoCSharpAtivo: true, cancelamento).ConfigureAwait(false);
+                await SalvarPerfilAsync(perfil, caminho, linguagem, cancelamento).ConfigureAwait(false);
                 return;
             }
 
             var salvo = await LerDocumentoAsync(caminho, cancelamento).ConfigureAwait(false);
-            if (salvo is not { PadraoCSharpAtivo: true }) return;
-            salvo.PadraoCSharpAtivo = false;
+            if (salvo is null || !PadraoAtivo(salvo, linguagem)) return;
+            salvo.LinguagemPadrao = null;
+            if (salvo.PadraoCSharpAtivo.HasValue) salvo.PadraoCSharpAtivo = false;
             await GravarJsonAsync(caminho, salvo, OpcoesJson, cancelamento).ConfigureAwait(false);
         }
-        finally { GravacaoPadraoCSharp.Release(); }
+        finally { GravacaoPadrao.Release(); }
     }
 
     private static async Task SalvarPerfilAsync(
         PerfilTipografia perfil,
         string caminhoArquivo,
-        bool? padraoCSharpAtivo,
+        string? linguagemPadrao,
         CancellationToken cancelamento)
     {
         ArgumentNullException.ThrowIfNull(perfil);
@@ -185,7 +196,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         cancelamento.ThrowIfCancellationRequested();
         var documento = new DocumentoPerfilJson
         {
-            PadraoCSharpAtivo = padraoCSharpAtivo,
+            PadraoCSharpAtivo = EhCSharp(linguagemPadrao) ? true : null,
+            LinguagemPadrao = EhCSharp(linguagemPadrao) ? null : linguagemPadrao,
             Nome = perfil.Nome,
             Descricao = perfil.Descricao,
             UsarAnaliseRoslyn = perfil.UsarAnaliseRoslyn,
@@ -285,6 +297,8 @@ public sealed class RepositorioPerfilTipografiaJson : IRepositorioPerfilTipograf
         public string? Formato { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? PadraoCSharpAtivo { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LinguagemPadrao { get; set; }
         public int Versao { get; set; } = VersaoAtual;
         public string Nome { get; set; } = string.Empty;
         public string? Descricao { get; set; }

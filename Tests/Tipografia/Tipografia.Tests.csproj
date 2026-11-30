@@ -12,6 +12,7 @@
     <Compile Include="../../Tipografia/Aplicacao/Modelos/*.cs" />
     <Compile Include="../../Tipografia/Aplicacao/Servicos/ServicoClassificacaoTipografia.cs" />
     <Compile Include="../../Tipografia/Aplicacao/Servicos/CompositorPerfisTipografia.cs" />
+    <Compile Include="../../Tipografia/Aplicacao/Servicos/FabricaPerfilTipografia.cs" />
     <Compile Include="../../Tipografia/Aplicacao/Servicos/InspecaoEstiloTipografico.cs" />
     <Compile Include="../../Tipografia/Infraestrutura/RegrasManuais/*.cs" />
     <Compile Include="../../Tipografia/Infraestrutura/Markdown/*.cs" />
@@ -20,5 +21,6 @@
     <Compile Include="../../Tipografia/Infraestrutura/JavaScript/*.cs" />
     <Compile Include="../../Tipografia/Infraestrutura/Persistencia/*.cs" />
     <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
   </ItemGroup>
 </Project>

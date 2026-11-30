@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
+using MaestriniDev.Tipografia.Dominio.Catalogo;
 using MaestriniDev.Tipografia.Dominio.Contratos;
 using MaestriniDev.Tipografia.Dominio.Entidades;
 using MaestriniDev.Tipografia.Dominio.Enumeracoes;
@@ -34,6 +35,20 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
         """,
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.IgnorePatternWhitespace);
 
+    public bool DependeDaOpcaoRoslyn => false;
+
+    public IEnumerable<DefinicaoCategoria> CriarCategorias(string linguagem)
+    {
+        foreach (var categoria in CategoriasLexicas.Criar(OrigemClassificacao.JavaScriptLexico,
+            CategoriasLexicas.Comentarios, CategoriasLexicas.Strings, CategoriasLexicas.Numeros, CategoriasLexicas.PalavrasChave,
+            CategoriasLexicas.Tipos, CategoriasLexicas.Membros, CategoriasLexicas.Operadores))
+            yield return categoria;
+
+        if (UsaJsx(linguagem))
+            foreach (var categoria in CategoriasLexicas.Criar(OrigemClassificacao.JavaScriptLexico, CategoriaTag, CategoriaAtributo))
+                yield return categoria;
+    }
+
     public bool SuportaLinguagem(string linguagem) => Linguagens.Contains(linguagem);
 
     public (IReadOnlyList<TrechoClassificado> Trechos, IReadOnlyList<RegiaoSintatica> Regioes) Classificar(
@@ -50,7 +65,7 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
             && !linguagem.Equals("JSX", StringComparison.OrdinalIgnoreCase);
         var trechos = new List<TrechoClassificado>();
         var regioes = new List<RegiaoSintatica>();
-        var jsx = linguagem.Equals("JSX", StringComparison.OrdinalIgnoreCase) || linguagem.Equals("TSX", StringComparison.OrdinalIgnoreCase)
+        var jsx = UsaJsx(linguagem)
             ? new LeitorJsx(typescript, trechos, regioes)
             : null;
         var interpolacoes = new Stack<(int Nivel, Contexto Retorno)>();
@@ -83,7 +98,7 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
 
             if (token.Groups["comentario"].Success)
             {
-                AdicionarRegiao("Comentários", RegiaoCodigo.Comentario, token.Index);
+                AdicionarRegiao(CategoriasLexicas.Comentarios, RegiaoCodigo.Comentario, token.Index);
                 continue;
             }
 
@@ -107,19 +122,19 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
             }
             else if (token.Groups["texto"].Success)
             {
-                AdicionarRegiao("Strings", RegiaoCodigo.TextoLiteral, token.Index);
+                AdicionarRegiao(CategoriasLexicas.Strings, RegiaoCodigo.TextoLiteral, token.Index);
                 esperaExpressao = false;
             }
             else if (valor == "/" && esperaExpressao
                 && TentarLerRegex(texto, fim, ref orcamentoRegex, cancelamento, out var fimRegex))
             {
                 fim = fimRegex;
-                AdicionarRegiao("Strings", RegiaoCodigo.TextoLiteral, token.Index);
+                AdicionarRegiao(CategoriasLexicas.Strings, RegiaoCodigo.TextoLiteral, token.Index);
                 esperaExpressao = false;
             }
             else if (token.Groups["numero"].Success)
             {
-                Adicionar("Números", token.Index);
+                Adicionar(CategoriasLexicas.Numeros, token.Index);
                 esperaExpressao = false;
             }
             else if (token.Groups["nome"].Success)
@@ -127,13 +142,13 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
                 var palavraChave = !acessoMembro
                     && (PalavrasJavaScript.Contains(valor) || (typescript && PalavrasTypeScript.Contains(valor)));
                 if (palavraChave)
-                    Adicionar("Palavras-chave", token.Index);
+                    Adicionar(CategoriasLexicas.PalavrasChave, token.Index);
                 else
                 {
                     if (char.IsUpper(valor[0]))
-                        Adicionar("Tipos e classes", token.Index);
+                        Adicionar(CategoriasLexicas.Tipos, token.Index);
                     if (acessoMembro || SeguidoPorAberturaDeChamada(texto, fim))
-                        Adicionar("Propriedades e métodos", token.Index, prioridade: 1);
+                        Adicionar(CategoriasLexicas.Membros, token.Index, prioridade: 1);
                 }
 
                 esperaExpressao = palavraChave && valor is "await" or "case" or "delete" or "else" or "in"
@@ -145,7 +160,7 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
             else
             {
                 if (token.Groups["operador"].Success)
-                    Adicionar("Operadores", token.Index);
+                    Adicionar(CategoriasLexicas.Operadores, token.Index);
 
                 if (valor == "{") chaves++;
                 if (valor == "}" && chaves > 0) chaves--;
@@ -173,11 +188,14 @@ internal sealed partial class ClassificadorJavaScript : IClassificadorCodigo
         void ContinuarTemplate(int inicio)
         {
             fim = LerParteTemplate(texto, fim, cancelamento, out var interpolar);
-            AdicionarRegiao("Strings", RegiaoCodigo.TextoLiteral, inicio);
+            AdicionarRegiao(CategoriasLexicas.Strings, RegiaoCodigo.TextoLiteral, inicio);
             if (interpolar) interpolacoes.Push((chaves, Contexto.Template));
             esperaExpressao = interpolar;
         }
     }
+
+    private static bool UsaJsx(string linguagem) =>
+        linguagem.Equals("JSX", StringComparison.OrdinalIgnoreCase) || linguagem.Equals("TSX", StringComparison.OrdinalIgnoreCase);
 
     private static int LerParteTemplate(string texto, int posicao, CancellationToken cancelamento, out bool interpolar)
     {

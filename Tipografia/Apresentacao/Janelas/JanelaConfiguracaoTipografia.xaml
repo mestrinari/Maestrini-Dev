@@ -59,13 +59,13 @@
                     <Button Content="Padrão Roslyn Completo" Click="AoCarregarRoslynCompleto" Padding="10,5" Margin="0,0,8,0"/>
                     <Button Content="Padrão Roslyn Agrupado" Click="AoCarregarRoslynAgrupado" Padding="10,5" Margin="0,0,8,0"/>
                     <Button Content="Aplicar cores padrão VS (Roslyn)" Click="AoAplicarCoresPadraoVisualStudio" Background="#2B4E75" BorderBrush="#5282B8" Padding="10,5" Margin="0"/>
-                    <Button x:Name="BotaoAplicarNoEditor" Content="Aplicar ao editor C#" Click="AoAplicarNoEditor"
+                    <Button x:Name="BotaoAplicarNoEditor" Click="AoAplicarNoEditor"
                             Visibility="Collapsed" Padding="10,5" Margin="8,0,0,0"/>
-                    <Button x:Name="BotaoDefinirPadraoCSharp" Content="Usar como padrão C#" Click="AoAlterarPadraoCSharp"
-                            ToolTip="Aplica o perfil aqui e nas próximas janelas do Notes/LOG."
+                    <Button x:Name="BotaoDefinirPadrao" Click="AoAlterarPadrao"
+                            ToolTip="Aplica o perfil a esta linguagem nesta janela e nas próximas janelas do Notes/LOG."
                             Visibility="Collapsed" Padding="10,5" Margin="8,0,0,0"/>
-                    <Button x:Name="BotaoDesativarPadraoCSharp" Content="Desativar padrão C#" Click="AoAlterarPadraoCSharp"
-                            ToolTip="As próximas janelas usarão a tipografia anterior."
+                    <Button x:Name="BotaoDesativarPadrao" Click="AoAlterarPadrao"
+                            ToolTip="As próximas janelas usarão a tipografia anterior para esta linguagem."
                             Visibility="Collapsed" Padding="10,5" Margin="8,0,0,0"/>
                     <Button x:Name="BotaoSobreporPerfil" Content="Sobrepor perfil JSON…" Click="AoSobreporPerfilJson"
                             ToolTip="Use o perfil aberto como base. O JSON escolhido prevalece nas propriedades preenchidas."
@@ -94,6 +94,9 @@
                                 <Button Content="+ Nova" Click="AoCriarNovaCategoria" Padding="10,5" Margin="0,0,6,6"/>
                                 <Button Content="Remover selecionadas" Click="AoRemoverCategoria" Background="#682534" BorderBrush="#984759" Padding="10,5" Margin="0,0,0,6"/>
                             </WrapPanel>
+                            <Button x:Name="BotaoAdicionarCategoriasDaLinguagem" Content="Adicionar categorias da linguagem"
+                                    Click="AoAdicionarCategoriasDaLinguagem" ToolTip="Usa a linguagem selecionada no editor de teste."
+                                    Padding="10,5" Margin="0,0,0,6"/>
                             <Button Content="Enviar para Regras Manuais →"
                                     Click="AoEnviarCategoriaParaRegrasManuais"
                                     Background="#1F5B78"
