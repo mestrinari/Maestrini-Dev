@@ -31,10 +31,10 @@ try
         var rhythmCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "MaestriniDev", "MusicTutor", "RhythmArtifacts");
         var rhythmStore = new StageArtifactStore(rhythmCache);
-        var audio = await new CanonicalAudioNormalizer(rhythmStore).NormalizeAsync(source);
-        var service = new BeatTrackingService(rhythmStore, new BeatThisWorker());
-        var (tracking, _) = await service.TrackAsync(audio, weights, BeatSource.Direct);
-        Console.WriteLine(RhythmAnalyzer.Analyze(tracking).Serialize());
+        var (analysis, _, warning) = await new RhythmPipeline(rhythmStore)
+            .AnalyzeAsync(source, weights, BeatSource.Direct, CancellationToken.None);
+        if (warning is not null) Console.Error.WriteLine(warning);
+        Console.WriteLine(analysis.Serialize());
         return;
     }
 
@@ -49,6 +49,7 @@ try
     MusicXmlRhythmChecks.Run(Check);
     PdfRhythmChecks.Run(root, Check);
     ScoreTimingOverrideChecks.Run(Check);
+    await SubdivisionChecks.RunAsync(root, Check, args.Contains("--onsets", StringComparer.Ordinal));
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);

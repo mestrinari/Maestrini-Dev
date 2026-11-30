@@ -30,6 +30,7 @@ if (args is ["--child", var mode])
             await output.WriteAsync(new byte[] { 1 });
             break;
         case "exit-error":
+            Console.Error.WriteLine("Dependência sintética ausente");
             Environment.ExitCode = 73;
             return;
         case "exit-without-reading":
@@ -431,9 +432,15 @@ try
 }
 catch (PetProcessExitException error)
 {
-    Check(error.ExitCode == 73 && error.Message.Contains("Provedor sintético", StringComparison.Ordinal),
+    Check(error.ExitCode == 73 && error.Message.Contains("Provedor sintético", StringComparison.Ordinal)
+        && !error.Message.Contains("Dependência sintética ausente", StringComparison.Ordinal),
         "a falha do processo preserva o código de saída e o nome do provedor");
 }
+
+await CheckFailure<PetProcessExitException>(
+    () => PetProcessRunner.RunAsync(StartChild("exit-error"), Stream.Null, Stream.Null, 1024,
+        "Provedor sintético", TimeSpan.FromSeconds(5), CancellationToken.None, includeErrorDetail: true),
+    "Dependência sintética ausente", "o diagnóstico solicitado inclui a mensagem do processo");
 
 using (var input = new MemoryStream(new byte[2 * 1024 * 1024], writable: false))
 {
