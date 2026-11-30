@@ -247,3 +247,8 @@ todas as seções detectadas em um arquivo TXT. Cada marcador usa o início e
 o fim em segundos do áudio original e inclui o grupo quando identificado.
 No Audacity, abra o mesmo WAV ou stem e importe o TXT em **Arquivo →
 Importar → Rótulos**. As regiões aparecem em uma faixa de rótulos.
+
+Na aba **Estrutura**, selecione uma seção com grupo e use **Anterior do
+grupo** ou **Próxima do grupo** para percorrer suas ocorrências na ordem
+do áudio. A navegação muda a seleção. Use **Ouvir seção** ou **Praticar
+com cliques** quando quiser iniciar a reprodução do trecho selecionado.

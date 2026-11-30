@@ -314,6 +314,8 @@ internal static class GuitarTutorWindowChecks
         var button = (Button)window.FindName("StructureButton");
         var exportMarkers = (Button)window.FindName("ExportSectionLabelsButton");
         var exportStatus = (TextBlock)window.FindName("SectionExportStatus");
+        var previousGroup = (Button)window.FindName("PreviousGroupSectionButton");
+        var nextGroup = (Button)window.FindName("NextGroupSectionButton");
         var estimate = new StructureEstimate(2, "msaf-foote", 15, [5, 10])
         {
             Descriptors = [new double[24], Enumerable.Repeat(2d, 24).ToArray(), new double[24]]
@@ -328,6 +330,16 @@ internal static class GuitarTutorWindowChecks
         check(summary.Text.Contains("3 seções estimadas") && summary.Text.Contains("cache")
             && results.Items.Count == 3 && results.SelectedIndex == 0 && button.IsEnabled && play.IsEnabled,
             "Structure analysis lists estimated sections and selects the first playable interval");
+        check(!previousGroup.IsEnabled && nextGroup.IsEnabled, "The first group occurrence only enables forward navigation");
+        nextGroup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(results.SelectedIndex == 2 && previousGroup.IsEnabled && !nextGroup.IsEnabled,
+            "Forward group navigation skips other groups without wrapping");
+        previousGroup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(results.SelectedIndex == 0 && !previousGroup.IsEnabled && nextGroup.IsEnabled,
+            "Backward group navigation returns to the previous occurrence");
+        results.SelectedIndex = 1;
+        check(!previousGroup.IsEnabled && !nextGroup.IsEnabled,
+            "A group with a single occurrence has no navigation targets");
         results.SelectedIndex = 2;
         check(results.SelectedItem is GuitarTutorWindow.SectionChoice { Section: { StartSeconds: 10, EndSeconds: 15, Group: "A" } }
             && play.IsEnabled && practice.IsEnabled,
@@ -382,8 +394,15 @@ internal static class GuitarTutorWindowChecks
         completion.SetResult((estimate, true));
         wait(pending);
         check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled && !practice.IsEnabled
-            && !exportMarkers.IsEnabled && exportStatus.Text.Length == 0,
+            && !exportMarkers.IsEnabled && exportStatus.Text.Length == 0
+            && !previousGroup.IsEnabled && !nextGroup.IsEnabled,
             "Late structure results cannot enable playback or label export after switching audio");
+
+        var ungrouped = new StructureEstimate(1, "msaf-foote", 15, [5, 10]);
+        wait(window.AnalyzeStructureAsync((_, _) => Task.FromResult((ungrouped, false))));
+        results.SelectedIndex = 1;
+        check(!previousGroup.IsEnabled && !nextGroup.IsEnabled,
+            "Sections without similarity groups are not treated as repetitions");
 
         wait(window.AnalyzeStructureAsync((_, _) => Task.FromResult((estimate, true))));
         var waitingForRhythm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

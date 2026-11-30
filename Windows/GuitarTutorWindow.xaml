@@ -233,6 +233,12 @@
                     </WrapPanel>
                     <TextBlock DockPanel.Dock="Top" x:Name="StructureSummary" TextWrapping="Wrap"/>
                     <TextBlock DockPanel.Dock="Top" x:Name="SectionExportStatus" TextWrapping="Wrap"/>
+                    <WrapPanel DockPanel.Dock="Top">
+                        <Button x:Name="PreviousGroupSectionButton" Padding="10,4" Content="Anterior do grupo"
+                                Click="PreviousGroupSection_Click" ToolTip="Seleciona a seção anterior do mesmo grupo"/>
+                        <Button x:Name="NextGroupSectionButton" Padding="10,4" Content="Próxima do grupo"
+                                Click="NextGroupSection_Click" ToolTip="Seleciona a próxima seção do mesmo grupo"/>
+                    </WrapPanel>
                     <ListBox x:Name="StructureSections" DisplayMemberPath="Label" SelectionChanged="StructureSelection_Changed"
                              MouseDoubleClick="StructureSections_MouseDoubleClick"
                              AutomationProperties.Name="Seções estimadas do áudio"/>

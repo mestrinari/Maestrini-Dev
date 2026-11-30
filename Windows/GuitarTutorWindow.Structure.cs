@@ -54,16 +54,49 @@ public partial class GuitarTutorWindow
         SectionExportStatus.Text = string.Empty;
     }
 
-    private void StructureSelection_Changed(object sender, SelectionChangedEventArgs e) => UpdateSectionPlaybackButtons();
+    private void StructureSelection_Changed(object sender, SelectionChangedEventArgs e) => UpdateStructureButtons();
 
-    private void UpdateSectionPlaybackButtons()
+    private void UpdateStructureButtons()
     {
-        if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null || ExportSectionLabelsButton is null) return;
+        if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null
+            || ExportSectionLabelsButton is null || PreviousGroupSectionButton is null || NextGroupSectionButton is null)
+            return;
         PlaySectionButton.IsEnabled = IsIdle && _audioPath is not null && StructureSections.SelectedItem is SectionChoice;
         PracticeSectionButton.IsEnabled = PlaySectionButton.IsEnabled;
+        PreviousGroupSectionButton.IsEnabled = PlaySectionButton.IsEnabled && FindGroupSection(-1) >= 0;
+        NextGroupSectionButton.IsEnabled = PlaySectionButton.IsEnabled && FindGroupSection(1) >= 0;
         ExportSectionLabelsButton.IsEnabled = IsIdle && _audioPath is not null
             && StructureSections.ItemsSource is SectionChoice[] { Length: > 0 };
         StopSectionButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Structure;
+    }
+
+    private int FindGroupSection(int direction)
+    {
+        if (StructureSections.SelectedItem is not SectionChoice { Section.Group: { } group }
+            || StructureSections.ItemsSource is not SectionChoice[] sections)
+            return -1;
+
+        for (var index = StructureSections.SelectedIndex + direction;
+            index >= 0 && index < sections.Length; index += direction)
+        {
+            if (sections[index].Section.Group == group) return index;
+        }
+
+        return -1;
+    }
+
+    private void PreviousGroupSection_Click(object sender, RoutedEventArgs e) => SelectGroupSection(-1);
+    private void NextGroupSection_Click(object sender, RoutedEventArgs e) => SelectGroupSection(1);
+
+    private void SelectGroupSection(int direction)
+    {
+        if (!IsIdle || _audioPath is null) return;
+
+        var index = FindGroupSection(direction);
+        if (index < 0) return;
+
+        StructureSections.SelectedIndex = index;
+        StructureSections.ScrollIntoView(StructureSections.SelectedItem);
     }
 
     private async void ExportSectionLabels_Click(object sender, RoutedEventArgs e)
