@@ -10,7 +10,11 @@ namespace MaestriniDev.Windows;
 
 public partial class GuitarTutorWindow
 {
-    private string? _rhythmCheckpoint = Environment.GetEnvironmentVariable("MAESTRINI_BEAT_THIS_CHECKPOINT");
+    private static readonly string RhythmDataDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "MusicTutor");
+
+    private readonly BeatCheckpointSettings _checkpointSettings = new(RhythmDataDirectory);
+    private string? _rhythmCheckpoint;
     internal RhythmAnalysis? ScoreRhythm { get; private set; }
     private object _rhythmAudioRevision = new();
 
@@ -22,29 +26,61 @@ public partial class GuitarTutorWindow
     private bool SelectRhythmCheckpoint()
     {
         var dialog = new OpenFileDialog { Filter = "Checkpoint Beat This! (*.ckpt)|*.ckpt", CheckFileExists = true };
+        var directory = Path.GetDirectoryName(BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint)
+            ? _rhythmCheckpoint : _checkpointSettings.DefaultPath);
+        if (Directory.Exists(directory)) dialog.InitialDirectory = directory;
         if (dialog.ShowDialog(this) != true) return false;
+
+        if (!BeatCheckpointSettings.IsAvailable(dialog.FileName))
+        {
+            StatusText.Text = "Selecione um checkpoint .ckpt em uma unidade Windows, como C: ou D:.";
+            return false;
+        }
+
         _rhythmCheckpoint = dialog.FileName;
+        try
+        {
+            _checkpointSettings.Save(dialog.FileName);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = $"Checkpoint selecionado para esta sessão. Falha ao salvar: {error.Message}";
+        }
         ShowRhythmCheckpoint();
         return true;
     }
 
-    private void ShowRhythmCheckpoint() =>
-        RhythmCheckpointText.Text = _rhythmCheckpoint is null
-            ? "Escolha um checkpoint local do Beat This!."
-            : $"Checkpoint: {Path.GetFileName(_rhythmCheckpoint)}";
+    private void InitializeRhythmCheckpoint()
+    {
+        _rhythmCheckpoint = _checkpointSettings.Resolve(
+            Environment.GetEnvironmentVariable(BeatCheckpointSettings.EnvironmentVariable));
+        ShowRhythmCheckpoint();
+    }
+
+    private void ShowRhythmCheckpoint()
+    {
+        var checkpoint = _rhythmCheckpoint;
+        RhythmCheckpointText.Text = checkpoint is null
+            ? "Nenhum checkpoint local. Escolha final0.ckpt para analisar o ritmo."
+            : BeatCheckpointSettings.IsAvailable(checkpoint)
+                ? $"Checkpoint: {checkpoint}"
+                : $"Checkpoint indisponível: {checkpoint}. Escolha um arquivo .ckpt válido.";
+    }
 
     private async void RhythmAnalyze_Click(object sender, RoutedEventArgs e)
     {
         if (!IsIdle || _audioPath is null) return;
-        if (string.IsNullOrWhiteSpace(_rhythmCheckpoint) && !SelectRhythmCheckpoint()) return;
+        if (!BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
+        {
+            ShowRhythmCheckpoint();
+            if (!SelectRhythmCheckpoint()) return;
+        }
 
         var source = RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
         await AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
     }
 
-    private static StageArtifactStore CreateRhythmStore() => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MaestriniDev", "MusicTutor", "RhythmArtifacts"));
+    private static StageArtifactStore CreateRhythmStore() => new(Path.Combine(RhythmDataDirectory, "RhythmArtifacts"));
 
     private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
         string path, string checkpoint, BeatSource source, CancellationToken token) =>

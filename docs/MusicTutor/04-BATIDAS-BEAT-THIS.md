@@ -18,7 +18,14 @@ uv pip install --python "$BEAT_ENV/bin/python" 'git+https://github.com/CPJKU/bea
 ```
 
 Use um checkpoint local conhecido, como `final0.ckpt` da publicação oficial.
-O worker usa o caminho local do checkpoint em vez de um nome de modelo.
+No Panda, abra **Tutor de Violão → Ritmo → Escolher checkpoint…**. O arquivo
+precisa estar em uma unidade Windows que o WSL consegue ler, como C: ou D:.
+A janela mostra o caminho completo e guarda a escolha no perfil do usuário.
+Também é possível colocar o arquivo em
+`%LOCALAPPDATA%\MaestriniDev\MusicTutor\Models\BeatThis\final0.ckpt`.
+A variável `MAESTRINI_BEAT_THIS_CHECKPOINT`, quando definida, tem prioridade ao
+abrir a janela. O Panda usa o caminho local e deixa o download a cargo do usuário.
+O teste geral usa respostas simuladas e não verifica a instalação dos pesos.
 [Repositório e pesos oficiais](https://github.com/CPJKU/beat_this)
 
 No PowerShell, informe o caminho absoluto do Python no WSL e o caminho Windows

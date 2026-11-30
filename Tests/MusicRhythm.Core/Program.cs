@@ -45,6 +45,7 @@ try
     }
 
     await BeatTrackingChecks.RunAsync(root, Check);
+    BeatCheckpointChecks.Run(root, Check);
     RhythmAnalyzerChecks.Run(root, Check);
     await TempoChangeChecks.RunAsync(Check, args.Contains("--tempo-changes", StringComparer.Ordinal));
     MusicXmlRhythmChecks.Run(Check);

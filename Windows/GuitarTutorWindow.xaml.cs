@@ -49,7 +49,7 @@ public partial class GuitarTutorWindow : Window
     public GuitarTutorWindow()
     {
         InitializeComponent();
-        ShowRhythmCheckpoint();
+        InitializeRhythmCheckpoint();
         _capture.AudioLevelChanged += OnCaptureLevelChanged;
         _liveTuner.LevelChanged += OnCaptureLevelChanged;
         _liveTuner.ReadingUpdated += OnLiveReadingUpdated;
