@@ -251,7 +251,7 @@ public partial class GuitarTutorWindow : Window
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         StopStemButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Stem;
-        UpdateSectionPlaybackButtons();
+        UpdateStructureButtons();
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
