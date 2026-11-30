@@ -36,6 +36,8 @@ if ($isWindowsHost) {
     )
 }
 
+$results = [ordered]@{}
+$validationExitCode = 0
 foreach ($project in $projects) {
     $projectPath = Join-Path $PSScriptRoot $project
     Write-Host "==> $project ($Configuration)"
@@ -43,15 +45,29 @@ foreach ($project in $projects) {
     if ($project -eq $networkValidationProject) {
         $projectArgs = @('--', '--validate-local')
     }
-    & dotnet run --project $projectPath --configuration $Configuration @projectArgs
+    $checks = 0
+    $reportedChecks = $null
+    & dotnet run --project $projectPath --configuration $Configuration @projectArgs | ForEach-Object {
+        $line = [string]$_
+        Write-Host $line
+        if ($line -match '^PASS: ([0-9]+) checks(?: completed successfully\.|\. Artifacts:)') {
+            $reportedChecks = [int]$Matches[1]
+        } elseif ($line -match '^(PASS|OK): ') {
+            $checks++
+        }
+    }
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
         Write-Host "FAIL: $project (exit $exitCode)"
-        exit $exitCode
+        $validationExitCode = $exitCode
+        $results[$project] = @{ Checks = $checks; Complete = $false }
+        break
     }
+    if ($null -ne $reportedChecks) { $checks = $reportedChecks }
+    $results[$project] = @{ Checks = $checks; Complete = $true }
 }
 
-if ($CleanPublish) {
+if ($CleanPublish -and $validationExitCode -eq 0) {
     $workspace = Split-Path -Parent $PSScriptRoot
     $publishRun = Join-Path ([IO.Path]::GetTempPath()) ("MaestriniDev-validation-" + [Guid]::NewGuid().ToString("N"))
     $publishPath = Join-Path $publishRun 'publish'
@@ -62,11 +78,27 @@ if ($CleanPublish) {
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
         Write-Host "FAIL: publicação Windows x64 (exit $exitCode)"
-        exit $exitCode
+        $validationExitCode = $exitCode
+    } else {
+        Write-Host "PASS: publicação Windows x64 em $publishPath"
     }
-    Write-Host "PASS: publicação Windows x64 em $publishPath"
 }
 
+Write-Host ''
+Write-Host 'Testes aprovados por projeto'
+$totalChecks = 0
+foreach ($project in $projects) {
+    $result = $results[$project]
+    if ($null -eq $result) {
+        Write-Host ("  {0}  não executado" -f $project)
+        continue
+    }
+    $totalChecks += $result.Checks
+    $status = if ($result.Complete) { '' } else { ' (execução interrompida)' }
+    Write-Host ("  {0}  {1}{2}" -f $project, $result.Checks, $status)
+}
+Write-Host ("Total de testes aprovados  {0}" -f $totalChecks)
+if ($validationExitCode -ne 0) { exit $validationExitCode }
 Write-Host "PASS: $($projects.Count) projetos verificados."
 if (-not $isWindowsHost) {
     Write-Host 'Etapa WPF pendente. Rode este script no Windows.'

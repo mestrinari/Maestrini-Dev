@@ -15,18 +15,17 @@ public static partial class MusicXmlExporter
     internal static string ExportWithRhythm(TranscriptionResult transcription, string instrument,
         HarmonicSummary? harmony, RhythmAnalysis? rhythm)
     {
-        if (rhythm is null || !rhythm.Tempo.Any(segment => segment.PulseNumerator.HasValue)
-            && !rhythm.Meter.Any(section => section.Numerator.HasValue))
+        if (!ScoreTimeline.HasScoreTiming(rhythm))
             return ExportToString(transcription, instrument, harmony);
 
-        var timeline = new ScoreTimeline(rhythm);
+        var timeline = new ScoreTimeline(rhythm!);
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
         var bass = name.Contains("bass", StringComparison.OrdinalIgnoreCase)
             || name.Contains("baixo", StringComparison.OrdinalIgnoreCase);
         return SerializeScore(name, BuildRhythmMeasures(transcription, harmony, timeline, bass));
     }
 
-    private static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
+    internal static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
         ScoreTimeline timeline, bool bass)
     {
         var notes = transcription.Notes

@@ -10,12 +10,14 @@ static void Assert(bool condition, string message)
 {
     if (!condition)
         throw new InvalidOperationException($"Assertion failed: {message}");
+    Console.WriteLine($"PASS: {message}");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)
 {
     if (!EqualityComparer<T>.Default.Equals(expected, actual))
         throw new InvalidOperationException($"{message}. Expected '{expected}', got '{actual}'.");
+    Console.WriteLine($"PASS: {message}");
 }
 
 static async Task RunTestsAsync()
@@ -27,7 +29,7 @@ static async Task RunTestsAsync()
     TestSheetMusicPdfExporter();
     TestMusicWslConfiguration();
     await TestMusicTutorChatServiceAsync();
-    Console.WriteLine("PASS: MusicTutor.Core.Tests (all checks passed)");
+    Console.WriteLine("MusicTutor.Core.Tests completed.");
 }
 
 static void TestMusicXmlExporter()

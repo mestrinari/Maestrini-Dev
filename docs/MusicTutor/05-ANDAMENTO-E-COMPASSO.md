@@ -47,3 +47,12 @@ O exportador usa os compassos inferidos e converte o BPM pela unidade de pulso.
 Rampas viram marcações discretas de andamento. Onde o ritmo está indeterminado,
 a exportação usa a última indicação conhecida ou começa em 4/4 e 120 BPM.
 Sem dados rítmicos aproveitáveis, vale a exportação anterior.
+
+## Exportar a partitura em PDF
+
+No mesmo fluxo da exportação MusicXML, clique em **Exportar Partitura (.pdf)**.
+O PDF usa os mesmos compassos e a mesma conversão de BPM do MusicXML. Mostra a
+fórmula de compasso no início de cada pauta e onde ela muda. Quando há várias
+marcações de andamento no mesmo compasso, o PDF mostra a primeira e a última
+como intervalo. A exportação padrão permanece disponível em 4/4 e 120 BPM
+quando não há um mapa rítmico aproveitável.
