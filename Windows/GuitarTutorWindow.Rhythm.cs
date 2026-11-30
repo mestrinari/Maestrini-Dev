@@ -121,6 +121,7 @@ public partial class GuitarTutorWindow
         UpdateButtons();
         ScoreRhythm = null;
         BeatGuideStatus.Text = string.Empty;
+        PracticePresetStatus.Text = string.Empty;
         ResetBeatPreviewRange();
         RhythmResultsBox.Clear();
         RhythmSummaryText.Text = "Analisando ritmo…";
@@ -192,6 +193,7 @@ public partial class GuitarTutorWindow
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
         BeatGuideStatus.Text = string.Empty;
+        PracticePresetStatus.Text = string.Empty;
         ResetBeatPreviewRange();
         LoudnessText.Text = string.Empty;
         ClearStructureSections();
@@ -211,8 +213,7 @@ public partial class GuitarTutorWindow
         var repeat = BeatPreviewLoop.IsChecked == true;
         var start = BeatPreviewStart.Value;
         var end = repeat ? BeatPreviewEnd.Value : (double?)null;
-        var percent = BeatPreviewSpeed.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: string value }
-            && int.TryParse(value, out var parsed) ? parsed : 100;
+        var percent = SelectedBeatPreviewSpeed();
         var label = repeat ? "trecho em repetição com cliques" : "áudio com guia de cliques";
         if (percent == 100)
         {
