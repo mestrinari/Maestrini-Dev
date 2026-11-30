@@ -51,11 +51,33 @@ internal static class MarkdownChecks
         Verificar(html.Contains("&lt;b&gt;literal&lt;/b&gt;"), "A prévia deve continuar escapando HTML bruto.");
         VerificarEstilosDeLeitura();
         VerificarPreparacaoDeLeitura();
+        VerificarDestinosInternos();
 
         string[] Textos(string categoria) => trechos
             .Where(trecho => trecho.CategoriaId.Valor == categoria)
             .Select(trecho => texto[trecho.Intervalo.Inicio..trecho.Intervalo.Fim])
             .ToArray();
+    }
+
+    private static void VerificarDestinosInternos()
+    {
+        var documento = PreparadorLeituraMarkdown.Preparar("""
+            [Unicode](#vis%C3%A3o-geral) [Primeiro](#resumo) [Segundo](#resumo-1)
+            [Ausente](#inexistente) [Maiúscula](#RESUMO) [Remoto](https://example.invalid/#resumo)
+            [Arquivo](outra.md#resumo) [Vazio](#)
+
+            ## Visão geral
+
+            > ## Resumo
+
+            ## Resumo
+            """, default);
+        var links = documento.DocumentNode.SelectNodes("//a")!;
+        var resultados = links.ToDictionary(no => no.InnerText, PreparadorLeituraMarkdown.ObterDestinoInterno);
+        Verificar(resultados["Unicode"] == "visão-geral" && resultados["Primeiro"] == "resumo" && resultados["Segundo"] == "resumo-1",
+            "Os fragmentos Unicode e os títulos repetidos devem resolver para seus próprios destinos.");
+        Verificar(resultados.Where(item => item.Key is "Ausente" or "Maiúscula" or "Remoto" or "Arquivo" or "Vazio")
+            .All(item => item.Value is null), "Fragmentos inválidos, arquivos e URLs devem permanecer inertes.");
     }
 
     private static void VerificarPreparacaoDeLeitura()

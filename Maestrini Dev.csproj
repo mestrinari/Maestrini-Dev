@@ -16,6 +16,8 @@
     <Page Remove="Windows\MainWindow.Cubo3D.xaml" />
     <Compile Remove="Windows\MainWindow.Cubo3D.xaml.cs" />
     <None Include="Windows\MainWindow.Cubo3D.xaml;Windows\MainWindow.Cubo3D.xaml.cs" />
+    <None Include="Windows\Page1Window\.xaml\IMPLEMENTACAO.md" />
+    <None Include="Windows\Page1Window\.xaml\PLANEJAMENTO_EDITOR_IMAGEM.md" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Windows\MainWindow.Cubo3D.xaml">
@@ -23,7 +25,6 @@
     </None>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />

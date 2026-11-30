@@ -28,7 +28,8 @@ internal static class ClipboardHtml
     private static readonly SolidColorBrush TableBorderBrush = FreezeBrush(Color.FromArgb(90, 148, 163, 184));
     private static readonly SolidColorBrush HorizontalRuleBrush = FreezeBrush(Color.FromArgb(100, 148, 163, 184));
 
-    private sealed record ConfiguracaoHtml(Action<HtmlNode, Run>? ConfigurarRun, Action<int, Paragraph>? RegistrarTitulo);
+    private sealed record ConfiguracaoHtml(Action<HtmlNode, Run>? ConfigurarRun,
+        Action<HtmlNode, int, Paragraph>? RegistrarTitulo, Func<HtmlNode, Span?>? CriarSpan);
 
     private sealed class InlineStyleState
     {
@@ -94,9 +95,10 @@ internal static class ClipboardHtml
     }
 
     internal static async Task<FlowDocument> RenderPreparadoAsync(HtmlDocument source, Action<HtmlNode, Run>? configurarRun,
-        CancellationToken cancelamento, Action<int, Paragraph>? registrarTitulo = null)
+        CancellationToken cancelamento, Action<HtmlNode, int, Paragraph>? registrarTitulo = null,
+        Func<HtmlNode, Span?>? criarSpan = null)
     {
-        var configuracao = new ConfiguracaoHtml(configurarRun, registrarTitulo);
+        var configuracao = new ConfiguracaoHtml(configurarRun, registrarTitulo, criarSpan);
         var document = new FlowDocument();
         Paragraph? activeParagraph = null;
         // Cede o Dispatcher entre blocos quando o lote passa de aproximadamente meio frame.
@@ -316,7 +318,7 @@ internal static class ClipboardHtml
                 {
                     blocks.Add(paragraph);
                     if (tag.Length == 2 && tag[0] == 'h' && tag[1] is >= '1' and <= '6')
-                        configuracao?.RegistrarTitulo?.Invoke(tag[1] - '0', paragraph);
+                        configuracao?.RegistrarTitulo?.Invoke(node, tag[1] - '0', paragraph);
                 }
             }
             return;
@@ -331,7 +333,7 @@ internal static class ClipboardHtml
             nextAlignment,
             nextFont);
 
-        var span = new Span();
+        var span = configuracao?.CriarSpan?.Invoke(node) ?? new Span();
         ApplyInlineStyle(span, style);
         AppendInlineChildren(node, span.Inlines, nextPreserve, nextFont, configuracao);
         if (span.Inlines.Count > 0)
@@ -384,7 +386,7 @@ internal static class ClipboardHtml
             var childPreserve = style.PreserveWhitespace ?? (preserveWhitespace || tag == "pre");
             var childFont = style.FontFamily ?? inheritedFontFamily;
 
-            var span = new Span();
+            var span = configuracao?.CriarSpan?.Invoke(child) ?? new Span();
             ApplyInlineStyle(span, style);
             AppendInlineChildren(child, span.Inlines, childPreserve, childFont, configuracao);
             if (span.Inlines.Count > 0)
