@@ -131,14 +131,17 @@ internal static class GuitarTutorWindowChecks
     {
         var results = (TextBox)window.FindName("StructureResultsBox");
         var button = (Button)window.FindName("StructureButton");
-        var estimate = new StructureEstimate(1, "msaf-foote", 15, [5, 10]);
+        var estimate = new StructureEstimate(2, "msaf-foote", 15, [5, 10])
+        {
+            Descriptors = [new double[24], Enumerable.Repeat(2d, 24).ToArray(), new double[24]]
+        };
         window.SelectAudio("estrutura.wav");
         wait(window.AnalyzeStructureAsync((path, _) =>
         {
             check(path == "estrutura.wav", "Structure analysis uses the selected WAV or stem");
             return Task.FromResult((estimate, true));
         }));
-        check(results.Text.Contains("3 seções estimadas") && results.Text.Contains("Seção 3")
+        check(results.Text.Contains("3 seções estimadas") && results.Text.Contains("Seção 3 · grupo A")
             && results.Text.Contains("cache") && button.IsEnabled, "Structure analysis shows the estimated sections and cache status");
 
         var completion = new TaskCompletionSource<(StructureEstimate, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
