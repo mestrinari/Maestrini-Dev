@@ -39,7 +39,7 @@ internal sealed record RhythmAnalysis(int SchemaVersion, double DurationSeconds,
         return JsonSerializer.Serialize(this, Options);
     }
 
-    private void Validate()
+    internal void Validate()
     {
         if (SchemaVersion is not (1 or CurrentVersion) || !Positive(DurationSeconds) || Beats is null || Tempo is null || Meter is null)
             throw new InvalidDataException("Versão ou duração inválida na análise rítmica.");

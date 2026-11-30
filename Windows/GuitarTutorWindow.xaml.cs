@@ -553,7 +553,7 @@ public partial class GuitarTutorWindow : Window
             "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
             ".xml",
             "MusicXML",
-            (path, tr, inst, harm) => MusicXmlExporter.ExportToFile(path, tr, inst, harm));
+            (path, tr, inst, harm) => MusicXmlExporter.ExportWithRhythm(path, tr, inst, harm, ScoreRhythm));
 
     private void ExportPdf_Click(object sender, RoutedEventArgs e) =>
         ExportTranscriptionScore(

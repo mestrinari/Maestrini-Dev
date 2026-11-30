@@ -10,6 +10,7 @@ namespace MaestriniDev.Windows;
 public partial class GuitarTutorWindow
 {
     private string? _rhythmCheckpoint = Environment.GetEnvironmentVariable("MAESTRINI_BEAT_THIS_CHECKPOINT");
+    internal RhythmAnalysis? ScoreRhythm { get; private set; }
     private object _rhythmAudioRevision = new();
 
     private void RhythmCheckpoint_Click(object sender, RoutedEventArgs e)
@@ -61,6 +62,7 @@ public partial class GuitarTutorWindow
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
+        ScoreRhythm = null;
         RhythmResultsBox.Clear();
         RhythmSummaryText.Text = "Analisando ritmo…";
         StatusText.Text = "Analisando ritmo com Beat This! em CPU…";
@@ -96,6 +98,7 @@ public partial class GuitarTutorWindow
                 }
 
                 RenderRhythm(analysis);
+                ScoreRhythm = analysis;
                 var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
                 RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
                     + (cached ? " · batidas reaproveitadas do cache" : "");
@@ -123,6 +126,7 @@ public partial class GuitarTutorWindow
     private void ClearRhythm()
     {
         _rhythmAudioRevision = new object();
+        ScoreRhythm = null;
         RhythmSummaryText.Text = "Aguardando análise rítmica.";
         RhythmResultsBox.Clear();
     }

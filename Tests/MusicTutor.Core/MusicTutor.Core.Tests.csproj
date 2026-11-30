@@ -8,6 +8,9 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
+    <Compile Include="../../Services/MusicTutor/MusicXmlExporter.Rhythm.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/RhythmAnalysis.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/ScoreTimeline.cs" />
     <Compile Include="../../Services/MusicTutor/GuitarTuningCalculator.cs" />
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
     <Compile Include="../../Services/MusicTutor/WslMusicAnalysisService.cs" />

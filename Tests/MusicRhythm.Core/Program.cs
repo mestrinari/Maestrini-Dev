@@ -46,6 +46,7 @@ try
 
     await BeatTrackingChecks.RunAsync(root, Check);
     RhythmAnalyzerChecks.Run(root, Check);
+    MusicXmlRhythmChecks.Run(Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);

@@ -5,15 +5,16 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Xml.Linq;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Services.MusicTutor;
 
 /// <summary>
 /// Exporta a transcrição polifônica (Basic Pitch) em MusicXML 3.1 (.xml) compatível com MuseScore, Guitar Pro e Finale.
 /// </summary>
-public static class MusicXmlExporter
+public static partial class MusicXmlExporter
 {
-    private const int DivisionsPerQuarter = 4; // 16th-note grid
+    private const int DivisionsPerQuarter = ScoreTimeline.DivisionsPerQuarter; // 16th-note grid
     private const int MeasureTicks = 16;       // 4/4 = 16 sixteenth notes
 
     private static readonly (string Step, int Alter)[] PitchClasses =
@@ -32,6 +33,11 @@ public static class MusicXmlExporter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         var xml = ExportToString(transcription, instrumentName, harmony, tempoBpm);
+        WriteScore(outputPath, xml);
+    }
+
+    private static void WriteScore(string outputPath, string xml)
+    {
         var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
         if (!string.IsNullOrWhiteSpace(directory))
             Directory.CreateDirectory(directory);
@@ -66,6 +72,11 @@ public static class MusicXmlExporter
 
         var measures = BuildMeasures(groupedOnsets, isBass, harmony, secondsPerTick);
 
+        return SerializeScore(cleanInstrument, measures);
+    }
+
+    private static string SerializeScore(string cleanInstrument, List<XElement> measures)
+    {
         var doc = new XDocument(
             new XDeclaration("1.0", "UTF-8", "no"),
             new XElement("score-partwise",

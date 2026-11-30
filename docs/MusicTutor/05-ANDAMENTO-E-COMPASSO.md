@@ -36,3 +36,14 @@ antes de abrir o Panda. Selecione **Áudio direto** ou **Percussão (HPSS)** e
 clique em **Analisar ritmo**. O botão **Cancelar** na barra superior interrompe
 a operação atual. A aba indica quando reaproveita as batidas do cache e limpa
 os resultados ao trocar de áudio.
+
+## Usar o mapa rítmico no MusicXML
+
+1. Abra um WAV ou carregue um stem e rode **Analisar ritmo** na aba **Ritmo**.
+2. Para o mesmo áudio, rode **Analisar** no modo **Completo** ou **Somente Transcrição**.
+3. Na aba **Transcrição**, clique em **Exportar MusicXML**.
+
+O exportador usa os compassos inferidos e converte o BPM pela unidade de pulso.
+Rampas viram marcações discretas de andamento. Onde o ritmo está indeterminado,
+a exportação usa a última indicação conhecida ou começa em 4/4 e 120 BPM.
+Sem dados rítmicos aproveitáveis, vale a exportação anterior.
