@@ -85,3 +85,23 @@ Esse teste usa WAVs anotados com batidas de referência e executa o worker
 real para distinguir subdivisões binárias e ternárias. A validação do
 compasso em gravações depende também das batidas e dos tempos fortes
 detectados pelo Beat This!.
+
+## Medir loudness e pico de amostra
+
+Instale `pyloudnorm` na mesma venv WSL usada pela aba Ritmo:
+
+```bash
+"$HOME/.local/bin/uv" pip install --python "$HOME/AI-LAB/venvs/audio-rhythm/bin/python" pyloudnorm
+```
+
+Com um WAV ou stem aberto, use **Ritmo → Medir loudness**. O resultado usa o WAV
+canônico estéreo e mostra LUFS integrado e o pico de amostra em dBFS. Silêncio ou
+áudio abaixo do limiar de medição pode não ter LUFS. Um trecho com menos de
+400 ms ainda pode ter pico. Pico de amostra é a maior amostra digital e não
+mede os picos entre amostras. A medição funciona sem checkpoint do Beat This!.
+
+Para executar o teste com FFmpeg e pyloudnorm reais:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --ffmpeg --loudness
+```

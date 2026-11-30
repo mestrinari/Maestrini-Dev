@@ -37,6 +37,7 @@ internal static class GuitarTutorWindowChecks
             check(notes.Text.Length == 0 && feedback.Text.Length == 0,
                 "Selecting another WAV clears the previous transcription and feedback");
             CheckRhythm(window, check, wait);
+            CheckLoudness(window, check, wait);
         }
         finally
         {
@@ -95,6 +96,34 @@ internal static class GuitarTutorWindowChecks
         wait(stale);
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "A result finishing after an audio change does not appear");
+    }
+
+    private static void CheckLoudness(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var label = (TextBlock)window.FindName("LoudnessText");
+        var cancel = (Button)window.FindName("CancelButton");
+        var measure = (Button)window.FindName("LoudnessButton");
+        window.SelectAudio("loudness.wav");
+        wait(window.MeasureLoudnessAsync((path, _) =>
+        {
+            check(path == "loudness.wav", "The loudness worker receives the selected audio");
+            return Task.FromResult((new AudioLoudness(1, 1, -15, -3), true));
+        }));
+        check(label.Text.Contains("LUFS") && label.Text.Contains("dBFS") && label.Text.Contains("cache"),
+            "The loudness result shows LUFS, sample peak and cache status");
+
+        var pending = window.MeasureLoudnessAsync(async (_, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return (new AudioLoudness(1, 1, -15, -3), false);
+        });
+        check(cancel.IsEnabled && !measure.IsEnabled, "Loudness uses the shared cancellation control");
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        wait(pending);
+        check(label.Text.Contains("cancelada") && measure.IsEnabled, "Canceling loudness leaves the window ready");
+
+        window.SelectAudio("outro.wav");
+        check(label.Text.Length == 0, "Changing audio clears loudness");
     }
 
     private static void CheckTheme(Action<bool, string> check)
