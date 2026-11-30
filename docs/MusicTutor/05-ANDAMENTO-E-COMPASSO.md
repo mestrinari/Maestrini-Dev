@@ -267,3 +267,30 @@ Use **Listar ajustes** na aba **Ritmo** para consultar os nomes salvos
 para o áudio selecionado, inclusive antes de analisar as batidas. Depois
 da análise, selecione o nome e clique em **Carregar ajuste de estudo**
 para aplicar os valores à prévia.
+
+## Validação local com um WAV real
+
+Depois de configurar o Beat This!, MSAF, pyloudnorm e FFmpeg no WSL,
+rode na raiz do Panda pelo PowerShell. Informe um WAV com batidas claras
+e o mesmo checkpoint local que você usa no Guitar Tutor.
+
+```powershell
+$wav = Read-Host 'Caminho absoluto do WAV'
+$checkpoint = Read-Host 'Caminho absoluto do checkpoint .ckpt'
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --smoke-study $wav $checkpoint
+```
+
+O teste chama os workers reais e verifica se os resultados formam uma seção
+utilizável, se o loop sobrevive ao backup e à restauração e se as exportações
+JSON, Audacity e WAV são legíveis. Os arquivos gerados e o cache do teste
+ficam numa pasta temporária removida ao terminar. Avisos de segmentação
+opcional aparecem no console. Uma falha obrigatória retorna código 1.
+A última linha mostra o total de verificações aprovadas nesse modo.
+
+Para validar também a interface e a saída de áudio no Windows, abra o mesmo
+WAV no Guitar Tutor. Em **Estrutura**, detecte as seções. Se houver grupos
+repetidos, percorra-os com os botões de grupo. Use **Preparar loop** e confirme
+que os limites aparecem na aba **Ritmo** antes da reprodução. Ligue a contagem
+inicial, use **Ouvir com cliques** e salve o ajuste depois de parar. Troque os
+valores, carregue o ajuste salvo e confira se a contagem e os limites voltaram.
+Finalize com `.\Tests\Run-Validation.ps1 -Configuration Release`.
