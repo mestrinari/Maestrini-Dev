@@ -103,6 +103,20 @@ public partial class GuitarTutorWindow
             text => RhythmCheckpointCheckText.Text = text,
             report => $"Checkpoint carregado em CPU · Beat This! {report.BeatThisVersion} · PyTorch {report.TorchVersion}");
 
+    private async void RhythmEnvironment_Click(object sender, RoutedEventArgs e)
+    {
+        var source = RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
+        await CheckRhythmEnvironmentAsync(token => MusicEnvironmentCheck.RunAsync(source, token));
+    }
+
+    internal Task CheckRhythmEnvironmentAsync(Func<CancellationToken, Task<MusicEnvironmentCheck.Result[]>> check) =>
+        RunInspectionAsync(check, () => true, "Verificando ambiente de ritmo…", "Verificação do ambiente",
+            text => RhythmEnvironmentText.Text = text,
+            results => string.Join(Environment.NewLine,
+                results.Select(result => result.Failure is null
+                    ? $"{result.Name} — disponível"
+                    : $"{result.Name} — {result.Failure}")));
+
     private static StageArtifactStore CreateRhythmStore() => new(Path.Combine(RhythmDataDirectory, "RhythmArtifacts"));
 
     private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(

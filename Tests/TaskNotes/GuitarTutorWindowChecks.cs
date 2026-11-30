@@ -43,6 +43,7 @@ internal static class GuitarTutorWindowChecks
             CheckStructure(window, check, wait);
             CheckAnalysisReport(window, check, wait);
             CheckCheckpoint(window, check, wait);
+            CheckRhythmEnvironment(window, check, wait);
         }
         finally
         {
@@ -473,6 +474,28 @@ internal static class GuitarTutorWindowChecks
         cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         wait(pending);
         check(label.Text.Contains("cancelada") && verify.IsEnabled, "Canceling the checkpoint check frees the window");
+    }
+
+    private static void CheckRhythmEnvironment(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var button = (Button)window.FindName("RhythmEnvironmentButton");
+        var label = (TextBlock)window.FindName("RhythmEnvironmentText");
+        var cancel = (Button)window.FindName("CancelButton");
+        wait(window.CheckRhythmEnvironmentAsync(_ => Task.FromResult<MusicEnvironmentCheck.Result[]>(
+            [new("FFmpeg", null), new("MSAF", "Dependência ausente.")])));
+        check(button.IsEnabled && label.Text.Contains("FFmpeg — disponível")
+            && label.Text.Contains("MSAF — Dependência ausente."),
+            "The rhythm tab reports each environment check independently");
+
+        var pending = window.CheckRhythmEnvironmentAsync(async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        });
+        check(!button.IsEnabled && cancel.IsEnabled, "Environment verification shares the cancellation control");
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        wait(pending);
+        check(button.IsEnabled && label.Text.Contains("cancelada"), "Canceling verification restores the environment button");
     }
 
     private static void CheckTheme(Action<bool, string> check)

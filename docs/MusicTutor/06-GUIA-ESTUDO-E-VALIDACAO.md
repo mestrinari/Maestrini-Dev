@@ -76,3 +76,9 @@ FFmpeg. Se o WSL indicar que o executável está ausente, confira se
 `ffmpeg -version` funciona na distribuição e no usuário configurados no
 Panda. Se o erro for de leitura do áudio, confira o WAV ou exporte uma nova
 cópia a partir da origem.
+
+Em **Ritmo**, use **Verificar ambiente** antes de analisar um WAV. O Panda
+consulta FFmpeg, Beat This! no modo de entrada selecionado, MSAF, pyloudnorm,
+SciPy e Ruptures. Cada resultado aparece separadamente e você pode interromper
+a consulta com **Cancelar**. Para confirmar o carregamento do modelo, use
+também **Verificar checkpoint**.

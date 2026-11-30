@@ -75,6 +75,7 @@ try
     await BeatTrackingChecks.RunAsync(root, Check);
     BeatCheckpointChecks.Run(root, Check);
     BeatWorkerDiagnosticChecks.Run(Check);
+    await MusicEnvironmentChecks.RunAsync(Check);
     BeatGuideChecks.Run(root, Check);
     BeatOverlayChecks.Run(Check);
     LoopPreviewChecks.Run(Check);
