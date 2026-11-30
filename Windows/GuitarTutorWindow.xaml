@@ -138,6 +138,8 @@
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
                         <WrapPanel>
+                            <ComboBox x:Name="PracticePresetNames" Width="140" IsEditable="True" Text="Padrão"
+                                      IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"/>
                             <Button x:Name="SavePracticePresetButton" Content="Salvar ajuste de estudo" Padding="10,4"
                                     Click="SavePracticePreset_Click"/>
                             <Button x:Name="LoadPracticePresetButton" Content="Carregar ajuste de estudo" Padding="10,4"

@@ -138,6 +138,7 @@ internal static class GuitarTutorWindowChecks
             var path = System.IO.Path.Combine(folder.FullName, "ensaio.wav");
             System.IO.File.WriteAllText(path, "conteúdo");
             var store = new PracticePresetStore(System.IO.Path.Combine(folder.FullName, "presets"));
+            var names = (ComboBox)window.FindName("PracticePresetNames");
             var save = (Button)window.FindName("SavePracticePresetButton");
             var load = (Button)window.FindName("LoadPracticePresetButton");
             var start = (Slider)window.FindName("BeatPreviewStart");
@@ -170,8 +171,21 @@ internal static class GuitarTutorWindowChecks
                 && speed.SelectedIndex == 2 && volume.Value == 35 && status.Text.Contains("carregado"),
                 "Loading the preset restores the markers, repeat, speed and click volume together");
 
+            names.Text = "Solo";
+            start.Value = 1;
+            speed.SelectedIndex = 3;
+            wait(window.SavePracticePresetAsync(store));
+            check(names.Items.Count == 2 && names.Text == "Solo" && status.Text.Contains("Solo"),
+                "Saving a named practice adjustment adds it alongside the default");
+            names.SelectedItem = "Padrão";
+            wait(window.LoadPracticePresetAsync(store));
+            check(start.Value == 0.5 && speed.SelectedIndex == 2, "Selecting Padrão restores the original settings");
+            names.SelectedItem = "Solo";
+            wait(window.LoadPracticePresetAsync(store));
+            check(start.Value == 1 && speed.SelectedIndex == 3, "Selecting Solo restores its independent preview settings");
+
             window.SelectAudio("outro.wav");
-            check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0,
+            check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0 && names.Items.Count == 0,
                 "Switching audio clears the preset status and waits for the new rhythm");
         }
         finally
