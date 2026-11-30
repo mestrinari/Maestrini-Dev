@@ -69,17 +69,20 @@ public partial class GuitarTutorWindow
                 : $"Checkpoint indisponível: {checkpoint}. Escolha um arquivo .ckpt válido.";
     }
 
-    private async void RhythmAnalyze_Click(object sender, RoutedEventArgs e)
+    private async void RhythmAnalyze_Click(object sender, RoutedEventArgs e) =>
+        await AnalyzeSelectedAudioRhythmAsync();
+
+    private Task AnalyzeSelectedAudioRhythmAsync()
     {
-        if (!IsIdle || _audioPath is null) return;
+        if (!IsIdle || _audioPath is null) return Task.CompletedTask;
         if (!BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
         {
             ShowRhythmCheckpoint();
-            if (!SelectRhythmCheckpoint()) return;
+            if (!SelectRhythmCheckpoint()) return Task.CompletedTask;
         }
 
         var source = RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
-        await AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
+        return AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
     }
 
     private async void RhythmCheckCheckpoint_Click(object sender, RoutedEventArgs e)
@@ -198,7 +201,9 @@ public partial class GuitarTutorWindow
         RhythmResultsBox.Clear();
     }
 
-    private void PlayBeatGuide_Click(object sender, RoutedEventArgs e)
+    private void PlayBeatGuide_Click(object sender, RoutedEventArgs e) => PlayBeatGuide();
+
+    private void PlayBeatGuide()
     {
         if (!IsIdle || !HasExportableBeats || _audioPath is not { } path || ScoreRhythm is not { } analysis)
             return;

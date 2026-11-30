@@ -159,6 +159,12 @@ internal static class GuitarTutorWindowChecks
         var results = (ListBox)window.FindName("StructureSections");
         var summary = (TextBlock)window.FindName("StructureSummary");
         var play = (Button)window.FindName("PlaySectionButton");
+        var practice = (Button)window.FindName("PracticeSectionButton");
+        var tabs = (TabControl)window.FindName("MainTabs");
+        var rhythmTab = (TabItem)window.FindName("RhythmTab");
+        var start = (Slider)window.FindName("BeatPreviewStart");
+        var end = (Slider)window.FindName("BeatPreviewEnd");
+        var repeat = (CheckBox)window.FindName("BeatPreviewLoop");
         var button = (Button)window.FindName("StructureButton");
         var estimate = new StructureEstimate(2, "msaf-foote", 15, [5, 10])
         {
@@ -175,16 +181,52 @@ internal static class GuitarTutorWindowChecks
             "Structure analysis lists estimated sections and selects the first playable interval");
         results.SelectedIndex = 2;
         check(results.SelectedItem is GuitarTutorWindow.SectionChoice { Section: { StartSeconds: 10, EndSeconds: 15, Group: "A" } }
-            && play.IsEnabled,
-            "Selecting a repeated section keeps its group and enables preview");
+            && play.IsEnabled && practice.IsEnabled,
+            "Selecting a repeated section keeps its group and enables preview and practice");
+
+        var rhythm = new RhythmAnalysis(2, 14.9, [new(0, true, null)], [], []);
+        var analyses = 0;
+        var plays = 0;
+        Task Analyze()
+        {
+            analyses++;
+            return window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
+                (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((rhythm, false, null)));
+        }
+
+        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        check(analyses == 1 && plays == 1 && tabs.SelectedItem == rhythmTab && repeat.IsChecked == true
+            && start.Value == 10 && end.Value == 14.9,
+            "Practice analyzes missing rhythm and uses the selected section, clipped to the analyzed duration");
+        results.SelectedIndex = 1;
+        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        check(analyses == 1 && plays == 2 && start.Value == 5 && end.Value == 10,
+            "Practice reuses the current rhythm for another section");
+
+        var shorter = new RhythmAnalysis(2, 10.01, [new(0, true, null)], [], []);
+        wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
+            (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((shorter, false, null))));
+        results.SelectedIndex = 2;
+        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        check(plays == 2 && repeat.IsChecked == false,
+            "A section shorter than the minimum after clipping does not start a loop");
 
         var completion = new TaskCompletionSource<(StructureEstimate, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = window.AnalyzeStructureAsync((_, _) => completion.Task);
         window.SelectAudio("outra-estrutura.wav");
         completion.SetResult((estimate, true));
         wait(pending);
-        check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled,
+        check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled && !practice.IsEnabled,
             "Late structure results cannot enable playback after switching audio");
+
+        wait(window.AnalyzeStructureAsync((_, _) => Task.FromResult((estimate, true))));
+        var waitingForRhythm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queuedPractice = window.PracticeSelectedSectionAsync(() => waitingForRhythm.Task, () => plays++);
+        window.SelectAudio("terceira-estrutura.wav");
+        waitingForRhythm.SetResult();
+        wait(queuedPractice);
+        check(plays == 2 && results.Items.Count == 0 && !practice.IsEnabled,
+            "A practice request cannot start playback after the audio changes");
     }
 
     private static void CheckCheckpoint(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)

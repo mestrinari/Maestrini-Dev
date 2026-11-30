@@ -183,3 +183,8 @@ Para estudar uma passagem em repetição, ajuste **Início da prévia**, marque
 áudio e os cliques voltam juntos ao ponto de início até você clicar em
 **Parar prévia**. O trecho deve ter pelo menos 0,1 segundo. Pare a prévia
 antes de alterar os pontos de início e fim.
+
+Para praticar uma seção detectada sem marcar os limites à mão, selecione-a
+na aba **Estrutura** e clique em **Praticar com cliques**. O Tutor prepara o
+ritmo se precisar, abre a aba **Ritmo** e inicia a repetição. Se houver uma
+análise do mesmo áudio, ela é reaproveitada.
