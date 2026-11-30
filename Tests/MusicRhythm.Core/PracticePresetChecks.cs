@@ -48,14 +48,27 @@ internal static class PracticePresetChecks
             "Canceling a practice save preserves the existing preset");
 
         var replacement = preset with { StartSeconds = 0.2, EndSeconds = 0.3, SpeedPercent = 60 };
-        using var priorVersion = new FileStream(Directory.GetFiles(directory).Single(), FileMode.Open,
-            FileAccess.Read, FileShare.Read | FileShare.Delete);
-        await store.SaveAsync(path, replacement, CancellationToken.None);
-        using var previous = new StreamReader(priorVersion);
-        using var previousJson = System.Text.Json.JsonDocument.Parse(await previous.ReadToEndAsync());
-        check(previousJson.RootElement.GetProperty("speedPercent").GetInt32() == 75,
-            "An open reader keeps the prior complete preset during replacement");
+        var presetPath = Directory.GetFiles(directory, "*.json").Single();
+        Task pendingSave;
+        using (var lease = await StageArtifactStore.AcquireAsync(presetPath + ".lock", CancellationToken.None))
+        using (var input = new FileStream(presetPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            using var waitCancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+            try
+            {
+                await store.SaveAsync(path, replacement, waitCancellation.Token);
+                throw new InvalidOperationException("A save published while another reader held the preset lock.");
+            }
+            catch (OperationCanceledException) when (waitCancellation.IsCancellationRequested) { }
+
+            pendingSave = store.SaveAsync(path, replacement, CancellationToken.None);
+            using var previous = await System.Text.Json.JsonDocument.ParseAsync(input);
+            check(previous.RootElement.GetProperty("speedPercent").GetInt32() == 75 && !pendingSave.IsCompleted,
+                "A save waits for the preset reader and a canceled wait preserves the old setting");
+        }
+
+        await pendingSave.WaitAsync(TimeSpan.FromSeconds(5));
         check(await store.LoadAsync(path, CancellationToken.None) == replacement
-            && Directory.GetFiles(directory).Length == 1, "Saving again replaces the same audio preset atomically");
+            && Directory.GetFiles(directory, "*.json").Length == 1, "Saving after the reader releases the lock replaces the preset atomically");
     }
 }

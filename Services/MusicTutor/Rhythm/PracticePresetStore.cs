@@ -35,6 +35,7 @@ internal sealed class PracticePresetStore(string directory)
         preset.Validate();
         var destination = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
         Directory.CreateDirectory(_directory);
+        using var lease = await StageArtifactStore.AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
 
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -54,8 +55,9 @@ internal sealed class PracticePresetStore(string directory)
         var destination = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
         try
         {
+            using var lease = await StageArtifactStore.AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
             await using var input = new FileStream(destination, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete, bufferSize: 4096, FileOptions.Asynchronous);
+                FileShare.Read, bufferSize: 4096, FileOptions.Asynchronous);
             if (input.Length > 4096)
                 throw new InvalidDataException("O arquivo de ajuste de estudo está acima do tamanho esperado.");
             var preset = await JsonSerializer.DeserializeAsync<PracticePreset>(input, Options, token).ConfigureAwait(false)
