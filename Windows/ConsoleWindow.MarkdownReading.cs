@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using HtmlAgilityPack;
 using MaestriniDev.Tipografia.Apresentacao.AvalonEdit;
 using MaestriniDev.Tipografia.Infraestrutura;
@@ -54,8 +55,9 @@ public partial class ConsoleWindow
             var estilos = perfil is null ? null : EstilosLeituraMarkdown.Criar(perfil);
             var titulos = new List<TituloLeituraMarkdown>();
             var ocorrencias = new Dictionary<string, int>(StringComparer.Ordinal);
+            var destinos = new Dictionary<string, Paragraph>(StringComparer.Ordinal);
             var documento = await ClipboardHtml.RenderPreparadoAsync(html, estilos is null ? null :
-                (origem, run) => AplicarEstiloLeituraMarkdown(origem, run, estilos), preparacao.Token, RegistrarTitulo);
+                (origem, run) => AplicarEstiloLeituraMarkdown(origem, run, estilos), preparacao.Token, RegistrarTitulo, CriarLinkInterno);
             if (!LeituraAindaAtual() || !ReferenceEquals(perfil, _perfisTipograficos.GetValueOrDefault(linguagem))) return;
 
             MarkdownReadingView.Document = documento;
@@ -66,7 +68,7 @@ public partial class ConsoleWindow
             MarkdownReadingButton.Content = "Voltar à edição";
             MarkdownReadingView.Focus();
 
-            void RegistrarTitulo(int nivel, Paragraph paragrafo)
+            void RegistrarTitulo(HtmlNode origem, int nivel, Paragraph paragrafo)
             {
                 var textoDoTitulo = new TextRange(paragrafo.ContentStart, paragrafo.ContentEnd).Text;
                 var rotulo = string.Join(" ", textoDoTitulo.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -74,6 +76,21 @@ public partial class ConsoleWindow
                 var numero = ocorrencias.GetValueOrDefault(rotulo) + 1;
                 ocorrencias[rotulo] = numero;
                 titulos.Add(new(numero == 1 ? rotulo : $"{rotulo} ({numero})", nivel, paragrafo));
+                var id = origem.GetAttributeValue("id", string.Empty);
+                if (id.Length > 0) destinos.TryAdd(id, paragrafo);
+            }
+
+            Span? CriarLinkInterno(HtmlNode origem)
+            {
+                if (PreparadorLeituraMarkdown.ObterDestinoInterno(origem) is not { } id) return null;
+
+                // O link navega somente para o parágrafo WPF do mesmo documento.
+                var link = new Hyperlink { Foreground = Brushes.LightSkyBlue, ToolTip = "Ir ao título neste documento" };
+                link.Click += (_, _) =>
+                {
+                    if (destinos.TryGetValue(id, out var destino)) destino.BringIntoView();
+                };
+                return link;
             }
         }
         catch (Exception) when (preparacao.IsCancellationRequested) { }

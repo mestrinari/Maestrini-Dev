@@ -174,6 +174,8 @@ internal static class NotesEditorBaseline
 
                 [Link externo](https://example.invalid/) ![Imagem](https://example.invalid/img.png)
 
+                [Primeiro resumo](#resumo) [Segundo resumo](#resumo-1) [Sem destino](#nao-existe) [Outro arquivo](arquivo.md#resumo)
+
                 > ## Resumo
 
                 ## Resumo
@@ -239,6 +241,18 @@ internal static class NotesEditorBaseline
             outline.SelectedIndex = 2;
             check(ReferenceEquals(destination, titles[2].Destino) && outline.SelectedIndex == -1,
                 "The second duplicate has its own destination and can be selected again");
+
+            var internalLinks = rendered.Blocks.OfType<Paragraph>().Single(paragraph =>
+                new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Contains("Primeiro resumo"));
+            var hyperlinks = internalLinks.Inlines.OfType<Hyperlink>().ToArray();
+            check(hyperlinks.Length == 2 && hyperlinks.All(link => link.NavigateUri == null),
+                "Only valid in-document links are interactive and they carry no navigation URI");
+            destination = null;
+            hyperlinks[0].RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+            check(ReferenceEquals(destination, titles[1].Destino), "The first in-document link targets the first heading");
+            destination = null;
+            hyperlinks[1].RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+            check(ReferenceEquals(destination, titles[2].Destino), "The second in-document link targets the repeated heading");
 
             wait(window.AlternarLeituraMarkdownAsync());
             check(reader.Visibility == Visibility.Collapsed && reader.Document == null && editor.Visibility == Visibility.Visible
