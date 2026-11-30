@@ -57,6 +57,7 @@ try
     BeatGuideChecks.Run(root, Check);
     BeatOverlayChecks.Run(Check);
     LoopPreviewChecks.Run(Check);
+    await PracticeTempoChecks.RunAsync(root, Check, args.Contains("--ffmpeg", StringComparer.Ordinal));
     RhythmAnalyzerChecks.Run(root, Check);
     await TempoChangeChecks.RunAsync(Check, args.Contains("--tempo-changes", StringComparer.Ordinal));
     MusicXmlRhythmChecks.Run(Check);

@@ -63,9 +63,9 @@ public partial class GuitarTutorWindow
     private void PlaySection_Click(object sender, RoutedEventArgs e) => PlaySelectedSection();
 
     private async void PracticeSection_Click(object sender, RoutedEventArgs e) =>
-        await PracticeSelectedSectionAsync(AnalyzeSelectedAudioRhythmAsync, PlayBeatGuide);
+        await PracticeSelectedSectionAsync(AnalyzeSelectedAudioRhythmAsync, PlayBeatGuideAsync);
 
-    internal async Task PracticeSelectedSectionAsync(Func<Task> analyze, Action play)
+    internal async Task PracticeSelectedSectionAsync(Func<Task> analyze, Func<Task> play)
     {
         if (!IsIdle || _audioPath is null || StructureSections.SelectedItem is not SectionChoice choice)
             return;
@@ -77,7 +77,7 @@ public partial class GuitarTutorWindow
             await analyze().ConfigureAwait(false);
         }
 
-        await Dispatcher.InvokeAsync(() =>
+        await Dispatcher.InvokeAsync(async () =>
         {
             if (!ReferenceEquals(revision, _rhythmAudioRevision) || !ReferenceEquals(choice, StructureSections.SelectedItem))
                 return;
@@ -88,8 +88,8 @@ public partial class GuitarTutorWindow
                 return;
             }
 
-            if (PrepareSelectedSectionPractice()) play();
-        });
+            if (PrepareSelectedSectionPractice()) await play();
+        }).Task.Unwrap();
     }
 
     private bool PrepareSelectedSectionPractice()

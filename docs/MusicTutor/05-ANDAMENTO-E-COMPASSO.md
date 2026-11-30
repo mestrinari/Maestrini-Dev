@@ -188,3 +188,9 @@ Para praticar uma seção detectada sem marcar os limites à mão, selecione-a
 na aba **Estrutura** e clique em **Praticar com cliques**. O Tutor prepara o
 ritmo se precisar, abre a aba **Ritmo** e inicia a repetição. Se houver uma
 análise do mesmo áudio, ela é reaproveitada.
+
+Use o seletor **Velocidade da prévia** para estudar a 85%, 75% ou 60%.
+O FFmpeg prepara a versão desacelerada preservando a afinação. Os limites do
+trecho continuam indicados em segundos da gravação original, e os cliques
+acompanham a escala de tempo da prévia. O áudio preparado é cacheado por
+velocidade. Esta configuração vale apenas para ouvir e praticar.

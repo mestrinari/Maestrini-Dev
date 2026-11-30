@@ -16,9 +16,7 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
     {
         token.ThrowIfCancellationRequested();
         source = Path.GetFullPath(source);
-        await using var version = new MemoryStream();
-        await RunAsync(["-version"], version, 64 * 1024, token).ConfigureAwait(false);
-        var ffmpeg = Convert.ToHexStringLower(SHA256.HashData(version.ToArray()));
+        var ffmpeg = await GetFfmpegIdentityAsync(token).ConfigureAwait(false);
         var inputHash = await StageArtifactStore.HashFileAsync(source, token).ConfigureAwait(false);
         var key = StageArtifactStore.StageKey(inputHash, "canonical-audio", "1", ffmpeg,
             new Dictionary<string, string> { ["format"] = "pcm_s16le", ["sampleRate"] = "44100", ["channels"] = "2" });
@@ -55,10 +53,17 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
         }, token).ConfigureAwait(false);
     }
 
-    private static string WorkerPath(string path) =>
+    internal static async Task<string> GetFfmpegIdentityAsync(CancellationToken token)
+    {
+        await using var version = new MemoryStream();
+        await RunAsync(["-version"], version, 64 * 1024, token).ConfigureAwait(false);
+        return Convert.ToHexStringLower(SHA256.HashData(version.ToArray()));
+    }
+
+    internal static string WorkerPath(string path) =>
         OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(path) : path;
 
-    private static Task RunAsync(string[] arguments, Stream output, int outputLimit, CancellationToken token)
+    internal static Task RunAsync(string[] arguments, Stream output, int outputLimit, CancellationToken token)
     {
         var windows = OperatingSystem.IsWindows();
         var start = new ProcessStartInfo(windows ? "wsl.exe" : "ffmpeg")
