@@ -42,14 +42,13 @@ public partial class GuitarTutorWindow
         await AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
     }
 
-    private static async Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
-        string path, string checkpoint, BeatSource source, CancellationToken token)
-    {
-        var store = new StageArtifactStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaestriniDev", "MusicTutor", "RhythmArtifacts"));
-        return await new RhythmPipeline(store).AnalyzeAsync(path, checkpoint, source, token).ConfigureAwait(false);
-    }
+    private static StageArtifactStore CreateRhythmStore() => new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MaestriniDev", "MusicTutor", "RhythmArtifacts"));
+
+    private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
+        string path, string checkpoint, BeatSource source, CancellationToken token) =>
+        new RhythmPipeline(CreateRhythmStore()).AnalyzeAsync(path, checkpoint, source, token);
 
     internal async Task AnalyzeRhythmAsync(string checkpoint, BeatSource source,
         Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)>> analyze)
@@ -127,6 +126,7 @@ public partial class GuitarTutorWindow
     {
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
+        LoudnessText.Text = string.Empty;
         ScoreBpmBox.Clear();
         ScoreMeterBox.Clear();
         RhythmSummaryText.Text = "Aguardando análise rítmica.";

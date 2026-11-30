@@ -205,6 +205,7 @@ public partial class GuitarTutorWindow : Window
             (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
         RhythmAnalyzeButton.IsEnabled = idle && _audioPath is not null;
+        LoudnessButton.IsEnabled = idle && _audioPath is not null;
         RhythmCheckpointButton.IsEnabled = idle;
         RhythmSourceBox.IsEnabled = idle;
         HealthButton.IsEnabled = idle;
