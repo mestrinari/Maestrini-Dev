@@ -201,16 +201,46 @@ public partial class GuitarTutorWindow
         RhythmResultsBox.Clear();
     }
 
-    private void PlayBeatGuide_Click(object sender, RoutedEventArgs e) => PlayBeatGuide();
+    private async void PlayBeatGuide_Click(object sender, RoutedEventArgs e) => await PlayBeatGuideAsync();
 
-    private void PlayBeatGuide()
+    private async Task PlayBeatGuideAsync()
     {
         if (!IsIdle || !HasExportableBeats || _audioPath is not { } path || ScoreRhythm is not { } analysis)
             return;
+
         var repeat = BeatPreviewLoop.IsChecked == true;
-        StartAudioPlayback(path, repeat ? "trecho em repetição com cliques" : "áudio com guia de cliques",
-            beats: analysis.Beats, beatStartSeconds: BeatPreviewStart.Value,
-            beatEndSeconds: repeat ? BeatPreviewEnd.Value : null);
+        var start = BeatPreviewStart.Value;
+        var end = repeat ? BeatPreviewEnd.Value : (double?)null;
+        var percent = BeatPreviewSpeed.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: string value }
+            && int.TryParse(value, out var parsed) ? parsed : 100;
+        var label = repeat ? "trecho em repetição com cliques" : "áudio com guia de cliques";
+        if (percent == 100)
+        {
+            StartAudioPlayback(path, label, beats: analysis.Beats, beatStartSeconds: start, beatEndSeconds: end);
+            return;
+        }
+
+        StopAudioPlayback();
+        var revision = _rhythmAudioRevision;
+        StageArtifact? prepared = null;
+        await RunInspectionAsync(token => new PracticeTempoAudio(CreateRhythmStore()).PrepareAsync(path, percent, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision), "Preparando áudio em velocidade de estudo…",
+            "Preparação da prévia", text => BeatGuideStatus.Text = text, audio =>
+            {
+                prepared = audio;
+                return audio.CacheHit ? $"Prévia a {percent}% · cache" : $"Prévia a {percent}%";
+            }).ConfigureAwait(false);
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (prepared is null || !IsIdle || !ReferenceEquals(revision, _rhythmAudioRevision)
+                || !ReferenceEquals(analysis, ScoreRhythm)) return;
+            var rate = PracticeTempoAudio.Rate(percent);
+            StartAudioPlayback(prepared.Path, $"{label} a {percent}%",
+                beats: PracticeTempoAudio.ToPreviewBeats(analysis.Beats, rate), preparedWave: true,
+                beatStartSeconds: PracticeTempoAudio.ToPreviewSeconds(start, rate),
+                beatEndSeconds: end is double limit ? PracticeTempoAudio.ToPreviewSeconds(limit, rate) : null);
+        });
     }
 
     private void ResetBeatPreviewRange()

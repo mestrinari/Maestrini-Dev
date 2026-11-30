@@ -58,6 +58,7 @@ internal static class GuitarTutorWindowChecks
         var stopListening = (Button)window.FindName("StopBeatGuideButton");
         var start = (Slider)window.FindName("BeatPreviewStart");
         var volume = (Slider)window.FindName("BeatPreviewClickVolume");
+        var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
         var loop = (CheckBox)window.FindName("BeatPreviewLoop");
         var end = (Slider)window.FindName("BeatPreviewEnd");
         check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
@@ -83,6 +84,8 @@ internal static class GuitarTutorWindowChecks
         loop.IsChecked = true;
         check(end.IsEnabled, "Selecting repeat enables the B marker");
         end.Value = 1.5;
+        check(speed.IsEnabled && speed.SelectedIndex == 0 && speed.Items.Count == 4,
+            "Practice exposes the original and three slower preview speeds");
         start.Value = 1;
 
         var bpm = (TextBox)window.FindName("ScoreBpmBox");
@@ -99,7 +102,7 @@ internal static class GuitarTutorWindowChecks
             "Switching audio disables the click guide and preview until analysis completes");
         check(!loop.IsEnabled && loop.IsChecked == false && end.Value == 0 && !end.IsEnabled,
             "Switching the audio clears the previous A/B markers");
-        check(!start.IsEnabled && start.Value == 0 && !volume.IsEnabled,
+        check(!start.IsEnabled && start.Value == 0 && !volume.IsEnabled && !speed.IsEnabled,
             "Switching audio clears the previous preview start");
         check(bpm.Text.Length == 0 && meter.Text.Length == 0 && window.GetExportRhythm(transcription) is null,
             "Changing the audio clears manual timing overrides");
@@ -187,6 +190,7 @@ internal static class GuitarTutorWindowChecks
         var rhythm = new RhythmAnalysis(2, 14.9, [new(0, true, null)], [], []);
         var analyses = 0;
         var plays = 0;
+        Task Play() { plays++; return Task.CompletedTask; }
         Task Analyze()
         {
             analyses++;
@@ -194,12 +198,12 @@ internal static class GuitarTutorWindowChecks
                 (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((rhythm, false, null)));
         }
 
-        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        wait(window.PracticeSelectedSectionAsync(Analyze, Play));
         check(analyses == 1 && plays == 1 && tabs.SelectedItem == rhythmTab && repeat.IsChecked == true
             && start.Value == 10 && end.Value == 14.9,
             "Practice analyzes missing rhythm and uses the selected section, clipped to the analyzed duration");
         results.SelectedIndex = 1;
-        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        wait(window.PracticeSelectedSectionAsync(Analyze, Play));
         check(analyses == 1 && plays == 2 && start.Value == 5 && end.Value == 10,
             "Practice reuses the current rhythm for another section");
 
@@ -207,7 +211,7 @@ internal static class GuitarTutorWindowChecks
         wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct,
             (_, _, _, _) => Task.FromResult<(RhythmAnalysis, bool, string?)>((shorter, false, null))));
         results.SelectedIndex = 2;
-        wait(window.PracticeSelectedSectionAsync(Analyze, () => plays++));
+        wait(window.PracticeSelectedSectionAsync(Analyze, Play));
         check(plays == 2 && repeat.IsChecked == false,
             "A section shorter than the minimum after clipping does not start a loop");
 
@@ -221,7 +225,7 @@ internal static class GuitarTutorWindowChecks
 
         wait(window.AnalyzeStructureAsync((_, _) => Task.FromResult((estimate, true))));
         var waitingForRhythm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var queuedPractice = window.PracticeSelectedSectionAsync(() => waitingForRhythm.Task, () => plays++);
+        var queuedPractice = window.PracticeSelectedSectionAsync(() => waitingForRhythm.Task, Play);
         window.SelectAudio("terceira-estrutura.wav");
         waitingForRhythm.SetResult();
         wait(queuedPractice);
