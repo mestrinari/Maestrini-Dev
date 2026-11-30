@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MaestriniDev.Services.PetAi;
 
 namespace MaestriniDev.Services.MusicTutor.Rhythm;
 
@@ -30,8 +29,8 @@ internal static class TempoChangeService
             minimumSegmentIntervals = RhythmAnalyzer.MinimumTrendIntervals
         }));
         using var output = new MemoryStream();
-        await PetProcessRunner.RunAsync(start, input, output, 64 * 1024, "segmentação local com Ruptures",
-            TimeSpan.FromSeconds(30), token, includeErrorDetail: true).ConfigureAwait(false);
+        await MusicPythonWorker.RunAsync(start, input, output, 64 * 1024, "segmentação local com Ruptures",
+            TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
         return Parse(output.GetBuffer().AsSpan(0, (int)output.Length), bpms.Length);
     }
 
