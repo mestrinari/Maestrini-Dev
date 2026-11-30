@@ -65,3 +65,8 @@ nome. Se o WSL falhar ao iniciar o interpretador, confira se o executável
 configurado em `MAESTRINI_BEAT_THIS_PYTHON` existe para o usuário e a
 distribuição usados pelo Panda. Depois do ajuste, use **Verificar checkpoint**
 para confirmar que o modelo carrega.
+
+A análise de seções (MSAF), a medição de loudness, a detecção de
+transientes e a segmentação de andamento usam o mesmo diagnóstico do
+ambiente Python. Falhas dos workers auxiliares de transientes e andamento
+aparecem como avisos quando o mapa de ritmo ainda pode ser calculado.

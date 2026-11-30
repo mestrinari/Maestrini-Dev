@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text;
-using MaestriniDev.Services.PetAi;
 
 namespace MaestriniDev.Services.MusicTutor.Rhythm;
 
@@ -31,8 +30,8 @@ internal sealed class CachedAudioWorker(StageArtifactStore store, string scriptN
         start.ArgumentList.Add(option);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var output = new MemoryStream();
-        await PetProcessRunner.RunAsync(start, Stream.Null, output, limit, $"{provider} ({option})",
-            timeout, token, includeErrorDetail: true).ConfigureAwait(false);
+        await MusicPythonWorker.RunAsync(start, Stream.Null, output, limit, $"{provider} ({option})",
+            timeout, token).ConfigureAwait(false);
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 }
