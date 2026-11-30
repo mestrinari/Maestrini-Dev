@@ -96,3 +96,13 @@ para incluir as dependências específicas do modo percussivo. O comando
 mostra o resultado por worker e o total de verificações aprovadas na última
 linha. O código de saída é 0 se todos passarem, 1 em caso de falha e 130
 quando a verificação é cancelada com Ctrl+C.
+
+Para testar também o carregamento dos pesos em CPU, acrescente
+`--checkpoint <arquivo.ckpt>`. Use o caminho explícito do arquivo local.
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --check-environment hpss --checkpoint 'D:\Modelos\final0.ckpt'
+```
+
+O checkpoint aparece como uma verificação adicional no relatório. O código
+de saída indica falha se os pesos não puderem ser carregados.
