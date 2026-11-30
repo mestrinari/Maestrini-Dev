@@ -127,7 +127,7 @@ public partial class GuitarTutorWindow
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
         LoudnessText.Text = string.Empty;
-        StructureResultsBox.Clear();
+        ClearStructureSections();
         ScoreBpmBox.Clear();
         ScoreMeterBox.Clear();
         RhythmSummaryText.Text = "Aguardando análise rítmica.";

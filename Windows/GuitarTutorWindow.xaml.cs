@@ -30,8 +30,9 @@ public partial class GuitarTutorWindow : Window
     private CancellationTokenSource? _operation;
     private CancellationTokenSource? _speechSynthesis;
     private PiperPlaybackSession? _piperPlayback;
-    private IWavePlayer? _stemOutput;
-    private AudioFileReader? _stemReader;
+    private IWavePlayer? _audioOutput;
+    private AudioFileReader? _audioReader;
+    private bool _playingStructureSection;
     private PetWindow? _speakingPet;
     private string? _audioPath;
     private string? _stemInputPath;
@@ -139,7 +140,7 @@ public partial class GuitarTutorWindow : Window
                 throw new InvalidOperationException("Selecione um dispositivo de entrada.");
 
             StopSpeaking();
-            StopStemPlayback();
+            StopAudioPlayback();
             _liveTuner.ExpectedString = SelectedExpectedString();
             _liveTuner.Start(Microphones.SelectedIndex);
             LiveTunerButton.Content = "Parar Afinador Ao Vivo";
@@ -225,7 +226,8 @@ public partial class GuitarTutorWindow : Window
         SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
-        StopStemButton.IsEnabled = !_closeRequested && _stemOutput is not null;
+        StopStemButton.IsEnabled = !_closeRequested && _audioOutput is not null && !_playingStructureSection;
+        UpdateSectionPlaybackButtons();
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
@@ -240,7 +242,7 @@ public partial class GuitarTutorWindow : Window
                 throw new InvalidOperationException("Selecione um dispositivo de entrada.");
 
             StopSpeaking();
-            StopStemPlayback();
+            StopAudioPlayback();
             var path = RecordingDataPath($"violao-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.wav");
             _capture.StartRecording(path, Microphones.SelectedIndex);
             _recording = true;
@@ -303,6 +305,7 @@ public partial class GuitarTutorWindow : Window
     internal void SelectAudio(string path)
     {
         StopSpeaking();
+        StopAudioPlayback();
         _audioPath = path;
         ClearRhythm();
         SetAnalysis(null, null);
@@ -645,6 +648,7 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
+        StopAudioPlayback();
         using var cancellation = new CancellationTokenSource();
         _speechSynthesis = cancellation;
         UpdateButtons();
@@ -790,66 +794,86 @@ public partial class GuitarTutorWindow : Window
         if (!IsIdle || StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
             return;
 
+        StartAudioPlayback(stem.WindowsPath, $"stem '{stem.Name}'");
+    }
+
+    private void StartAudioPlayback(string path, string label, StructuralSection? section = null)
+    {
         StopSpeaking();
-        StopStemPlayback();
+        StopAudioPlayback();
 
         try
         {
-            var reader = new AudioFileReader(stem.WindowsPath);
-            var output = new WaveOutEvent();
-            _stemReader = reader;
-            _stemOutput = output;
-            output.PlaybackStopped += (_, _) =>
+            var reader = _audioReader = new AudioFileReader(path);
+            var output = _audioOutput = new WaveOutEvent();
+            _playingStructureSection = section is not null;
+            output.PlaybackStopped += (_, args) =>
             {
-                if (_isClosed)
-                    return;
-
+                if (_isClosed) return;
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (ReferenceEquals(_stemOutput, output))
-                    {
-                        DisposeStemPlayback();
-                        UpdateButtons();
-                    }
+                    if (!ReferenceEquals(_audioOutput, output)) return;
+
+                    DisposeAudioPlayback();
+                    if (_operation is null && !_closeRequested)
+                        StatusText.Text = args.Exception is null
+                            ? $"Reprodução concluída: {label}."
+                            : $"Falha na reprodução de {label}: {args.Exception.Message}";
+                    UpdateButtons();
                 });
             };
-            output.Init(reader);
+
+            if (section is null)
+            {
+                output.Init(reader);
+            }
+            else
+            {
+                var format = reader.WaveFormat;
+                var (first, frames) = SectionSampleProvider.FramesFor(section, format.SampleRate,
+                    reader.Length / format.BlockAlign);
+                reader.Position = first * format.BlockAlign;
+                output.Init(new SectionSampleProvider(reader, frames).ToWaveProvider());
+            }
+
             output.Play();
-            StatusText.Text = $"Reproduzindo stem '{stem.Name}'…";
+            StatusText.Text = $"Reproduzindo {label}…";
             UpdateButtons();
         }
         catch (Exception ex)
         {
-            DisposeStemPlayback();
-            StatusText.Text = $"Não foi possível reproduzir o stem: {ex.Message}";
+            DisposeAudioPlayback();
+            StatusText.Text = $"Não foi possível reproduzir {label}: {ex.Message}";
             UpdateButtons();
         }
     }
 
     private void StopStem_Click(object sender, RoutedEventArgs e)
     {
-        StopStemPlayback();
+        if (_playingStructureSection) return;
+        StopAudioPlayback();
         StatusText.Text = "Reprodução do stem interrompida.";
         UpdateButtons();
     }
 
-    private void StopStemPlayback()
+    private void StopAudioPlayback()
     {
-        var output = _stemOutput;
+        var output = _audioOutput;
         if (output is null)
             return;
 
         try { output.Stop(); }
         catch { /* Ignora erro ao parar reprodução. */ }
-        DisposeStemPlayback();
+        DisposeAudioPlayback();
     }
 
-    private void DisposeStemPlayback()
+    private void DisposeAudioPlayback()
     {
-        var output = _stemOutput;
-        var reader = _stemReader;
-        _stemOutput = null;
-        _stemReader = null;
+        var output = _audioOutput;
+        var reader = _audioReader;
+        _audioOutput = null;
+        _audioReader = null;
+        _playingStructureSection = false;
         output?.Dispose();
         reader?.Dispose();
     }
@@ -943,7 +967,7 @@ public partial class GuitarTutorWindow : Window
             return;
 
         StopLiveTuner();
-        StopStemPlayback();
+        StopAudioPlayback();
         _operation?.Cancel();
         StopSpeaking();
         if (_recording && !_finalizing)
@@ -961,7 +985,7 @@ public partial class GuitarTutorWindow : Window
             _liveTuner.LevelChanged -= OnCaptureLevelChanged;
             _liveTuner.ReadingUpdated -= OnLiveReadingUpdated;
             _operation?.Cancel();
-            StopStemPlayback();
+            StopAudioPlayback();
             _liveTuner.Dispose();
             _capture.Dispose();
             StopSpeaking();

@@ -153,3 +153,8 @@ Para executar o worker real com o áudio sintético anotado:
 ```powershell
 dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --ffmpeg --structure
 ```
+
+Para ouvir um trecho, selecione uma linha na aba **Estrutura** e clique em
+**Ouvir seção**, ou dê duplo clique na linha. A reprodução usa o WAV ou stem
+selecionado e para no fim daquela seção. Use **Parar seção** para interromper.
+Ao trocar o áudio, a reprodução para e a lista anterior é limpa.

@@ -129,7 +129,9 @@ internal static class GuitarTutorWindowChecks
 
     private static void CheckStructure(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
     {
-        var results = (TextBox)window.FindName("StructureResultsBox");
+        var results = (ListBox)window.FindName("StructureSections");
+        var summary = (TextBlock)window.FindName("StructureSummary");
+        var play = (Button)window.FindName("PlaySectionButton");
         var button = (Button)window.FindName("StructureButton");
         var estimate = new StructureEstimate(2, "msaf-foote", 15, [5, 10])
         {
@@ -141,15 +143,21 @@ internal static class GuitarTutorWindowChecks
             check(path == "estrutura.wav", "Structure analysis uses the selected WAV or stem");
             return Task.FromResult((estimate, true));
         }));
-        check(results.Text.Contains("3 seções estimadas") && results.Text.Contains("Seção 3 · grupo A")
-            && results.Text.Contains("cache") && button.IsEnabled, "Structure analysis shows the estimated sections and cache status");
+        check(summary.Text.Contains("3 seções estimadas") && summary.Text.Contains("cache")
+            && results.Items.Count == 3 && results.SelectedIndex == 0 && button.IsEnabled && play.IsEnabled,
+            "Structure analysis lists estimated sections and selects the first playable interval");
+        results.SelectedIndex = 2;
+        check(results.SelectedItem is GuitarTutorWindow.SectionChoice { Section: { StartSeconds: 10, EndSeconds: 15, Group: "A" } }
+            && play.IsEnabled,
+            "Selecting a repeated section keeps its group and enables preview");
 
         var completion = new TaskCompletionSource<(StructureEstimate, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = window.AnalyzeStructureAsync((_, _) => completion.Task);
         window.SelectAudio("outra-estrutura.wav");
         completion.SetResult((estimate, true));
         wait(pending);
-        check(results.Text.Length == 0, "Late structure results are discarded after switching audio");
+        check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled,
+            "Late structure results cannot enable playback after switching audio");
     }
 
     private static void CheckTheme(Action<bool, string> check)
