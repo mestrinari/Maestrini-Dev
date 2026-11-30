@@ -210,6 +210,7 @@ public partial class GuitarTutorWindow : Window
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
         RhythmAnalyzeButton.IsEnabled = idle && _audioPath is not null;
         ExportBeatGuideButton.IsEnabled = idle && HasExportableBeats;
+        ExportAnalysisReportButton.IsEnabled = CanExportAnalysisReport;
         PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
         PauseBeatGuideButton.IsEnabled = StopBeatGuideButton.IsEnabled;
