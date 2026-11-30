@@ -60,10 +60,10 @@ internal static class GuitarTutorWindowChecks
             return Task.FromResult((rhythm, true));
         }));
         check(results.Text.Contains("BPM") && results.Text.Contains("4/4")
-            && summary.Text.Contains("cache"), "Rhythm results show tempo, meter and cache status");
+            && summary.Text.Contains("cache") && window.ScoreRhythm == rhythm, "Rhythm results show tempo, meter and cache status");
 
         window.SelectAudio("terceiro.wav");
-        check(results.Text.Length == 0 && !summary.Text.Contains("cache"),
+        check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "Selecting another file clears the rhythm result and cache status");
 
         var pending = window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Hpss, async (_, _, _, token) =>
@@ -82,7 +82,7 @@ internal static class GuitarTutorWindowChecks
         window.SelectAudio("quarto.wav");
         finished.SetResult((rhythm, true));
         wait(stale);
-        check(results.Text.Length == 0 && !summary.Text.Contains("cache"),
+        check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "A result finishing after an audio change does not appear");
     }
 
