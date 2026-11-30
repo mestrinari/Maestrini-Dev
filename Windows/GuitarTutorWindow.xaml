@@ -126,6 +126,8 @@
                                     Click="RhythmCheckpoint_Click"/>
                             <Button x:Name="RhythmCheckCheckpointButton" Content="Verificar checkpoint" Padding="10,4"
                                     Click="RhythmCheckCheckpoint_Click"/>
+                            <Button x:Name="RhythmEnvironmentButton" Content="Verificar ambiente" Padding="10,4"
+                                    Click="RhythmEnvironment_Click"/>
                             <Button x:Name="ExportBeatGuideButton" Content="Exportar guia de cliques…" Padding="10,4"
                                     Click="ExportBeatGuide_Click"/>
                             <Button x:Name="ExportAnalysisReportButton" Content="Exportar relatório JSON…" Padding="10,4"
@@ -139,6 +141,7 @@
                         </WrapPanel>
                         <TextBlock x:Name="RhythmCheckpointText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="RhythmEnvironmentText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
                         <TextBlock x:Name="AnalysisReportStatus" TextWrapping="Wrap"/>
