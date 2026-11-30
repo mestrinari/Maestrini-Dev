@@ -11,6 +11,10 @@ internal sealed class ScoreTimeline
     internal TempoPoint[] Tempos { get; }
     internal MeterPoint[] Meters { get; }
 
+    internal static bool HasScoreTiming(RhythmAnalysis? rhythm) =>
+        rhythm is not null && (rhythm.Tempo.Any(segment => segment.PulseNumerator.HasValue)
+            || rhythm.Meter.Any(section => section.Numerator.HasValue));
+
     internal ScoreTimeline(RhythmAnalysis rhythm)
     {
         rhythm.Validate();

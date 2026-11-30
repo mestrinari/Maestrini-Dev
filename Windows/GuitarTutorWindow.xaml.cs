@@ -560,7 +560,7 @@ public partial class GuitarTutorWindow : Window
             "Partitura PDF (*.pdf)|*.pdf",
             ".pdf",
             "Partitura PDF",
-            (path, tr, inst, harm) => SheetMusicPdfExporter.ExportToFile(path, tr, inst, harm));
+            (path, tr, inst, harm) => SheetMusicPdfExporter.ExportWithRhythm(path, tr, inst, harm, ScoreRhythm));
 
     private void ExportTranscriptionScore(
         string filter,
