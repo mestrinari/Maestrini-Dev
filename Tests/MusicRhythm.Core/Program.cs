@@ -1,10 +1,13 @@
 using System.Text.Json;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 
-static void Check(bool condition, string label)
+var passed = 0;
+
+void Check(bool condition, string label)
 {
     if (!condition) throw new InvalidOperationException(label);
     Console.WriteLine($"PASS: {label}");
+    passed++;
 }
 
 static async Task Reject<T>(Func<Task> action) where T : Exception
@@ -26,6 +29,23 @@ var root = Path.Combine(Path.GetTempPath(), $"panda-rhythm-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["--smoke-study", ..])
+    {
+        try
+        {
+            if (args is not ["--smoke-study", var studyAudio, var studyCheckpoint])
+                throw new ArgumentException("Uso: --smoke-study <WAV> <checkpoint>");
+            await MusicStudySmokeChecks.RunWorkersAsync(root, studyAudio, studyCheckpoint, Check);
+        }
+        catch (Exception error)
+        {
+            Console.WriteLine($"FAIL: {error.Message}");
+            Environment.ExitCode = 1;
+        }
+        Console.WriteLine($"Total de testes aprovados  {passed}");
+        return;
+    }
+
     if (args is ["--analyze-rhythm", var source, var weights])
     {
         var rhythmCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -74,6 +94,7 @@ try
     await MusicAnalysisReportChecks.RunAsync(root, Check);
     await AudacitySectionLabelsChecks.RunAsync(root, Check);
     SectionPlaybackChecks.Run(root, Check);
+    await MusicStudySmokeChecks.RunFixtureAsync(root, Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);
