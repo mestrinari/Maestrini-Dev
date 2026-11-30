@@ -359,8 +359,9 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
             chunk = torch.from_numpy(feature[offset : offset + timestep]).unsqueeze(0).to(dtype=torch.float32)
             attn_out = model.self_attn_layers(chunk)
             prediction = attn_out[0] if isinstance(attn_out, tuple) else attn_out
-            logits = model.output_layer(prediction)
-            preds = torch.argmax(logits, dim=-1).squeeze(0).cpu().numpy()
+            out = model.output_layer(prediction)
+            first = out[0] if isinstance(out, tuple) else out
+            preds = (torch.argmax(first, dim=-1) if first.ndim == 3 else first).squeeze(0).cpu().numpy()
             for local_idx, chord_idx in enumerate(preds):
                 global_frame = offset + local_idx
                 time_s = global_frame * frame_duration
