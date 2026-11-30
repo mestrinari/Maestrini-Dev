@@ -158,3 +158,12 @@ Para ouvir um trecho, selecione uma linha na aba **Estrutura** e clique em
 **Ouvir seção**, ou dê duplo clique na linha. A reprodução usa o WAV ou stem
 selecionado e para no fim daquela seção. Use **Parar seção** para interromper.
 Ao trocar o áudio, a reprodução para e a lista anterior é limpa.
+
+## Conferir as batidas com um guia de cliques
+
+Na aba **Ritmo**, rode **Analisar ritmo** e clique em **Exportar guia de cliques**.
+O Panda salva um WAV PCM mono de 44,1 kHz e 16 bits, com a duração da análise.
+Cada clique acompanha o timestamp detectado e os tempos fortes recebem um
+som mais agudo e mais forte. Abra o guia e a gravação como duas faixas alinhadas
+no início para conferir o sincronismo. As correções manuais de BPM e compasso
+se aplicam à partitura. O guia representa as batidas detectadas.
