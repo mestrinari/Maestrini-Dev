@@ -219,6 +219,7 @@ public partial class GuitarTutorWindow : Window
             ? "Retomar prévia" : "Pausar prévia";
         BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
         BeatPreviewLoop.IsEnabled = BeatPreviewStart.IsEnabled;
+        BeatPreviewCountIn.IsEnabled = BeatPreviewStart.IsEnabled;
         BeatPreviewSpeed.IsEnabled = BeatPreviewStart.IsEnabled;
         PracticePresetNames.IsEnabled = BeatPreviewStart.IsEnabled;
         SavePracticePresetButton.IsEnabled = BeatPreviewStart.IsEnabled;
@@ -879,11 +880,20 @@ public partial class GuitarTutorWindow : Window
                         overlay.RestartAt(start);
                     });
                 }
+                var countInFramesPerPulse = 0;
+                if (BeatPreviewCountIn.IsChecked == true)
+                {
+                    countInFramesPerPulse = BeatCountInSampleProvider.EstimatePulseFrames(beats,
+                        start / (double)format.SampleRate, format.SampleRate, beatPlaybackRate);
+                    // The count-in wraps the loop, so rewinding the loop never repeats the count-in.
+                    preview = new BeatCountInSampleProvider(preview, countInFramesPerPulse, () => overlay.ClickVolume);
+                }
+
                 output.Init(preview.ToWaveProvider());
                 var duration = ScoreRhythm?.DurationSeconds ?? totalFrames / (double)format.SampleRate * beatPlaybackRate;
                 var previewFormat = preview.WaveFormat;
                 _beatPreviewPosition = new BeatPreviewPosition(previewFormat.SampleRate, previewFormat.BlockAlign,
-                    start, loopFrames, beatPlaybackRate, duration);
+                    start, loopFrames, beatPlaybackRate, duration, countInFramesPerPulse);
             }
             else
             {

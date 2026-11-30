@@ -180,6 +180,8 @@
                                     AutomationProperties.Name="Fim da repetição em segundos"/>
                             <TextBlock Text="{Binding ElementName=BeatPreviewEnd, Path=Value, StringFormat={}{0:F1} s}"
                                        VerticalAlignment="Center" Margin="6,0,14,0"/>
+                            <CheckBox x:Name="BeatPreviewCountIn" Content="Contagem inicial (4)" Margin="0,0,10,0"
+                                      VerticalAlignment="Center" ToolTip="Toca quatro cliques antes de começar a prévia"/>
                             <ComboBox x:Name="BeatPreviewSpeed" Width="118" SelectedIndex="0"
                                       ToolTip="Velocidade de estudo. Pare a prévia para alterar."
                                       AutomationProperties.Name="Velocidade da prévia">

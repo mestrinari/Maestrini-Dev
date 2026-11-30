@@ -52,8 +52,13 @@ public partial class GuitarTutorWindow
 
     private void MarkCurrentBeatPreviewPosition(bool markStart)
     {
-        if (CanMarkBeatPreview && TryReadBeatPreviewPosition(out var seconds))
-            ApplyBeatPreviewMarker(markStart, seconds);
+        if (!CanMarkBeatPreview || !TryReadBeatPreviewPosition(out var seconds, out var countInPulse)) return;
+        if (countInPulse > 0)
+        {
+            StatusText.Text = "Aguarde o início da gravação para marcar o trecho.";
+            return;
+        }
+        ApplyBeatPreviewMarker(markStart, seconds);
     }
 
     internal bool ApplyBeatPreviewMarker(bool markStart, double seconds)
@@ -82,19 +87,24 @@ public partial class GuitarTutorWindow
 
     private void RefreshBeatPreviewPosition()
     {
-        if (_beatPreviewPosition is { } position && TryReadBeatPreviewPosition(out var seconds))
-            BeatPreviewPositionText.Text = $"Posição na gravação: {FormatPreviewTime(seconds)} / {FormatPreviewTime(position.OriginalDuration)}";
+        if (_beatPreviewPosition is { } position && TryReadBeatPreviewPosition(out var seconds, out var countInPulse))
+            BeatPreviewPositionText.Text = countInPulse > 0
+                ? $"Contagem inicial: {countInPulse}/{BeatCountInSampleProvider.Pulses}"
+                : $"Posição na gravação: {FormatPreviewTime(seconds)} / {FormatPreviewTime(position.OriginalDuration)}";
     }
 
-    private bool TryReadBeatPreviewPosition(out double seconds)
+    private bool TryReadBeatPreviewPosition(out double seconds, out int countInPulse)
     {
         seconds = 0;
+        countInPulse = 0;
         if (_beatPreviewPosition is not { } position || _audioOutput is not WaveOutEvent output)
             return false;
 
         try
         {
-            seconds = position.OriginalSecondsAt(output.GetPosition());
+            var playedBytes = output.GetPosition();
+            seconds = position.OriginalSecondsAt(playedBytes);
+            countInPulse = position.CountInPulseAt(playedBytes);
             return true;
         }
         catch (Exception error) when (error is InvalidOperationException or NAudio.MmException)

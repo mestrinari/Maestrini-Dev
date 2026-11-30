@@ -61,6 +61,7 @@ internal static class GuitarTutorWindowChecks
         var playbackPosition = (TextBlock)window.FindName("BeatPreviewPositionText");
         var markStart = (Button)window.FindName("MarkBeatPreviewStartButton");
         var markEnd = (Button)window.FindName("MarkBeatPreviewEndButton");
+        var countIn = (CheckBox)window.FindName("BeatPreviewCountIn");
         var start = (Slider)window.FindName("BeatPreviewStart");
         var volume = (Slider)window.FindName("BeatPreviewClickVolume");
         var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
@@ -82,6 +83,8 @@ internal static class GuitarTutorWindowChecks
 
         check(guide.IsEnabled && listen.IsEnabled && !stopListening.IsEnabled,
             "A successful rhythm result enables export and playback without starting playback");
+        check(countIn.IsEnabled && countIn.IsChecked == false, "Count-in is available but stays off by default");
+        countIn.IsChecked = true;
         check(!pause.IsEnabled && pause.Content is "Pausar prévia" && playbackPosition.Text.Length == 0 && !markStart.IsEnabled && !markEnd.IsEnabled,
             "Pause and the position display stay idle until click playback starts");
         check(start.IsEnabled && start.Maximum > 1 && volume.IsEnabled && volume.Value == 80,
@@ -113,6 +116,8 @@ internal static class GuitarTutorWindowChecks
         window.SelectAudio("terceiro.wav");
         check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
             "Switching audio disables the click guide and preview until analysis completes");
+        check(!countIn.IsEnabled && countIn.IsChecked == true,
+            "Switching audio makes count-in unavailable until analysis and retains the preference");
         check(!loop.IsEnabled && loop.IsChecked == false && end.Value == 0 && !end.IsEnabled,
             "Switching the audio clears the previous A/B markers");
         check(!start.IsEnabled && start.Value == 0 && !volume.IsEnabled && !speed.IsEnabled,
