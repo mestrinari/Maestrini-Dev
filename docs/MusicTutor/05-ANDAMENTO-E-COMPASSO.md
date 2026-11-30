@@ -222,3 +222,9 @@ Durante a prévia com cliques, use **Pausar prévia** e **Retomar prévia** para
 continuar do mesmo ponto. A posição mostrada usa os segundos do áudio original,
 inclusive em velocidade de estudo. Durante a repetição, o indicador volta ao
 início do trecho junto com o áudio. **Parar prévia** encerra a sessão atual.
+
+Para escolher um trecho pelo ouvido, toque ou pause a prévia e use **Marcar
+início aqui** e **Marcar fim aqui**. Marcar o fim habilita **Repetir trecho**.
+A prévia atual segue tocando como começou. Clique novamente em **Ouvir com
+cliques** para usar os novos limites, ou salve o ajuste de estudo depois de
+parar. As marcas usam o tempo original do áudio, mesmo em velocidade reduzida.

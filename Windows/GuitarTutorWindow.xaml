@@ -139,8 +139,14 @@
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="BeatPreviewPositionText" TextWrapping="Wrap"
-                                   AutomationProperties.Name="Posição atual na gravação original"/>
+                        <WrapPanel>
+                            <TextBlock x:Name="BeatPreviewPositionText" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       AutomationProperties.Name="Posição atual na gravação original"/>
+                            <Button x:Name="MarkBeatPreviewStartButton" Content="Marcar início aqui" Padding="10,4"
+                                    Click="MarkBeatPreviewStart_Click"/>
+                            <Button x:Name="MarkBeatPreviewEndButton" Content="Marcar fim aqui" Padding="10,4"
+                                    Click="MarkBeatPreviewEnd_Click"/>
+                        </WrapPanel>
                         <WrapPanel>
                             <ComboBox x:Name="PracticePresetNames" Width="140" IsEditable="True" Text="Padrão"
                                       IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"

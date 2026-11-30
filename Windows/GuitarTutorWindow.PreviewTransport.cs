@@ -42,20 +42,66 @@ public partial class GuitarTutorWindow
 
     private void BeatPreviewTimer_Tick(object? sender, EventArgs e) => RefreshBeatPreviewPosition();
 
+    private bool CanMarkBeatPreview => !_closeRequested && _operation is null
+        && _audioPreview == AudioPreview.BeatGuide && _beatPreviewPosition is not null
+        && _audioOutput?.PlaybackState is PlaybackState.Playing or PlaybackState.Paused;
+
+    private void MarkBeatPreviewStart_Click(object sender, RoutedEventArgs e) => MarkCurrentBeatPreviewPosition(markStart: true);
+
+    private void MarkBeatPreviewEnd_Click(object sender, RoutedEventArgs e) => MarkCurrentBeatPreviewPosition(markStart: false);
+
+    private void MarkCurrentBeatPreviewPosition(bool markStart)
+    {
+        if (CanMarkBeatPreview && TryReadBeatPreviewPosition(out var seconds))
+            ApplyBeatPreviewMarker(markStart, seconds);
+    }
+
+    internal bool ApplyBeatPreviewMarker(bool markStart, double seconds)
+    {
+        if (!HasExportableBeats) return false;
+
+        var markers = new BeatPreviewMarkers(BeatPreviewStart.Value, BeatPreviewEnd.Value, BeatPreviewLoop.IsChecked == true);
+        var updated = markStart
+            ? markers.MarkStart(seconds, BeatPreviewStart.Maximum)
+            : markers.MarkEnd(seconds, BeatPreviewEnd.Maximum);
+        if (updated is not { } result)
+        {
+            StatusText.Text = markStart
+                ? "Marque um início válido, pelo menos 0,1 s antes do fim se a repetição estiver ativa."
+                : "Marque um fim pelo menos 0,1 s depois do início.";
+            return false;
+        }
+
+        BeatPreviewStart.Value = result.Start;
+        BeatPreviewEnd.Value = result.End;
+        BeatPreviewLoop.IsChecked = result.Repeat;
+        var point = markStart ? "Início" : "Fim";
+        StatusText.Text = $"{point} marcado em {FormatPreviewTime(seconds)} para a próxima prévia.";
+        return true;
+    }
+
     private void RefreshBeatPreviewPosition()
     {
+        if (_beatPreviewPosition is { } position && TryReadBeatPreviewPosition(out var seconds))
+            BeatPreviewPositionText.Text = $"Posição na gravação: {FormatPreviewTime(seconds)} / {FormatPreviewTime(position.OriginalDuration)}";
+    }
+
+    private bool TryReadBeatPreviewPosition(out double seconds)
+    {
+        seconds = 0;
         if (_beatPreviewPosition is not { } position || _audioOutput is not WaveOutEvent output)
-            return;
+            return false;
 
         try
         {
-            var seconds = position.OriginalSecondsAt(output.GetPosition());
-            BeatPreviewPositionText.Text = $"Posição na gravação: {FormatPreviewTime(seconds)} / {FormatPreviewTime(position.OriginalDuration)}";
+            seconds = position.OriginalSecondsAt(output.GetPosition());
+            return true;
         }
         catch (Exception error) when (error is InvalidOperationException or NAudio.MmException)
         {
             _beatPreviewTimer.Stop();
             BeatPreviewPositionText.Text = "Posição da prévia indisponível.";
+            return false;
         }
     }
 

@@ -58,6 +58,7 @@ try
     BeatOverlayChecks.Run(Check);
     LoopPreviewChecks.Run(Check);
     BeatPreviewPositionChecks.Run(Check);
+    BeatPreviewMarkerChecks.Run(Check);
     await PracticeTempoChecks.RunAsync(root, Check, args.Contains("--ffmpeg", StringComparer.Ordinal));
     await PracticePresetChecks.RunAsync(root, Check);
     await PracticeBackupChecks.RunAsync(root, Check);

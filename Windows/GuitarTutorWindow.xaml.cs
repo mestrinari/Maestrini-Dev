@@ -213,6 +213,8 @@ public partial class GuitarTutorWindow : Window
         PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
         PauseBeatGuideButton.IsEnabled = StopBeatGuideButton.IsEnabled;
+        MarkBeatPreviewStartButton.IsEnabled = CanMarkBeatPreview;
+        MarkBeatPreviewEndButton.IsEnabled = CanMarkBeatPreview;
         PauseBeatGuideButton.Content = _audioPreview == AudioPreview.BeatGuide && _audioOutput?.PlaybackState == PlaybackState.Paused
             ? "Retomar prévia" : "Pausar prévia";
         BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
