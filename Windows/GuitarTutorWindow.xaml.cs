@@ -47,6 +47,7 @@ public partial class GuitarTutorWindow : Window
     public GuitarTutorWindow()
     {
         InitializeComponent();
+        ShowRhythmCheckpoint();
         _capture.AudioLevelChanged += OnCaptureLevelChanged;
         _liveTuner.LevelChanged += OnCaptureLevelChanged;
         _liveTuner.ReadingUpdated += OnLiveReadingUpdated;
@@ -202,6 +203,9 @@ public partial class GuitarTutorWindow : Window
         LiveTunerButton.IsEnabled = !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested &&
             (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
+        RhythmAnalyzeButton.IsEnabled = idle && _audioPath is not null;
+        RhythmCheckpointButton.IsEnabled = idle;
+        RhythmSourceBox.IsEnabled = idle;
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         ExportMusicXmlButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
@@ -297,6 +301,7 @@ public partial class GuitarTutorWindow : Window
     {
         StopSpeaking();
         _audioPath = path;
+        ClearRhythm();
         SetAnalysis(null, null);
         AudioLabel.Text = $"Arquivo: {Path.GetFileName(path)}";
         StatusText.Text = "Áudio pronto. Clique em Analisar.";
