@@ -205,3 +205,9 @@ Ao reabrir a gravação, analise o ritmo e clique em **Carregar ajuste de estudo
 para consultar a lista. Selecione o nome desejado e carregue. Uma cópia
 idêntica do arquivo reaproveita os ajustes. O armazenamento fica em
 `%LOCALAPPDATA%\MaestriniDev\MusicTutor\PracticePresets`.
+
+Selecione um ajuste salvo na lista para **Renomear** ou **Excluir**. A
+renomeação aceita alterar maiúsculas e minúsculas do mesmo nome. Se o nome
+já pertencer a outro ajuste, o Panda preserva os dois. A exclusão pede
+confirmação e remove apenas a configuração salva, mantendo os controles
+atuais e o WAV ou stem.

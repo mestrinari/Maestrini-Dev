@@ -46,26 +46,73 @@ internal sealed class PracticePresetStore(string directory)
         return trimmed;
     }
 
-    internal async Task<NamedPracticePreset[]> SaveAsync(string audioPath, PracticePreset preset, CancellationToken token,
+    internal Task<NamedPracticePreset[]> SaveAsync(string audioPath, PracticePreset preset, CancellationToken token,
         string? name = null)
     {
         preset.Validate();
         var normalizedName = NormalizeName(name);
+        return MutateAsync(audioPath, entries =>
+        {
+            var existing = Find(entries, normalizedName);
+            var entry = new NamedPracticePreset(normalizedName, preset);
+            if (existing >= 0)
+                entries[existing] = entry;
+            else
+            {
+                if (entries.Count >= MaximumPresets)
+                    throw new InvalidDataException($"Este áudio já tem {MaximumPresets} ajustes salvos. Use um nome existente para atualizar.");
+                entries.Add(entry);
+            }
+        }, token);
+    }
+
+    internal Task<NamedPracticePreset[]> RenameAsync(string audioPath, string name, string newName, CancellationToken token)
+    {
+        var current = RequireName(name);
+        var replacement = RequireName(newName);
+        return MutateAsync(audioPath, entries =>
+        {
+            var index = RequireExisting(entries, current);
+            var target = Find(entries, replacement);
+            if (target >= 0 && target != index)
+                throw new InvalidDataException($"Já existe um ajuste chamado “{replacement}”.");
+
+            entries[index] = entries[index] with { Name = replacement };
+        }, token);
+    }
+
+    internal Task<NamedPracticePreset[]> DeleteAsync(string audioPath, string name, CancellationToken token)
+    {
+        var current = RequireName(name);
+        return MutateAsync(audioPath, entries => entries.RemoveAt(RequireExisting(entries, current)), token);
+    }
+
+    private static string RequireName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new InvalidDataException("Informe o nome do ajuste de estudo.");
+        return NormalizeName(name);
+    }
+
+    private static int Find(List<NamedPracticePreset> entries, string name) =>
+        entries.FindIndex(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Name, name));
+
+    private static int RequireExisting(List<NamedPracticePreset> entries, string name)
+    {
+        var index = Find(entries, name);
+        if (index < 0)
+            throw new InvalidDataException($"O ajuste “{name}” não está mais disponível.");
+        return index;
+    }
+
+    private async Task<NamedPracticePreset[]> MutateAsync(string audioPath, Action<List<NamedPracticePreset>> mutate,
+        CancellationToken token)
+    {
         var destination = await ResolvePathAsync(audioPath, token).ConfigureAwait(false);
         Directory.CreateDirectory(_directory);
         using var lease = await StageArtifactStore.AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
-
         var entries = (await ReadCatalogAsync(destination, token).ConfigureAwait(false)).ToList();
-        var existing = entries.FindIndex(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Name, normalizedName));
-        var entry = new NamedPracticePreset(normalizedName, preset);
-        if (existing >= 0)
-            entries[existing] = entry;
-        else
-        {
-            if (entries.Count >= MaximumPresets)
-                throw new InvalidDataException($"Este áudio já tem {MaximumPresets} ajustes salvos. Use um nome existente para atualizar.");
-            entries.Add(entry);
-        }
+        mutate(entries);
 
         var ordered = entries.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
