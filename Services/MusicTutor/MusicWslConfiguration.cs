@@ -14,6 +14,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     private readonly Func<string, string?> _environment = environment ?? Environment.GetEnvironmentVariable;
 
     private const string DefaultPython = "/home/mestrinari/AI-LAB/venvs/audio-fast/bin/python";
+    private const string DefaultStemsPython = "/home/mestrinari/AI-LAB/venvs/audio-stems/bin/python";
+    private const string DefaultDemucsCache = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Audio/Demucs";
     private const string DefaultBtcRepo = "/home/mestrinari/AI-LAB/repos/BTC-ISMIR19";
     private const string DefaultBtcCheckpoint = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Audio/BTC/btc_model_large_voca.pt";
     private const string DefaultSonicAnnotator = "/usr/local/bin/sonic-annotator";
@@ -21,6 +23,12 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
     public ProcessStartInfo BuildHealthStartInfo() =>
         Create("health", engines: null);
+
+    public ProcessStartInfo BuildStemsHealthStartInfo() =>
+        CreateStems("health", inputWindowsPath: null, outputWindowsDir: null, model: "htdemucs_6s");
+
+    public ProcessStartInfo BuildStemsSeparateStartInfo(string windowsInputPath, string windowsOutputDir, string model) =>
+        CreateStems("separate", windowsInputPath, windowsOutputDir, model);
 
     public ProcessStartInfo BuildAnalysisStartInfo(MusicAnalysisOptions options)
     {
@@ -77,18 +85,75 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return start;
     }
 
-    internal string ResolveScriptWslPath()
-    {
-        var overridePath = Read("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL");
-        if (overridePath is not null)
-            return WslExecutable("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", overridePath);
+    internal string ResolveScriptWslPath() =>
+        ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", "analyze_music.py");
 
-        var windowsScript = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", "analyze_music.py");
+    internal string ResolveStemsScriptWslPath() =>
+        ResolveBundledScript("MAESTRINI_STEMS_SCRIPT_WSL", "separate_stems.py");
+
+    private string ResolveBundledScript(string envVar, string fileName)
+    {
+        var overridePath = Read(envVar);
+        if (overridePath is not null)
+            return WslExecutable(envVar, overridePath);
+
+        var windowsScript = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", fileName);
         if (!File.Exists(windowsScript))
             throw new FileNotFoundException(
-                "Script Tools\\MusicAudio\\analyze_music.py não encontrado junto ao executável.", windowsScript);
+                $"Script Tools\\MusicAudio\\{fileName} não encontrado junto ao executável.", windowsScript);
 
         return ConvertWindowsPathToWsl(windowsScript);
+    }
+
+    private ProcessStartInfo CreateStems(string mode, string? inputWindowsPath, string? outputWindowsDir, string model)
+    {
+        var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
+        var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
+        var python = WslExecutable("MAESTRINI_STEMS_PYTHON", Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython);
+        var scriptPath = ResolveStemsScriptWslPath();
+        var cacheDir = WslDirectory("MAESTRINI_DEMUCS_CACHE_WSL", Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache);
+
+        var start = new ProcessStartInfo("wsl.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        string[] args =
+        [
+            "-d", distro, "-u", user, "--exec", python, "-X", "utf8", scriptPath,
+            "--mode", mode, "--model", model, "--cache-dir", cacheDir
+        ];
+        foreach (var item in args)
+            start.ArgumentList.Add(item);
+
+        if (inputWindowsPath is not null && outputWindowsDir is not null)
+        {
+            start.ArgumentList.Add("--input");
+            start.ArgumentList.Add(ConvertWindowsPathToWsl(inputWindowsPath));
+            start.ArgumentList.Add("--output-dir");
+            start.ArgumentList.Add(ConvertWindowsPathToWsl(outputWindowsDir));
+        }
+
+        return start;
+    }
+
+    internal static string ConvertWslPathToWindows(string wslPath)
+    {
+        if (wslPath.StartsWith("/mnt/", StringComparison.Ordinal) &&
+            wslPath.Length >= 7 &&
+            char.IsLetter(wslPath[5]) &&
+            wslPath[6] == '/')
+        {
+            var drive = char.ToUpperInvariant(wslPath[5]);
+            var rest = wslPath[7..].Replace('/', '\\');
+            return $"{drive}:\\{rest}";
+        }
+
+        return wslPath;
     }
 
     internal static string ConvertWindowsPathToWsl(string windowsPath)
