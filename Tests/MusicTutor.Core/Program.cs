@@ -190,6 +190,9 @@ static void TestMusicWslConfiguration()
     var wsl = MusicWslConfiguration.ConvertWindowsPathToWsl(@"D:\Laboratorio\02-Desenvolvimento\Test\analyze_music.py");
     AssertEqual("/mnt/d/Laboratorio/02-Desenvolvimento/Test/analyze_music.py", wsl, "Windows-to-WSL path");
 
+    var mixed = MusicWslConfiguration.ConvertWindowsPathToWsl(@"d:/Laboratorio/Meu Áudio.wav");
+    AssertEqual("/mnt/d/Laboratorio/Meu Áudio.wav", mixed, "Windows drive paths preserve spaces and Unicode");
+
     var win = MusicWslConfiguration.ConvertWslPathToWindows("/mnt/d/Laboratorio/Audio/guitar.wav");
     AssertEqual(@"D:\Laboratorio\Audio\guitar.wav", win, "WSL-to-Windows path");
 
