@@ -20,12 +20,19 @@ internal sealed record BeatTrackingResult(int SchemaVersion, string Source, doub
     internal static BeatTrackingResult Parse(string json, BeatSource source)
     {
         var result = JsonSerializer.Deserialize<BeatTrackingResult>(json, Options);
-        if (result is null || result.SchemaVersion != 1 || result.Source != SourceName(source)
-            || !double.IsFinite(result.DurationSeconds) || result.DurationSeconds <= 0
-            || !ValidTimes(result.Beats, result.DurationSeconds) || !ValidTimes(result.Downbeats, result.DurationSeconds)
-            || result.Downbeats.Except(result.Beats).Any())
+        if (result is null || result.Source != SourceName(source))
             throw new InvalidDataException("Resultado de batidas inválido ou incompatível.");
+        result.Validate();
         return result;
+    }
+
+    internal void Validate()
+    {
+        if (SchemaVersion != 1 || Source is not ("direct" or "hpss")
+            || !double.IsFinite(DurationSeconds) || DurationSeconds <= 0
+            || !ValidTimes(Beats, DurationSeconds) || !ValidTimes(Downbeats, DurationSeconds)
+            || Downbeats.Except(Beats).Any())
+            throw new InvalidDataException("Resultado de batidas inválido ou incompatível.");
     }
 
     internal static string SourceName(BeatSource source) => source switch

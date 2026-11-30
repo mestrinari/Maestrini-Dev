@@ -26,6 +26,18 @@ var root = Path.Combine(Path.GetTempPath(), $"panda-rhythm-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["--analyze-rhythm", var source, var weights])
+    {
+        var rhythmCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev", "MusicTutor", "RhythmArtifacts");
+        var rhythmStore = new StageArtifactStore(rhythmCache);
+        var audio = await new CanonicalAudioNormalizer(rhythmStore).NormalizeAsync(source);
+        var service = new BeatTrackingService(rhythmStore, new BeatThisWorker());
+        var (tracking, _) = await service.TrackAsync(audio, weights, BeatSource.Direct);
+        Console.WriteLine(RhythmAnalyzer.Analyze(tracking).Serialize());
+        return;
+    }
+
     if (args is ["--benchmark-beats", var checkpoint])
     {
         await BeatTrackingChecks.BenchmarkAsync(root, checkpoint);
@@ -33,6 +45,7 @@ try
     }
 
     await BeatTrackingChecks.RunAsync(root, Check);
+    RhythmAnalyzerChecks.Run(root, Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);
@@ -58,7 +71,7 @@ try
     var silent = new RhythmAnalysis(1, 2, [], [], [new(0, 2, null, null, 0)]);
     Check(RhythmAnalysis.Parse(silent.Serialize()).Meter[0].Numerator is null,
         "silence and indeterminate meter are representable");
-    await Reject<InvalidDataException>(() => Task.FromResult((silent with { SchemaVersion = 2 }).Serialize()));
+    await Reject<InvalidDataException>(() => Task.FromResult((silent with { SchemaVersion = 99 }).Serialize()));
     await Reject<InvalidDataException>(() => Task.FromResult((silent with { Beats = [new(1, false, 1), new(1, true, 1)] }).Serialize()));
     await Reject<InvalidDataException>(() => Task.FromResult((silent with { Beats = [new(3, true, 1)] }).Serialize()));
     await Reject<JsonException>(() => Task.FromResult(RhythmAnalysis.Parse("""{"schemaVersion":1,"durationSeconds":2}""")));

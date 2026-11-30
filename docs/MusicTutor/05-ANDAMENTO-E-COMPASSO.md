@@ -1,0 +1,29 @@
+# Andamento e compasso
+
+O domínio C# calcula BPM por intervalo entre batidas e preserva os timestamps
+detectados. A estimativa corrige intervalos isolados compatíveis com uma batida
+perdida ou adicional e suaviza o ruído por mediana. Um salto precisa superar 6 BPM
+e 6% e aparecer nas janelas antes e depois da fronteira. Rampas sustentadas são
+classificadas pela inclinação e os trechos irregulares podem ficar como `Variable`.
+
+A inferência requer dois compassos completos consecutivos com a mesma hipótese.
+Um compasso incompleto ou isolado fica indeterminado. Três ou quatro pulsos
+sustentam as hipóteses 3/4 e 4/4. Para 6/8, o analisador exige dois pulsos e evidência
+independente de subdivisão ternária. O Beat This! fornece batidas e tempos fortes,
+e ainda falta extrair essa evidência do áudio no fluxo real.
+
+O contrato JSON de análise rítmica emite a versão 2 e lê a versão 1. Na versão 2,
+a confiança por batida e a unidade de pulso podem ficar nulas. Nesses casos, o BPM
+representa a frequência dos pulsos detectados, sem assumir que cada pulso é uma semínima.
+
+## Validação sem abrir a janela
+
+Com o [ambiente da etapa anterior](04-BATIDAS-BEAT-THIS.md) configurado, rode no PowerShell:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --analyze-rhythm 'D:\Audio\ensaio.wav' 'D:\Modelos\final0.ckpt'
+```
+
+O comando normaliza o áudio, reaproveita as batidas em cache e imprime o JSON.
+A suíte padrão usa sequências anotadas para verificar BPM e compasso sem carregar
+pesos de IA.
