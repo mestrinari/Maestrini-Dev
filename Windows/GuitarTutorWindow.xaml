@@ -1,0 +1,142 @@
+<Window x:Class="MaestriniDev.Windows.GuitarTutorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:pip="clr-namespace:MaestriniDev.Services"
+        pip:WindowPip.Enabled="True"
+        Title="Panda · Tutor de Violão" Width="780" Height="680"
+        MinWidth="640" MinHeight="580" WindowStartupLocation="CenterScreen">
+    <DockPanel Margin="18" LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Entrada de Áudio (44.1 kHz Mono)" FontWeight="SemiBold" />
+            <DockPanel Margin="0,4,0,8">
+                <Button DockPanel.Dock="Right" x:Name="RefreshButton" Margin="8,0,0,0"
+                        Padding="10,4" Content="Atualizar" Click="Refresh_Click" />
+                <ComboBox x:Name="Microphones" SelectionChanged="Microphones_SelectionChanged" />
+            </DockPanel>
+
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ProgressBar x:Name="InputLevelBar" Minimum="0" Maximum="1" Height="8" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" x:Name="AudioLabel" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Text="Grave um trecho ou abra um WAV." />
+            </Grid>
+
+            <WrapPanel Margin="0,0,0,10">
+                <Button x:Name="RecordButton" Content="Gravar Violão" Padding="10,4" Click="Record_Click" />
+                <Button x:Name="StopButton" Content="Parar" Margin="6,0,0,0" Padding="10,4" Click="Stop_Click" />
+                <Button x:Name="OpenButton" Content="Abrir WAV" Margin="6,0,0,0" Padding="10,4" Click="Open_Click" />
+                <ComboBox x:Name="ModeBox" Width="165" Margin="10,0,0,0" SelectedIndex="0"
+                          AutomationProperties.Name="Modo de análise">
+                    <ComboBoxItem Content="Completo (Tudo)" Tag="full" />
+                    <ComboBoxItem Content="Somente Afinação" Tag="tuner" />
+                    <ComboBoxItem Content="Somente Acordes" Tag="chords" />
+                    <ComboBoxItem Content="Somente Transcrição" Tag="transcribe" />
+                </ComboBox>
+                <ComboBox x:Name="TargetStringBox" Width="92" Margin="6,0,0,0" SelectedIndex="0"
+                          SelectionChanged="TargetStringBox_SelectionChanged"
+                          ToolTip="Corda alvo para afinação" AutomationProperties.Name="Corda alvo">
+                    <ComboBoxItem Content="Auto" Tag="" />
+                    <ComboBoxItem Content="E2" Tag="E2" />
+                    <ComboBoxItem Content="A2" Tag="A2" />
+                    <ComboBoxItem Content="D3" Tag="D3" />
+                    <ComboBoxItem Content="G3" Tag="G3" />
+                    <ComboBoxItem Content="B3" Tag="B3" />
+                    <ComboBoxItem Content="E4" Tag="E4" />
+                </ComboBox>
+                <Button x:Name="AnalyzeButton" Content="Analisar" Margin="8,0,0,0" Padding="12,4" Click="Analyze_Click" />
+                <Button x:Name="CancelButton" Content="Cancelar" Margin="6,0,0,0" Padding="10,4" Click="Cancel_Click" />
+                <Button x:Name="HealthButton" Content="Verificar Motores" Margin="6,0,0,0" Padding="10,4" Click="Health_Click" />
+            </WrapPanel>
+        </StackPanel>
+
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />
+
+        <TabControl x:Name="MainTabs">
+            <TabItem Header="Afinador (SwiftF0 + PESTO)">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" BorderThickness="1" CornerRadius="6"
+                            BorderBrush="#3351D8FF" Background="#16102238">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" x:Name="LiveTunerButton" Padding="12,4"
+                                        Content="Iniciar Afinador Ao Vivo" Click="LiveTuner_Click" />
+                                <TextBlock x:Name="TunerStringText" FontSize="26" FontWeight="Bold" Text="Corda: —" />
+                            </DockPanel>
+                            <TextBlock x:Name="TunerHzCentsText" FontSize="15" Margin="0,2,0,0"
+                                       Text="Detectado: — Hz · Desvio: — cents" />
+                            <Grid Margin="0,10,0,4">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Height="6" Width="32" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Background="#4438E58B" CornerRadius="3" IsHitTestVisible="False" />
+                                <Slider x:Name="CentsGaugeBar" Minimum="-50" Maximum="50" Value="0"
+                                        IsHitTestVisible="False" Focusable="False" VerticalAlignment="Center" />
+                                <Grid Grid.Row="1" Margin="0,2,0,0">
+                                    <TextBlock Text="-50 cents (baixo)" HorizontalAlignment="Left" FontSize="11" Opacity="0.75" />
+                                    <TextBlock Text="0 (afinado)" HorizontalAlignment="Center" FontSize="11" Foreground="#38E58B" />
+                                    <TextBlock Text="+50 cents (alto)" HorizontalAlignment="Right" FontSize="11" Opacity="0.75" />
+                                </Grid>
+                            </Grid>
+                            <TextBlock x:Name="TunerActionText" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"
+                                       Text="Ação: Aguardando áudio" />
+                            <TextBlock x:Name="OctaveWarningText" Foreground="#FFB84D" FontWeight="SemiBold"
+                                       Margin="0,4,0,0" Visibility="Collapsed"
+                                       Text="Atenção: possível erro de oitava (2º harmônico detectado)." />
+                        </StackPanel>
+                    </Border>
+                    <TextBox x:Name="TunerDetailsBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Acordes &amp; Harmonia (Chordino + BTC)">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="HarmonyKeyText" FontWeight="SemiBold" Margin="0,0,0,6"
+                               Text="Tonalidade estimada: —" />
+                    <TextBox Grid.Row="1" x:Name="HarmonySequenceBox" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                    <TextBlock Grid.Row="2" Text="Comparativo bruto (Chordino vs. BTC-170)" Margin="0,10,0,4" />
+                    <TextBox Grid.Row="3" x:Name="ChordsComparisonBox" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Transcrição (Basic Pitch)">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Top" x:Name="TranscriptionSummaryText" FontWeight="SemiBold"
+                               Margin="0,0,0,6" Text="Notas polifônicas: —" />
+                    <TextBox x:Name="TranscriptionNotesBox" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Tutor Panda (Ollama + Piper)">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button x:Name="AskTutorButton" Content="Pedir Feedback ao Panda" Padding="12,4" Click="AskTutor_Click" />
+                        <ComboBox x:Name="VoiceRegion" Width="120" Margin="10,0,0,0"
+                                  AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
+                        <ComboBox x:Name="PiperModel" MinWidth="165" Margin="6,0,0,0"
+                                  AutomationProperties.Name="Modelo de voz" />
+                        <Button x:Name="SpeakFeedbackButton" Content="Ouvir Panda" Margin="8,0,0,0" Padding="10,4" Click="SpeakFeedback_Click" />
+                        <Button x:Name="StopSpeakingButton" Content="Parar Voz" Margin="6,0,0,0" Padding="10,4" Click="StopSpeaking_Click" />
+                    </WrapPanel>
+                    <TextBox x:Name="TutorFeedbackBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" />
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
+

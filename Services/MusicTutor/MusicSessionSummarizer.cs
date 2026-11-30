@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Serialization;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+public sealed record SummarizedChordSegment(
+    [property: JsonPropertyName("chord")] string Chord,
+    [property: JsonPropertyName("grau")] string? RomanNumeral,
+    [property: JsonPropertyName("inicio")] double StartSeconds,
+    [property: JsonPropertyName("fim")] double EndSeconds);
+
+public sealed record HarmonicSummary(
+    [property: JsonPropertyName("tonalidade_estimada")] string? EstimatedKey,
+    [property: JsonPropertyName("confianca_tonalidade")] double KeyConfidence,
+    [property: JsonPropertyName("motor_principal")] string PrimaryEngine,
+    [property: JsonPropertyName("sequencia_acordes")] IReadOnlyList<SummarizedChordSegment> Chords);
+
+public sealed record TuningSummaryEntry(
+    [property: JsonPropertyName("motor")] string Engine,
+    [property: JsonPropertyName("corda")] string StringName,
+    [property: JsonPropertyName("alvo_hz")] double TargetHz,
+    [property: JsonPropertyName("detectado_hz")] double DetectedHz,
+    [property: JsonPropertyName("cents")] double Cents,
+    [property: JsonPropertyName("confianca")] double Confidence,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("acao_mecanica")] string MechanicalAction,
+    [property: JsonPropertyName("possivel_erro_oitava")] bool PossibleOctaveError);
+
+public sealed record TranscriptionSummary(
+    [property: JsonPropertyName("modelo_base")] string BaseModel,
+    [property: JsonPropertyName("total_notas")] int TotalNotes,
+    [property: JsonPropertyName("notas_predominantes")] IReadOnlyList<string> PredominantNotes,
+    [property: JsonPropertyName("polifonia_media")] double AveragePolyphony);
+
+public sealed record MusicTutorSessionPayload(
+    [property: JsonPropertyName("schema_version")] string SchemaVersion,
+    [property: JsonPropertyName("instrumento")] string Instrument,
+    [property: JsonPropertyName("duracao_s")] double DurationSeconds,
+    [property: JsonPropertyName("afinacao")] IReadOnlyList<TuningSummaryEntry> Tuning,
+    [property: JsonPropertyName("harmonia")] HarmonicSummary? Harmony,
+    [property: JsonPropertyName("avisos")] IReadOnlyList<string> Warnings,
+    [property: JsonPropertyName("resumo_transcricao")] TranscriptionSummary? Transcription = null);
+
+public sealed record MusicTutorFeedback(
+    [property: JsonPropertyName("resumo")] string Summary,
+    [property: JsonPropertyName("dicas_afinacao")] string[] TuningTips,
+    [property: JsonPropertyName("analise_harmonica")] string HarmonicAnalysis,
+    [property: JsonPropertyName("exercicio_sugerido")] string SuggestedExercise,
+    [property: JsonPropertyName("fala_curta_panda")] string ShortPandaSpeech);
+
+/// <summary>
+/// Enriquece e compacta a análise bruta do WSL (cálculo de cents, normalização e filtro de flicker de acordes,
+/// estimativa determinística de tonalidade e graus romanos) antes do envio ao Ollama local.
+/// </summary>
+public static class MusicSessionSummarizer
+{
+    public const double DefaultMinimumChordDurationSeconds = 0.25;
+
+    private static readonly string[] PitchClasses =
+        ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    private static readonly (int SemitoneOffset, string Suffix, string Numeral)[] MajorScaleDegrees =
+    [
+        (0, "", "I"),
+        (2, "m", "ii"),
+        (4, "m", "iii"),
+        (5, "", "IV"),
+        (7, "", "V"),
+        (9, "m", "vi"),
+        (11, "dim", "vii°")
+    ];
+
+    public static MusicTutorSessionPayload BuildPayload(
+        MusicAnalysisResult analysis,
+        string instrument = "violao",
+        string? expectedString = null,
+        double minChordDurationSeconds = DefaultMinimumChordDurationSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentException.ThrowIfNullOrWhiteSpace(instrument);
+
+        var tuning = BuildTuningEntries(analysis.Tuner, expectedString);
+        var harmony = BuildHarmony(analysis.Chords, minChordDurationSeconds);
+        var transcription = BuildTranscriptionSummary(analysis.Transcription);
+
+        return new MusicTutorSessionPayload(
+            analysis.SchemaVersion,
+            instrument.Trim(),
+            Math.Round(analysis.DurationSeconds, 2),
+            tuning,
+            harmony,
+            analysis.Warnings,
+            transcription);
+    }
+
+    public static string NormalizeChordLabel(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "N";
+
+        var trimmed = raw.Trim();
+        if (trimmed is "N" or "X")
+            return "N";
+
+        var slashIndex = trimmed.IndexOf('/');
+        var bass = slashIndex >= 0 ? NormalizeRoot(trimmed[(slashIndex + 1)..]) : null;
+        var core = slashIndex >= 0 ? trimmed[..slashIndex] : trimmed;
+
+        var colonIndex = core.IndexOf(':');
+        if (colonIndex > 0)
+        {
+            var root = NormalizeRoot(core[..colonIndex]);
+            var quality = core[(colonIndex + 1)..].Trim().ToLowerInvariant();
+            var suffix = quality switch
+            {
+                "maj" => "",
+                "min" => "m",
+                "min7" => "m7",
+                "maj7" => "maj7",
+                "7" => "7",
+                "sus4" => "sus4",
+                "sus2" => "sus2",
+                "dim" => "dim",
+                "aug" => "aug",
+                "hdim7" => "m7b5",
+                _ => quality
+            };
+            return bass is not null ? $"{root}{suffix}/{bass}" : $"{root}{suffix}";
+        }
+
+        return bass is not null ? $"{NormalizeRootPrefix(core)}/{bass}" : NormalizeRootPrefix(core);
+    }
+
+    public static IReadOnlyList<SummarizedChordSegment> FilterAndMergeChords(
+        IReadOnlyList<ChordSegment> segments,
+        double minDurationSeconds = DefaultMinimumChordDurationSeconds)
+    {
+        if (segments.Count == 0)
+            return [];
+
+        var merged = new List<SummarizedChordSegment>();
+        foreach (var seg in segments)
+        {
+            var normalized = NormalizeChordLabel(seg.Chord);
+            var duration = seg.EndSeconds - seg.StartSeconds;
+            if (normalized == "N" || duration < minDurationSeconds)
+                continue;
+
+            var start = Math.Round(seg.StartSeconds, 2);
+            var end = Math.Round(seg.EndSeconds, 2);
+            if (merged.Count > 0 && merged[^1].Chord == normalized)
+            {
+                var prev = merged[^1];
+                merged[^1] = prev with { EndSeconds = Math.Max(prev.EndSeconds, end) };
+            }
+            else
+            {
+                merged.Add(new SummarizedChordSegment(normalized, null, start, end));
+            }
+        }
+
+        return merged;
+    }
+
+    public static (string? Key, double Confidence, IReadOnlyList<SummarizedChordSegment> Annotated) EstimateMajorKey(
+        IReadOnlyList<SummarizedChordSegment> chords)
+    {
+        if (chords.Count == 0)
+            return (null, 0.0, chords);
+
+        var totalDuration = chords.Sum(c => Math.Max(0.1, c.EndSeconds - c.StartSeconds));
+        string? bestKey = null;
+        double bestScore = -1.0;
+        Dictionary<string, string>? bestDegrees = null;
+
+        for (var tonic = 0; tonic < 12; tonic++)
+        {
+            var degreeMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (offset, suffix, numeral) in MajorScaleDegrees)
+            {
+                var root = PitchClasses[(tonic + offset) % 12];
+                degreeMap[$"{root}{suffix}"] = numeral;
+            }
+
+            double score = 0.0;
+            foreach (var seg in chords)
+            {
+                var triad = ExtractTriadForKeyMatching(seg.Chord);
+                if (degreeMap.ContainsKey(triad))
+                    score += Math.Max(0.1, seg.EndSeconds - seg.StartSeconds);
+            }
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestKey = $"{PitchClasses[tonic]} major";
+                bestDegrees = degreeMap;
+            }
+        }
+
+        var confidence = totalDuration > 0 ? Math.Round(Math.Clamp(bestScore / totalDuration, 0.0, 1.0), 2) : 0.0;
+        if (bestKey is null || bestDegrees is null || confidence < 0.5)
+            return (null, confidence, chords);
+
+        var annotated = chords
+            .Select(seg => bestDegrees.TryGetValue(ExtractTriadForKeyMatching(seg.Chord), out var numeral)
+                ? seg with { RomanNumeral = numeral }
+                : seg)
+            .ToArray();
+
+        return (bestKey, confidence, annotated);
+    }
+
+    private static List<TuningSummaryEntry> BuildTuningEntries(TunerComparisonResult? tuner, string? expectedString)
+    {
+        var entries = new List<TuningSummaryEntry>();
+        if (tuner is null)
+            return entries;
+
+        foreach (var engineName in new[] { "swiftf0", "pesto" })
+        {
+            if (!tuner.Engines.TryGetValue(engineName, out var result) || result.MedianHz is not > 0)
+                continue;
+
+            var eval = GuitarTuningCalculator.Evaluate(result.MedianHz.Value, result.Confidence, expectedString);
+            entries.Add(new TuningSummaryEntry(
+                engineName,
+                eval.StringName,
+                eval.TargetHz,
+                eval.DetectedHz,
+                eval.Cents,
+                eval.Confidence,
+                eval.Status,
+                eval.MechanicalAction,
+                eval.PossibleOctaveError));
+        }
+
+        return entries;
+    }
+
+    private static HarmonicSummary? BuildHarmony(ChordsComparisonResult? chords, double minDurationSeconds)
+    {
+        if (chords is null || chords.Engines.Count == 0)
+            return null;
+
+        // Prioriza Chordino (mais rápido e estável no benchmark) e cai para BTC se ausente.
+        string primaryEngine;
+        ChordEngineResult primaryResult;
+        if (chords.Engines.TryGetValue("chordino", out var chordino) && chordino.Segments.Count > 0)
+        {
+            primaryEngine = "chordino";
+            primaryResult = chordino;
+        }
+        else if (chords.Engines.TryGetValue("btc", out var btc))
+        {
+            primaryEngine = "btc";
+            primaryResult = btc;
+        }
+        else
+        {
+            var first = chords.Engines.First();
+            primaryEngine = first.Key;
+            primaryResult = first.Value;
+        }
+
+        var filtered = FilterAndMergeChords(primaryResult.Segments, minDurationSeconds);
+        var (key, confidence, annotated) = EstimateMajorKey(filtered);
+        return new HarmonicSummary(key, confidence, primaryEngine, annotated);
+    }
+
+    private static TranscriptionSummary? BuildTranscriptionSummary(TranscriptionResult? transcription)
+    {
+        if (transcription is null || transcription.Notes.Count == 0)
+            return null;
+
+        var notes = transcription.Notes;
+        var predominant = notes
+            .GroupBy(n => n.Note)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Take(6)
+            .Select(g => g.Key)
+            .ToArray();
+
+        double overlapSum = 0;
+        foreach (var note in notes)
+        {
+            var active = notes.Count(other =>
+                other.StartSeconds <= note.StartSeconds + 0.02 &&
+                other.EndSeconds >= note.StartSeconds);
+            overlapSum += active;
+        }
+
+        var avgPolyphony = Math.Round(overlapSum / notes.Count, 2);
+        return new TranscriptionSummary(transcription.Engine, notes.Count, predominant, avgPolyphony);
+    }
+
+    private static string ExtractTriadForKeyMatching(string chord)
+    {
+        var slash = chord.IndexOf('/');
+        var baseChord = slash >= 0 ? chord[..slash] : chord;
+        var root = ExtractRootToken(baseChord);
+        if (root.Length == 0)
+            return baseChord;
+
+        var rest = baseChord[root.Length..];
+        var normalizedRoot = NormalizeRoot(root);
+        if (rest.StartsWith("m", StringComparison.Ordinal) && !rest.StartsWith("maj", StringComparison.Ordinal))
+            return $"{normalizedRoot}m";
+        if (rest.StartsWith("dim", StringComparison.Ordinal))
+            return $"{normalizedRoot}dim";
+        return normalizedRoot;
+    }
+
+    private static string NormalizeRootPrefix(string chord)
+    {
+        var root = ExtractRootToken(chord);
+        return root.Length == 0 ? chord : NormalizeRoot(root) + chord[root.Length..];
+    }
+
+    private static string ExtractRootToken(string text)
+    {
+        if (text.Length == 0)
+            return "";
+        if (text.Length >= 2 && (text[1] == '#' || text[1] == 'b'))
+            return text[..2];
+        return text[..1];
+    }
+
+    private static string NormalizeRoot(string root) => root.Trim() switch
+    {
+        "Db" => "C#",
+        "Eb" => "D#",
+        "Gb" => "F#",
+        "Ab" => "G#",
+        "Bb" => "A#",
+        var other => other
+    };
+}
+
