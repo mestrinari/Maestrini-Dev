@@ -57,7 +57,7 @@ internal static class GuitarTutorWindowChecks
         {
             check(path == "segundo.wav" && weights == "local.ckpt" && source == BeatSource.Direct,
                 "The rhythm action receives the selected audio, checkpoint and source");
-            return Task.FromResult((rhythm, true));
+            return Task.FromResult<(RhythmAnalysis, bool, string?)>((rhythm, true, null));
         }));
         check(results.Text.Contains("BPM") && results.Text.Contains("4/4")
             && summary.Text.Contains("cache") && window.ScoreRhythm == rhythm, "Rhythm results show tempo, meter and cache status");
@@ -80,7 +80,7 @@ internal static class GuitarTutorWindowChecks
         var pending = window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Hpss, async (_, _, _, token) =>
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return (rhythm, false);
+            return (rhythm, false, null);
         });
         check(cancel.IsEnabled && !analyze.IsEnabled, "Rhythm analysis uses the shared cancellation control");
         cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -88,10 +88,10 @@ internal static class GuitarTutorWindowChecks
         check(analyze.IsEnabled && !cancel.IsEnabled && results.Text.Length == 0 && summary.Text.Contains("cancelada"),
             "Canceling rhythm analysis leaves the controls ready and the result empty");
 
-        var finished = new TaskCompletionSource<(RhythmAnalysis, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource<(RhythmAnalysis, bool, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var stale = window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct, (_, _, _, _) => finished.Task);
         window.SelectAudio("quarto.wav");
-        finished.SetResult((rhythm, true));
+        finished.SetResult((rhythm, true, null));
         wait(stale);
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "A result finishing after an audio change does not appear");

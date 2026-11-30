@@ -9,8 +9,12 @@ classificadas pela inclinação e os trechos irregulares podem ficar como `Varia
 A inferência requer dois compassos completos consecutivos com a mesma hipótese.
 Um compasso incompleto ou isolado fica indeterminado. Três ou quatro pulsos
 sustentam as hipóteses 3/4 e 4/4. Para 6/8, o analisador exige dois pulsos e evidência
-independente de subdivisão ternária. O Beat This! fornece batidas e tempos fortes,
-e ainda falta extrair essa evidência do áudio no fluxo real.
+independente de subdivisão ternária. Quando há compassos de dois pulsos, o worker
+SciPy extrai onsets do WAV canônico e armazena os timestamps em cache. O C#
+procura onsets perto de 1/3 e 2/3 dos dois pulsos e verifica se também há um
+ataque conflitante no meio do pulso. Sem evidência suficiente, o compasso fica
+indeterminado. Se o worker opcional falhar, a aba Ritmo exibe um aviso e a
+análise de batidas e andamento continua.
 
 O contrato JSON de análise rítmica emite a versão 2 e lê a versão 1. Na versão 2,
 a confiança por batida e a unidade de pulso podem ficar nulas. Nesses casos, o BPM
@@ -68,3 +72,16 @@ pontuada por minuto, informe 150 BPM no campo manual, que usa semínimas.
 Os ajustes funcionam também com uma transcrição sem análise rítmica. Trocar
 o WAV ou stem limpa os campos. Rodar novamente a análise rítmica do mesmo
 arquivo preserva os valores que você digitou.
+
+## Validar o worker de transientes
+
+Com FFmpeg, SciPy e SoundFile no ambiente de áudio configurado, execute:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --ffmpeg --onsets
+```
+
+Esse teste usa WAVs anotados com batidas de referência e executa o worker
+real para distinguir subdivisões binárias e ternárias. A validação do
+compasso em gravações depende também das batidas e dos tempos fortes
+detectados pelo Beat This!.

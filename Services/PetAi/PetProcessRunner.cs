@@ -2,11 +2,13 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.ExceptionServices;
+using System.Text;
 
 namespace MaestriniDev.Services.PetAi;
 
-internal sealed class PetProcessExitException(string provider, int exitCode)
-    : InvalidOperationException($"{provider} encerrou com código {exitCode}.")
+internal sealed class PetProcessExitException(string provider, int exitCode, string? detail = null)
+    : InvalidOperationException($"{provider} encerrou com código {exitCode}."
+        + (string.IsNullOrWhiteSpace(detail) ? "" : $" {detail}"))
 {
     public int ExitCode { get; } = exitCode;
 }
@@ -16,7 +18,8 @@ internal static class PetProcessRunner
     private const int MaximumErrorBytes = 64 * 1024;
 
     public static async Task RunAsync(ProcessStartInfo start, Stream input, Stream output,
-        int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken)
+        int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken,
+        bool includeErrorDetail = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
@@ -31,17 +34,25 @@ internal static class PetProcessRunner
                 stop.Cancel();
         }
 
+        using var standardError = includeErrorDetail ? new MemoryStream() : null;
         try
         {
             var write = WriteInputAsync(process.StandardInput.BaseStream, input, provider, stop.Token, StopForStreamFailure);
             var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure);
-            var errors = DrainAsync(process.StandardError.BaseStream, Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
+            var errors = DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
             var exit = process.WaitForExitAsync(stop.Token);
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
 
             if (process.ExitCode != 0)
-                throw new PetProcessExitException(provider, process.ExitCode);
+            {
+                var detail = standardError is null ? null
+                    : Encoding.UTF8.GetString(standardError.GetBuffer(), 0, (int)standardError.Length).Trim();
+                const int maximumDetailLength = 2048;
+                if (detail?.Length > maximumDetailLength)
+                    detail = "…" + detail[^maximumDetailLength..];
+                throw new PetProcessExitException(provider, process.ExitCode, detail);
+            }
             if (await write.ConfigureAwait(false) is { } pipeError)
                 throw new IOException($"Não foi possível enviar os dados completos a {provider}.", pipeError);
         }

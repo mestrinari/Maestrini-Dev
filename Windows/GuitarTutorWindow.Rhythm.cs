@@ -42,20 +42,17 @@ public partial class GuitarTutorWindow
         await AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
     }
 
-    private static async Task<(RhythmAnalysis Analysis, bool Cached)> AnalyzeLocalRhythmAsync(
+    private static async Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
         string path, string checkpoint, BeatSource source, CancellationToken token)
     {
         var store = new StageArtifactStore(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "MaestriniDev", "MusicTutor", "RhythmArtifacts"));
-        var canonical = await new CanonicalAudioNormalizer(store).NormalizeAsync(path, token).ConfigureAwait(false);
-        var tracker = new BeatTrackingService(store, new BeatThisWorker());
-        var (beats, cacheHit) = await tracker.TrackAsync(canonical, checkpoint, source, token).ConfigureAwait(false);
-        return (RhythmAnalyzer.Analyze(beats), cacheHit);
+        return await new RhythmPipeline(store).AnalyzeAsync(path, checkpoint, source, token).ConfigureAwait(false);
     }
 
     internal async Task AnalyzeRhythmAsync(string checkpoint, BeatSource source,
-        Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached)>> analyze)
+        Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)>> analyze)
     {
         if (!IsIdle || _audioPath is not { } path) return;
 
@@ -70,10 +67,11 @@ public partial class GuitarTutorWindow
 
         RhythmAnalysis? analysis = null;
         var cached = false;
+        string? warning = null;
         Exception? failure = null;
         try
         {
-            (analysis, cached) = await analyze(path, checkpoint, source, cancellation.Token).ConfigureAwait(false);
+            (analysis, cached, warning) = await analyze(path, checkpoint, source, cancellation.Token).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -102,7 +100,8 @@ public partial class GuitarTutorWindow
                 ScoreRhythm = analysis;
                 var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
                 RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
-                    + (cached ? " · batidas reaproveitadas do cache" : "");
+                    + (cached ? " · batidas reaproveitadas do cache" : "")
+                    + (warning is null ? "" : Environment.NewLine + warning);
                 StatusText.Text = "Análise rítmica concluída.";
             }
             catch (Exception error)
