@@ -1,0 +1,54 @@
+using NAudio.Wave;
+
+namespace MaestriniDev.Services.MusicTutor.Rhythm;
+
+internal sealed class LoopSampleProvider : ISampleProvider
+{
+    private readonly ISampleProvider _source;
+    private readonly Action _rewind;
+    private readonly long _samplesPerLoop;
+    private long _remaining;
+    private bool _sourceEnded;
+
+    internal LoopSampleProvider(ISampleProvider source, long frames, Action rewind)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
+        _source = source;
+        _rewind = rewind;
+        _remaining = _samplesPerLoop = checked(frames * source.WaveFormat.Channels);
+    }
+
+    public WaveFormat WaveFormat => _source.WaveFormat;
+
+    public int Read(float[] buffer, int offset, int count)
+    {
+        var written = 0;
+        while (written < count && !_sourceEnded)
+        {
+            if (_remaining == 0)
+            {
+                _rewind();
+                _remaining = _samplesPerLoop;
+            }
+
+            var read = _source.Read(buffer, offset + written, (int)Math.Min(_remaining, count - written));
+            if (read == 0)
+            {
+                _sourceEnded = true;
+                break;
+            }
+
+            written += read;
+            _remaining -= read;
+        }
+        return written;
+    }
+
+    internal static (long First, long Count) GetRange(double start, double end, WaveFormat format, long totalFrames)
+    {
+        var range = SectionSampleProvider.FramesFor(new StructuralSection(start, end), format.SampleRate, totalFrames);
+        if (range.Count < (long)Math.Ceiling(format.SampleRate / 10d))
+            throw new ArgumentException("Escolha um trecho de pelo menos 0,1 s para repetir.");
+        return range;
+    }
+}

@@ -58,6 +58,8 @@ internal static class GuitarTutorWindowChecks
         var stopListening = (Button)window.FindName("StopBeatGuideButton");
         var start = (Slider)window.FindName("BeatPreviewStart");
         var volume = (Slider)window.FindName("BeatPreviewClickVolume");
+        var loop = (CheckBox)window.FindName("BeatPreviewLoop");
+        var end = (Slider)window.FindName("BeatPreviewEnd");
         check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
             "Click export and preview require detected beats");
         var rhythm = new RhythmAnalysis(2, 2, [new(0, true, null)],
@@ -76,6 +78,11 @@ internal static class GuitarTutorWindowChecks
             "A successful rhythm result enables export and playback without starting playback");
         check(start.IsEnabled && start.Maximum > 1 && volume.IsEnabled && volume.Value == 80,
             "An analysis opens the preview range and exposes the default click volume");
+        check(loop.IsEnabled && loop.IsChecked == false && !end.IsEnabled && end.Value == 2,
+            "Looping is optional and defaults to the end of the analyzed recording");
+        loop.IsChecked = true;
+        check(end.IsEnabled, "Selecting repeat enables the B marker");
+        end.Value = 1.5;
         start.Value = 1;
 
         var bpm = (TextBox)window.FindName("ScoreBpmBox");
@@ -90,6 +97,8 @@ internal static class GuitarTutorWindowChecks
         window.SelectAudio("terceiro.wav");
         check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
             "Switching audio disables the click guide and preview until analysis completes");
+        check(!loop.IsEnabled && loop.IsChecked == false && end.Value == 0 && !end.IsEnabled,
+            "Switching the audio clears the previous A/B markers");
         check(!start.IsEnabled && start.Value == 0 && !volume.IsEnabled,
             "Switching audio clears the previous preview start");
         check(bpm.Text.Length == 0 && meter.Text.Length == 0 && window.GetExportRhythm(transcription) is null,

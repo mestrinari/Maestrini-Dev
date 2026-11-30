@@ -22,6 +22,23 @@ internal sealed class BeatOverlaySampleProvider(ISampleProvider source, BeatEven
     internal static long StartFrame(double seconds, int sampleRate, long totalFrames) =>
         (long)Math.Clamp(Math.Ceiling(seconds * sampleRate), 0, Math.Max(0, totalFrames - 1));
 
+    internal void RestartAt(long frame)
+    {
+        _samplesRead = checked(frame * WaveFormat.Channels);
+        // Locate the preceding click, which can still be sounding at the loop start.
+        var low = 0;
+        var high = _events.Length;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (_events[middle].Frame <= frame)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        _eventIndex = Math.Max(0, low - 1);
+    }
+
     public int Read(float[] buffer, int offset, int count)
     {
         var read = source.Read(buffer, offset, count);
