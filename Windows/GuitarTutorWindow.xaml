@@ -146,6 +146,15 @@
                 </DockPanel>
             </TabItem>
 
+            <TabItem Header="Estrutura">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <Button x:Name="StructureButton" DockPanel.Dock="Top" HorizontalAlignment="Left"
+                            Padding="10,4" Content="Detectar seções" Click="Structure_Click"/>
+                    <TextBox x:Name="StructureResultsBox" IsReadOnly="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Seções estimadas do áudio"/>
+                </DockPanel>
+            </TabItem>
+
             <TabItem Header="Transcrição (Basic Pitch)">
                 <DockPanel Margin="10" LastChildFill="True">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">

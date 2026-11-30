@@ -52,6 +52,7 @@ try
     ScoreTimingOverrideChecks.Run(Check);
     await SubdivisionChecks.RunAsync(root, Check, args.Contains("--onsets", StringComparer.Ordinal));
     await LoudnessChecks.RunAsync(root, Check, args.Contains("--loudness", StringComparer.Ordinal));
+    await StructureChecks.RunAsync(root, Check, args.Contains("--structure", StringComparer.Ordinal));
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);

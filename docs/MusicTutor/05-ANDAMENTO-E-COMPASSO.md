@@ -127,3 +127,25 @@ sem carregar o Beat This!:
 ```powershell
 dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --tempo-changes
 ```
+
+## Estrutura musical com MSAF
+
+Instale o MSAF na venv de ritmo do WSL. A versão 0.1.84 foi exercitada em CPU
+com Python 3.14:
+
+```bash
+"$HOME/.local/bin/uv" pip install --python "$HOME/AI-LAB/venvs/audio-rhythm/bin/python" msaf==0.1.84
+```
+
+Abra um WAV ou stem e use **Estrutura → Detectar seções**. O adaptador calcula
+características espectrais em mono e usa o algoritmo Foote do MSAF para sugerir
+fronteiras. O C# valida as fronteiras, ignora divisões que criariam fragmentos
+menores que dois segundos e reaproveita resultados íntegros pelo cache.
+O resultado é uma lista de intervalos numerados, sem rótulos de verso, refrão
+ou grupos de repetição. O processo funciona sem checkpoint do Beat This!.
+
+Para executar o worker real com o áudio sintético anotado:
+
+```powershell
+dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c Release -- --ffmpeg --structure
+```

@@ -52,7 +52,10 @@ internal static class LoudnessChecks
             "Real worker distinguishes silence from audio too short to integrate");
     }
 
-    private static void WriteTone(string path, double amplitude, double seconds)
+    private static void WriteTone(string path, double amplitude, double seconds) =>
+        WriteStereoWave(path, seconds, time => amplitude * Math.Sin(time * 2 * Math.PI * 1000));
+
+    internal static void WriteStereoWave(string path, double seconds, Func<double, double> sampleAt)
     {
         const int sampleRate = 44100;
         const int blockSize = 4;
@@ -73,7 +76,7 @@ internal static class LoudnessChecks
         writer.Write(size);
         for (var i = 0; i < samples; i++)
         {
-            var sample = (short)Math.Round(amplitude * short.MaxValue * Math.Sin(i * 2 * Math.PI * 1000 / sampleRate));
+            var sample = (short)Math.Round(short.MaxValue * sampleAt(i / (double)sampleRate));
             writer.Write(sample);
             writer.Write(sample);
         }

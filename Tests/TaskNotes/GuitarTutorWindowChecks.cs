@@ -38,6 +38,7 @@ internal static class GuitarTutorWindowChecks
                 "Selecting another WAV clears the previous transcription and feedback");
             CheckRhythm(window, check, wait);
             CheckLoudness(window, check, wait);
+            CheckStructure(window, check, wait);
         }
         finally
         {
@@ -124,6 +125,28 @@ internal static class GuitarTutorWindowChecks
 
         window.SelectAudio("outro.wav");
         check(label.Text.Length == 0, "Changing audio clears loudness");
+    }
+
+    private static void CheckStructure(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var results = (TextBox)window.FindName("StructureResultsBox");
+        var button = (Button)window.FindName("StructureButton");
+        var estimate = new StructureEstimate(1, "msaf-foote", 15, [5, 10]);
+        window.SelectAudio("estrutura.wav");
+        wait(window.AnalyzeStructureAsync((path, _) =>
+        {
+            check(path == "estrutura.wav", "Structure analysis uses the selected WAV or stem");
+            return Task.FromResult((estimate, true));
+        }));
+        check(results.Text.Contains("3 seções estimadas") && results.Text.Contains("Seção 3")
+            && results.Text.Contains("cache") && button.IsEnabled, "Structure analysis shows the estimated sections and cache status");
+
+        var completion = new TaskCompletionSource<(StructureEstimate, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = window.AnalyzeStructureAsync((_, _) => completion.Task);
+        window.SelectAudio("outra-estrutura.wav");
+        completion.SetResult((estimate, true));
+        wait(pending);
+        check(results.Text.Length == 0, "Late structure results are discarded after switching audio");
     }
 
     private static void CheckTheme(Action<bool, string> check)
