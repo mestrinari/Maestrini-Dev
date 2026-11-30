@@ -227,6 +227,8 @@
                         <Button x:Name="ExportSectionLabelsButton" Padding="10,4" Content="Exportar marcadores do Audacity…"
                                 Click="ExportSectionLabels_Click"/>
                         <Button x:Name="PlaySectionButton" Padding="10,4" Content="Ouvir seção" Click="PlaySection_Click"/>
+                        <Button x:Name="PrepareSectionLoopButton" Padding="10,4" Content="Preparar loop"
+                                Click="PrepareSectionLoop_Click"/>
                         <Button x:Name="PracticeSectionButton" Padding="10,4" Content="Praticar com cliques" Click="PracticeSection_Click"
                                 ToolTip="Repete a seção com os cliques da análise rítmica deste áudio"/>
                         <Button x:Name="StopSectionButton" Padding="10,4" Content="Parar seção" Click="StopSection_Click"/>

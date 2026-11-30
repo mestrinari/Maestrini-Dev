@@ -59,10 +59,12 @@ public partial class GuitarTutorWindow
     private void UpdateStructureButtons()
     {
         if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null
-            || ExportSectionLabelsButton is null || PreviousGroupSectionButton is null || NextGroupSectionButton is null)
+            || ExportSectionLabelsButton is null || PreviousGroupSectionButton is null || NextGroupSectionButton is null
+            || PrepareSectionLoopButton is null)
             return;
         PlaySectionButton.IsEnabled = IsIdle && _audioPath is not null && StructureSections.SelectedItem is SectionChoice;
         PracticeSectionButton.IsEnabled = PlaySectionButton.IsEnabled;
+        PrepareSectionLoopButton.IsEnabled = PlaySectionButton.IsEnabled;
         PreviousGroupSectionButton.IsEnabled = PlaySectionButton.IsEnabled && FindGroupSection(-1) >= 0;
         NextGroupSectionButton.IsEnabled = PlaySectionButton.IsEnabled && FindGroupSection(1) >= 0;
         ExportSectionLabelsButton.IsEnabled = IsIdle && _audioPath is not null
@@ -136,7 +138,10 @@ public partial class GuitarTutorWindow
     private async void PracticeSection_Click(object sender, RoutedEventArgs e) =>
         await PracticeSelectedSectionAsync(AnalyzeSelectedAudioRhythmAsync, PlayBeatGuideAsync);
 
-    internal async Task PracticeSelectedSectionAsync(Func<Task> analyze, Func<Task> play)
+    private async void PrepareSectionLoop_Click(object sender, RoutedEventArgs e) =>
+        await PracticeSelectedSectionAsync(AnalyzeSelectedAudioRhythmAsync);
+
+    internal async Task PracticeSelectedSectionAsync(Func<Task> analyze, Func<Task>? play = null)
     {
         if (!IsIdle || _audioPath is null || StructureSections.SelectedItem is not SectionChoice choice)
             return;
@@ -159,7 +164,11 @@ public partial class GuitarTutorWindow
                 return;
             }
 
-            if (PrepareSelectedSectionPractice()) await play();
+            if (!PrepareSelectedSectionPractice()) return;
+            if (play is null)
+                StatusText.Text = "Loop da seção pronto. Clique em Ouvir com cliques para começar.";
+            else
+                await play();
         }).Task.Unwrap();
     }
 
@@ -177,7 +186,7 @@ public partial class GuitarTutorWindow
             return false;
         }
 
-        if (_audioPreview == AudioPreview.BeatGuide) StopAudioPlayback();
+        if (_audioPreview is AudioPreview.BeatGuide or AudioPreview.Structure) StopAudioPlayback();
         BeatPreviewStart.Value = start;
         BeatPreviewEnd.Value = end;
         BeatPreviewLoop.IsChecked = true;

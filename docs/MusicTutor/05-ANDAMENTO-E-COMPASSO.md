@@ -252,3 +252,9 @@ Na aba **Estrutura**, selecione uma seção com grupo e use **Anterior do
 grupo** ou **Próxima do grupo** para percorrer suas ocorrências na ordem
 do áudio. A navegação muda a seleção. Use **Ouvir seção** ou **Praticar
 com cliques** quando quiser iniciar a reprodução do trecho selecionado.
+
+Use **Preparar loop** para levar a seção selecionada à aba **Ritmo**
+com a repetição ativada. Se precisar, o Guitar Tutor analisa as batidas
+primeiro. Ajuste a velocidade, o volume dos cliques e a contagem inicial
+antes de clicar em **Ouvir com cliques**. **Praticar com cliques** continua
+disponível para iniciar a reprodução logo após preparar o trecho.
