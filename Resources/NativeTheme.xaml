@@ -4,7 +4,8 @@
   <Style TargetType="TextBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="CaretBrush" Value="White"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,3,0,7"/><Setter Property="FontFamily" Value="Consolas"/></Style>
   <Style TargetType="PasswordBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,3,0,7"/></Style>
   <Style TargetType="Button"><Setter Property="Background" Value="#254368"/><Setter Property="Foreground" Value="White"/><Setter Property="Padding" Value="14,8"/><Setter Property="Margin" Value="0,3,8,7"/><Setter Property="BorderBrush" Value="#476E98"/><Setter Property="Cursor" Value="Hand"/></Style>
-  <Style TargetType="ComboBox"><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="MinHeight" Value="32"/><Setter Property="Margin" Value="0,3,8,7"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="Foreground" Value="Black"/><Setter Property="MinHeight" Value="32"/><Setter Property="Margin" Value="0,3,8,7"/></Style>
+  <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="Black"/></Style>
   <Style TargetType="TabControl"><Setter Property="Background" Value="#101B2B"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="12"/></Style>
   <Style TargetType="TabItem"><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="Padding" Value="10,7"/></Style>
   <Style TargetType="ListBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="BorderBrush" Value="#354965"/></Style>
