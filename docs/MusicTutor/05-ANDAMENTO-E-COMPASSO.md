@@ -177,3 +177,9 @@ Para começar em outro ponto, ajuste **Início da prévia** antes de ouvir.
 Durante a reprodução, **Volume dos cliques** muda apenas o nível dos cliques.
 Em 0%, só a gravação é ouvida. Para trocar o ponto de início, pare a prévia,
 ajuste a posição e volte a tocar.
+
+Para estudar uma passagem em repetição, ajuste **Início da prévia**, marque
+**Repetir trecho** e escolha o **Fim**. Clique em **Ouvir com cliques**. O
+áudio e os cliques voltam juntos ao ponto de início até você clicar em
+**Parar prévia**. O trecho deve ter pelo menos 0,1 segundo. Pare a prévia
+antes de alterar os pontos de início e fim.

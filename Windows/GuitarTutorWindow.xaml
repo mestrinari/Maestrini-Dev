@@ -144,6 +144,14 @@
                                     AutomationProperties.Name="Início da prévia em segundos"/>
                             <TextBlock Text="{Binding ElementName=BeatPreviewStart, Path=Value, StringFormat={}{0:F1} s}"
                                        VerticalAlignment="Center" Margin="6,0,14,0"/>
+                            <CheckBox x:Name="BeatPreviewLoop" Content="Repetir trecho" Margin="0,0,8,0"
+                                      VerticalAlignment="Center" Checked="BeatPreviewLoop_Changed" Unchecked="BeatPreviewLoop_Changed"/>
+                            <TextBlock Text="Fim" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider x:Name="BeatPreviewEnd" Minimum="0" Maximum="0" Width="105"
+                                    SmallChange="0.1" LargeChange="5" VerticalAlignment="Center"
+                                    AutomationProperties.Name="Fim da repetição em segundos"/>
+                            <TextBlock Text="{Binding ElementName=BeatPreviewEnd, Path=Value, StringFormat={}{0:F1} s}"
+                                       VerticalAlignment="Center" Margin="6,0,14,0"/>
                             <TextBlock Text="Volume dos cliques" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <Slider x:Name="BeatPreviewClickVolume" Minimum="0" Maximum="100" Value="80" Width="92"
                                     SmallChange="5" LargeChange="10" VerticalAlignment="Center"

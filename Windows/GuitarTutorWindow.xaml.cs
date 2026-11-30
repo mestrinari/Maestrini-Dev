@@ -212,6 +212,8 @@ public partial class GuitarTutorWindow : Window
         PlayBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         StopBeatGuideButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.BeatGuide;
         BeatPreviewStart.IsEnabled = idle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
+        BeatPreviewLoop.IsEnabled = BeatPreviewStart.IsEnabled;
+        BeatPreviewEnd.IsEnabled = BeatPreviewStart.IsEnabled && BeatPreviewLoop.IsChecked == true;
         BeatPreviewClickVolume.IsEnabled = !_closeRequested && HasExportableBeats
             && (idle || _audioPreview == AudioPreview.BeatGuide);
         LoudnessButton.IsEnabled = idle && _audioPath is not null;
@@ -807,7 +809,7 @@ public partial class GuitarTutorWindow : Window
     }
 
     private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
-        BeatEvent[]? beats = null, double beatStartSeconds = 0)
+        BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -845,15 +847,27 @@ public partial class GuitarTutorWindow : Window
             else if (beats is not null)
             {
                 var format = reader.WaveFormat;
-                var start = BeatOverlaySampleProvider.StartFrame(beatStartSeconds, format.SampleRate,
-                    reader.Length / format.BlockAlign);
-                reader.Position = start * format.BlockAlign;
+                var totalFrames = reader.Length / format.BlockAlign;
+                var (start, loopFrames) = beatEndSeconds is double end
+                    ? LoopSampleProvider.GetRange(beatStartSeconds, end, format, totalFrames)
+                    : (BeatOverlaySampleProvider.StartFrame(beatStartSeconds, format.SampleRate, totalFrames), 0L);
+                var position = start * format.BlockAlign;
+                reader.Position = position;
                 var overlay = new BeatOverlaySampleProvider(reader, beats, start)
                 {
                     ClickVolume = (float)(BeatPreviewClickVolume.Value / 100)
                 };
                 _beatOverlay = overlay;
-                output.Init(overlay.ToWaveProvider());
+                ISampleProvider preview = overlay;
+                if (loopFrames > 0)
+                {
+                    preview = new LoopSampleProvider(overlay, loopFrames, () =>
+                    {
+                        reader.Position = position;
+                        overlay.RestartAt(start);
+                    });
+                }
+                output.Init(preview.ToWaveProvider());
             }
             else
             {
