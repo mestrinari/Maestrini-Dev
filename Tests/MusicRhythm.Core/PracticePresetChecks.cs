@@ -102,5 +102,34 @@ internal static class PracticePresetChecks
             check((await store.ListAsync(path, CancellationToken.None)).Length == 3,
                 "An invalid name leaves the saved catalog intact");
         }
+
+        var renamed = await store.RenameAsync(path, "solo", "Refrão", CancellationToken.None);
+        check(renamed.Select(entry => entry.Name).SequenceEqual(["Padrão", "Refrão", "Verso"])
+            && await store.LoadAsync(path, CancellationToken.None, "Refrão") == replacement
+            && await store.LoadAsync(path, CancellationToken.None, "solo") is null,
+            "Renaming retains the adjusted values and removes the previous name");
+        try
+        {
+            await store.RenameAsync(path, "Refrão", "VERSO", CancellationToken.None);
+            throw new InvalidOperationException("An existing preset name was overwritten by rename.");
+        }
+        catch (InvalidDataException)
+        {
+            check((await store.ListAsync(path, CancellationToken.None)).SequenceEqual(renamed),
+                "A conflicting rename leaves the catalog unchanged");
+        }
+
+        var recased = await store.RenameAsync(path, "Refrão", "REFRÃO", CancellationToken.None);
+        check(recased.Any(entry => entry.Name == "REFRÃO" && entry.Preset == replacement),
+            "Renaming can change only the display casing");
+        var remaining = await store.DeleteAsync(path, "refrão", CancellationToken.None);
+        check(remaining.Select(entry => entry.Name).SequenceEqual(["Padrão", "Verso"])
+            && await store.LoadAsync(path, CancellationToken.None) == preset,
+            "Deletion removes only the named preset and preserves the default");
+        await store.DeleteAsync(path, "Verso", CancellationToken.None);
+        await store.DeleteAsync(path, "Padrão", CancellationToken.None);
+        check((await store.ListAsync(path, CancellationToken.None)).Length == 0
+            && await File.ReadAllTextAsync(path) == "sample-one",
+            "Removing the last preset leaves no settings and keeps the original audio");
     }
 }

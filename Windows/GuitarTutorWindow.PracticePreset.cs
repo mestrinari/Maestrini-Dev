@@ -62,6 +62,90 @@ public partial class GuitarTutorWindow
             });
     }
 
+    private void PracticePresetNames_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdatePracticeManagementButtons();
+
+    private void UpdatePracticeManagementButtons()
+    {
+        if (RenamePracticePresetButton is null || DeletePracticePresetButton is null) return;
+        var available = CanEditPracticePreset && PracticePresetNames.SelectedItem is string;
+        RenamePracticePresetButton.IsEnabled = available;
+        DeletePracticePresetButton.IsEnabled = available;
+    }
+
+    private async void RenamePracticePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditPracticePreset || PracticePresetNames.SelectedItem is not string name) return;
+
+        var newName = PromptPracticePresetName(name);
+        if (newName is not null)
+            await RenamePracticePresetAsync(CreatePracticePresetStore(), name, newName);
+    }
+
+    private async void DeletePracticePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditPracticePreset || PracticePresetNames.SelectedItem is not string name) return;
+        var answer = MessageBox.Show(this, $"Excluir o ajuste “{name}” deste áudio?", "Excluir ajuste de estudo",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes)
+            await DeletePracticePresetAsync(CreatePracticePresetStore(), name);
+    }
+
+    internal Task RenamePracticePresetAsync(PracticePresetStore store, string name, string newName)
+    {
+        if (!CanEditPracticePreset || _audioPath is not { } path) return Task.CompletedTask;
+        var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(token => store.RenameAsync(path, name, newName, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision), "Renomeando ajuste…", "Alteração do nome",
+            text => PracticePresetStatus.Text = text, entries =>
+            {
+                var renamed = PracticePresetStore.NormalizeName(newName);
+                ShowPracticeNames(entries, renamed);
+                return $"Ajuste renomeado: {renamed}.";
+            }, preserveCompletedResult: true);
+    }
+
+    internal Task DeletePracticePresetAsync(PracticePresetStore store, string name)
+    {
+        if (!CanEditPracticePreset || _audioPath is not { } path) return Task.CompletedTask;
+        var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(token => store.DeleteAsync(path, name, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision), "Excluindo ajuste…", "Exclusão do ajuste",
+            text => PracticePresetStatus.Text = text, entries =>
+            {
+                ShowPracticeNames(entries, entries.FirstOrDefault()?.Name ?? PracticePresetStore.DefaultName);
+                return $"Ajuste excluído: {name}.";
+            }, preserveCompletedResult: true);
+    }
+
+    private string? PromptPracticePresetName(string currentName)
+    {
+        var input = new TextBox { Text = currentName, MaxLength = 48, MinWidth = 260 };
+        var label = new Label { Content = "_Novo nome do ajuste", Target = input };
+        var accept = new Button { Content = "Renomear", IsDefault = true };
+        var cancel = new Button { Content = "Cancelar", IsCancel = true };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        actions.Children.Add(accept);
+        actions.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(label);
+        panel.Children.Add(input);
+        panel.Children.Add(actions);
+
+        var dialog = new Window
+        {
+            Owner = this, Title = "Renomear ajuste de estudo", WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Content = panel
+        };
+        accept.Click += (_, _) => dialog.DialogResult = true;
+        dialog.Loaded += (_, _) =>
+        {
+            input.Focus();
+            input.SelectAll();
+        };
+        return dialog.ShowDialog() == true ? input.Text : null;
+    }
+
     private void ShowPracticeNames(NamedPracticePreset[] entries, string name)
     {
         PracticePresetNames.ItemsSource = entries.Select(entry => entry.Name).ToArray();

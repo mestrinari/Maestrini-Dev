@@ -141,6 +141,8 @@ internal static class GuitarTutorWindowChecks
             var names = (ComboBox)window.FindName("PracticePresetNames");
             var save = (Button)window.FindName("SavePracticePresetButton");
             var load = (Button)window.FindName("LoadPracticePresetButton");
+            var rename = (Button)window.FindName("RenamePracticePresetButton");
+            var delete = (Button)window.FindName("DeletePracticePresetButton");
             var start = (Slider)window.FindName("BeatPreviewStart");
             var end = (Slider)window.FindName("BeatPreviewEnd");
             var loop = (CheckBox)window.FindName("BeatPreviewLoop");
@@ -184,8 +186,20 @@ internal static class GuitarTutorWindowChecks
             wait(window.LoadPracticePresetAsync(store));
             check(start.Value == 1 && speed.SelectedIndex == 3, "Selecting Solo restores its independent preview settings");
 
+            check(rename.IsEnabled && delete.IsEnabled, "A selected saved preset opens management actions");
+            wait(window.RenamePracticePresetAsync(store, "Solo", "Padrão"));
+            check(names.Items.Count == 2 && names.Text == "Solo" && status.Text.Contains("Já existe"),
+                "A conflicting rename leaves the selected preset in place");
+            wait(window.RenamePracticePresetAsync(store, "Solo", "Refrão"));
+            check(names.Items.Count == 2 && names.Text == "Refrão" && status.Text.Contains("renomeado"),
+                "Renaming refreshes the saved list and selects the updated name");
+            wait(window.DeletePracticePresetAsync(store, "Refrão"));
+            check(names.Items.Count == 1 && names.Text == "Padrão" && status.Text.Contains("excluído")
+                && start.Value == 1 && speed.SelectedIndex == 3,
+                "Deleting a saved preset keeps the current in-memory preview settings");
+
             window.SelectAudio("outro.wav");
-            check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0 && names.Items.Count == 0,
+            check(!save.IsEnabled && !load.IsEnabled && status.Text.Length == 0 && names.Items.Count == 0 && !rename.IsEnabled && !delete.IsEnabled,
                 "Switching audio clears the preset status and waits for the new rhythm");
         }
         finally

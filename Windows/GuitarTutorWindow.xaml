@@ -139,11 +139,16 @@
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
                         <WrapPanel>
                             <ComboBox x:Name="PracticePresetNames" Width="140" IsEditable="True" Text="Padrão"
-                                      IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"/>
+                                      IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"
+                                      SelectionChanged="PracticePresetNames_SelectionChanged"/>
                             <Button x:Name="SavePracticePresetButton" Content="Salvar ajuste de estudo" Padding="10,4"
                                     Click="SavePracticePreset_Click"/>
                             <Button x:Name="LoadPracticePresetButton" Content="Carregar ajuste de estudo" Padding="10,4"
                                     Click="LoadPracticePreset_Click"/>
+                            <Button x:Name="RenamePracticePresetButton" Content="Renomear…" Padding="10,4"
+                                    Click="RenamePracticePreset_Click"/>
+                            <Button x:Name="DeletePracticePresetButton" Content="Excluir…" Padding="10,4"
+                                    Click="DeletePracticePreset_Click"/>
                             <TextBlock x:Name="PracticePresetStatus" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         </WrapPanel>
                         <WrapPanel Margin="0,2,0,2">
