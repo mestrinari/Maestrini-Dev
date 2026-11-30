@@ -86,7 +86,7 @@ internal sealed class StageArtifactStore(string root)
         return null;
     }
 
-    private static async Task<FileStream> AcquireAsync(string path, CancellationToken token)
+    internal static async Task<FileStream> AcquireAsync(string path, CancellationToken token)
     {
         while (true)
         {
