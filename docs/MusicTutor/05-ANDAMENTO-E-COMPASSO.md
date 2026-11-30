@@ -228,3 +228,9 @@ início aqui** e **Marcar fim aqui**. Marcar o fim habilita **Repetir trecho**.
 A prévia atual segue tocando como começou. Clique novamente em **Ouvir com
 cliques** para usar os novos limites, ou salve o ajuste de estudo depois de
 parar. As marcas usam o tempo original do áudio, mesmo em velocidade reduzida.
+
+Marque **Contagem inicial (4)** para ouvir quatro pulsos antes de entrar junto
+com o áudio. A contagem usa as batidas próximas ao ponto de início e acompanha
+a velocidade da prévia. Se houver poucos dados, usa 120 BPM na velocidade
+original como referência. Ela toca uma vez ao iniciar e o áudio segue
+repetindo sem nova contagem. O nível acompanha **Volume dos cliques**.
