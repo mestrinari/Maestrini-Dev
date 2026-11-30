@@ -4,6 +4,7 @@ namespace MaestriniDev.Services.MusicTutor.Rhythm;
 
 internal sealed class LoopSampleProvider : ISampleProvider
 {
+    internal const double MinimumDurationSeconds = 0.1;
     private readonly ISampleProvider _source;
     private readonly Action _rewind;
     private readonly long _samplesPerLoop;
@@ -47,7 +48,7 @@ internal sealed class LoopSampleProvider : ISampleProvider
     internal static (long First, long Count) GetRange(double start, double end, WaveFormat format, long totalFrames)
     {
         var range = SectionSampleProvider.FramesFor(new StructuralSection(start, end), format.SampleRate, totalFrames);
-        if (range.Count < (long)Math.Ceiling(format.SampleRate / 10d))
+        if (range.Count < (long)Math.Ceiling(format.SampleRate * MinimumDurationSeconds))
             throw new ArgumentException("Escolha um trecho de pelo menos 0,1 s para repetir.");
         return range;
     }

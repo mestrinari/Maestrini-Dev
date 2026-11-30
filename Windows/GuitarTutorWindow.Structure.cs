@@ -54,12 +54,66 @@ public partial class GuitarTutorWindow
 
     private void UpdateSectionPlaybackButtons()
     {
-        if (StructureSections is null || StopSectionButton is null) return;
+        if (StructureSections is null || StopSectionButton is null || PracticeSectionButton is null) return;
         PlaySectionButton.IsEnabled = IsIdle && _audioPath is not null && StructureSections.SelectedItem is SectionChoice;
+        PracticeSectionButton.IsEnabled = PlaySectionButton.IsEnabled;
         StopSectionButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Structure;
     }
 
     private void PlaySection_Click(object sender, RoutedEventArgs e) => PlaySelectedSection();
+
+    private async void PracticeSection_Click(object sender, RoutedEventArgs e) =>
+        await PracticeSelectedSectionAsync(AnalyzeSelectedAudioRhythmAsync, PlayBeatGuide);
+
+    internal async Task PracticeSelectedSectionAsync(Func<Task> analyze, Action play)
+    {
+        if (!IsIdle || _audioPath is null || StructureSections.SelectedItem is not SectionChoice choice)
+            return;
+
+        var revision = _rhythmAudioRevision;
+        if (!HasExportableBeats)
+        {
+            MainTabs.SelectedItem = RhythmTab;
+            await analyze().ConfigureAwait(false);
+        }
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(revision, _rhythmAudioRevision) || !ReferenceEquals(choice, StructureSections.SelectedItem))
+                return;
+
+            if (ScoreRhythm is { Beats.Length: 0 })
+            {
+                StatusText.Text = "Nenhuma batida detectada neste áudio para praticar com cliques.";
+                return;
+            }
+
+            if (PrepareSelectedSectionPractice()) play();
+        });
+    }
+
+    private bool PrepareSelectedSectionPractice()
+    {
+        if (!IsIdle || !HasExportableBeats || ScoreRhythm is not { } rhythm
+            || StructureSections.SelectedItem is not SectionChoice choice)
+            return false;
+
+        var start = choice.Section.StartSeconds;
+        var end = Math.Min(choice.Section.EndSeconds, rhythm.DurationSeconds);
+        if (end - start < LoopSampleProvider.MinimumDurationSeconds)
+        {
+            StatusText.Text = "A seção não tem um trecho longo o suficiente no mapa de ritmo atual.";
+            return false;
+        }
+
+        if (_audioPreview == AudioPreview.BeatGuide) StopAudioPlayback();
+        BeatPreviewStart.Value = start;
+        BeatPreviewEnd.Value = end;
+        BeatPreviewLoop.IsChecked = true;
+        MainTabs.SelectedItem = RhythmTab;
+        UpdateButtons();
+        return true;
+    }
 
     private void StructureSections_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
