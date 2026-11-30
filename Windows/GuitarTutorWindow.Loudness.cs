@@ -16,7 +16,19 @@ public partial class GuitarTutorWindow
         return await new LoudnessService(store).MeasureAsync(audio, token).ConfigureAwait(false);
     }
 
-    internal async Task MeasureLoudnessAsync(Func<string, CancellationToken, Task<(AudioLoudness Measurement, bool Cached)>> measure)
+    internal Task MeasureLoudnessAsync(Func<string, CancellationToken, Task<(AudioLoudness Measurement, bool Cached)>> measure) =>
+        RunAudioInspectionAsync(measure, "Medindo loudness…", "Medição", text => LoudnessText.Text = text,
+            (measurement, cached) =>
+            {
+                var loudness = measurement.IntegratedLufs is double lufs ? $"{lufs:F1} LUFS" : "LUFS indeterminado";
+                var peak = measurement.SamplePeakDbfs is double dbfs ? $"{dbfs:F1} dBFS (pico de amostra)" : "sem pico de amostra";
+                return $"{loudness} · {peak}" + (cached ? " · cache" : "");
+            });
+
+    private async Task RunAudioInspectionAsync<TResult>(
+        Func<string, CancellationToken, Task<(TResult Result, bool Cached)>> inspect,
+        string progress, string operation, Action<string> show, Func<TResult, bool, string> format)
+        where TResult : class
     {
         if (!IsIdle || _audioPath is not { } path) return;
 
@@ -24,14 +36,15 @@ public partial class GuitarTutorWindow
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
-        LoudnessText.Text = StatusText.Text = "Medindo loudness…";
+        StatusText.Text = progress;
+        show(progress);
 
-        AudioLoudness? measurement = null;
+        TResult? result = null;
         var cached = false;
         string? failure = null;
         try
         {
-            (measurement, cached) = await measure(path, cancellation.Token).ConfigureAwait(false);
+            (result, cached) = await inspect(path, cancellation.Token).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -45,20 +58,19 @@ public partial class GuitarTutorWindow
                 if (!ReferenceEquals(revision, _rhythmAudioRevision)) return;
                 if (cancellation.IsCancellationRequested)
                 {
-                    LoudnessText.Text = StatusText.Text = "Medição cancelada.";
+                    StatusText.Text = $"{operation} cancelada.";
+                    show(StatusText.Text);
                     return;
                 }
-                if (measurement is null)
+                if (result is null)
                 {
-                    LoudnessText.Text = "Loudness indisponível.";
-                    StatusText.Text = $"Falha na medição: {failure ?? "resultado ausente"}.";
+                    StatusText.Text = $"{operation} indisponível: {failure ?? "resultado ausente"}";
+                    show(StatusText.Text);
                     return;
                 }
 
-                var loudness = measurement.IntegratedLufs is double lufs ? $"{lufs:F1} LUFS" : "LUFS indeterminado";
-                var peak = measurement.SamplePeakDbfs is double dbfs ? $"{dbfs:F1} dBFS (pico de amostra)" : "sem pico de amostra";
-                LoudnessText.Text = $"{loudness} · {peak}" + (cached ? " · cache" : "");
-                StatusText.Text = "Medição de loudness concluída.";
+                show(format(result, cached));
+                StatusText.Text = $"{operation} concluída.";
             }
             finally
             {
