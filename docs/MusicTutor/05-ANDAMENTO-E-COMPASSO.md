@@ -27,3 +27,12 @@ dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c R
 O comando normaliza o áudio, reaproveita as batidas em cache e imprime o JSON.
 A suíte padrão usa sequências anotadas para verificar BPM e compasso sem carregar
 pesos de IA.
+
+## Análise pela janela do Tutor de Violão
+
+Carregue um WAV ou um stem e abra a aba **Ritmo**. Escolha o checkpoint local do
+Beat This! ou defina `MAESTRINI_BEAT_THIS_CHECKPOINT` com o caminho Windows
+antes de abrir o Panda. Selecione **Áudio direto** ou **Percussão (HPSS)** e
+clique em **Analisar ritmo**. O botão **Cancelar** na barra superior interrompe
+a operação atual. A aba indica quando reaproveita as batidas do cache e limpa
+os resultados ao trocar de áudio.

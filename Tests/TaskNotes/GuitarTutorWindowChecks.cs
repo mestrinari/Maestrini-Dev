@@ -1,11 +1,16 @@
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Windows;
 
 internal static class GuitarTutorWindowChecks
 {
-    internal static void Run(Action<bool, string> check)
+    internal static void Run(Action<bool, string> check, Action<Task> wait)
     {
+        CheckTheme(check);
         var window = new GuitarTutorWindow();
         try
         {
@@ -31,10 +36,76 @@ internal static class GuitarTutorWindowChecks
                 "Selecting another WAV requires fresh analysis before export or feedback");
             check(notes.Text.Length == 0 && feedback.Text.Length == 0,
                 "Selecting another WAV clears the previous transcription and feedback");
+            CheckRhythm(window, check, wait);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static void CheckRhythm(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var results = (TextBox)window.FindName("RhythmResultsBox");
+        var summary = (TextBlock)window.FindName("RhythmSummaryText");
+        var cancel = (Button)window.FindName("CancelButton");
+        var analyze = (Button)window.FindName("RhythmAnalyzeButton");
+        var rhythm = new RhythmAnalysis(2, 2, [new(0, true, null)],
+            [new(0, 2, 120, 120, 1, 4, TempoTrend.Stable)], [new(0, 2, 4, 4, 0.75)]);
+
+        wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct, (path, weights, source, _) =>
+        {
+            check(path == "segundo.wav" && weights == "local.ckpt" && source == BeatSource.Direct,
+                "The rhythm action receives the selected audio, checkpoint and source");
+            return Task.FromResult((rhythm, true));
+        }));
+        check(results.Text.Contains("BPM") && results.Text.Contains("4/4")
+            && summary.Text.Contains("cache"), "Rhythm results show tempo, meter and cache status");
+
+        window.SelectAudio("terceiro.wav");
+        check(results.Text.Length == 0 && !summary.Text.Contains("cache"),
+            "Selecting another file clears the rhythm result and cache status");
+
+        var pending = window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Hpss, async (_, _, _, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return (rhythm, false);
+        });
+        check(cancel.IsEnabled && !analyze.IsEnabled, "Rhythm analysis uses the shared cancellation control");
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        wait(pending);
+        check(analyze.IsEnabled && !cancel.IsEnabled && results.Text.Length == 0 && summary.Text.Contains("cancelada"),
+            "Canceling rhythm analysis leaves the controls ready and the result empty");
+
+        var finished = new TaskCompletionSource<(RhythmAnalysis, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stale = window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Direct, (_, _, _, _) => finished.Task);
+        window.SelectAudio("quarto.wav");
+        finished.SetResult((rhythm, true));
+        wait(stale);
+        check(results.Text.Length == 0 && !summary.Text.Contains("cache"),
+            "A result finishing after an audio change does not appear");
+    }
+
+    private static void CheckTheme(Action<bool, string> check)
+    {
+        var assembly = typeof(GuitarTutorWindow).Assembly.GetName().Name;
+        var resources = new ResourceDictionary
+        {
+            Source = new Uri($"/{assembly};component/Resources/NativeTheme.xaml", UriKind.Relative)
+        };
+        var button = new Button { Content = "Teste", Style = (Style)resources[typeof(Button)] };
+        button.ApplyTemplate();
+        var buttonSurface = (Border)button.Template.FindName("Surface", button);
+        check(((SolidColorBrush)buttonSurface.Background).Color == Color.FromRgb(0x25, 0x43, 0x68)
+            && ((SolidColorBrush)button.Foreground).Color == Colors.White,
+            "The global button template draws a dark background for the light caption");
+
+        var tab = new TabItem { Header = "Teste", IsSelected = true, Style = (Style)resources[typeof(TabItem)] };
+        tab.ApplyTemplate();
+        var tabSurface = (Border)tab.Template.FindName("HeaderSurface", tab);
+        var tabLabel = (ContentPresenter)tab.Template.FindName("HeaderLabel", tab);
+        check(((SolidColorBrush)tabSurface.Background).Color == Colors.White
+            && ((SolidColorBrush)tabLabel.GetValue(TextElement.ForegroundProperty)).Color == Colors.Black,
+            "Selected tab headers show black text on a white background");
     }
 }

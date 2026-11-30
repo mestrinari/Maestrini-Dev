@@ -3,11 +3,75 @@
   <Style TargetType="TextBlock"><Setter Property="Margin" Value="0,5,0,5"/></Style>
   <Style TargetType="TextBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="CaretBrush" Value="White"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,3,0,7"/><Setter Property="FontFamily" Value="Consolas"/></Style>
   <Style TargetType="PasswordBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,3,0,7"/></Style>
-  <Style TargetType="Button"><Setter Property="Background" Value="#254368"/><Setter Property="Foreground" Value="White"/><Setter Property="Padding" Value="14,8"/><Setter Property="Margin" Value="0,3,8,7"/><Setter Property="BorderBrush" Value="#476E98"/><Setter Property="Cursor" Value="Hand"/></Style>
+  <Style TargetType="Button">
+    <Setter Property="Background" Value="#254368"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="Margin" Value="0,3,8,7"/>
+    <Setter Property="BorderBrush" Value="#476E98"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter RecognizesAccessKey="True"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Surface" Property="BorderBrush" Value="#8AB7E7"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Surface" Property="BorderBrush" Value="#B7DCFF"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Surface" Property="Opacity" Value="0.8"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Surface" Property="Opacity" Value="0.55"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ComboBox"><Setter Property="Foreground" Value="Black"/><Setter Property="MinHeight" Value="32"/><Setter Property="Margin" Value="0,3,8,7"/></Style>
   <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="Black"/></Style>
   <Style TargetType="TabControl"><Setter Property="Background" Value="#101B2B"/><Setter Property="BorderBrush" Value="#354965"/><Setter Property="Padding" Value="12"/></Style>
-  <Style TargetType="TabItem"><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="Padding" Value="10,7"/></Style>
+  <Style TargetType="TabItem">
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TabItem">
+          <Border x:Name="HeaderSurface" Background="#DCE7F4" BorderBrush="#8299B5" BorderThickness="1"
+                  Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter x:Name="HeaderLabel" ContentSource="Header" RecognizesAccessKey="True"
+                              TextElement.Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="HeaderSurface" Property="Background" Value="#EAF3FF"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="HeaderSurface" Property="Background" Value="White"/>
+              <Setter TargetName="HeaderSurface" Property="BorderBrush" Value="#617C9D"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="HeaderSurface" Property="BorderBrush" Value="#215B99"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="HeaderLabel" Property="TextElement.Foreground" Value="#506078"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ListBox"><Setter Property="Background" Value="#152238"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="BorderBrush" Value="#354965"/></Style>
   <Style TargetType="TreeView"><Setter Property="Background" Value="#101B2B"/><Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="BorderThickness" Value="0"/></Style>
   <Style TargetType="TreeViewItem"><Setter Property="Foreground" Value="#EDF4FF"/></Style>

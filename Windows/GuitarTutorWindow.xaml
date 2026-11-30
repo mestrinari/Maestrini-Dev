@@ -112,6 +112,27 @@
                 </Grid>
             </TabItem>
 
+            <TabItem Header="Ritmo">
+                <DockPanel Margin="10" LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <WrapPanel>
+                            <Button x:Name="RhythmAnalyzeButton" Content="Analisar ritmo" Padding="10,4"
+                                    Click="RhythmAnalyze_Click"/>
+                            <ComboBox x:Name="RhythmSourceBox" SelectedIndex="0" AutomationProperties.Name="Entrada para análise rítmica">
+                                <ComboBoxItem Content="Áudio direto"/>
+                                <ComboBoxItem Content="Percussão (HPSS)"/>
+                            </ComboBox>
+                            <Button x:Name="RhythmCheckpointButton" Content="Escolher checkpoint…" Padding="10,4"
+                                    Click="RhythmCheckpoint_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="RhythmCheckpointText" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBox x:Name="RhythmResultsBox" IsReadOnly="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Andamento e compasso por trecho"/>
+                </DockPanel>
+            </TabItem>
+
             <TabItem Header="Transcrição (Basic Pitch)">
                 <DockPanel Margin="10" LastChildFill="True">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
