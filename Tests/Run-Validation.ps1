@@ -84,6 +84,13 @@ if ($CleanPublish -and $validationExitCode -eq 0) {
     }
 }
 
+if ($validationExitCode -eq 0) {
+    Write-Host "PASS: $($projects.Count) projetos verificados."
+    if (-not $isWindowsHost) {
+        Write-Host 'Etapa WPF pendente. Rode este script no Windows.'
+    }
+}
+
 Write-Host ''
 Write-Host 'Testes aprovados por projeto'
 $totalChecks = 0
@@ -99,7 +106,3 @@ foreach ($project in $projects) {
 }
 Write-Host ("Total de testes aprovados  {0}" -f $totalChecks)
 if ($validationExitCode -ne 0) { exit $validationExitCode }
-Write-Host "PASS: $($projects.Count) projetos verificados."
-if (-not $isWindowsHost) {
-    Write-Host 'Etapa WPF pendente. Rode este script no Windows.'
-}
