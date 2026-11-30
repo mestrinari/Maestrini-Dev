@@ -26,6 +26,13 @@ var root = Path.Combine(Path.GetTempPath(), $"panda-rhythm-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["--benchmark-beats", var checkpoint])
+    {
+        await BeatTrackingChecks.BenchmarkAsync(root, checkpoint);
+        return;
+    }
+
+    await BeatTrackingChecks.RunAsync(root, Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {
         var (fixture, wav) = ClickReference.Create(root, meter.Item1, meter.Item2);

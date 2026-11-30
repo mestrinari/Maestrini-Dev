@@ -30,6 +30,37 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     public ProcessStartInfo BuildStemsSeparateStartInfo(string windowsInputPath, string windowsOutputDir, string model) =>
         CreateStems("separate", windowsInputPath, windowsOutputDir, model);
 
+    internal ProcessStartInfo BuildBeatWorkerStartInfo(string script)
+    {
+        const string pythonVariable = "MAESTRINI_BEAT_THIS_PYTHON";
+        var windows = OperatingSystem.IsWindows();
+        var python = Read(pythonVariable) ?? (windows
+            ? "/home/mestrinari/AI-LAB/venvs/audio-rhythm/bin/python"
+            : "python3");
+        var start = new ProcessStartInfo(windows ? "wsl.exe" : python)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        if (windows)
+        {
+            string[] prefix = ["-d", Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
+                "-u", Read("MAESTRINI_WSL_USER") ?? "mestrinari",
+                "--exec", WslExecutable(pythonVariable, python)];
+            foreach (var argument in prefix)
+                start.ArgumentList.Add(argument);
+        }
+
+        start.ArgumentList.Add("-X");
+        start.ArgumentList.Add("utf8");
+        start.ArgumentList.Add(windows ? ConvertWindowsPathToWsl(script) : script);
+        return start;
+    }
+
     public ProcessStartInfo BuildAnalysisStartInfo(MusicAnalysisOptions options)
     {
         var mode = options.Mode switch
