@@ -262,3 +262,8 @@ disponível para iniciar a reprodução logo após preparar o trecho.
 **Salvar** guarda também o estado de **Contagem inicial (4)** junto
 com os demais ajustes de estudo, inclusive nos backups. Ao carregar
 um ajuste antigo, a contagem fica desativada.
+
+Use **Listar ajustes** na aba **Ritmo** para consultar os nomes salvos
+para o áudio selecionado, inclusive antes de analisar as batidas. Depois
+da análise, selecione o nome e clique em **Carregar ajuste de estudo**
+para aplicar os valores à prévia.

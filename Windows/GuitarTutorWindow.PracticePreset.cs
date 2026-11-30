@@ -19,6 +19,25 @@ public partial class GuitarTutorWindow
     private async void LoadPracticePreset_Click(object sender, RoutedEventArgs e) =>
         await LoadPracticePresetAsync(CreatePracticePresetStore());
 
+    private async void ListPracticePresets_Click(object sender, RoutedEventArgs e) =>
+        await ListPracticePresetsAsync(CreatePracticePresetStore());
+
+    internal Task ListPracticePresetsAsync(PracticePresetStore store)
+    {
+        if (!CanTransferPracticePresets || _audioPath is not { } audio) return Task.CompletedTask;
+
+        var revision = _rhythmAudioRevision;
+        return RunInspectionAsync(token => store.ListAsync(audio, token),
+            () => ReferenceEquals(revision, _rhythmAudioRevision),
+            "Consultando ajustes de estudo…", "Consulta de ajustes", text => PracticePresetStatus.Text = text,
+            entries =>
+            {
+                ShowPracticeNames(entries, PracticePresetNames.Text);
+                return entries.Length == 0 ? "Ainda não há ajuste salvo para este áudio."
+                    : $"{entries.Length} ajuste(s) disponível(is) para este áudio.";
+            });
+    }
+
     private bool CanEditPracticePreset => IsIdle && HasExportableBeats && _audioPreview != AudioPreview.BeatGuide;
 
     internal Task SavePracticePresetAsync(PracticePresetStore store)
@@ -71,10 +90,11 @@ public partial class GuitarTutorWindow
 
     private void UpdatePracticeManagementButtons()
     {
-        if (RenamePracticePresetButton is null || ImportPracticeBackupButton is null) return;
+        if (RenamePracticePresetButton is null || ImportPracticeBackupButton is null || ListPracticePresetsButton is null) return;
         var available = CanEditPracticePreset && PracticePresetNames.SelectedItem is string;
         RenamePracticePresetButton.IsEnabled = available;
         DeletePracticePresetButton.IsEnabled = available;
+        ListPracticePresetsButton.IsEnabled = CanTransferPracticePresets;
         ExportPracticeBackupButton.IsEnabled = CanTransferPracticePresets;
         ImportPracticeBackupButton.IsEnabled = CanTransferPracticePresets;
     }

@@ -154,6 +154,8 @@
                             <ComboBox x:Name="PracticePresetNames" Width="140" IsEditable="True" Text="Padrão"
                                       IsTextSearchEnabled="False" AutomationProperties.Name="Nome do ajuste de estudo"
                                       SelectionChanged="PracticePresetNames_SelectionChanged"/>
+                            <Button x:Name="ListPracticePresetsButton" Content="Listar ajustes" Padding="10,4"
+                                    Click="ListPracticePresets_Click"/>
                             <Button x:Name="SavePracticePresetButton" Content="Salvar ajuste de estudo" Padding="10,4"
                                     Click="SavePracticePreset_Click"/>
                             <Button x:Name="LoadPracticePresetButton" Content="Carregar ajuste de estudo" Padding="10,4"
