@@ -16,6 +16,7 @@ public partial class GuitarTutorWindow
     private readonly BeatCheckpointSettings _checkpointSettings = new(RhythmDataDirectory);
     private string? _rhythmCheckpoint;
     internal RhythmAnalysis? ScoreRhythm { get; private set; }
+    private bool HasExportableBeats => _audioPath is not null && ScoreRhythm is { Beats.Length: > 0 };
     private object _rhythmAudioRevision = new();
 
     private void RhythmCheckpoint_Click(object sender, RoutedEventArgs e)
@@ -115,6 +116,7 @@ public partial class GuitarTutorWindow
         _operation = cancellation;
         UpdateButtons();
         ScoreRhythm = null;
+        BeatGuideStatus.Text = string.Empty;
         RhythmResultsBox.Clear();
         RhythmSummaryText.Text = "Analisando ritmo…";
         StatusText.Text = "Analisando ritmo com Beat This! em CPU…";
@@ -181,12 +183,38 @@ public partial class GuitarTutorWindow
     {
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
+        BeatGuideStatus.Text = string.Empty;
         LoudnessText.Text = string.Empty;
         ClearStructureSections();
         ScoreBpmBox.Clear();
         ScoreMeterBox.Clear();
         RhythmSummaryText.Text = "Aguardando análise rítmica.";
         RhythmResultsBox.Clear();
+    }
+
+    private async void ExportBeatGuide_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || !HasExportableBeats || _audioPath is not { } source || ScoreRhythm is not { } analysis)
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Guia de cliques WAV (*.wav)|*.wav",
+            DefaultExt = ".wav",
+            FileName = Path.GetFileNameWithoutExtension(source) + "-cliques.wav",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var destination = dialog.FileName;
+        var revision = _rhythmAudioRevision;
+        await RunInspectionAsync(token => Task.Run(() =>
+        {
+            BeatGuideWave.Export(destination, source, analysis, token);
+            return destination;
+        }, token), () => ReferenceEquals(revision, _rhythmAudioRevision),
+            "Exportando guia de cliques…", "Exportação do guia de cliques",
+            text => BeatGuideStatus.Text = text, path => $"Guia salvo em: {path}", preserveCompletedResult: true);
     }
 
     internal RhythmAnalysis? GetExportRhythm(TranscriptionResult transcription) =>

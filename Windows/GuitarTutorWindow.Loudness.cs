@@ -38,7 +38,8 @@ public partial class GuitarTutorWindow
     }
 
     private async Task RunInspectionAsync<TResult>(Func<CancellationToken, Task<TResult>> inspect,
-        Func<bool> stillCurrent, string progress, string operation, Action<string> show, Func<TResult, string> format)
+        Func<bool> stillCurrent, string progress, string operation, Action<string> show, Func<TResult, string> format,
+        bool preserveCompletedResult = false)
     {
         if (!IsIdle) return;
 
@@ -64,7 +65,7 @@ public partial class GuitarTutorWindow
             try
             {
                 if (!stillCurrent()) return;
-                if (cancellation.IsCancellationRequested)
+                if (cancellation.IsCancellationRequested && (!preserveCompletedResult || failure is not null))
                 {
                     StatusText.Text = $"{operation} cancelada.";
                     show(StatusText.Text);
