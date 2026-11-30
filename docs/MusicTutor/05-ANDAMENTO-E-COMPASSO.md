@@ -241,3 +241,9 @@ disponíveis de batidas, andamento, compasso, seções e loudness. Os tempos
 usam segundos do áudio original. O relatório inclui o nome do arquivo de
 áudio e a versão do formato. Ao trocar de WAV ou stem, faça novas análises
 para habilitar a exportação.
+
+Na aba **Estrutura**, use **Exportar marcadores do Audacity** para salvar
+todas as seções detectadas em um arquivo TXT. Cada marcador usa o início e
+o fim em segundos do áudio original e inclui o grupo quando identificado.
+No Audacity, abra o mesmo WAV ou stem e importe o TXT em **Arquivo →
+Importar → Rótulos**. As regiões aparecem em uma faixa de rótulos.

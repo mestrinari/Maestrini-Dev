@@ -312,11 +312,14 @@ internal static class GuitarTutorWindowChecks
         var end = (Slider)window.FindName("BeatPreviewEnd");
         var repeat = (CheckBox)window.FindName("BeatPreviewLoop");
         var button = (Button)window.FindName("StructureButton");
+        var exportMarkers = (Button)window.FindName("ExportSectionLabelsButton");
+        var exportStatus = (TextBlock)window.FindName("SectionExportStatus");
         var estimate = new StructureEstimate(2, "msaf-foote", 15, [5, 10])
         {
             Descriptors = [new double[24], Enumerable.Repeat(2d, 24).ToArray(), new double[24]]
         };
         window.SelectAudio("estrutura.wav");
+        check(!exportMarkers.IsEnabled, "Structure markers require a completed estimate");
         wait(window.AnalyzeStructureAsync((path, _) =>
         {
             check(path == "estrutura.wav", "Structure analysis uses the selected WAV or stem");
@@ -329,6 +332,21 @@ internal static class GuitarTutorWindowChecks
         check(results.SelectedItem is GuitarTutorWindow.SectionChoice { Section: { StartSeconds: 10, EndSeconds: 15, Group: "A" } }
             && play.IsEnabled && practice.IsEnabled,
             "Selecting a repeated section keeps its group and enables preview and practice");
+
+        var folder = System.IO.Directory.CreateTempSubdirectory("panda-labels-");
+        try
+        {
+            var destination = System.IO.Path.Combine(folder.FullName, "secoes.txt");
+            wait(window.ExportSectionLabelsAsync(destination));
+            var lines = System.IO.File.ReadAllLines(destination);
+            check(exportMarkers.IsEnabled && exportStatus.Text.Contains(destination)
+                && lines.Length == 3 && lines[0].EndsWith("Seção 1 · grupo A") && lines[2].EndsWith("Seção 3 · grupo A"),
+                "The structure export writes all visible regions even when only one region is selected");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
 
         var rhythm = new RhythmAnalysis(2, 14.9, [new(0, true, null)], [], []);
         var analyses = 0;
@@ -363,8 +381,9 @@ internal static class GuitarTutorWindowChecks
         window.SelectAudio("outra-estrutura.wav");
         completion.SetResult((estimate, true));
         wait(pending);
-        check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled && !practice.IsEnabled,
-            "Late structure results cannot enable playback after switching audio");
+        check(results.Items.Count == 0 && summary.Text.Length == 0 && !play.IsEnabled && !practice.IsEnabled
+            && !exportMarkers.IsEnabled && exportStatus.Text.Length == 0,
+            "Late structure results cannot enable playback or label export after switching audio");
 
         wait(window.AnalyzeStructureAsync((_, _) => Task.FromResult((estimate, true))));
         var waitingForRhythm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
