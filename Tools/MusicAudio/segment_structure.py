@@ -34,6 +34,7 @@ def segment(audio):
         signal, sample_rate = librosa.load(wave, sr=22050, mono=True)
 
     boundaries = []
+    descriptors = []
     if duration >= 8 and float(np.max(np.abs(signal), initial=0)) >= 1e-4:
         hop = 4096  # ~186 ms per feature frame; bounds Foote's quadratic matrix.
         features = librosa.feature.mfcc(y=signal, sr=sample_rate, hop_length=hop, n_mfcc=13)[1:].T
@@ -42,9 +43,21 @@ def segment(audio):
             adapter = Segmenter(SimpleNamespace(audio_file=str(audio)), features=SimpleNamespace(features=features),
                                 **{**config, "M_gaussian": 24, "m_median": 3, "L_peaks": 20})
             indices, _ = adapter.processFlat()
-            boundaries = [int(index) * hop / sample_rate for index in indices[1:-1]]
+            internal = [int(index) for index in indices[1:-1]
+                        if 0 < int(index) * hop / sample_rate < duration]
+            boundaries = [index * hop / sample_rate for index in internal]
+            if internal:
+                scale = np.maximum(np.std(features, axis=0), 2.0)
+                frames = [0, *internal, len(features)]
+                for start, end in zip(frames, frames[1:]):
+                    # Keep the signature away from uncertain transition frames.
+                    trim = min(3, (end - start - 1) // 3)
+                    stable = features[start + trim:end - trim] / scale
+                    descriptor = np.concatenate((stable.mean(axis=0), stable.std(axis=0)))
+                    descriptors.append([round(float(value), 6) for value in descriptor])
 
-    return {"schemaVersion": 1, "engine": "msaf-foote", "durationSeconds": duration, "boundaries": boundaries}
+    return {"schemaVersion": 2, "engine": "msaf-foote", "durationSeconds": duration,
+            "boundaries": boundaries, "descriptors": descriptors}
 
 
 def main():
