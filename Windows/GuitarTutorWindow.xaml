@@ -128,6 +128,8 @@
                                     Click="RhythmCheckCheckpoint_Click"/>
                             <Button x:Name="ExportBeatGuideButton" Content="Exportar guia de cliques…" Padding="10,4"
                                     Click="ExportBeatGuide_Click"/>
+                            <Button x:Name="ExportAnalysisReportButton" Content="Exportar relatório JSON…" Padding="10,4"
+                                    Click="ExportAnalysisReport_Click"/>
                             <Button x:Name="PlayBeatGuideButton" Content="Ouvir com cliques" Padding="10,4"
                                     Click="PlayBeatGuide_Click"/>
                             <Button x:Name="PauseBeatGuideButton" Content="Pausar prévia" Padding="10,4"
@@ -139,6 +141,7 @@
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmSummaryText" Text="Aguardando análise rítmica." TextWrapping="Wrap"/>
                         <TextBlock x:Name="BeatGuideStatus" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="AnalysisReportStatus" TextWrapping="Wrap"/>
                         <WrapPanel>
                             <TextBlock x:Name="BeatPreviewPositionText" TextWrapping="Wrap" VerticalAlignment="Center"
                                        AutomationProperties.Name="Posição atual na gravação original"/>

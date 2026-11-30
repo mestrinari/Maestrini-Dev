@@ -37,6 +37,7 @@ public partial class GuitarTutorWindow
                     return new SectionChoice(section, label);
                 }).ToArray();
                 StructureSections.SelectedIndex = 0;
+                _reportStructure = estimate;
 
                 var title = sections.Count == 1 ? "Sem divisões internas estimadas · MSAF (Foote)"
                     : $"{sections.Count} seções estimadas · MSAF (Foote)";

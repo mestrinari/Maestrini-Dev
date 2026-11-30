@@ -160,6 +160,7 @@ public partial class GuitarTutorWindow
 
                 RenderRhythm(analysis);
                 ScoreRhythm = analysis;
+                _reportBeatSource = source;
                 BeatPreviewStart.Maximum = Math.Max(0, analysis.DurationSeconds - 0.01);
                 BeatPreviewEnd.Maximum = analysis.DurationSeconds;
                 BeatPreviewEnd.Value = analysis.DurationSeconds;
@@ -192,6 +193,9 @@ public partial class GuitarTutorWindow
     {
         _rhythmAudioRevision = new object();
         ScoreRhythm = null;
+        _reportStructure = null;
+        _reportLoudness = null;
+        AnalysisReportStatus.Text = string.Empty;
         BeatGuideStatus.Text = string.Empty;
         PracticePresetStatus.Text = string.Empty;
         PracticePresetNames.ItemsSource = null;

@@ -20,6 +20,7 @@ public partial class GuitarTutorWindow
         RunAudioInspectionAsync(measure, "Medindo loudness…", "Medição", text => LoudnessText.Text = text,
             (measurement, cached) =>
             {
+                _reportLoudness = measurement;
                 var loudness = measurement.IntegratedLufs is double lufs ? $"{lufs:F1} LUFS" : "LUFS indeterminado";
                 var peak = measurement.SamplePeakDbfs is double dbfs ? $"{dbfs:F1} dBFS (pico de amostra)" : "sem pico de amostra";
                 return $"{loudness} · {peak}" + (cached ? " · cache" : "");

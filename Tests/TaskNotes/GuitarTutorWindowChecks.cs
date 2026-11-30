@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -40,6 +41,7 @@ internal static class GuitarTutorWindowChecks
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
             CheckStructure(window, check, wait);
+            CheckAnalysisReport(window, check, wait);
             CheckCheckpoint(window, check, wait);
         }
         finally
@@ -262,6 +264,40 @@ internal static class GuitarTutorWindowChecks
 
         window.SelectAudio("outro.wav");
         check(label.Text.Length == 0, "Changing audio clears loudness");
+    }
+
+    private static void CheckAnalysisReport(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var export = (Button)window.FindName("ExportAnalysisReportButton");
+        var status = (TextBlock)window.FindName("AnalysisReportStatus");
+        var folder = System.IO.Directory.CreateTempSubdirectory("panda-report-");
+        try
+        {
+            var destination = System.IO.Path.Combine(folder.FullName, "report.json");
+
+            window.SelectAudio("stem-percussao.wav");
+            check(!export.IsEnabled, "A new stem has no analysis report to export");
+            wait(window.MeasureLoudnessAsync((_, _) => Task.FromResult((new AudioLoudness(1, 10, -15, -3), false))));
+            check(export.IsEnabled, "Loudness alone enables report export");
+            wait(window.AnalyzeStructureAsync((_, _) =>
+                Task.FromResult((new StructureEstimate(1, "msaf-foote", 10, [5]), false))));
+            wait(window.AnalyzeRhythmAsync("local.ckpt", BeatSource.Hpss, (_, _, _, _) =>
+                Task.FromResult<(RhythmAnalysis, bool, string?)>((new(2, 10, [new(0.5, true, null)], [], []), false, null))));
+            wait(window.ExportAnalysisReportAsync(destination));
+            using var json = JsonDocument.Parse(System.IO.File.ReadAllText(destination));
+            var report = json.RootElement;
+            check(status.Text.Contains(destination) && report.GetProperty("audioFile").GetString() == "stem-percussao.wav"
+                && report.GetProperty("beatSource").GetString() == "hpss" && report.TryGetProperty("rhythm", out _)
+                && report.TryGetProperty("structure", out _) && report.TryGetProperty("loudness", out _),
+                "The report action combines completed analyses for the selected stem");
+
+            window.SelectAudio("outro-stem.wav");
+            check(!export.IsEnabled && status.Text.Length == 0, "Changing stems clears the previous report state");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     private static void CheckStructure(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)

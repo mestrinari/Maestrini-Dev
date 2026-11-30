@@ -234,3 +234,10 @@ com o áudio. A contagem usa as batidas próximas ao ponto de início e acompanh
 a velocidade da prévia. Se houver poucos dados, usa 120 BPM na velocidade
 original como referência. Ela toca uma vez ao iniciar e o áudio segue
 repetindo sem nova contagem. O nível acompanha **Volume dos cliques**.
+
+Na aba **Ritmo**, use **Exportar relatório JSON** depois de concluir pelo
+menos uma análise do WAV ou stem selecionado. O arquivo reúne os resultados
+disponíveis de batidas, andamento, compasso, seções e loudness. Os tempos
+usam segundos do áudio original. O relatório inclui o nome do arquivo de
+áudio e a versão do formato. Ao trocar de WAV ou stem, faça novas análises
+para habilitar a exportação.
