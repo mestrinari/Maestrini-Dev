@@ -30,7 +30,7 @@ if (args is ["--child", var mode])
             await output.WriteAsync(new byte[] { 1 });
             break;
         case "exit-error":
-            Console.Error.WriteLine("Dependência sintética ausente");
+            await errors.WriteAsync(Encoding.UTF8.GetBytes("Dependência sintética ausente\n"));
             Environment.ExitCode = 73;
             return;
         case "exit-without-reading":
