@@ -15,9 +15,9 @@ internal static class PracticeBackupChecks
         var origin = new PracticePresetStore(originPath);
         var restored = new PracticePresetStore(Path.Combine(root, "backup-restored"));
         var backup = Path.Combine(root, "panda-ajustes.json");
-        var verse = new PracticePreset(1, 0.5, 2, true, 75, 40);
+        var verse = new PracticePreset(1, 0.5, 2, true, 75, 40) { CountIn = true };
         var originalSolo = verse with { SpeedPercent = 60 };
-        var localSolo = verse with { SpeedPercent = 85 };
+        var localSolo = verse with { SpeedPercent = 85, CountIn = false };
         await origin.SaveAsync(audio, verse, CancellationToken.None, "Verso");
         await origin.SaveAsync(audio, originalSolo, CancellationToken.None, "Solo");
         check(await origin.ExportBackupAsync(audio, backup, CancellationToken.None) == 2,
@@ -29,6 +29,10 @@ internal static class PracticeBackupChecks
             && await restored.LoadAsync(copy, CancellationToken.None, "solo") == localSolo
             && await restored.LoadAsync(copy, CancellationToken.None, "Verso") == verse,
             "Import accepts identical content at a different path and preserves local name conflicts");
+
+        check((await restored.LoadAsync(copy, CancellationToken.None, "Verso"))?.CountIn == true
+            && (await restored.LoadAsync(copy, CancellationToken.None, "Solo"))?.CountIn == false,
+            "Backup import restores count-in and preserves the local value on name conflicts");
 
         var repeated = await restored.ImportBackupAsync(copy, backup, CancellationToken.None);
         check(repeated is { Added: 0, Skipped: 2 } && repeated.Entries.SequenceEqual(result.Entries),

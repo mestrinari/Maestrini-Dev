@@ -18,6 +18,14 @@ internal static class PracticePresetChecks
         check(await new PracticePresetStore(directory).LoadAsync(copy, CancellationToken.None) == preset,
             "The saved preset survives reopening and follows identical audio content across paths");
 
+        await store.SaveAsync(path, preset with { CountIn = true }, CancellationToken.None, "Contagem");
+        var reopened = new PracticePresetStore(directory);
+        check((await reopened.LoadAsync(copy, CancellationToken.None, "Contagem"))?.CountIn == true,
+            "An enabled count-in survives saving and reopening a named preset");
+        check((await reopened.LoadAsync(copy, CancellationToken.None))?.CountIn == false,
+            "Presets without the count-in field load with count-in disabled");
+        await store.DeleteAsync(path, "Contagem", CancellationToken.None);
+
         await File.WriteAllTextAsync(copy, "sample-two");
         check(await store.LoadAsync(copy, CancellationToken.None) is null
             && await store.LoadAsync(path, CancellationToken.None) == preset,

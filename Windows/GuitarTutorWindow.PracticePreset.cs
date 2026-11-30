@@ -26,7 +26,10 @@ public partial class GuitarTutorWindow
         if (!CanEditPracticePreset || _audioPath is not { } path) return Task.CompletedTask;
         var revision = _rhythmAudioRevision;
         var preset = new PracticePreset(PracticePreset.CurrentVersion, BeatPreviewStart.Value, BeatPreviewEnd.Value,
-            BeatPreviewLoop.IsChecked == true, SelectedBeatPreviewSpeed(), BeatPreviewClickVolume.Value);
+            BeatPreviewLoop.IsChecked == true, SelectedBeatPreviewSpeed(), BeatPreviewClickVolume.Value)
+        {
+            CountIn = BeatPreviewCountIn.IsChecked == true
+        };
         var name = PracticePresetNames.Text;
         return RunInspectionAsync(token => store.SaveAsync(path, preset, token, name),
             () => ReferenceEquals(revision, _rhythmAudioRevision),
@@ -211,6 +214,7 @@ public partial class GuitarTutorWindow
         BeatPreviewStart.Value = preset.StartSeconds;
         BeatPreviewEnd.Value = preset.EndSeconds;
         BeatPreviewLoop.IsChecked = preset.Repeat;
+        BeatPreviewCountIn.IsChecked = preset.CountIn;
         BeatPreviewClickVolume.Value = preset.ClickVolumePercent;
         BeatPreviewSpeed.SelectedItem = BeatPreviewSpeed.Items.OfType<ComboBoxItem>()
             .First(item => item.Tag is string value && value == preset.SpeedPercent.ToString(System.Globalization.CultureInfo.InvariantCulture));
