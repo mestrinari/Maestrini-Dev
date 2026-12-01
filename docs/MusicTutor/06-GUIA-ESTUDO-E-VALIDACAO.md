@@ -244,6 +244,10 @@ o fim do áudio, o Panda informa a linha e mantém o lote intacto.
 
 Para piano, **Piano em duas pautas automáticas** distribui as notas
 por altura na prévia, PDF e MusicXML gerado da tabela. Até Mi4 vai
-para a pauta inferior e acima de Mi4 vai para a superior. A opção
-preserva arranjos com vozes, segunda pauta ou pausas manuais. Desmarque
-o controle para escolher as pautas na tabela.
+para a pauta inferior e acima de Mi4 vai para a superior, preservando
+pausas, vozes e pautas manuais mesmo em trechos exclusivamente graves.
+Pedais de sustentação (`CC64`), cifras completas com baixos invertidos,
+armadura de clave e pausas automáticas de compasso parcial são refletidos
+no MusicXML e no PDF, com reaproveitamento automático em cache das etapas
+de IA para o mesmo WAV. Desmarque o controle para escolher todas as
+pautas manualmente na tabela.

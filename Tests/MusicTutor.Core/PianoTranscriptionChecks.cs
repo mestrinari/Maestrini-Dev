@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 
 internal static class PianoTranscriptionChecks
 {
@@ -22,6 +23,37 @@ internal static class PianoTranscriptionChecks
             && args.Skip(8).SequenceEqual(["/home/dev/analyze_piano.py", "--mode", "transcribe", "--device", "cpu",
                 "--checkpoint", "/mnt/d/Modelos locais/piano.pth"])
             && pianoStart.RedirectStandardInput, "Piano uses its own local CPU worker and passes checkpoint paths as single arguments");
+
+        var pianoHealth = configuration.BuildPianoHealthStartInfo();
+        check(pianoHealth.ArgumentList[5] == "/home/dev/venvs/piano/bin/python"
+            && pianoHealth.ArgumentList.Skip(8).SequenceEqual(["/home/dev/analyze_piano.py", "--mode", "health", "--device", "cpu",
+                "--checkpoint", "/mnt/d/Modelos locais/piano.pth"]),
+            "Piano health check reuses the piano worker configuration");
+
+        var combinedHealth = WslMusicAnalysisService.RunHealthCheckAsync(configuration, (start, _, _) =>
+        {
+            var isPiano = start.ArgumentList.Any(arg => arg.Contains("analyze_piano.py"));
+            return Task.FromResult(isPiano
+                ? new MusicHealthReport("1.0", true, new Dictionary<string, bool> { ["piano_transcription"] = true },
+                    new Dictionary<string, string> { ["piano_transcription_inference"] = "0.0.5" }, [])
+                : new MusicHealthReport("1.0", true, new Dictionary<string, bool> { ["swiftf0"] = true },
+                    new Dictionary<string, string> { ["python"] = "3.14" }, []));
+        }).GetAwaiter().GetResult();
+        check(combinedHealth.Engines["swiftf0"] && combinedHealth.Engines["piano_transcription"]
+            && combinedHealth.Versions["piano.piano_transcription_inference"] == "0.0.5",
+            "Combined health check merges main audio engines with piano diagnostics");
+
+        var degradedHealth = WslMusicAnalysisService.RunHealthCheckAsync(configuration, (start, _, _) =>
+        {
+            if (start.ArgumentList.Any(arg => arg.Contains("analyze_piano.py")))
+                throw new InvalidOperationException("checkpoint ausente");
+            return Task.FromResult(new MusicHealthReport("1.0", true,
+                new Dictionary<string, bool> { ["swiftf0"] = true },
+                new Dictionary<string, string>(), []));
+        }).GetAwaiter().GetResult();
+        check(degradedHealth.Ok && !degradedHealth.Engines["piano_transcription"]
+            && degradedHealth.Warnings.Any(warning => warning.Contains("piano: checkpoint ausente")),
+            "Combined health check degrades gracefully when piano worker fails");
 
         var original = configuration.BuildAnalysisStartInfo(new(Mode: MusicAnalysisMode.Transcribe));
         check(original.ArgumentList[5] == "/home/dev/venvs/audio/bin/python"
@@ -90,5 +122,46 @@ internal static class PianoTranscriptionChecks
         check(harmonyPdf.Contains("(G7)") && harmonyPdf.Contains("(Dm7/F)") && harmonyPdf.Contains("(F#m7b5)")
             && harmonyPdf.Contains("(b) Tj"),
             "PDF preserves extended chord symbols, slash bass and flat key signature");
+
+        var cacheDir = Directory.CreateTempSubdirectory("panda-cache-checks-");
+        try
+        {
+            var store = new StageArtifactStore(Path.Combine(cacheDir.FullName, "artifacts"));
+            var wav = Path.Combine(cacheDir.FullName, "sample.wav");
+            File.WriteAllBytes(wav, [1, 2, 3, 4]);
+            var analysisRuns = 0;
+            Task<MusicAnalysisResult> FakeAnalyze(string _, MusicWslConfiguration __, MusicAnalysisOptions ___, CancellationToken ____)
+            {
+                analysisRuns++;
+                return Task.FromResult(piano);
+            }
+            var opts = new MusicAnalysisOptions(Mode: MusicAnalysisMode.PianoTranscribe);
+            var first = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, configuration, opts, FakeAnalyze).GetAwaiter().GetResult();
+            var second = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, configuration, opts, FakeAnalyze).GetAwaiter().GetResult();
+            check(analysisRuns == 1 && first.Transcription?.TotalNotes == second.Transcription?.TotalNotes,
+                "Analysis cache reuses stored MusicAnalysisResult on matching WAV and configuration");
+
+            var stemOut = Path.Combine(cacheDir.FullName, "stems");
+            Directory.CreateDirectory(stemOut);
+            var stemWav = Path.Combine(stemOut, "guitar.wav");
+            var stemRuns = 0;
+            Task<StemSeparationResult> FakeStems(string _, string __, string ___, MusicWslConfiguration ____, CancellationToken _____)
+            {
+                stemRuns++;
+                File.WriteAllBytes(stemWav, [5, 6, 7, 8]);
+                return Task.FromResult(new StemSeparationResult("1.0", "htdemucs_6s", 10, stemOut,
+                    [new StemFileInfo("guitar", "/mnt/d/guitar.wav", stemWav)], []));
+            }
+            _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
+            _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
+            check(stemRuns == 1, "Stem separation cache reuses generated stems while files remain intact");
+            File.Delete(stemWav);
+            _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
+            check(stemRuns == 2, "Stem separation cache re-runs worker when output stem file is missing");
+        }
+        finally
+        {
+            cacheDir.Delete(recursive: true);
+        }
     }
 }

@@ -355,7 +355,7 @@ public partial class GuitarTutorWindow : Window
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
-        StatusText.Text = "Verificando motores SwiftF0, PESTO, Chordino e BTC no WSL…";
+        StatusText.Text = "Verificando motores SwiftF0, PESTO, Chordino, BTC, Basic Pitch e Piano no WSL…";
 
         try
         {
@@ -440,7 +440,7 @@ public partial class GuitarTutorWindow : Window
                 SetAnalysis(null, null);
                 var result = await PianoRhythmWorkflow.RunAsync(wavPath, _rhythmCheckpoint!, beatSource,
                     AnalyzeLocalRhythmAsync,
-                    (path, token) => WslMusicAnalysisService.AnalyzeWavAsync(path, options, token),
+                    (path, token) => WslMusicAnalysisService.AnalyzeWavCachedAsync(path, CreateRhythmStore(), options: options, cancellationToken: token),
                     () => Dispatcher.Invoke(() =>
                     {
                         if (ReferenceEquals(audioRevision, _rhythmAudioRevision))
@@ -456,7 +456,19 @@ public partial class GuitarTutorWindow : Window
             }
             else
             {
-                analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
+                if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe
+                    && ScoreRhythm is null && BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
+                {
+                    StatusText.Text = "Analisando ritmo com Beat This! antes da transcrição…";
+                    var rhythmResult = await AnalyzeLocalRhythmAsync(wavPath, _rhythmCheckpoint!, beatSource, cancellation.Token);
+                    if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
+
+                    PublishRhythm(rhythmResult.Analysis, beatSource, rhythmResult.Cached, rhythmResult.Warning);
+                    quantize = CaptureInputQuantizer();
+                    StatusText.Text = "Ritmo analisado. Executando análise musical no WSL…";
+                }
+
+                analysis = await WslMusicAnalysisService.AnalyzeWavCachedAsync(wavPath, CreateRhythmStore(), options: options, cancellationToken: cancellation.Token);
                 if (quantize is not null) analysis = quantize(analysis);
             }
 
@@ -811,7 +823,7 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
-            var result = await WslStemSeparationService.SeparateAsync(inputPath, outputRoot, model, cancellation.Token);
+            var result = await WslStemSeparationService.SeparateCachedAsync(inputPath, outputRoot, CreateRhythmStore(), model, cancellationToken: cancellation.Token);
             _lastStemsOutputDir = result.OutputDirectory;
             StemsListBox.ItemsSource = result.Stems;
             StemsListBox.SelectedItem =
