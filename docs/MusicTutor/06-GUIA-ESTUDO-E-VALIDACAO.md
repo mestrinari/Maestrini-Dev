@@ -106,3 +106,21 @@ dotnet run --project .\Tests\MusicRhythm.Core\MusicRhythm.Core.Tests.csproj -c R
 
 O checkpoint aparece como uma verificação adicional no relatório. O código
 de saída indica falha se os pesos não puderem ser carregados.
+
+Para copiar o diagnóstico na interface, clique no resultado da aba **Ritmo**
+e use **Ctrl+A**, seguido de **Ctrl+C**.
+
+Acrescente `--json <relatório.json>` ao final do comando para guardar um
+relatório estruturado, inclusive se algum componente falhar. Use um caminho
+novo em uma pasta que já exista. Um relatório existente é preservado, e o
+total continua na última linha do console.
+
+Para incluir o diagnóstico na validação geral do Panda, use:
+
+```powershell
+.\Tests\Run-Validation.ps1 -Configuration Release -CheckMusicEnvironment -MusicMode hpss -MusicCheckpoint 'D:\Modelos\final0.ckpt'
+```
+
+`-MusicCheckpoint` e `-MusicEnvironmentJson` são opcionais. As verificações
+do ambiente aparecem em uma linha separada no resumo, entram no total
+final e propagam falha ao PowerShell quando alguma dependência está ausente.
