@@ -24,6 +24,9 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     public ProcessStartInfo BuildHealthStartInfo() =>
         Create("health", engines: null);
 
+    internal ProcessStartInfo BuildPianoHealthStartInfo() =>
+        BuildPianoProcessStartInfo("health");
+
     public ProcessStartInfo BuildStemsHealthStartInfo() =>
         CreateStems("health", inputWindowsPath: null, outputWindowsDir: null, model: "htdemucs_6s");
 
@@ -119,7 +122,10 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return start;
     }
 
-    private ProcessStartInfo BuildPianoStartInfo()
+    private ProcessStartInfo BuildPianoStartInfo() =>
+        BuildPianoProcessStartInfo("transcribe");
+
+    private ProcessStartInfo BuildPianoProcessStartInfo(string mode)
     {
         const string pythonVariable = "MAESTRINI_PIANO_PYTHON";
         const string checkpointVariable = "MAESTRINI_PIANO_CHECKPOINT_WSL";
@@ -137,7 +143,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         };
 
         string[] args = ["-d", distro, "-u", user, "--exec", python, "-X", "utf8",
-            ResolvePianoWslPath(), "--mode", "transcribe", "--device", "cpu"];
+            ResolvePianoWslPath(), "--mode", mode, "--device", "cpu"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
 
         if (Read(checkpointVariable) is { } checkpoint)
@@ -148,6 +154,36 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
         return start;
     }
+
+    internal Dictionary<string, string> DescribeAnalysisCacheParameters(MusicAnalysisOptions options)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
+            ["mode"] = options.Mode.ToString(),
+            ["engines"] = options.Engines is { Count: > 0 } ? string.Join(",", options.Engines) : ""
+        };
+        if (options.Mode == MusicAnalysisMode.PianoTranscribe)
+        {
+            parameters["python"] = Read("MAESTRINI_PIANO_PYTHON") ?? Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
+            parameters["checkpoint"] = Read("MAESTRINI_PIANO_CHECKPOINT_WSL") ?? "";
+        }
+        else
+        {
+            parameters["python"] = Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
+            parameters["btc_checkpoint"] = Read("MAESTRINI_BTC_CHECKPOINT_WSL") ?? DefaultBtcCheckpoint;
+        }
+        return parameters;
+    }
+
+    internal Dictionary<string, string> DescribeStemsCacheParameters(string model, string outputWindowsDir) => new(StringComparer.Ordinal)
+    {
+        ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
+        ["python"] = Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython,
+        ["cache_dir"] = Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache,
+        ["model"] = model,
+        ["output_dir"] = Path.GetFullPath(outputWindowsDir)
+    };
 
     internal string ResolveScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", "analyze_music.py");

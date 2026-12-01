@@ -301,6 +301,9 @@
                             <Button x:Name="ApplyBatchTranscriptionFigureButton" Content="Aplicar à seleção" Padding="10,4"
                                     Click="ApplyBatchTranscriptionFigure_Click" />
                         </WrapPanel>
+                        <CheckBox x:Name="AutoPianoStavesBox" Content="Piano em duas pautas automáticas" IsChecked="True"
+                                  Margin="0,0,0,4" Checked="PdfPreviewInputChanged" Unchecked="PdfPreviewInputChanged"
+                                  ToolTip="Divide as notas por altura quando não há vozes, segunda pauta ou pausas manuais" />
                         <Expander Header="Configuração da partitura PDF" IsExpanded="True">
                             <StackPanel>
                                 <WrapPanel>

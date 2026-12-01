@@ -41,6 +41,42 @@ public static partial class MusicXmlExporter
 
     internal sealed class ExplicitRest;
 
+    internal static TranscriptionResult ArrangePianoStaves(TranscriptionResult transcription, int splitMidi = 64)
+    {
+        if (transcription.Engine != TranscriptionResult.PianoEngine)
+            return transcription;
+
+        var pitched = transcription.Notes.Where(note => !note.IsRest).ToArray();
+        if (pitched.Length == 0)
+            return transcription;
+
+        var hasMixedRegister = pitched.Any(note => note.Midi <= splitMidi) && pitched.Any(note => note.Midi > splitMidi);
+        var isStrictlyBassRegister = pitched.Max(note => note.Midi) <= 59;
+        if (!hasMixedRegister && !isStrictlyBassRegister)
+            return transcription;
+
+        var changed = false;
+        var updatedNotes = transcription.Notes.Select(note =>
+        {
+            if (!note.IsRest && note.Midi <= splitMidi && note.Notation is not ({ Staff: > 1 } or { Voice: > 1 }))
+            {
+                changed = true;
+                return note with { Notation = (note.Notation ?? new NoteNotation()) with { Staff = 2, Voice = 2 } };
+            }
+            return note;
+        }).ToArray();
+
+        var newVoiceCount = Math.Max(2, transcription.VoiceCount ?? 1);
+        if (!changed && newVoiceCount == transcription.VoiceCount)
+            return transcription;
+
+        return transcription with
+        {
+            VoiceCount = newVoiceCount,
+            Notes = updatedNotes
+        };
+    }
+
     internal static bool HasNotation(TranscriptionResult transcription) =>
         transcription.Notes.Count > 0 &&
         (transcription.Quantization is not null || transcription.Notes.Any(note => note.Notation is not null || note.IsRest));
@@ -55,19 +91,32 @@ public static partial class MusicXmlExporter
         ScoreTimeline timeline, bool bass)
     {
         if (!HasNotation(transcription))
-            return BuildRhythmLane(transcription, harmony, timeline, bass);
+        {
+            var singleMeasures = BuildRhythmLane(transcription, harmony, timeline, bass);
+            AppendRhythmPedals(singleMeasures, transcription.Pedals, timeline, 1);
+            return singleMeasures;
+        }
 
         var endTick = transcription.Notes.Max(note => Math.Max(timeline.TickAt(note.EndSeconds), timeline.TickAt(note.StartSeconds) + 1));
         var lanes = transcription.Notes.GroupBy(note => (Staff: note.Notation?.Staff ?? 1, Voice: note.Notation?.Voice ?? 1))
-            .OrderBy(group => group.Key.Staff).ThenBy(group => group.Key.Voice).ToArray();
-        var staves = lanes.Max(lane => lane.Key.Staff);
+            .OrderBy(group => group.Key.Staff).ThenBy(group => group.Key.Voice)
+            .Select(group => (group.Key.Staff, group.Key.Voice, Notes: group.ToArray()))
+            .ToList();
+        var staves = lanes.Max(lane => lane.Staff);
+        if (staves > 1)
+        {
+            if (!lanes.Any(lane => lane.Staff == 1))
+                lanes.Insert(0, (1, 1, []));
+            if (!lanes.Any(lane => lane.Staff == 2))
+                lanes.Add((2, 2, []));
+        }
         var systems = transcription.Notes.Where(note => note.Notation?.System is > 1)
             .GroupBy(note => note.Notation!.System).Select(group => group.Min(note => timeline.TickAt(note.StartSeconds))).ToArray();
         List<XElement>? bars = null;
         foreach (var lane in lanes)
         {
             var primary = bars is null;
-            var laneBars = BuildRhythmLane(transcription with { Notes = lane.ToArray() }, primary ? harmony : null,
+            var laneBars = BuildRhythmLane(transcription with { Notes = lane.Notes }, primary ? harmony : null,
                 timeline, bass, endTick);
             var position = 0;
             for (var index = 0; index < laneBars.Count; index++)
@@ -80,11 +129,11 @@ public static partial class MusicXmlExporter
                 position += ticks;
                 foreach (var note in bar.Elements("note"))
                 {
-                    note.Element("type")!.AddBeforeSelf(new XElement("voice", lane.Key.Voice));
+                    note.Element("type")!.AddBeforeSelf(new XElement("voice", lane.Voice));
                     if (staves > 1)
                     {
                         var after = note.Elements().Last(element => element.Name == "stem" || element.Name == "dot" || element.Name == "type");
-                        after.AddAfterSelf(new XElement("staff", lane.Key.Staff));
+                        after.AddAfterSelf(new XElement("staff", lane.Staff));
                     }
                 }
 
@@ -110,7 +159,30 @@ public static partial class MusicXmlExporter
             clef.AddAfterSelf(new XElement("clef", new XAttribute("number", 2),
                 new XElement("sign", "F"), new XElement("line", 4)));
         }
+        AppendRhythmPedals(bars!, transcription.Pedals, timeline, staves);
         return bars!;
+    }
+
+    private static void AppendRhythmPedals(List<XElement> measures, IReadOnlyList<TranscribedPedal>? pedals,
+        ScoreTimeline timeline, int staves)
+    {
+        if (pedals is not { Count: > 0 } || measures.Count == 0)
+            return;
+
+        var durations = measures.Select(bar => bar.Elements("note")
+            .Where(note => note.Element("chord") is null && (int?)note.Element("staff") is null or 1)
+            .Sum(note => (int)note.Element("duration")!)).ToArray();
+        var maxTick = Math.Max(0, durations.Sum() - 1);
+        foreach (var pedal in pedals)
+        {
+            if (!double.IsFinite(pedal.StartSeconds) || !double.IsFinite(pedal.EndSeconds) || pedal.EndSeconds <= pedal.StartSeconds)
+                continue;
+
+            var startTick = Math.Clamp(timeline.TickAt(Math.Max(0, pedal.StartSeconds)), 0, maxTick);
+            var endTick = Math.Clamp(timeline.TickAt(Math.Max(0, pedal.EndSeconds)), startTick, maxTick);
+            InsertPedalEvent(measures, startTick, true, staves, i => durations[i]);
+            InsertPedalEvent(measures, endTick, false, staves, i => durations[i]);
+        }
     }
 
     private static List<XElement> BuildRhythmLane(TranscriptionResult transcription, HarmonicSummary? harmony,
@@ -134,6 +206,7 @@ public static partial class MusicXmlExporter
         var events = notes.Select(group => group.Key).Concat(notes.SelectMany(group => group).Select(note => note.End))
             .Concat(chords.Select(group => group.Key)).Where(tick => tick <= lastNoteEnd).Distinct().Order().ToArray();
         var tempoTicks = tempoMarks.Select(group => group.Key).Order().ToArray();
+        var fifths = KeyFifthsFromEstimate(harmony?.EstimatedKey);
         var active = new SortedDictionary<int, ScoreNote>();
         var measures = new List<XElement>();
         var meterIndex = 0;
@@ -157,7 +230,7 @@ public static partial class MusicXmlExporter
             {
                 var attributes = new XElement("attributes");
                 if (measures.Count == 0)
-                    attributes.Add(new XElement("divisions", timeline.Divisions), new XElement("key", new XElement("fifths", 0)));
+                    attributes.Add(new XElement("divisions", timeline.Divisions), new XElement("key", new XElement("fifths", fifths)));
                 attributes.Add(new XElement("time", new XElement("beats", meter.Numerator),
                     new XElement("beat-type", meter.Denominator)));
                 if (measures.Count == 0)
@@ -188,7 +261,7 @@ public static partial class MusicXmlExporter
                 foreach (var chord in chords[partPosition])
                     measure.Add(CreateHarmonyElement(chord.Chord));
                 var next = eventIndex < events.Length ? Math.Min(end, events[eventIndex]) : end;
-                WriteSlice(measure, active.Values, partPosition, next, timeline.Divisions);
+                WriteSlice(measure, active.Values, partPosition, next, timeline.Divisions, fifths < 0);
                 partPosition = next;
             }
 
@@ -229,7 +302,7 @@ public static partial class MusicXmlExporter
         (8, "eighth", false), (4, "16th", false), (2, "32nd", false), (1, "64th", false)
     ];
 
-    private static void WriteSlice(XElement measure, ICollection<ScoreNote> notes, int start, int end, int divisions)
+    private static void WriteSlice(XElement measure, ICollection<ScoreNote> notes, int start, int end, int divisions, bool preferFlats = false)
     {
         while (start < end)
         {
@@ -249,7 +322,7 @@ public static partial class MusicXmlExporter
             var chord = false;
             foreach (var active in notes.Where(note => note.Midi >= 0))
             {
-                var element = CreateNoteElement(active.Midi, length, chord);
+                var element = CreateNoteElement(active.Midi, length, chord, preferFlats);
                 element.Element("type")!.Value = active.Notation?.Type ?? type;
                 if (dotted && active.Notation?.Type is null) element.Add(new XElement("dot"));
                 if (active.Notation?.Stem is { } stem) element.Add(new XElement("stem", stem));

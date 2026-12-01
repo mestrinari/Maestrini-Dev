@@ -142,6 +142,20 @@ internal static class GuitarTutorWindowChecks
             check(snappedXml != originalXml && exportInput.Transcription!.Notes[0].StartSeconds == 0.12,
                 "MusicXML uses the current export grid and leaves the transcription unchanged");
             CheckBatchFigures(window, piano, check);
+            var grandStaff = (CheckBox)window.FindName("AutoPianoStavesBox");
+            var pianoRange = piano with
+            {
+                Transcription = piano.Transcription! with
+                {
+                    Notes = [new(0, 0.25, 60, "C4", 0.7), new(0.25, 0.5, 67, "G4", 0.7)]
+                }
+            };
+            check(window.BuildConfiguredMusicXml(pianoRange).Contains("<staves>2</staves>"),
+                "Piano export automatically uses two staves for a mixed register");
+            grandStaff.IsChecked = false;
+            check(!window.BuildConfiguredMusicXml(pianoRange).Contains("<staves>2</staves>"),
+                "The piano notation option can preserve a one-staff export");
+            grandStaff.IsChecked = true;
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);

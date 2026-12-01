@@ -59,10 +59,36 @@ internal static class PianoTranscriptionChecks
 
         var xml = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(transcription, "Piano", null, null));
         check(xml.Descendants("part-name").Single().Value == "Piano"
-            && xml.Descendants("pitch").Count() == 2 && xml.Descendants("chord").Any(),
-            "MusicXML identifies piano and retains simultaneous notes");
+            && xml.Descendants("pitch").Count() == 2 && xml.Descendants("chord").Any()
+            && xml.Descendants("pedal").Any(p => (string?)p.Attribute("type") == "start")
+            && xml.Descendants("pedal").Any(p => (string?)p.Attribute("type") == "stop"),
+            "MusicXML identifies piano and retains simultaneous notes and sustain pedals");
         var pdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportWithRhythm(transcription, "Piano", null, null));
-        check(pdf.StartsWith("%PDF-", StringComparison.Ordinal) && pdf.Contains("Partitura") && pdf.Contains("Piano"),
-            "PDF score renders the piano transcription with the Piano title");
+        check(pdf.StartsWith("%PDF-", StringComparison.Ordinal) && pdf.Contains("Partitura") && pdf.Contains("Piano")
+            && pdf.Contains("(Ped.)") && pdf.Contains("(*)"),
+            "PDF score renders the piano transcription with the Piano title and sustain pedals");
+
+        var harmonyF = new HarmonicSummary("F major", 0.9, "chordino", [
+            new("G7", null, 0.0, 0.5),
+            new("Dm7/F", null, 0.5, 1.0),
+            new("F#m7b5", null, 1.0, 1.5)
+        ]);
+        var flatNotes = new TranscriptionResult("piano_transcription", 10, [
+            new(0.0, 0.4, 70, "A#4", 0.8),
+            new(0.5, 0.9, 65, "F4", 0.8),
+            new(1.0, 1.4, 66, "F#4", 0.8)
+        ], Quantization: 16);
+        var harmonyXml = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(flatNotes, "Piano", harmonyF, null));
+        check((int?)harmonyXml.Descendants("fifths").Single() == -1
+            && harmonyXml.Descendants("pitch").Any(p => (string?)p.Element("step") == "B" && (int?)p.Element("alter") == -1)
+            && harmonyXml.Descendants("kind").Any(k => k.Value == "dominant")
+            && harmonyXml.Descendants("bass").Any(b => (string?)b.Element("bass-step") == "F")
+            && harmonyXml.Descendants("kind").Any(k => k.Value == "half-diminished"),
+            "MusicXML emits key signature, flat spelling, extended chord kinds and slash bass");
+
+        var harmonyPdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportWithRhythm(flatNotes, "Piano", harmonyF, null));
+        check(harmonyPdf.Contains("(G7)") && harmonyPdf.Contains("(Dm7/F)") && harmonyPdf.Contains("(F#m7b5)")
+            && harmonyPdf.Contains("(b) Tj"),
+            "PDF preserves extended chord symbols, slash bass and flat key signature");
     }
 }

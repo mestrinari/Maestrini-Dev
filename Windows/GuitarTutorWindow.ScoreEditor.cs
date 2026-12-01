@@ -40,7 +40,8 @@ public partial class GuitarTutorWindow
     {
         var rhythm = GetExportRhythm(analysis.Transcription!);
         var quantized = TranscriptionQuantizer.ApplyForScore(analysis, rhythm, ReadInputGrid(), SelectedQuantizationTag() == "auto");
-        return (quantized.Transcription!, rhythm);
+        var transcription = quantized.Transcription!;
+        return (AutoPianoStavesBox.IsChecked == true ? MusicXmlExporter.ArrangePianoStaves(transcription) : transcription, rhythm);
     }
 
     internal string BuildConfiguredMusicXml(MusicAnalysisResult analysis)

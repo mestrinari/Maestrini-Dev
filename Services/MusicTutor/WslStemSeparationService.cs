@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Services.PetAi;
 
 namespace MaestriniDev.Services.MusicTutor;
@@ -124,6 +125,78 @@ public static class WslStemSeparationService
             MusicWslConfiguration.ConvertWslPathToWindows(raw.OutputDir),
             stems,
             raw.Warnings);
+    }
+
+    private sealed record CachedStemsPayload(StemSeparationResult Result, Dictionary<string, string> StemHashes);
+
+    internal static async Task<StemSeparationResult> SeparateCachedAsync(
+        string windowsInputPath,
+        string windowsOutputDir,
+        StageArtifactStore store,
+        string model = "htdemucs_6s",
+        MusicWslConfiguration? configuration = null,
+        Func<string, string, string, MusicWslConfiguration, CancellationToken, Task<StemSeparationResult>>? producer = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(windowsInputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(windowsOutputDir);
+        ArgumentNullException.ThrowIfNull(store);
+        configuration ??= new MusicWslConfiguration();
+        producer ??= SeparateAsync;
+
+        var audioHash = await StageArtifactStore.HashFileAsync(windowsInputPath, cancellationToken).ConfigureAwait(false);
+        var parameters = configuration.DescribeStemsCacheParameters(model, windowsOutputDir);
+        var scriptPath = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", "separate_stems.py");
+        if (File.Exists(scriptPath))
+            parameters["script_sha256"] = await StageArtifactStore.HashFileAsync(scriptPath, cancellationToken).ConfigureAwait(false);
+
+        var key = StageArtifactStore.StageKey(audioHash, "demucs-stems", "1", model, parameters);
+        async Task WritePayloadAsync(string outputPath, StemSeparationResult result, CancellationToken token)
+        {
+            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var stem in result.Stems)
+                if (File.Exists(stem.WindowsPath))
+                    hashes[stem.Name] = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
+            var payload = new CachedStemsPayload(result, hashes);
+            await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(payload), Encoding.UTF8, token).ConfigureAwait(false);
+        }
+
+        var artifact = await store.GetOrCreateAsync(key, async (outputPath, token) =>
+        {
+            var separated = await producer(windowsInputPath, windowsOutputDir, model, configuration, token).ConfigureAwait(false);
+            await WritePayloadAsync(outputPath, separated, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+
+        var cached = JsonSerializer.Deserialize<CachedStemsPayload>(
+            await File.ReadAllTextAsync(artifact.Path, Encoding.UTF8, cancellationToken).ConfigureAwait(false),
+            JsonOptions);
+
+        if (cached is not null && await AllStemsIntactAsync(cached, cancellationToken).ConfigureAwait(false))
+            return cached.Result;
+
+        var fresh = await producer(windowsInputPath, windowsOutputDir, model, configuration, cancellationToken).ConfigureAwait(false);
+        var artifactDir = Path.GetDirectoryName(artifact.Path);
+        if (artifactDir is not null && Directory.Exists(artifactDir))
+            Directory.Delete(artifactDir, recursive: true);
+        await store.GetOrCreateAsync(key, (outputPath, token) => WritePayloadAsync(outputPath, fresh, token), cancellationToken)
+            .ConfigureAwait(false);
+        return fresh;
+    }
+
+    private static async Task<bool> AllStemsIntactAsync(CachedStemsPayload cached, CancellationToken token)
+    {
+        if (cached.Result.Stems.Count == 0)
+            return false;
+
+        foreach (var stem in cached.Result.Stems)
+        {
+            if (!File.Exists(stem.WindowsPath) || !cached.StemHashes.TryGetValue(stem.Name, out var expected))
+                return false;
+            var actual = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     private static T DeserializeJson<T>(MemoryStream output, string provider)
