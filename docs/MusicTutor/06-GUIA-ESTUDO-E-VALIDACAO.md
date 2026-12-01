@@ -124,3 +124,30 @@ Para incluir o diagnóstico na validação geral do Panda, use:
 `-MusicCheckpoint` e `-MusicEnvironmentJson` são opcionais. As verificações
 do ambiente aparecem em uma linha separada no resumo, entram no total
 final e propagam falha ao PowerShell quando alguma dependência está ausente.
+
+## Transcrever piano
+
+Abra um WAV ou selecione o stem `piano` gerado pelo Demucs de seis faixas.
+No seletor de modo, escolha **Transcrição (Piano)** e clique em **Analisar**.
+O Panda executa `analyze_piano.py` em CPU e abre a aba **Transcrição**.
+**Transcrição (Basic Pitch)** continua disponível no mesmo seletor.
+
+Se `piano_transcription_inference` estiver em outra venv, aponte o Panda
+para ela no PowerShell antes de abrir o aplicativo. Os caminhos abaixo
+são exemplos e devem existir dentro do WSL.
+
+```powershell
+$env:MAESTRINI_PIANO_PYTHON = '/home/mestrinari/AI-LAB/venvs/audio-piano/bin/python'
+$env:MAESTRINI_PIANO_CHECKPOINT_WSL = '/mnt/d/Modelos/piano.pth'
+dotnet run --project '.\Maestrini Dev.csproj'
+```
+
+Sem essas variáveis, o piano usa o Python de `MAESTRINI_AUDIO_FAST_PYTHON`
+e procura os pesos em
+`~/piano_transcription_inference_data/note_F1=0.9677_pedal_F1=0.9186.pth`.
+O fluxo usa pesos locais e respeita o cancelamento do Panda.
+
+Na aba **Transcrição**, **Exportar JSON** inclui os tempos das notas, a
+velocidade MIDI e os eventos de pedal. **Exportar MusicXML** e **Exportar
+Partitura** usam a notação de pauta única e a quantização de notas do
+gerador atual. Os dados de pedal ficam disponíveis no JSON.

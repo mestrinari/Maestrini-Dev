@@ -18,6 +18,7 @@
     <Compile Include="../../Services/MusicTutor/RealtimePitchDetector.cs" />
     <Compile Include="../../Services/MusicTutor/MusicSessionSummarizer.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlExporter.cs" />
+    <Compile Include="../../Services/MusicTutor/MusicTranscriptionJsonExporter.cs" />
     <Compile Include="../../Services/MusicTutor/SheetMusicPdfExporter.cs" />
     <Compile Include="../../Services/MusicTutor/MusicTutorChatService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />

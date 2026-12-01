@@ -59,7 +59,9 @@ public static class WslMusicAnalysisService
         ArgumentException.ThrowIfNullOrWhiteSpace(wavPath);
         options ??= new MusicAnalysisOptions();
 
-        var timeout = options.Timeout ?? DefaultAnalysisTimeout;
+        var piano = options.Mode == MusicAnalysisMode.PianoTranscribe;
+        var timeout = options.Timeout ?? (piano ? TimeSpan.FromMinutes(20) : DefaultAnalysisTimeout);
+        var provider = piano ? "Transcrição de piano no WSL" : "MusicAudio no WSL";
         var start = configuration.BuildAnalysisStartInfo(options);
         using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
         using var output = new MemoryStream();
@@ -68,12 +70,17 @@ public static class WslMusicAnalysisService
             start,
             wav,
             output,
-            MaximumOutputBytes,
-            "MusicAudio no WSL",
+            piano ? 16 * 1024 * 1024 : MaximumOutputBytes,
+            provider,
             timeout,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            includeErrorDetail: piano).ConfigureAwait(false);
 
-        return DeserializeJson<MusicAnalysisResult>(output, "MusicAudio no WSL");
+        var result = DeserializeJson<MusicAnalysisResult>(output, provider);
+        if (piano && result.Transcription is not { Engine: TranscriptionResult.PianoEngine, Notes: not null })
+            throw new InvalidDataException("O worker de piano não retornou uma transcrição válida.");
+
+        return result;
     }
 
     private static T DeserializeJson<T>(MemoryStream output, string provider)

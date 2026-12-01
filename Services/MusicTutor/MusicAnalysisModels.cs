@@ -7,7 +7,8 @@ public enum MusicAnalysisMode
     Tuner,
     Chords,
     Transcribe,
-    Full
+    Full,
+    PianoTranscribe
 }
 
 public sealed record MusicAnalysisOptions(
@@ -56,12 +57,26 @@ public sealed record TranscribedNote(
     [property: JsonPropertyName("end")] double EndSeconds,
     [property: JsonPropertyName("midi")] int Midi,
     [property: JsonPropertyName("note")] string Note,
-    [property: JsonPropertyName("amplitude")] double Amplitude);
+    [property: JsonPropertyName("amplitude")] double Amplitude,
+    [property: JsonPropertyName("velocity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Velocity = null);
+
+public sealed record TranscribedPedal(
+    [property: JsonPropertyName("start")] double StartSeconds,
+    [property: JsonPropertyName("end")] double EndSeconds,
+    [property: JsonPropertyName("control")] int Control = 64);
 
 public sealed record TranscriptionResult(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("latency_ms")] double LatencyMs,
-    [property: JsonPropertyName("notes")] IReadOnlyList<TranscribedNote> Notes);
+    [property: JsonPropertyName("notes")] IReadOnlyList<TranscribedNote> Notes,
+    [property: JsonPropertyName("pedals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TranscribedPedal>? Pedals = null,
+    [property: JsonPropertyName("total_notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalNotes = null,
+    [property: JsonPropertyName("total_pedals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalPedals = null,
+    [property: JsonPropertyName("amplitude_source"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AmplitudeSource = null,
+    [property: JsonPropertyName("timing_semantics"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimingSemantics = null)
+{
+    internal const string PianoEngine = "piano_transcription";
+}
 
 public sealed record MusicAnalysisResult(
     [property: JsonPropertyName("schema_version")] string SchemaVersion,

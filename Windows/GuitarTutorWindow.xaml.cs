@@ -237,6 +237,7 @@ public partial class GuitarTutorWindow : Window
         RhythmSourceBox.IsEnabled = idle;
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
+        ExportTranscriptionJsonButton.IsEnabled = idle && _lastAnalysis?.Transcription is not null;
         ExportMusicXmlButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
         ExportPdfButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
         AskTutorButton.IsEnabled = idle && _lastSession is not null;
@@ -383,6 +384,7 @@ public partial class GuitarTutorWindow : Window
             "tuner" => MusicAnalysisMode.Tuner,
             "chords" => MusicAnalysisMode.Chords,
             "transcribe" => MusicAnalysisMode.Transcribe,
+            "piano" => MusicAnalysisMode.PianoTranscribe,
             _ => MusicAnalysisMode.Full
         };
         var expectedString = ((ComboBoxItem)TargetStringBox.SelectedItem).Tag?.ToString();
@@ -396,11 +398,16 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
+            if (mode == MusicAnalysisMode.PianoTranscribe)
+                SetAnalysis(null, null);
+
             var options = new MusicAnalysisOptions(Mode: mode);
             var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
             var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
 
             SetAnalysis(analysis, session);
+            if (mode is MusicAnalysisMode.Transcribe or MusicAnalysisMode.PianoTranscribe)
+                MainTabs.SelectedItem = TranscriptionTab;
             StatusText.Text = analysis.Warnings.Count > 0
                 ? $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas."
                 : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).";
@@ -579,6 +586,31 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
+    private void ExportTranscriptionJson_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || _lastAnalysis is not { Transcription: not null } analysis) return;
+
+        var baseName = _audioPath is not null ? Path.GetFileNameWithoutExtension(_audioPath) : "transcricao";
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Transcrição JSON (*.json)|*.json",
+            FileName = $"{baseName}-transcricao.json",
+            DefaultExt = ".json",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            MusicTranscriptionJsonExporter.Export(dialog.FileName, analysis);
+            StatusText.Text = $"JSON exportado em {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            StatusText.Text = $"Falha ao exportar JSON: {error.Message}";
+        }
+    }
+
     private void ExportMusicXml_Click(object sender, RoutedEventArgs e) =>
         ExportTranscriptionScore(
             "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
@@ -624,7 +656,8 @@ public partial class GuitarTutorWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        var instrumentName = StemsListBox.SelectedItem is StemFileInfo stem
+        var instrumentName = transcription.Engine == TranscriptionResult.PianoEngine ? "Piano"
+            : StemsListBox.SelectedItem is StemFileInfo stem
             && string.Equals(stem.WindowsPath, _audioPath, StringComparison.OrdinalIgnoreCase)
             ? stem.Name
             : "Violão / Guitarra";
