@@ -83,7 +83,8 @@ public sealed record TranscriptionResult(
     [property: JsonPropertyName("total_pedals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalPedals = null,
     [property: JsonPropertyName("amplitude_source"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AmplitudeSource = null,
     [property: JsonPropertyName("timing_semantics"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimingSemantics = null,
-    [property: JsonPropertyName("voice_count"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? VoiceCount = null)
+    [property: JsonPropertyName("voice_count"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? VoiceCount = null,
+    [property: JsonPropertyName("quantization"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Quantization = null)
 {
     internal const string PianoEngine = "piano_transcription";
 }

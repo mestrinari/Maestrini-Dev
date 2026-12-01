@@ -77,13 +77,15 @@ internal sealed class ScoreTimeline
         checked((int)Math.Round(ElapsedTicksAt(seconds), MidpointRounding.AwayFromZero));
 
     internal double EndAfterQuarterNotes(double startSeconds, double quarterNotes)
+        => SecondsAtTick(ElapsedTicksAt(startSeconds) + quarterNotes * Divisions);
+
+    internal double SecondsAtTick(double tick)
     {
-        var endTick = ElapsedTicksAt(startSeconds) + quarterNotes * Divisions;
-        var point = Tempos[FindTempoPoint(endTick, byTicks: true)];
-        return point.Seconds + (endTick - point.Ticks) * 60 / (point.QuarterBpm * Divisions);
+        var point = Tempos[FindTempoPoint(tick, byTicks: true)];
+        return point.Seconds + (tick - point.Ticks) * 60 / (point.QuarterBpm * Divisions);
     }
 
-    private double ElapsedTicksAt(double seconds) => TicksFrom(Tempos[FindTempoPoint(seconds, byTicks: false)], seconds);
+    internal double ElapsedTicksAt(double seconds) => TicksFrom(Tempos[FindTempoPoint(seconds, byTicks: false)], seconds);
 
     private int FindTempoPoint(double value, bool byTicks)
     {

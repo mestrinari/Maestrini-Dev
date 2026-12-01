@@ -22,6 +22,8 @@
     <Compile Include="../../Services/MusicTutor/TranscriptionNoteEdit.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlDraft.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/ScoreExcerpt.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/ScoreSystemLayout.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/TranscriptionQuantizer.cs" />
     <Compile Include="../../Services/MusicTutor/SheetMusicPdfExporter.cs" />
     <Compile Include="../../Services/MusicTutor/MusicTutorChatService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />

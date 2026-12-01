@@ -13,27 +13,42 @@ public static partial class MusicXmlExporter
     }
 
     internal static string ExportWithRhythm(TranscriptionResult transcription, string instrument,
-        HarmonicSummary? harmony, RhythmAnalysis? rhythm)
+        HarmonicSummary? harmony, RhythmAnalysis? rhythm) =>
+        ExportConfigured(transcription, instrument, harmony, rhythm, null, 8);
+
+    internal static string ExportConfigured(TranscriptionResult transcription, string instrument,
+        HarmonicSummary? harmony, RhythmAnalysis? rhythm, int? totalSystems, int maximumMeasures)
     {
-        if (!ScoreTimeline.HasScoreTiming(rhythm) && !HasNotation(transcription))
+        if (totalSystems is null && !ScoreTimeline.HasScoreTiming(rhythm) && !HasNotation(transcription))
             return ExportToString(transcription, instrument, harmony);
 
         var timeline = CreateScoreTimeline(transcription, rhythm);
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
         var bass = name.Contains("bass", StringComparison.OrdinalIgnoreCase)
             || name.Contains("baixo", StringComparison.OrdinalIgnoreCase);
-        return SerializeScore(name, BuildRhythmMeasures(transcription, harmony, timeline, bass));
+        var measures = BuildRhythmMeasures(transcription, harmony, timeline, bass);
+        if (totalSystems is not null)
+        {
+            var manualBreaks = measures.Select((measure, index) => (measure, index))
+                .Where(item => (string?)item.measure.Element("print")?.Attribute("new-system") == "yes")
+                .Select(item => item.index);
+            foreach (var (start, _) in ScoreSystemLayout.Build(measures.Count, manualBreaks, maximumMeasures, totalSystems).Skip(1))
+                if (measures[start].Element("print") is null)
+                    measures[start].AddFirst(new XElement("print", new XAttribute("new-system", "yes")));
+        }
+        return SerializeScore(name, measures);
     }
 
     internal sealed class ExplicitRest;
 
     internal static bool HasNotation(TranscriptionResult transcription) =>
-        transcription.Notes.Any(note => note.Notation is not null || note.IsRest);
+        transcription.Notes.Count > 0 &&
+        (transcription.Quantization is not null || transcription.Notes.Any(note => note.Notation is not null || note.IsRest));
 
     internal static ScoreTimeline CreateScoreTimeline(TranscriptionResult transcription, RhythmAnalysis? rhythm) =>
         new(rhythm ?? new RhythmAnalysis(RhythmAnalysis.CurrentVersion,
             Math.Max(1, transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(1).Max()), [], [], []),
-            transcription.Notes.Any(note => note.Notation?.Type is "32nd" or "64th") ? 16 : ScoreTimeline.DivisionsPerQuarter);
+            transcription.Quantization is >= 32 || transcription.Notes.Any(note => note.Notation?.Type is "32nd" or "64th") ? 16 : ScoreTimeline.DivisionsPerQuarter);
 
     internal static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
         ScoreTimeline timeline, bool bass)
