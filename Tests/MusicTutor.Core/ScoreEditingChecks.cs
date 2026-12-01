@@ -75,12 +75,47 @@ internal static class ScoreEditingChecks
         Reject<FormatException>(() => TranscriptionNoteEdit.Apply(input, [rest, rest.Copy()], 3, 2));
         check(true, "Undeclared voices and overlapping rests in the same voice and staff are rejected");
 
+        CheckFigureDurations(check);
+
         rows[1].Voice = "17";
         Reject<FormatException>(() => TranscriptionNoteEdit.Apply(input, rows, 3));
         rows[1].Voice = "2";
         rows[1].Staff = "3";
         Reject<FormatException>(() => TranscriptionNoteEdit.Apply(input, rows, 3));
         check(true, "Score editor rejects unsupported voices and staves");
+    }
+
+    private static void CheckFigureDurations(Action<bool, string> check)
+    {
+        var fixedTempo = new RhythmAnalysis(2, 8, [],
+            [new(0, 8, 90, 90, 1, 4, TempoTrend.Stable)], []);
+        var row = new TranscriptionNoteEdit(new(1, 1.25, 60, "C4", 0.8));
+        var result = new TranscriptionResult("basic_pitch", 0, []);
+        row.SelectFigure("quarter", () => MusicXmlExporter.CreateScoreTimeline(result, fixedTempo), 8);
+        var notes = TranscriptionNoteEdit.Apply(result, [row], 8).Notes;
+        check(notes[0].StartSeconds == 1 && Math.Abs(notes[0].EndSeconds - (1 + 60d / 90)) < 1e-10,
+            "Quarter-note selection keeps the onset and uses the specified tempo");
+
+        var variable = new RhythmAnalysis(2, 8, [], [
+            new(0, 2, 120, 120, 1, 4, TempoTrend.Stable), new(2, 8, 60, 60, 1, 4, TempoTrend.Stable)], []);
+        row.Start = "1,75";
+        row.IsRest = true;
+        row.SelectFigure("quarter", () => MusicXmlExporter.CreateScoreTimeline(result, variable), 8);
+        check(row.End == "2.5" && row.Figure == "quarter", "A rest duration follows a tempo change inside its interval");
+        row.SelectFigure("", () => throw new InvalidOperationException("Automatic duration must remain untouched."), 8);
+        check(row.End == "2.5" && row.Figure == "", "Automatic figure selection preserves the manually set time");
+        Reject<FormatException>(() => row.SelectFigure("whole", () => MusicXmlExporter.CreateScoreTimeline(result, variable), 3));
+        check(row.End == "2.5" && row.Figure == "", "A figure beyond the audio end preserves the current figure and timing");
+
+        row.Start = "0";
+        row.IsRest = false;
+        row.SelectFigure("64th", () => MusicXmlExporter.CreateScoreTimeline(result, null), 8);
+        var shortFigure = TranscriptionNoteEdit.Apply(result, [row], 8);
+        var xml = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(shortFigure, "Piano", null, null));
+        var pitched = xml.Descendants("note").Single(note => note.Element("pitch") is not null);
+        check(row.End == "0.03125" && (int?)xml.Descendants("divisions").Single() == 16
+            && (int?)pitched.Element("duration") == 1 && (string?)pitched.Element("type") == "64th",
+            "The default tempo and MusicXML resolution preserve a selected sixty-fourth note");
     }
 
     private static void Reject<T>(Action action) where T : Exception

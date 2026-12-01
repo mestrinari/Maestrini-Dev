@@ -32,7 +32,8 @@ public static partial class MusicXmlExporter
 
     internal static ScoreTimeline CreateScoreTimeline(TranscriptionResult transcription, RhythmAnalysis? rhythm) =>
         new(rhythm ?? new RhythmAnalysis(RhythmAnalysis.CurrentVersion,
-            Math.Max(1, transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(1).Max()), [], [], []));
+            Math.Max(1, transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(1).Max()), [], [], []),
+            transcription.Notes.Any(note => note.Notation?.Type is "32nd" or "64th") ? 16 : ScoreTimeline.DivisionsPerQuarter);
 
     internal static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
         ScoreTimeline timeline, bool bass)
@@ -115,7 +116,7 @@ public static partial class MusicXmlExporter
         var meters = timeline.Meters;
         var tempoMarks = timeline.Tempos.ToLookup(change => timeline.TickAt(change.Seconds));
         var events = notes.Select(group => group.Key).Concat(notes.SelectMany(group => group).Select(note => note.End))
-            .Concat(chords.Select(group => group.Key)).Where(tick => tick < lastNoteEnd).Distinct().Order().ToArray();
+            .Concat(chords.Select(group => group.Key)).Where(tick => tick <= lastNoteEnd).Distinct().Order().ToArray();
         var tempoTicks = tempoMarks.Select(group => group.Key).Order().ToArray();
         var active = new SortedDictionary<int, ScoreNote>();
         var measures = new List<XElement>();
@@ -127,7 +128,7 @@ public static partial class MusicXmlExporter
         while (partPosition < lastNoteEnd)
         {
             var meter = meters[meterIndex];
-            var length = meter.Numerator * DivisionsPerQuarter * 4 / meter.Denominator;
+            var length = meter.Numerator * timeline.Divisions * 4 / meter.Denominator;
             var end = partPosition + length;
             if (meterIndex + 1 < meters.Length)
                 end = Math.Min(end, meters[meterIndex + 1].Tick);
@@ -139,7 +140,7 @@ public static partial class MusicXmlExporter
             {
                 var attributes = new XElement("attributes");
                 if (measures.Count == 0)
-                    attributes.Add(new XElement("divisions", DivisionsPerQuarter), new XElement("key", new XElement("fifths", 0)));
+                    attributes.Add(new XElement("divisions", timeline.Divisions), new XElement("key", new XElement("fifths", 0)));
                 attributes.Add(new XElement("time", new XElement("beats", meter.Numerator),
                     new XElement("beat-type", meter.Denominator)));
                 if (measures.Count == 0)
@@ -170,7 +171,7 @@ public static partial class MusicXmlExporter
                 foreach (var chord in chords[partPosition])
                     measure.Add(CreateHarmonyElement(chord.Chord));
                 var next = eventIndex < events.Length ? Math.Min(end, events[eventIndex]) : end;
-                WriteSlice(measure, active.Values, partPosition, next);
+                WriteSlice(measure, active.Values, partPosition, next, timeline.Divisions);
                 partPosition = next;
             }
 
@@ -204,21 +205,20 @@ public static partial class MusicXmlExporter
         if (pending is { } last) yield return last;
     }
 
-    private static void WriteSlice(XElement measure, ICollection<ScoreNote> notes, int start, int end)
+    private static readonly (int Units, string Type, bool Dotted)[] SliceFigures =
+    [
+        (64, "whole", false), (48, "half", true), (32, "half", false),
+        (24, "quarter", true), (16, "quarter", false), (12, "eighth", true),
+        (8, "eighth", false), (4, "16th", false), (2, "32nd", false), (1, "64th", false)
+    ];
+
+    private static void WriteSlice(XElement measure, ICollection<ScoreNote> notes, int start, int end, int divisions)
     {
         while (start < end)
         {
-            var (length, type, dotted) = (end - start) switch
-            {
-                >= 16 => (16, "whole", false),
-                >= 12 => (12, "half", true),
-                >= 8 => (8, "half", false),
-                >= 6 => (6, "quarter", true),
-                >= 4 => (4, "quarter", false),
-                >= 3 => (3, "eighth", true),
-                >= 2 => (2, "eighth", false),
-                _ => (1, "16th", false)
-            };
+            var figure = SliceFigures.First(figure => figure.Units * divisions % 16 == 0
+                && figure.Units * divisions / 16 <= end - start);
+            var (length, type, dotted) = (figure.Units * divisions / 16, figure.Type, figure.Dotted);
             var explicitRest = notes.FirstOrDefault(note => note.Midi == -1);
             if (notes.All(note => note.Midi == -1))
             {

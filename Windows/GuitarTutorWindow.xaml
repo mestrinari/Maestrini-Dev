@@ -316,7 +316,15 @@
                                 <DataGridTextColumn Header="Velocidade MIDI" Binding="{Binding Velocity, UpdateSourceTrigger=PropertyChanged}" Width="90" />
                                 <DataGridTextColumn Header="Voz (1–16)" Binding="{Binding Voice, UpdateSourceTrigger=PropertyChanged}" Width="82" />
                                 <DataGridTextColumn Header="Pauta (1–2)" Binding="{Binding Staff, UpdateSourceTrigger=PropertyChanged}" Width="86" />
-                                <DataGridTextColumn Header="Figura" Binding="{Binding Figure, UpdateSourceTrigger=PropertyChanged}" Width="82" />
+                                <DataGridTemplateColumn Header="Figura" Width="138" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding FigureChoices}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                                      SelectedValue="{Binding Figure, Mode=OneWay}" SelectionChanged="TranscriptionFigure_SelectionChanged"
+                                                      AutomationProperties.Name="Figura musical da nota ou pausa" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Haste" Binding="{Binding Stem, UpdateSourceTrigger=PropertyChanged}" Width="72" />
                                 <DataGridTextColumn Header="Sistema" Binding="{Binding SystemNumber, UpdateSourceTrigger=PropertyChanged}" Width="78" />
                             </DataGrid.Columns>

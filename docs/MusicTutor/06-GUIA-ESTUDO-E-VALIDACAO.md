@@ -191,3 +191,10 @@ de início e fim. **Adicionar pausa** faz o mesmo e procura uma voz livre
 na pauta selecionada. Se todas estiverem ocupadas, edite o intervalo ou a
 voz da pausa. A exportação sinaliza pausas que se sobrepõem a notas ou
 outras pausas da mesma voz e pauta.
+
+Na coluna **Figura**, escolha uma figura no seletor, da semibreve à semifusa.
+O início da nota ou pausa fica no mesmo ponto e o fim é recalculado pelo
+andamento da partitura. O BPM manual da aba **Ritmo** tem prioridade sobre
+o mapa detectado. Sem andamento disponível, o Panda usa 120 BPM.
+**Automática** deixa o intervalo atual como está. **Desfazer** recupera a
+figura e o fim anteriores.

@@ -85,6 +85,38 @@ public partial class GuitarTutorWindow
         ExportPdfButton.IsEnabled = editable && hasRows;
     }
 
+    private void TranscriptionFigure_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { DataContext: TranscriptionNoteEdit row, SelectedValue: string code } combo
+            || code == row.Figure || (!combo.IsKeyboardFocusWithin && !combo.IsDropDownOpen))
+            return;
+
+        if (!ApplyFigureChoice(row, code))
+            combo.GetBindingExpression(System.Windows.Controls.Primitives.Selector.SelectedValueProperty)?.UpdateTarget();
+    }
+
+    internal bool ApplyFigureChoice(TranscriptionNoteEdit row, string code)
+    {
+        if (!IsIdle || _lastAnalysis is not { Transcription: { } transcription } analysis) return false;
+        if (code == row.Figure) return true;
+
+        try
+        {
+            var previous = SnapshotNotes();
+            var maxEnd = Math.Max(analysis.DurationSeconds,
+                transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(0).Max());
+            row.SelectFigure(code, () => MusicXmlExporter.CreateScoreTimeline(transcription, GetExportRhythm(transcription)), maxEnd);
+            RememberNotes(previous);
+            SchedulePdfPreview();
+            return true;
+        }
+        catch (FormatException error)
+        {
+            StatusText.Text = error.Message;
+            return false;
+        }
+    }
+
     private void AddTranscriptionNote_Click(object sender, RoutedEventArgs e) => InsertTranscriptionRow(isRest: false);
     private void AddTranscriptionRest_Click(object sender, RoutedEventArgs e) => InsertTranscriptionRow(isRest: true);
 

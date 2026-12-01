@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -9,7 +10,17 @@ internal sealed class TranscriptionNoteEdit(TranscribedNote note) : INotifyPrope
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     public string Start { get; set; } = note.StartSeconds.ToString("R", Invariant);
-    public string End { get; set; } = note.EndSeconds.ToString("R", Invariant);
+    private string _end = note.EndSeconds.ToString("R", Invariant);
+    public string End
+    {
+        get => _end;
+        set
+        {
+            if (_end == value) return;
+            _end = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(End)));
+        }
+    }
     private string _midi = note.IsRest ? "" : note.Midi.ToString(Invariant);
     private bool _isRest = note.IsRest;
     public string Midi
@@ -43,9 +54,51 @@ internal sealed class TranscriptionNoteEdit(TranscribedNote note) : INotifyPrope
 
     public string Voice { get; set; } = note.Notation?.Voice.ToString(Invariant) ?? "";
     public string Staff { get; set; } = note.Notation?.Staff.ToString(Invariant) ?? "";
-    public string Figure { get; set; } = note.Notation?.Type ?? "";
+    private string _figure = note.Notation?.Type ?? "";
+    public string Figure
+    {
+        get => _figure;
+        set
+        {
+            if (_figure == value) return;
+            _figure = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Figure)));
+        }
+    }
     public string Stem { get; set; } = note.Notation?.Stem ?? "";
     public string SystemNumber { get; set; } = note.Notation?.System?.ToString(Invariant) ?? "";
+
+    internal sealed record FigureOption(string Code, string Label, double Quarters);
+
+    internal static IReadOnlyList<FigureOption> FigureOptions { get; } =
+    [
+        new("", "Automática", 0),
+        new("whole", "Semibreve", 4),
+        new("half", "Mínima", 2),
+        new("quarter", "Semínima", 1),
+        new("eighth", "Colcheia", 0.5),
+        new("16th", "Semicolcheia", 0.25),
+        new("32nd", "Fusa", 0.125),
+        new("64th", "Semifusa", 0.0625)
+    ];
+
+    public System.Collections.IEnumerable FigureChoices => FigureOptions;
+
+    internal void SelectFigure(string code, Func<ScoreTimeline> timeline, double maxEnd)
+    {
+        var option = FigureOptions.FirstOrDefault(figure => figure.Code == code)
+            ?? throw new FormatException("Escolha uma figura musical da lista.");
+        if (option.Quarters != 0)
+        {
+            if (!Number(Start, out var start) || start < 0 || start >= maxEnd)
+                throw new FormatException("Informe um início válido para definir a duração pela figura.");
+            var end = timeline().EndAfterQuarterNotes(start, option.Quarters);
+            if (end > maxEnd + 1e-6)
+                throw new FormatException("A figura ultrapassa o fim do áudio. Antecipe o início ou escolha uma figura menor.");
+            End = Math.Min(end, maxEnd).ToString("R", Invariant);
+        }
+        Figure = option.Code;
+    }
 
     internal TranscriptionNoteEdit Copy() => new(note)
     {
@@ -147,7 +200,7 @@ internal sealed class TranscriptionNoteEdit(TranscribedNote note) : INotifyPrope
             "semifusa" => "64th",
             var value => value
         };
-        if (type is not ("" or "whole" or "half" or "quarter" or "eighth" or "16th" or "32nd" or "64th"))
+        if (!FigureOptions.Any(option => option.Code == type))
             throw new FormatException($"Linha {row}: figura deve ser whole, half, quarter, eighth, 16th, 32nd ou 64th.");
         var stem = (IsRest ? "" : Stem.Trim().ToLowerInvariant()) switch
         {
