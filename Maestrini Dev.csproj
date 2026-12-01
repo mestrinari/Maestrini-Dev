@@ -35,6 +35,7 @@
     <PackageReference Include="Whisper.net.Runtime" Version="1.7.4" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="analyze_piano.ipynb" />
     <Content Include="Tools\Formatter\format.mjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Tools\MusicAudio\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="assets\Panda\colecao-metal-panda\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

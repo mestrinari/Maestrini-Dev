@@ -248,6 +248,8 @@ def main():
                    'tuner': None, 'chords': None, 'transcription': None,
                    'warnings': [f'{type(exc).__name__}: {exc}']}
         codigo = 1
+    if codigo != 0:
+        print(' | '.join(payload['warnings']), file=sys.stderr)
     print(json.dumps(payload, ensure_ascii=False, allow_nan=False))
     return codigo
 

@@ -33,7 +33,8 @@
                     <ComboBoxItem Content="Completo (Tudo)" Tag="full" />
                     <ComboBoxItem Content="Somente Afinação" Tag="tuner" />
                     <ComboBoxItem Content="Somente Acordes" Tag="chords" />
-                    <ComboBoxItem Content="Somente Transcrição" Tag="transcribe" />
+                    <ComboBoxItem Content="Transcrição (Basic Pitch)" Tag="transcribe" />
+                    <ComboBoxItem Content="Transcrição (Piano)" Tag="piano" />
                 </ComboBox>
                 <ComboBox x:Name="TargetStringBox" Width="92" Margin="6,0,0,0" SelectedIndex="0"
                           SelectionChanged="TargetStringBox_SelectionChanged"
@@ -252,10 +253,12 @@
                 </DockPanel>
             </TabItem>
 
-            <TabItem Header="Transcrição (Basic Pitch)">
+            <TabItem x:Name="TranscriptionTab" Header="Transcrição">
                 <DockPanel Margin="10" LastChildFill="True">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <WrapPanel DockPanel.Dock="Right">
+                            <Button x:Name="ExportTranscriptionJsonButton" Margin="6,0,0,0"
+                                    Padding="10,4" Content="Exportar JSON" Click="ExportTranscriptionJson_Click" />
                             <Button x:Name="ExportMusicXmlButton" Margin="8,0,0,0"
                                     Padding="10,4" Content="Exportar MusicXML (.xml)" Click="ExportMusicXml_Click" />
                             <Button x:Name="ExportPdfButton" Margin="6,0,0,0"

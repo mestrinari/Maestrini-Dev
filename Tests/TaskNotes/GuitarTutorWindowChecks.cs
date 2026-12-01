@@ -15,6 +15,7 @@ internal static class GuitarTutorWindowChecks
         var window = new GuitarTutorWindow();
         try
         {
+            var exportJson = (Button)window.FindName("ExportTranscriptionJsonButton");
             var exportXml = (Button)window.FindName("ExportMusicXmlButton");
             var exportPdf = (Button)window.FindName("ExportPdfButton");
             var askTutor = (Button)window.FindName("AskTutorButton");
@@ -27,16 +28,26 @@ internal static class GuitarTutorWindowChecks
             var result = new MusicAnalysisResult("1.0", 44100, 1, null, null, [],
                 new TranscriptionResult("basic_pitch", 100, [new(0, 0.4, 60, "C4", 0.8)]));
             window.SetAnalysis(result, MusicSessionSummarizer.BuildPayload(result));
-            check(notes.Text.Contains("C4") && exportXml.IsEnabled && exportPdf.IsEnabled && askTutor.IsEnabled,
+            check(notes.Text.Contains("C4") && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled && askTutor.IsEnabled,
                 "The analyzed WAV shows notes and enables export and tutor feedback");
             feedback.Text = "Orientação do áudio anterior";
 
             window.SelectAudio("segundo.wav");
-            check(analyze.IsEnabled && !exportXml.IsEnabled && !exportPdf.IsEnabled
+            check(analyze.IsEnabled && !exportJson.IsEnabled && !exportXml.IsEnabled && !exportPdf.IsEnabled
                 && !askTutor.IsEnabled && !speak.IsEnabled,
                 "Selecting another WAV requires fresh analysis before export or feedback");
             check(notes.Text.Length == 0 && feedback.Text.Length == 0,
                 "Selecting another WAV clears the previous transcription and feedback");
+            var mode = (ComboBox)window.FindName("ModeBox");
+            check(mode.Items.OfType<ComboBoxItem>().Any(item => Equals(item.Tag, "piano")),
+                "The analysis selector offers piano transcription");
+            var piano = result with
+            {
+                Transcription = new(TranscriptionResult.PianoEngine, 100, [new(0, 0.5, 69, "A4", 0.7, 89)])
+            };
+            window.SetAnalysis(piano, MusicSessionSummarizer.BuildPayload(piano));
+            check(notes.Text.Contains("A4") && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled,
+                "Piano results appear in the transcription tab and enable all three exports");
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
