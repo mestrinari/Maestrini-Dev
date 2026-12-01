@@ -151,3 +151,16 @@ Na aba **Transcrição**, **Exportar JSON** inclui os tempos das notas, a
 velocidade MIDI e os eventos de pedal. **Exportar MusicXML** e **Exportar
 Partitura** usam a notação de pauta única e a quantização de notas do
 gerador atual. Os dados de pedal ficam disponíveis no JSON.
+
+### Editar notas e configurar a partitura
+
+Na aba **Transcrição**, edite início e fim em segundos, número da nota MIDI,
+amplitude e velocidade MIDI na tabela. Use **Adicionar nota** ou selecione
+linhas e clique em **Remover selecionadas**. Aceita vírgula ou ponto decimal.
+**Aplicar edições** atualiza o resumo durante a sessão. As três exportações
+usam os valores atuais da tabela e sinalizam a primeira linha inválida.
+
+Em **Configuração da partitura PDF**, informe título, autor e instrumento e
+escolha se quer exibir acordes. Os campos vazios usam o cabeçalho padrão ou
+omitem o autor. O BPM e o compasso manuais ficam na aba **Ritmo**. Exporte
+novamente para gerar outro PDF com os novos ajustes.
