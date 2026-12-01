@@ -75,15 +75,20 @@ public partial class GuitarTutorWindow
     private Task AnalyzeSelectedAudioRhythmAsync()
     {
         if (!IsIdle || _audioPath is null) return Task.CompletedTask;
-        if (!BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
-        {
-            ShowRhythmCheckpoint();
-            if (!SelectRhythmCheckpoint()) return Task.CompletedTask;
-        }
+        if (!EnsureRhythmCheckpoint()) return Task.CompletedTask;
 
-        var source = RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
-        return AnalyzeRhythmAsync(_rhythmCheckpoint!, source, AnalyzeLocalRhythmAsync);
+        return AnalyzeRhythmAsync(_rhythmCheckpoint!, SelectedBeatSource(), AnalyzeLocalRhythmAsync);
     }
+
+    private bool EnsureRhythmCheckpoint()
+    {
+        if (BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint)) return true;
+
+        ShowRhythmCheckpoint();
+        return SelectRhythmCheckpoint();
+    }
+
+    private BeatSource SelectedBeatSource() => RhythmSourceBox.SelectedIndex == 1 ? BeatSource.Hpss : BeatSource.Direct;
 
     private async void RhythmCheckCheckpoint_Click(object sender, RoutedEventArgs e)
     {
@@ -172,16 +177,7 @@ public partial class GuitarTutorWindow
                     return;
                 }
 
-                RenderRhythm(analysis);
-                ScoreRhythm = analysis;
-                _reportBeatSource = source;
-                BeatPreviewStart.Maximum = Math.Max(0, analysis.DurationSeconds - 0.01);
-                BeatPreviewEnd.Maximum = analysis.DurationSeconds;
-                BeatPreviewEnd.Value = analysis.DurationSeconds;
-                var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
-                RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
-                    + (cached ? " · batidas reaproveitadas do cache" : "")
-                    + (warning is null ? "" : Environment.NewLine + warning);
+                PublishRhythm(analysis, source, cached, warning);
                 StatusText.Text = "Análise rítmica concluída.";
             }
             catch (Exception error)
@@ -195,6 +191,20 @@ public partial class GuitarTutorWindow
                 FinishDeferredClose();
             }
         });
+    }
+
+    private void PublishRhythm(RhythmAnalysis analysis, BeatSource source, bool cached, string? warning)
+    {
+        RenderRhythm(analysis);
+        ScoreRhythm = analysis;
+        _reportBeatSource = source;
+        BeatPreviewStart.Maximum = Math.Max(0, analysis.DurationSeconds - 0.01);
+        BeatPreviewEnd.Maximum = analysis.DurationSeconds;
+        BeatPreviewEnd.Value = analysis.DurationSeconds;
+        var input = source == BeatSource.Hpss ? "HPSS" : "áudio direto";
+        RhythmSummaryText.Text = $"{analysis.Beats.Length} batida(s) · {input}"
+            + (cached ? " · batidas reaproveitadas do cache" : "")
+            + (warning is null ? "" : Environment.NewLine + warning);
     }
 
     private void ShowRhythmFailure(string message)

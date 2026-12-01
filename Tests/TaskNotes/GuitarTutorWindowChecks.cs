@@ -115,8 +115,8 @@ internal static class GuitarTutorWindowChecks
                 "Live preview and export generate identical PDFs for the current editor settings");
             startPdf.Clear();
             var quantizeBox = (ComboBox)window.FindName("InputQuantizationBox");
-            check(window.CaptureInputQuantizer() is null, "Input quantization starts disabled");
-            quantizeBox.SelectedIndex = 4;
+            check(window.CaptureInputQuantizer() is null, "Automatic quantization leaves other analysis modes unchanged");
+            quantizeBox.SelectedItem = quantizeBox.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "8"));
             var capturedQuantizer = window.CaptureInputQuantizer();
             quantizeBox.SelectedIndex = 0;
             var quantized = capturedQuantizer?.Invoke(piano with
@@ -131,6 +131,17 @@ internal static class GuitarTutorWindowChecks
             totalSystems.Text = "1";
             check(window.BuildEditedPdf() is { Length: > 0 }, "The PDF preview accepts an explicit system count");
             totalSystems.Clear();
+            var exportInput = piano with
+            {
+                Transcription = piano.Transcription! with { Notes = [new(0.12, 0.37, 69, "A4", 0.7, 89)] }
+            };
+            quantizeBox.SelectedItem = quantizeBox.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "8"));
+            var snappedXml = window.BuildConfiguredMusicXml(exportInput);
+            quantizeBox.SelectedItem = quantizeBox.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, ""));
+            var originalXml = window.BuildConfiguredMusicXml(exportInput);
+            check(snappedXml != originalXml && exportInput.Transcription!.Notes[0].StartSeconds == 0.12,
+                "MusicXML uses the current export grid and leaves the transcription unchanged");
+            CheckBatchFigures(window, piano, check);
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
@@ -143,6 +154,48 @@ internal static class GuitarTutorWindowChecks
         {
             window.Close();
         }
+    }
+
+    private static void CheckBatchFigures(GuitarTutorWindow window, MusicAnalysisResult basis, Action<bool, string> check)
+    {
+        var input = basis with
+        {
+            Transcription = basis.Transcription! with
+            {
+                Notes = [new(0, 0.3, 60, "C4", 0.8), new(0.5, 0.8, 64, "E4", 0.8), new(0.9, 1, 67, "G4", 0.8)]
+            }
+        };
+        window.SetAnalysis(input, MusicSessionSummarizer.BuildPayload(input));
+        var grid = (DataGrid)window.FindName("TranscriptionGrid");
+        var selectAll = (Button)window.FindName("SelectAllTranscriptionRowsButton");
+        var figure = (ComboBox)window.FindName("BatchTranscriptionFigureBox");
+        var apply = (Button)window.FindName("ApplyBatchTranscriptionFigureButton");
+        var undo = (Button)window.FindName("UndoTranscriptionButton");
+
+        check(grid.SelectionMode == DataGridSelectionMode.Extended && !apply.IsEnabled,
+            "The transcription grid supports extended selection and requires selected rows for batch edits");
+        grid.SelectedItems.Add(grid.Items[0]);
+        grid.SelectedItems.Add(grid.Items[1]);
+        figure.SelectedValue = "eighth";
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var rows = grid.Items.OfType<TranscriptionNoteEdit>().ToArray();
+        check(rows[0] is { Figure: "eighth", End: "0.25" } && rows[1] is { Figure: "eighth", End: "0.75" }
+            && rows[2].Figure.Length == 0, "Batch figure changes recalculate only the selected rows");
+
+        undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        rows = grid.Items.OfType<TranscriptionNoteEdit>().ToArray();
+        check(rows[0].End == "0.3" && rows[1].End == "0.8" && !undo.IsEnabled,
+            "One undo restores both durations in a batch");
+
+        selectAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(grid.SelectedItems.Count == 3 && apply.IsEnabled, "Select all includes every note row");
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(rows.All(row => row.Figure.Length == 0) && !undo.IsEnabled,
+            "A figure that exceeds the audio on one selected row leaves the entire batch unchanged");
+
+        figure.SelectedValue = "32nd";
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(rows.All(row => row.Figure == "32nd"), "A valid figure applies to every selected row");
     }
 
     private static void CheckRhythm(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)

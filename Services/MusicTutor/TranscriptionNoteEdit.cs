@@ -114,7 +114,7 @@ internal sealed class TranscriptionNoteEdit(TranscribedNote note) : INotifyPrope
         var maxEnd = original.Notes.Count == 0 ? audioDuration : Math.Max(audioDuration, original.Notes.Max(note => note.EndSeconds));
         var deriveAmplitude = original.AmplitudeSource == "midi_velocity_normalized";
         var notes = rows.Select((row, index) => row.Parse(index + 1, maxEnd, deriveAmplitude, maxVoices)).ToArray();
-        ValidateRests(notes);
+        TranscriptionQuantizer.ValidateRests(notes);
         var declaredVoices = voiceCount ?? original.VoiceCount;
         if (notes.SequenceEqual(original.Notes) && declaredVoices == original.VoiceCount) return original;
 
@@ -140,22 +140,6 @@ internal sealed class TranscriptionNoteEdit(TranscribedNote note) : INotifyPrope
 
     private static int NumberOrOne(string value) =>
         int.TryParse(value, NumberStyles.Integer, Invariant, out var number) ? number : 1;
-
-    private static void ValidateRests(TranscribedNote[] notes)
-    {
-        var indexed = notes.Select((note, index) => (Note: note, Row: index + 1));
-        foreach (var lane in indexed.GroupBy(item => (Voice: item.Note.Notation?.Voice ?? 1, Staff: item.Note.Notation?.Staff ?? 1)))
-        {
-            double lastRestEnd = 0, lastNoteEnd = 0;
-            foreach (var (note, row) in lane.OrderBy(item => item.Note.StartSeconds))
-            {
-                if (note.StartSeconds < lastRestEnd || (note.IsRest && note.StartSeconds < lastNoteEnd))
-                    throw new FormatException($"Linha {row}: uma pausa se sobrepõe a outra pausa ou nota na voz {lane.Key.Voice}, pauta {lane.Key.Staff}.");
-                if (note.IsRest) lastRestEnd = note.EndSeconds;
-                else lastNoteEnd = Math.Max(lastNoteEnd, note.EndSeconds);
-            }
-        }
-    }
 
     private TranscribedNote Parse(int row, double maxEnd, bool deriveAmplitude, int maxVoices)
     {

@@ -7,7 +7,7 @@ internal sealed record PetChatConfiguration(string Model, int Port, TimeSpan Tim
     private const string ModelVariable = "MAESTRINI_OLLAMA_MODEL";
     private const string PortVariable = "MAESTRINI_OLLAMA_PORT";
     private const string TimeoutVariable = "MAESTRINI_OLLAMA_TIMEOUT_SECONDS";
-    private const int DefaultTimeoutSeconds = 120;
+    private const int DefaultTimeoutSeconds = 12000;
     // CancellationTokenSource.CancelAfter accepts at most UInt32.MaxValue - 1 milliseconds.
     private const int MaximumTimeoutSeconds = (int)((uint.MaxValue - 1) / 1000);
 

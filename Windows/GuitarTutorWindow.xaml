@@ -54,8 +54,9 @@
             <WrapPanel Margin="0,0,0,8">
                 <TextBlock Text="Quantização" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox x:Name="InputQuantizationBox" Width="138" SelectedIndex="0"
-                          AutomationProperties.Name="Grade de quantização da transcrição"
-                          ToolTip="Aplica a grade às próximas notas transcritas">
+                          SelectionChanged="PdfPreviewInputChanged" AutomationProperties.Name="Grade de quantização da transcrição"
+                          ToolTip="Usa a grade na transcrição, na prévia e na exportação da partitura">
+                    <ComboBoxItem Content="Auto · piano 1/16" Tag="auto" />
                     <ComboBoxItem Content="Desativada" Tag="" />
                     <ComboBoxItem Content="1/1 · semibreve" Tag="1" />
                     <ComboBoxItem Content="1/2 · mínima" Tag="2" />
@@ -286,10 +287,19 @@
                             <Button x:Name="AddTranscriptionRestButton" Content="Adicionar pausa" Padding="10,4" Click="AddTranscriptionRest_Click" />
                             <Button x:Name="RemoveTranscriptionNoteButton" Content="Remover selecionadas" Padding="10,4" Click="RemoveTranscriptionNote_Click" />
                             <Button x:Name="UndoTranscriptionButton" Content="Desfazer" Padding="10,4" Click="UndoTranscription_Click" />
+                            <Button x:Name="SelectAllTranscriptionRowsButton" Content="Selecionar todas" Padding="10,4"
+                                    Click="SelectAllTranscriptionRows_Click" />
                             <Button x:Name="ApplyTranscriptionEditsButton" Content="Aplicar edições" Padding="10,4" Click="ApplyTranscriptionEdits_Click" />
                             <Button x:Name="ExportTranscriptionJsonButton" Content="Exportar JSON" Padding="10,4" Click="ExportTranscriptionJson_Click" />
                             <Button x:Name="ExportMusicXmlButton" Content="Exportar MusicXML" Padding="10,4" Click="ExportMusicXml_Click" />
                             <Button x:Name="ExportPdfButton" Content="Exportar Partitura (.pdf)" Padding="10,4" Click="ExportPdf_Click" />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,0,0,4">
+                            <TextBlock Text="Figura das selecionadas" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox x:Name="BatchTranscriptionFigureBox" Width="138" DisplayMemberPath="Label"
+                                      SelectedValuePath="Code" AutomationProperties.Name="Figura para as linhas selecionadas" />
+                            <Button x:Name="ApplyBatchTranscriptionFigureButton" Content="Aplicar à seleção" Padding="10,4"
+                                    Click="ApplyBatchTranscriptionFigure_Click" />
                         </WrapPanel>
                         <Expander Header="Configuração da partitura PDF" IsExpanded="True">
                             <StackPanel>
@@ -320,7 +330,8 @@
                             <ColumnDefinition Width="2*" MinWidth="205" />
                         </Grid.ColumnDefinitions>
                         <DataGrid x:Name="TranscriptionGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"
-                                  EnableRowVirtualization="True" SelectionUnit="FullRow" HeadersVisibility="Column"
+                                  EnableRowVirtualization="True" SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column"
+                                  SelectionChanged="TranscriptionRows_SelectionChanged"
                                   BeginningEdit="TranscriptionGrid_BeginningEdit" CellEditEnding="TranscriptionGrid_CellEditEnding"
                                   ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                   Background="#152238" Foreground="#142235" RowBackground="#DCE7F2" AlternatingRowBackground="#C7D6E6"

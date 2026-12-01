@@ -9,6 +9,7 @@ internal sealed class ScoreTimeline
     internal readonly record struct MeterPoint(int Tick, int Numerator, int Denominator);
 
     internal int Divisions { get; }
+    internal int PickupTicks { get; }
     internal TempoPoint[] Tempos { get; }
     internal MeterPoint[] Meters { get; }
 
@@ -16,7 +17,7 @@ internal sealed class ScoreTimeline
         rhythm is not null && (rhythm.Tempo.Any(segment => segment.PulseNumerator.HasValue)
             || rhythm.Meter.Any(section => section.Numerator.HasValue));
 
-    internal ScoreTimeline(RhythmAnalysis rhythm, int divisions = DivisionsPerQuarter)
+    internal ScoreTimeline(RhythmAnalysis rhythm, int divisions = DivisionsPerQuarter, bool alignDownbeat = false)
     {
         rhythm.Validate();
         Divisions = divisions;
@@ -62,6 +63,13 @@ internal sealed class ScoreTimeline
         }
 
         Meters = [.. meters];
+        if (alignDownbeat && rhythm.Beats.FirstOrDefault(beat => beat.IsDownbeat) is { Seconds: > 0 } downbeat)
+        {
+            var firstBar = Meters[0];
+            var tick = TickAt(downbeat.Seconds);
+            if (tick > 0 && tick < firstBar.Numerator * Divisions * 4 / firstBar.Denominator)
+                PickupTicks = tick;
+        }
 
         void AddTempo(double seconds, double bpm)
         {
