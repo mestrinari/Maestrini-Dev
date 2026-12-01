@@ -71,6 +71,14 @@ internal static class GuitarTutorWindowChecks
             check(notes.Items.Count == 1 && window.ReadEditedTranscription()?.Transcription?.Notes[0].Midi == 72,
                 "Undo of insertion preserves the earlier transcription edit");
 
+            var figureRow = (TranscriptionNoteEdit)notes.Items[0];
+            check(window.ApplyFigureChoice(figureRow, "eighth") && figureRow.Figure == "eighth" && figureRow.End == "0.25"
+                && notes.Columns.OfType<DataGridTemplateColumn>().Any(column => Equals(column.Header, "Figura")),
+                "The figure selector updates the row duration and uses a combo-box template");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(((TranscriptionNoteEdit)notes.Items[0]).End == "0.5",
+                "Undo restores the duration from before the figure choice");
+
             var xmlButton = (Button)window.FindName("GenerateMusicXmlButton");
             var xmlEditor = (TextBox)window.FindName("MusicXmlEditor");
             var voices = (TextBox)window.FindName("TranscriptionVoiceCountBox");

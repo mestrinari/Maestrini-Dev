@@ -8,6 +8,7 @@ internal sealed class ScoreTimeline
     internal readonly record struct TempoPoint(double Seconds, double QuarterBpm, double Ticks);
     internal readonly record struct MeterPoint(int Tick, int Numerator, int Denominator);
 
+    internal int Divisions { get; }
     internal TempoPoint[] Tempos { get; }
     internal MeterPoint[] Meters { get; }
 
@@ -15,9 +16,10 @@ internal sealed class ScoreTimeline
         rhythm is not null && (rhythm.Tempo.Any(segment => segment.PulseNumerator.HasValue)
             || rhythm.Meter.Any(section => section.Numerator.HasValue));
 
-    internal ScoreTimeline(RhythmAnalysis rhythm)
+    internal ScoreTimeline(RhythmAnalysis rhythm, int divisions = DivisionsPerQuarter)
     {
         rhythm.Validate();
+        Divisions = divisions;
         var tempo = new List<TempoPoint> { new(0, DefaultTempo, 0) };
         foreach (var segment in rhythm.Tempo)
         {
@@ -71,22 +73,34 @@ internal sealed class ScoreTimeline
         }
     }
 
-    internal int TickAt(double seconds)
+    internal int TickAt(double seconds) =>
+        checked((int)Math.Round(ElapsedTicksAt(seconds), MidpointRounding.AwayFromZero));
+
+    internal double EndAfterQuarterNotes(double startSeconds, double quarterNotes)
+    {
+        var endTick = ElapsedTicksAt(startSeconds) + quarterNotes * Divisions;
+        var point = Tempos[FindTempoPoint(endTick, byTicks: true)];
+        return point.Seconds + (endTick - point.Ticks) * 60 / (point.QuarterBpm * Divisions);
+    }
+
+    private double ElapsedTicksAt(double seconds) => TicksFrom(Tempos[FindTempoPoint(seconds, byTicks: false)], seconds);
+
+    private int FindTempoPoint(double value, bool byTicks)
     {
         var low = 0;
         var high = Tempos.Length;
         while (low + 1 < high)
         {
             var middle = low + (high - low) / 2;
-            if (Tempos[middle].Seconds <= seconds)
+            if ((byTicks ? Tempos[middle].Ticks : Tempos[middle].Seconds) <= value)
                 low = middle;
             else
                 high = middle;
         }
 
-        return checked((int)Math.Round(TicksFrom(Tempos[low], seconds), MidpointRounding.AwayFromZero));
+        return low;
     }
 
-    private static double TicksFrom(TempoPoint point, double seconds) =>
-        point.Ticks + (seconds - point.Seconds) * point.QuarterBpm * DivisionsPerQuarter / 60;
+    private double TicksFrom(TempoPoint point, double seconds) =>
+        point.Ticks + (seconds - point.Seconds) * point.QuarterBpm * Divisions / 60;
 }
