@@ -237,9 +237,7 @@ public partial class GuitarTutorWindow : Window
         RhythmSourceBox.IsEnabled = idle;
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
-        ExportTranscriptionJsonButton.IsEnabled = idle && _lastAnalysis?.Transcription is not null;
-        ExportMusicXmlButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
-        ExportPdfButton.IsEnabled = idle && _lastAnalysis?.Transcription is { Notes.Count: > 0 };
+        UpdateTranscriptionButtons();
         AskTutorButton.IsEnabled = idle && _lastSession is not null;
         VoiceRegion.IsEnabled = idle;
         PiperModel.IsEnabled = idle;
@@ -514,15 +512,13 @@ public partial class GuitarTutorWindow : Window
         {
             TranscriptionSummaryText.Text = string.Create(CultureInfo.InvariantCulture,
                 $"Motor: {trSummary.BaseModel} · {trSummary.TotalNotes} notas · Polifonia média: {trSummary.AveragePolyphony:F2} · Predominantes: {string.Join(", ", trSummary.PredominantNotes)} ({trRaw.LatencyMs:F1} ms)");
-            TranscriptionNotesBox.Text = string.Join(Environment.NewLine, trRaw.Notes.Select(n =>
-                string.Create(CultureInfo.InvariantCulture,
-                    $"{n.StartSeconds,5:F2}s – {n.EndSeconds,5:F2}s  |  {n.Note,-4} (MIDI {n.Midi,3})  |  amp {n.Amplitude:F2}")));
         }
         else
         {
             TranscriptionSummaryText.Text = "Notas polifônicas: —";
-            TranscriptionNotesBox.Text = string.Empty;
         }
+
+        ShowTranscriptionRows(analysis?.Transcription);
     }
 
     private static string FormatMechanicalAction(string action) => action switch
@@ -588,7 +584,7 @@ public partial class GuitarTutorWindow : Window
 
     private void ExportTranscriptionJson_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsIdle || _lastAnalysis is not { Transcription: not null } analysis) return;
+        if (ReadEditedTranscription() is not { } analysis) return;
 
         var baseName = _audioPath is not null ? Path.GetFileNameWithoutExtension(_audioPath) : "transcricao";
         var dialog = new SaveFileDialog
@@ -623,7 +619,9 @@ public partial class GuitarTutorWindow : Window
             "Partitura PDF (*.pdf)|*.pdf",
             ".pdf",
             "Partitura PDF",
-            SheetMusicPdfExporter.ExportWithRhythm);
+            (path, transcription, instrument, harmony, rhythm) =>
+                SheetMusicPdfExporter.ExportConfigured(path, transcription, instrument, harmony, rhythm,
+                    new(PdfTitleBox.Text, PdfAuthorBox.Text, PdfInstrumentBox.Text, PdfShowChordsBox.IsChecked == true)));
 
     private void ExportTranscriptionScore(
         string filter,
@@ -631,8 +629,7 @@ public partial class GuitarTutorWindow : Window
         string formatLabel,
         Action<string, TranscriptionResult, string, HarmonicSummary?, RhythmAnalysis?> exportAction)
     {
-        if (!IsIdle || _lastAnalysis?.Transcription is not { Notes.Count: > 0 } transcription)
-            return;
+        if (ReadEditedTranscription()?.Transcription is not { Notes.Count: > 0 } transcription) return;
 
         RhythmAnalysis? exportRhythm;
         try

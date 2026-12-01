@@ -21,14 +21,14 @@ internal static class GuitarTutorWindowChecks
             var askTutor = (Button)window.FindName("AskTutorButton");
             var analyze = (Button)window.FindName("AnalyzeButton");
             var speak = (Button)window.FindName("SpeakFeedbackButton");
-            var notes = (TextBox)window.FindName("TranscriptionNotesBox");
+            var notes = (DataGrid)window.FindName("TranscriptionGrid");
             var feedback = (TextBox)window.FindName("TutorFeedbackBox");
 
             window.SelectAudio("primeiro.wav");
             var result = new MusicAnalysisResult("1.0", 44100, 1, null, null, [],
                 new TranscriptionResult("basic_pitch", 100, [new(0, 0.4, 60, "C4", 0.8)]));
             window.SetAnalysis(result, MusicSessionSummarizer.BuildPayload(result));
-            check(notes.Text.Contains("C4") && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled && askTutor.IsEnabled,
+            check(notes.Items[0] is TranscriptionNoteEdit { Note: "C4" } && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled && askTutor.IsEnabled,
                 "The analyzed WAV shows notes and enables export and tutor feedback");
             feedback.Text = "Orientação do áudio anterior";
 
@@ -36,7 +36,7 @@ internal static class GuitarTutorWindowChecks
             check(analyze.IsEnabled && !exportJson.IsEnabled && !exportXml.IsEnabled && !exportPdf.IsEnabled
                 && !askTutor.IsEnabled && !speak.IsEnabled,
                 "Selecting another WAV requires fresh analysis before export or feedback");
-            check(notes.Text.Length == 0 && feedback.Text.Length == 0,
+            check(notes.Items.Count == 0 && feedback.Text.Length == 0,
                 "Selecting another WAV clears the previous transcription and feedback");
             var mode = (ComboBox)window.FindName("ModeBox");
             check(mode.Items.OfType<ComboBoxItem>().Any(item => Equals(item.Tag, "piano")),
@@ -46,8 +46,24 @@ internal static class GuitarTutorWindowChecks
                 Transcription = new(TranscriptionResult.PianoEngine, 100, [new(0, 0.5, 69, "A4", 0.7, 89)])
             };
             window.SetAnalysis(piano, MusicSessionSummarizer.BuildPayload(piano));
-            check(notes.Text.Contains("A4") && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled,
+            check(notes.Items[0] is TranscriptionNoteEdit { Note: "A4" } && exportJson.IsEnabled && exportXml.IsEnabled && exportPdf.IsEnabled,
                 "Piano results appear in the transcription tab and enable all three exports");
+            var editedRow = (TranscriptionNoteEdit)notes.Items[0];
+            editedRow.Midi = "72";
+            var edited = window.ReadEditedTranscription();
+            check(edited?.Transcription?.Notes is [{ Midi: 72, Note: "C5" }],
+                "Export reads edited grid data using the updated pitch");
+            editedRow.End = "-1";
+            check(window.ReadEditedTranscription() is null,
+                "The grid blocks export when an edited interval is invalid");
+            editedRow.End = "0.5";
+            var add = (Button)window.FindName("AddTranscriptionNoteButton");
+            var remove = (Button)window.FindName("RemoveTranscriptionNoteButton");
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items.Count == 2 && window.ReadEditedTranscription()?.Transcription?.Notes.Count == 2,
+                "Adding a note makes it available to the exporters");
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items.Count == 1, "Removing the selected note updates the editable transcription");
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);

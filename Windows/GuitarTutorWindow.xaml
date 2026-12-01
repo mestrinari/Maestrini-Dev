@@ -255,20 +255,41 @@
 
             <TabItem x:Name="TranscriptionTab" Header="Transcrição">
                 <DockPanel Margin="10" LastChildFill="True">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                        <WrapPanel DockPanel.Dock="Right">
-                            <Button x:Name="ExportTranscriptionJsonButton" Margin="6,0,0,0"
-                                    Padding="10,4" Content="Exportar JSON" Click="ExportTranscriptionJson_Click" />
-                            <Button x:Name="ExportMusicXmlButton" Margin="8,0,0,0"
-                                    Padding="10,4" Content="Exportar MusicXML (.xml)" Click="ExportMusicXml_Click" />
-                            <Button x:Name="ExportPdfButton" Margin="6,0,0,0"
-                                    Padding="10,4" Content="Exportar Partitura (.pdf)" Click="ExportPdf_Click" />
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock x:Name="TranscriptionSummaryText" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <WrapPanel Margin="0,4,0,4">
+                            <Button x:Name="AddTranscriptionNoteButton" Content="Adicionar nota" Padding="10,4" Click="AddTranscriptionNote_Click" />
+                            <Button x:Name="RemoveTranscriptionNoteButton" Content="Remover selecionadas" Padding="10,4" Click="RemoveTranscriptionNote_Click" />
+                            <Button x:Name="ApplyTranscriptionEditsButton" Content="Aplicar edições" Padding="10,4" Click="ApplyTranscriptionEdits_Click" />
+                            <Button x:Name="ExportTranscriptionJsonButton" Content="Exportar JSON" Padding="10,4" Click="ExportTranscriptionJson_Click" />
+                            <Button x:Name="ExportMusicXmlButton" Content="Exportar MusicXML" Padding="10,4" Click="ExportMusicXml_Click" />
+                            <Button x:Name="ExportPdfButton" Content="Exportar Partitura (.pdf)" Padding="10,4" Click="ExportPdf_Click" />
                         </WrapPanel>
-                        <TextBlock x:Name="TranscriptionSummaryText" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" Text="Notas polifônicas: —" />
-                    </DockPanel>
-                    <TextBox x:Name="TranscriptionNotesBox" IsReadOnly="True" AcceptsReturn="True"
-                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
+                        <Expander Header="Configuração da partitura PDF" IsExpanded="True">
+                            <WrapPanel>
+                                <TextBlock Text="Título" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="PdfTitleBox" Width="180" MaxLength="64" Margin="0,2,8,2" AutomationProperties.Name="Título da partitura" />
+                                <TextBlock Text="Autor" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="PdfAuthorBox" Width="120" MaxLength="40" Margin="0,2,8,2" AutomationProperties.Name="Autor da partitura" />
+                                <TextBlock Text="Instrumento" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="PdfInstrumentBox" Width="100" MaxLength="28" Margin="0,2,8,2" AutomationProperties.Name="Instrumento da partitura" />
+                                <CheckBox x:Name="PdfShowChordsBox" Content="Exibir acordes" IsChecked="True" VerticalAlignment="Center" />
+                            </WrapPanel>
+                        </Expander>
+                    </StackPanel>
+                    <DataGrid x:Name="TranscriptionGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                              EnableRowVirtualization="True" SelectionUnit="FullRow" HeadersVisibility="Column"
+                              Background="#152238" Foreground="#142235" RowBackground="#DCE7F2" AlternatingRowBackground="#C7D6E6"
+                              AutomationProperties.Name="Notas editáveis da transcrição">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Início (s)" Binding="{Binding Start}" Width="*" />
+                            <DataGridTextColumn Header="Fim (s)" Binding="{Binding End}" Width="*" />
+                            <DataGridTextColumn Header="Nota" Binding="{Binding Note, Mode=OneWay}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Nota MIDI" Binding="{Binding Midi}" Width="*" />
+                            <DataGridTextColumn Header="Amplitude (0–1)" Binding="{Binding Amplitude}" Width="*" />
+                            <DataGridTextColumn Header="Velocidade MIDI" Binding="{Binding Velocity}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
                 </DockPanel>
             </TabItem>
 

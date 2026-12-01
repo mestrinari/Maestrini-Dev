@@ -34,6 +34,8 @@ public static class SheetMusicPdfExporter
         (4, true), (5, false), (5, true), (6, false)
     ];
 
+    internal sealed record Settings(string Title = "", string Author = "", string Instrument = "", bool ShowChords = true);
+
     private sealed record PdfEvent(int TickInMeasure, int DurationTicks, int[] Midis, string? ChordSymbol,
         bool Dotted = false, int Flags = 0, int[]? TiesStarting = null, int[]? TiesEnding = null);
     private sealed record PdfMeasure(int Ticks, int Numerator, int Denominator, List<PdfEvent> Events, double[] Tempos);
@@ -62,7 +64,11 @@ public static class SheetMusicPdfExporter
         TranscriptionResult transcription,
         string instrumentName = "Violão / Guitarra",
         HarmonicSummary? harmony = null,
-        int tempoBpm = 120)
+        int tempoBpm = 120) =>
+        ExportFixedTempo(transcription, instrumentName, harmony, tempoBpm, null);
+
+    private static byte[] ExportFixedTempo(TranscriptionResult transcription, string instrumentName,
+        HarmonicSummary? harmony, int tempoBpm, Settings? settings)
     {
         ArgumentNullException.ThrowIfNull(transcription);
         if (tempoBpm is < 30 or > 280)
@@ -73,7 +79,7 @@ public static class SheetMusicPdfExporter
                   || cleanInstrument.Contains("baixo", StringComparison.OrdinalIgnoreCase);
 
         var measures = BuildMeasureEvents(transcription, harmony, tempoBpm);
-        var pageStreams = RenderPages(measures, cleanInstrument, isBass, harmony, tempoBpm);
+        var pageStreams = RenderPages(measures, cleanInstrument, isBass, harmony, tempoBpm, settings);
         return AssemblePdfDocument(pageStreams);
     }
 
@@ -85,17 +91,27 @@ public static class SheetMusicPdfExporter
     }
 
     internal static byte[] ExportWithRhythm(TranscriptionResult transcription, string instrument,
-        HarmonicSummary? harmony, RhythmAnalysis? rhythm)
+        HarmonicSummary? harmony, RhythmAnalysis? rhythm) =>
+        ExportConfigured(transcription, instrument, harmony, rhythm, null);
+
+    internal static void ExportConfigured(string path, TranscriptionResult transcription, string instrument,
+        HarmonicSummary? harmony, RhythmAnalysis? rhythm, Settings settings) =>
+        WriteScore(path, ExportConfigured(transcription, instrument, harmony, rhythm, settings));
+
+    internal static byte[] ExportConfigured(TranscriptionResult transcription, string instrument,
+        HarmonicSummary? harmony, RhythmAnalysis? rhythm, Settings? settings)
     {
+        if (!string.IsNullOrWhiteSpace(settings?.Instrument)) instrument = settings.Instrument;
+        if (settings is { ShowChords: false } && harmony is not null) harmony = harmony with { Chords = [] };
         if (!ScoreTimeline.HasScoreTiming(rhythm))
-            return ExportToBytes(transcription, instrument, harmony);
+            return ExportFixedTempo(transcription, instrument, harmony, 120, settings);
 
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
         var bass = name.Contains("bass", StringComparison.OrdinalIgnoreCase)
             || name.Contains("baixo", StringComparison.OrdinalIgnoreCase);
         var timeline = new ScoreTimeline(rhythm!);
         var score = MusicXmlExporter.BuildRhythmMeasures(transcription, harmony, timeline, bass);
-        return AssemblePdfDocument(RenderPages(ReadRhythmMeasures(score), name, bass, harmony));
+        return AssemblePdfDocument(RenderPages(ReadRhythmMeasures(score), name, bass, harmony, settings: settings));
     }
 
     private static List<PdfMeasure> ReadRhythmMeasures(List<XElement> score)
@@ -208,7 +224,8 @@ public static class SheetMusicPdfExporter
         string instrumentName,
         bool isBass,
         HarmonicSummary? harmony,
-        int? tempoBpm = null)
+        int? tempoBpm = null,
+        Settings? settings = null)
     {
         var pages = new List<string>();
         var measuresPerPage = MeasuresPerSystem * SystemsPerPage;
@@ -217,7 +234,7 @@ public static class SheetMusicPdfExporter
         for (var pageIdx = 0; pageIdx < totalPages; pageIdx++)
         {
             var sb = new StringBuilder();
-            DrawHeader(sb, instrumentName, harmony, tempoBpm, pageIdx + 1, totalPages);
+            DrawHeader(sb, instrumentName, harmony, tempoBpm, pageIdx + 1, totalPages, settings);
 
             var startMeasure = pageIdx * measuresPerPage;
             var endMeasure = Math.Min(measures.Count, startMeasure + measuresPerPage);
@@ -245,9 +262,20 @@ public static class SheetMusicPdfExporter
         HarmonicSummary? harmony,
         int? tempoBpm,
         int pageNum,
-        int totalPages)
+        int totalPages,
+        Settings? settings)
     {
-        DrawText(sb, "F2", 16, MarginLeft, PageHeight - 46, $"Maestrini Dev - Partitura ({instrumentName})");
+        var title = string.IsNullOrWhiteSpace(settings?.Title)
+            ? $"Maestrini Dev - Partitura ({instrumentName})" : settings.Title.Trim();
+        var titleSize = Math.Clamp((int)(StaffWidth / Math.Max(1, title.Length)), 8, 16);
+        DrawText(sb, "F2", titleSize, MarginLeft, PageHeight - 46, title);
+
+        if (!string.IsNullOrWhiteSpace(settings?.Title) || !string.IsNullOrWhiteSpace(settings?.Author))
+        {
+            var credit = string.IsNullOrWhiteSpace(settings?.Author)
+                ? instrumentName : $"{instrumentName} | {settings.Author.Trim()}";
+            DrawText(sb, "F1", 9, MarginLeft, PageHeight - 77, credit);
+        }
 
         var keyLabel = harmony?.EstimatedKey is not null ? $" | Tonalidade: {harmony.EstimatedKey}" : "";
         var timing = tempoBpm is int fixedTempo

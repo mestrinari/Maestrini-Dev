@@ -29,6 +29,7 @@ static async Task RunTestsAsync()
     TestSheetMusicPdfExporter();
     TestMusicWslConfiguration();
     PianoTranscriptionChecks.Run(Assert);
+    TranscriptionEditingChecks.Run(Assert);
     await TestMusicTutorChatServiceAsync();
     Console.WriteLine("MusicTutor.Core.Tests completed.");
 }
