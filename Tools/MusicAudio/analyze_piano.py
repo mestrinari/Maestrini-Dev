@@ -6,6 +6,11 @@ import argparse
 import contextlib
 import importlib.metadata
 import io
+import hashlib
+import os
+import tempfile
+import urllib.request
+import uuid
 import json
 import math
 import sys
@@ -26,7 +31,7 @@ CAMINHO_MIDI_PADRAO = ''
 # Checkpoint local confiavel. Alterar troca os pesos; deve ser compativel.
 CAMINHO_CHECKPOINT = str(Path.home() / 'piano_transcription_inference_data' / 'note_F1=0.9677_pedal_F1=0.9186.pth')
 # False impede download automatico quando o checkpoint estiver ausente.
-# True permite a biblioteca baixar o modelo (requer internet e wget).
+# True permite download explicito por HTTPS (requer internet).
 PERMITIR_DOWNLOAD_CHECKPOINT = False
 # CPU por padrao; cuda requer PyTorch e GPU compativeis.
 DISPOSITIVO = 'cpu'
@@ -84,6 +89,99 @@ CASAS_DECIMAIS_LATENCIA = 2
 NOMES_NOTAS_MIDI = ('C','C#','D','D#','E','F','F#','G','G#','A','A#','B')
 
 
+# =============================================================================
+# 04. INTEGRIDADE E EXPERIMENTACAO (opt-in para preservar contrato de producao)
+# =============================================================================
+SHA256_CHECKPOINT_ESPERADO = ''  # Hash de fonte confiavel; vazio nao autentica.
+REGISTRAR_SHA256_CHECKPOINT = False  # Le o arquivo completo; custo de I/O.
+REGISTRAR_CONFIGURACAO_EFETIVA = False  # Acrescenta metadados ao JSON.
+REGISTRAR_VERSOES_BIBLIOTECAS = False  # Acrescenta versoes das dependencias.
+REGISTRAR_TEMPOS_POR_ETAPA = False  # Acrescenta tempos de processamento.
+ATIVAR_MODO_EXPERIMENTAL = False  # Grava artefatos em diretorio unico.
+SALVAR_SAIDAS_NEURAIS_BRUTAS = True  # Apenas no modo experimental.
+SALVAR_EVENTOS_BRUTOS = True  # Apenas no modo experimental.
+DIRETORIO_EXPERIMENTOS = 'experimentos_piano'
+URL_CHECKPOINT = 'https://zenodo.org/record/4034264/files/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1'
+TIMEOUT_DOWNLOAD_S = 120
+
+
+def sha256_arquivo(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for bloco in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def validar_configuracao(args):
+    if args.device not in ('cpu', 'cuda') and not (args.device.startswith('cuda:') and args.device[5:].isdigit()):
+        raise ValueError('Dispositivo invalido.')
+    if TIPO_MODELO != 'Note_pedal' or TAXA_AMOSTRAGEM_MODELO_HZ != 16000 or DURACAO_BLOCO_INFERENCIA_S != 10:
+        raise ValueError('Esta versao suporta Note_pedal, 16 kHz e blocos de 10 s.')
+    if THREADS_CPU is not None and (type(THREADS_CPU) is not int or THREADS_CPU < 1):
+        raise ValueError('THREADS_CPU deve ser None ou inteiro positivo.')
+    if not math.isfinite(DURACAO_MINIMA_NOTA_MS) or DURACAO_MINIMA_NOTA_MS < 0:
+        raise ValueError('Duracao minima invalida.')
+    for v in (CASAS_DECIMAIS_TEMPO, CASAS_DECIMAIS_AMPLITUDE, CASAS_DECIMAIS_LATENCIA):
+        if type(v) is not int or not 0 <= v <= 12:
+            raise ValueError('Casas decimais devem estar entre 0 e 12.')
+    if len(NOMES_NOTAS_MIDI) != 12 or not all(isinstance(n, str) and n for n in NOMES_NOTAS_MIDI):
+        raise ValueError('NOMES_NOTAS_MIDI deve conter 12 nomes.')
+    if TAMANHO_MINIMO_CHECKPOINT_BYTES < 160_000_000:
+        raise ValueError('Limite de checkpoint inferior ao minimo da biblioteca.')
+    if SHA256_CHECKPOINT_ESPERADO and (len(SHA256_CHECKPOINT_ESPERADO) != 64 or any(c not in '0123456789abcdefABCDEF' for c in SHA256_CHECKPOINT_ESPERADO)):
+        raise ValueError('SHA256 esperado invalido.')
+    for v in (LIMIAR_ATAQUE_NOTA, LIMIAR_TERMINO_NOTA, LIMIAR_ATIVACAO_NOTA, LIMIAR_TERMINO_PEDAL):
+        if not 0 <= v <= 1:
+            raise ValueError('Limiares devem estar entre 0 e 1.')
+    for v in (LIMITE_NOTAS_JSON, LIMITE_PEDAIS_JSON):
+        if v is not None and (type(v) is not int or v <= 0):
+            raise ValueError('Limites JSON devem ser None ou inteiros positivos.')
+
+
+def preparar_checkpoint(path, permitir_download=False):
+    if not checkpoint_pronto(path):
+        if not permitir_download:
+            raise FileNotFoundError(f'Checkpoint indisponivel ou invalido: {path}.')
+        if path.exists():
+            raise ValueError(f'Checkpoint existente invalido; revise ou mova manualmente: {path}')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            temp = Path(f.name)
+        try:
+            with urllib.request.urlopen(URL_CHECKPOINT, timeout=TIMEOUT_DOWNLOAD_S) as response, temp.open('wb') as f:
+                import shutil
+                shutil.copyfileobj(response, f)
+            if not checkpoint_pronto(temp):
+                raise ValueError('Checkpoint baixado invalido.')
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    return path
+
+
+def carregar_modelo(args, checkpoint):
+    import torch
+    from piano_transcription_inference import PianoTranscription, sample_rate
+    if sample_rate != TAXA_AMOSTRAGEM_MODELO_HZ:
+        raise ValueError('Taxa nativa divergente.')
+    if args.device.startswith('cuda') and not torch.cuda.is_available():
+        raise RuntimeError('CUDA indisponivel.')
+    if THREADS_CPU is not None:
+        torch.set_num_threads(THREADS_CPU)
+    modelo = PianoTranscription(model_type=TIPO_MODELO, checkpoint_path=str(checkpoint),
+                                segment_samples=int(sample_rate * DURACAO_BLOCO_INFERENCIA_S), device=args.device)
+    for atributo, valor in [('onset_threshold', LIMIAR_ATAQUE_NOTA), ('frame_threshold', LIMIAR_ATIVACAO_NOTA), ('pedal_offset_threshold', LIMIAR_TERMINO_PEDAL)]:
+        if not hasattr(modelo, atributo):
+            raise RuntimeError(f'Versao incompativel: {atributo} ausente.')
+        setattr(modelo, atributo, valor)
+    atributo = 'offset_threshod' if hasattr(modelo, 'offset_threshod') else 'offset_threshold'
+    if not hasattr(modelo, atributo):
+        raise RuntimeError('Limiar de termino ausente.')
+    setattr(modelo, atributo, LIMIAR_TERMINO_NOTA)
+    return modelo
+
+
 def argumentos():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode', choices=('health','transcribe','full'), default=MODO_PADRAO)
@@ -92,14 +190,18 @@ def argumentos():
     p.add_argument('--checkpoint', default=CAMINHO_CHECKPOINT)
     p.add_argument('--device', default=DISPOSITIVO)
     p.add_argument('--allow-download', action='store_true', default=PERMITIR_DOWNLOAD_CHECKPOINT)
+    p.add_argument('--health-level', choices=('imports','model','inference'), default='imports')
+    p.add_argument('--experiment-dir', default='')
     return p.parse_args()
 
 
 def checkpoint_pronto(path):
-    return path.is_file() and path.stat().st_size >= TAMANHO_MINIMO_CHECKPOINT_BYTES
+    return (path.is_file() and path.stat().st_size >= TAMANHO_MINIMO_CHECKPOINT_BYTES
+            and (not SHA256_CHECKPOINT_ESPERADO or sha256_arquivo(path).lower() == SHA256_CHECKPOINT_ESPERADO.lower()))
 
 
 def health(args):
+    validar_configuracao(args)
     avisos = []
     versoes = {'python': sys.version.split()[0]}
     disponivel = False
@@ -122,7 +224,19 @@ def health(args):
     pronto = checkpoint_pronto(Path(args.checkpoint).expanduser())
     if not pronto:
         avisos.append('Checkpoint ausente ou abaixo do tamanho minimo.')
-    return {'schema_version': VERSAO_ESQUEMA_JSON, 'ok': disponivel and pronto,
+    nivel = getattr(args, 'health_level', 'imports')
+    if disponivel and pronto and nivel != 'imports':
+        try:
+            modelo = carregar_modelo(args, Path(args.checkpoint).expanduser().resolve())
+            if nivel == 'inference':
+                import numpy as np
+                with torch.no_grad():
+                    teste = modelo.transcribe(np.zeros(TAXA_AMOSTRAGEM_MODELO_HZ, dtype=np.float32), None)
+                normalizar_eventos(teste, 1.0)
+        except Exception as exc:
+            disponivel = False
+            avisos.append(f'{nivel}: {exc}')
+    return {'schema_version': VERSAO_ESQUEMA_JSON, 'health_level': nivel, 'ok': disponivel and pronto,
             'engines': {'piano_transcription': disponivel and pronto},
             'versions': versoes, 'checkpoint_ready': pronto, 'warnings': avisos}
 
@@ -147,7 +261,7 @@ def normalizar_eventos(resultado, duracao):
             continue
         inicio, fim = tempos
         midi, velocidade = int(evento['midi_note']), int(evento['velocity'])
-        if not 21 <= midi <= 108 or not 0 <= velocidade <= 127:
+        if not 21 <= midi <= 108 or not 1 <= velocidade <= 127:
             continue
         if (fim - inicio) * 1000 < DURACAO_MINIMA_NOTA_MS:
             continue
@@ -155,7 +269,7 @@ def normalizar_eventos(resultado, duracao):
                       'note': f'{NOMES_NOTAS_MIDI[midi % 12]}{midi // 12 - 1}',
                       'velocity': velocidade,
                       'amplitude': round(velocidade / 127, CASAS_DECIMAIS_AMPLITUDE)})
-    for evento in resultado['est_pedal_events']:
+    for evento in resultado['est_pedal_events'] or []:
         tempos = intervalo(evento, duracao)
         if tempos is not None:
             pedais.append({'start': tempos[0], 'end': tempos[1], 'control': 64})
@@ -170,62 +284,54 @@ def analisar(args):
     import librosa
     import torch
     from piano_transcription_inference import PianoTranscription, sample_rate
-    if sample_rate != TAXA_AMOSTRAGEM_MODELO_HZ:
-        raise ValueError('Taxa de amostragem incompativel com o modelo.')
-    for limiar in (LIMIAR_ATAQUE_NOTA, LIMIAR_TERMINO_NOTA, LIMIAR_ATIVACAO_NOTA, LIMIAR_TERMINO_PEDAL):
-        if not 0 <= limiar <= 1:
-            raise ValueError('Limiares devem estar entre 0 e 1.')
-    for limite in (LIMITE_NOTAS_JSON, LIMITE_PEDAIS_JSON):
-        if limite is not None and (not isinstance(limite, int) or limite <= 0):
-            raise ValueError('Limites JSON devem ser None ou inteiros positivos.')
-    if THREADS_CPU is not None:
-        torch.set_num_threads(THREADS_CPU)
-    if args.device.startswith('cuda') and not torch.cuda.is_available():
-        raise RuntimeError('CUDA indisponivel.')
+    total_inicio = time.perf_counter()
+    validar_configuracao(args)
     checkpoint = Path(args.checkpoint).expanduser().resolve()
-    if not checkpoint_pronto(checkpoint) and not args.allow_download:
-        raise FileNotFoundError(f'Checkpoint indisponivel: {checkpoint}. Use --allow-download para baixar.')
+    if args.midi:
+        destino = Path(args.midi).expanduser().resolve()
+        protegidos = [checkpoint] + ([Path(args.wav).expanduser().resolve()] if args.wav else [])
+        if any(destino == x or (destino.exists() and x.exists() and destino.samefile(x)) for x in protegidos):
+            raise ValueError('MIDI nao pode sobrescrever audio ou checkpoint.')
+    preparar_checkpoint(checkpoint, args.allow_download)
     fonte = args.wav or io.BytesIO(sys.stdin.buffer.read())
-    if args.wav and args.midi and Path(args.wav).resolve() == Path(args.midi).resolve():
-        raise ValueError('O MIDI nao pode sobrescrever o audio de entrada.')
+    t_audio = time.perf_counter()
     dados, sr = sf.read(fonte, dtype='float32', always_2d=True)
     if not len(dados) or sr <= 0 or not np.isfinite(dados).all():
         raise ValueError('Audio vazio ou invalido.')
     duracao = len(dados) / sr
     audio = dados.mean(axis=1, dtype=np.float32)
+    t_resample = time.perf_counter()
     if sr != sample_rate:
         audio = librosa.resample(audio, orig_sr=sr, target_sr=sample_rate)
     audio = np.ascontiguousarray(audio, dtype=np.float32)
     inicio = time.perf_counter()
-    modelo = PianoTranscription(model_type=TIPO_MODELO, checkpoint_path=str(checkpoint),
-                               segment_samples=int(sample_rate * DURACAO_BLOCO_INFERENCIA_S), device=args.device)
-    # A grafia offset_threshod (sem l) e a utilizada pela implementacao original.
-    for atributo, valor in [('onset_threshold', LIMIAR_ATAQUE_NOTA),
-                            ('frame_threshold', LIMIAR_ATIVACAO_NOTA),
-                            ('pedal_offset_threshold', LIMIAR_TERMINO_PEDAL)]:
-        if not hasattr(modelo, atributo):
-            raise RuntimeError(f'Versao incompativel: atributo {atributo} ausente.')
-        setattr(modelo, atributo, valor)
-    atributo_offset = 'offset_threshod' if hasattr(modelo, 'offset_threshod') else 'offset_threshold'
-    if not hasattr(modelo, atributo_offset):
-        raise RuntimeError('Versao incompativel: limiar de termino ausente.')
-    setattr(modelo, atributo_offset, LIMIAR_TERMINO_NOTA)
+    modelo = carregar_modelo(args, checkpoint)
+    t_inferencia = time.perf_counter()
     with torch.no_grad():
         resultado = modelo.transcribe(audio, None)
     latencia = round((time.perf_counter() - inicio) * 1000, CASAS_DECIMAIS_LATENCIA)
+    t_pos = time.perf_counter()
     notas, pedais = normalizar_eventos(resultado, duracao)
+    t_midi = time.perf_counter()
     if args.midi:
         from piano_transcription_inference.utilities import write_events_to_midi
         destino = Path(args.midi).expanduser().resolve()
         destino.parent.mkdir(parents=True, exist_ok=True)
-        write_events_to_midi(start_time=0, note_events=[dict(onset_time=n['start'], offset_time=n['end'], midi_note=n['midi'], velocity=n['velocity']) for n in notas],
-                             pedal_events=[dict(onset_time=p['start'], offset_time=p['end']) for p in pedais], midi_path=str(destino))
+        with tempfile.NamedTemporaryFile(dir=destino.parent, suffix='.mid', delete=False) as f:
+            temp = Path(f.name)
+        try:
+            write_events_to_midi(start_time=0, note_events=[dict(onset_time=n['start'], offset_time=n['end'], midi_note=n['midi'], velocity=n['velocity']) for n in notas],
+                                 pedal_events=[dict(onset_time=p['start'], offset_time=p['end']) for p in pedais], midi_path=str(temp))
+            os.replace(temp, destino)
+        finally:
+            temp.unlink(missing_ok=True)
+    t_fim = time.perf_counter()
     avisos = []
     if LIMITE_NOTAS_JSON is not None and len(notas) > LIMITE_NOTAS_JSON:
         avisos.append('Notas truncadas no JSON.')
     if LIMITE_PEDAIS_JSON is not None and len(pedais) > LIMITE_PEDAIS_JSON:
         avisos.append('Pedais truncados no JSON.')
-    return {'schema_version': VERSAO_ESQUEMA_JSON, 'ok': True, 'sample_rate': int(sr),
+    payload = {'schema_version': VERSAO_ESQUEMA_JSON, 'ok': True, 'sample_rate': int(sr),
             'duration_s': round(duracao, CASAS_DECIMAIS_TEMPO), 'tuner': None, 'chords': None,
             'transcription': {'engine': 'piano_transcription', 'latency_ms': latencia,
                               'notes': notas[:LIMITE_NOTAS_JSON], 'pedals': pedais[:LIMITE_PEDAIS_JSON],
@@ -234,6 +340,41 @@ def analisar(args):
                               'timing_semantics': 'model_estimated_note_onsets_offsets',
                               'midi_path': str(Path(args.midi).expanduser().resolve()) if args.midi else None},
             'warnings': avisos}
+
+    experimental = ATIVAR_MODO_EXPERIMENTAL or bool(getattr(args, 'experiment_dir', ''))
+    if experimental or REGISTRAR_CONFIGURACAO_EFETIVA:
+        payload['config'] = {k: v for k, v in globals().items() if k.isupper() and isinstance(v, (str, int, float, bool, tuple, list, dict, type(None)))}
+        payload['config'].update(checkpoint=str(checkpoint), device=args.device, allow_download=args.allow_download)
+    if experimental or REGISTRAR_SHA256_CHECKPOINT:
+        payload['checkpoint_sha256'] = sha256_arquivo(checkpoint)
+    if experimental or REGISTRAR_VERSOES_BIBLIOTECAS:
+        payload['versions'] = {'python': sys.version.split()[0], 'torch': str(torch.__version__), 'librosa': str(librosa.__version__), 'piano_transcription_inference': importlib.metadata.version('piano-transcription-inference')}
+    if experimental or REGISTRAR_TEMPOS_POR_ETAPA:
+        tempos = {'audio_loading_ms': t_resample-t_audio, 'resampling_ms': inicio-t_resample, 'model_loading_ms': t_inferencia-inicio, 'inference_and_decode_ms': t_pos-t_inferencia, 'normalization_ms': t_midi-t_pos, 'midi_export_ms': t_fim-t_midi, 'processing_ms': t_fim-total_inicio}
+        payload['performance'] = {k: round(v*1000, 2) for k,v in tempos.items()}
+    if experimental:
+        pasta = Path(getattr(args, 'experiment_dir', '') or DIRETORIO_EXPERIMENTOS).expanduser().resolve() / uuid.uuid4().hex
+        pasta.mkdir(parents=True)
+        payload['artifacts'] = {'directory': str(pasta)}
+        if SALVAR_SAIDAS_NEURAIS_BRUTAS:
+            # Somente as saidas da rede, nao as matrizes derivadas do decodificador.
+            chaves = ('reg_onset_output','reg_offset_output','frame_output','velocity_output','reg_pedal_onset_output','reg_pedal_offset_output','pedal_frame_output')
+            arrays = {k: np.asarray(resultado['output_dict'][k]) for k in chaves if k in resultado['output_dict']}
+            if any(a.dtype.hasobject for a in arrays.values()):
+                raise ValueError('Ativacoes com dtype object nao suportadas.')
+            np.savez_compressed(pasta / 'ativacoes.npz', **arrays)
+            payload['artifacts']['activations'] = str(pasta / 'ativacoes.npz')
+            payload['frames_per_second'] = modelo.frames_per_second
+            payload['classes_num'] = modelo.classes_num
+        if SALVAR_EVENTOS_BRUTOS:
+            def converter(v):
+                if isinstance(v, np.generic): return v.item()
+                if isinstance(v, np.ndarray): return v.tolist()
+                raise TypeError(type(v).__name__)
+            (pasta / 'eventos_brutos.json').write_text(json.dumps({k: resultado[k] for k in ('est_note_events','est_pedal_events')}, default=converter, allow_nan=False), encoding='utf-8')
+            payload['artifacts']['raw_events'] = str(pasta / 'eventos_brutos.json')
+        (pasta / 'run.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
+    return payload
 
 
 def main():
