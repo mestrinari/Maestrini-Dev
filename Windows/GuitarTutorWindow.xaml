@@ -199,11 +199,11 @@
                                 <ComboBoxItem Content="60%" Tag="60"/>
                             </ComboBox>
                             <TextBlock Text="Volume dos cliques" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <Slider x:Name="BeatPreviewClickVolume" Minimum="0" Maximum="100" Value="80" Width="92"
+                            <Slider x:Name="BeatPreviewClickVolume" Minimum="0" Maximum="200" Value="80" Width="92"
                                     SmallChange="5" LargeChange="10" VerticalAlignment="Center"
                                     AutomationProperties.Name="Volume dos cliques"
                                     ValueChanged="BeatPreviewClickVolume_Changed"/>
-                            <TextBlock Text="{Binding ElementName=BeatPreviewClickVolume, Path=Value, StringFormat={}{0:F0}%}"
+                            <TextBlock Text="{Binding ElementName=BeatPreviewClickVolume, Path=Value, StringFormat={}{0:F1}%}"
                                        VerticalAlignment="Center" Margin="6,0,0,0"/>
                         </WrapPanel>
                         <WrapPanel>

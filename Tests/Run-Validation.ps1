@@ -3,7 +3,12 @@
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
-    [switch]$CleanPublish
+    [switch]$CleanPublish,
+    [switch]$CheckMusicEnvironment,
+    [ValidateSet('direct', 'hpss')]
+    [string]$MusicMode = 'direct',
+    [string]$MusicCheckpoint,
+    [string]$MusicEnvironmentJson
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,6 +72,27 @@ foreach ($project in $projects) {
     $results[$project] = @{ Checks = $checks; Complete = $true }
 }
 
+$musicResult = $null
+if ($CheckMusicEnvironment -and $validationExitCode -eq 0) {
+    $musicProjectPath = Join-Path $PSScriptRoot 'MusicRhythm.Core/MusicRhythm.Core.Tests.csproj'
+    $musicArgs = @('--', '--check-environment', $MusicMode)
+    if ($MusicCheckpoint) { $musicArgs += @('--checkpoint', $MusicCheckpoint) }
+    if ($MusicEnvironmentJson) { $musicArgs += @('--json', $MusicEnvironmentJson) }
+    Write-Host '==> Ambiente de ritmo'
+    $musicChecks = 0
+    & dotnet run --project $musicProjectPath --configuration $Configuration @musicArgs | ForEach-Object {
+        $line = [string]$_
+        Write-Host $line
+        if ($line -match '^PASS: ') { $musicChecks++ }
+    }
+    $exitCode = $LASTEXITCODE
+    $musicResult = @{ Checks = $musicChecks; Complete = ($exitCode -eq 0) }
+    if ($exitCode -ne 0) {
+        Write-Host "FAIL: ambiente de ritmo (exit $exitCode)"
+        $validationExitCode = $exitCode
+    }
+}
+
 if ($CleanPublish -and $validationExitCode -eq 0) {
     $workspace = Split-Path -Parent $PSScriptRoot
     $publishRun = Join-Path ([IO.Path]::GetTempPath()) ("MaestriniDev-validation-" + [Guid]::NewGuid().ToString("N"))
@@ -103,6 +129,15 @@ foreach ($project in $projects) {
     $totalChecks += $result.Checks
     $status = if ($result.Complete) { '' } else { ' (execução interrompida)' }
     Write-Host ("  {0}  {1}{2}" -f $project, $result.Checks, $status)
+}
+if ($CheckMusicEnvironment) {
+    if ($null -eq $musicResult) {
+        Write-Host '  Ambiente de ritmo  não executado'
+    } else {
+        $totalChecks += $musicResult.Checks
+        $status = if ($musicResult.Complete) { '' } else { ' (com falhas)' }
+        Write-Host ("  Ambiente de ritmo  {0}{1}" -f $musicResult.Checks, $status)
+    }
 }
 Write-Host ("Total de testes aprovados  {0}" -f $totalChecks)
 if ($validationExitCode -ne 0) { exit $validationExitCode }

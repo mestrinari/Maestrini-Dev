@@ -870,7 +870,7 @@ public partial class GuitarTutorWindow : Window
                 reader.Position = position;
                 var overlay = new BeatOverlaySampleProvider(samples, beats, start)
                 {
-                    ClickVolume = (float)(BeatPreviewClickVolume.Value / 100)
+                    ClickVolume = (float)(BeatPreviewClickVolume.Value / 50)
                 };
                 _beatOverlay = overlay;
                 ISampleProvider preview = overlay;

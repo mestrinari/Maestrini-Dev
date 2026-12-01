@@ -79,6 +79,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
         var python = WslExecutable("MAESTRINI_AUDIO_FAST_PYTHON", Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython);
         var scriptPath = ResolveScriptWslPath();
+        var scriptPianoPath = ResolvePianoWslPath();
         var btcRepo = WslDirectory("MAESTRINI_BTC_REPO_WSL", Read("MAESTRINI_BTC_REPO_WSL") ?? DefaultBtcRepo);
         var btcCheckpoint = WslExecutable("MAESTRINI_BTC_CHECKPOINT_WSL", Read("MAESTRINI_BTC_CHECKPOINT_WSL") ?? DefaultBtcCheckpoint);
         var sonicAnnotator = WslExecutable("MAESTRINI_SONIC_ANNOTATOR_BIN", Read("MAESTRINI_SONIC_ANNOTATOR_BIN") ?? DefaultSonicAnnotator);
@@ -118,7 +119,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
     internal string ResolveScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", "analyze_music.py");
-
+    internal string ResolvePianoWslPath() =>
+      ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_Piano_WSL", "analyze_piano.py");
     internal string ResolveStemsScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_STEMS_SCRIPT_WSL", "separate_stems.py");
 
@@ -142,6 +144,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
         var python = WslExecutable("MAESTRINI_STEMS_PYTHON", Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython);
         var scriptPath = ResolveStemsScriptWslPath();
+        var scriptPianoPath = ResolvePianoWslPath();
         var cacheDir = WslDirectory("MAESTRINI_DEMUCS_CACHE_WSL", Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache);
 
         var start = new ProcessStartInfo("wsl.exe")
