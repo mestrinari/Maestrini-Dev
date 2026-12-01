@@ -164,3 +164,30 @@ Em **Configuração da partitura PDF**, informe título, autor e instrumento e
 escolha se quer exibir acordes. Os campos vazios usam o cabeçalho padrão ou
 omitem o autor. O BPM e o compasso manuais ficam na aba **Ritmo**. Exporte
 novamente para gerar outro PDF com os novos ajustes.
+
+### Edição da partitura
+
+- **Desfazer** recupera as últimas 20 edições da tabela, incluindo adição e
+  remoção de notas. Uma nova transcrição inicia outro histórico.
+- Na tabela, **Voz** aceita de 1 a 16 e **Pauta**, 1 ou 2. Em **Figura**,
+  use nomes como semínima, colcheia ou semicolcheia. Em **Haste**, informe
+  cima, baixo ou sem. Campos vazios usam a notação automática. A figura
+  muda a representação gráfica. Os tempos da nota definem sua duração.
+- **Sistema** inicia uma nova linha no compasso que contém a primeira nota
+  com aquele número. As quebras ocorrem entre compassos.
+- Na configuração do PDF, **Início (s)** seleciona de onde sai a partitura.
+  Uma nota sustentada que cruza esse ponto é recortada. Ajuste também os
+  compassos por sistema e os sistemas por página. Com duas pautas, o PDF
+  comporta até três sistemas por página. A **Prévia da partitura** fica ao
+  lado da tabela e atualiza após uma breve pausa na digitação. O card usa
+  o Microsoft Edge WebView2 Runtime para mostrar o mesmo PDF da exportação.
+- Na aba **MusicXML**, use **Gerar da tabela**, edite o texto, valide e use
+  **Exportar XML editado**. A validação verifica a sintaxe XML e a estrutura
+  básica da partitura. O PDF continua usando a tabela como fonte.
+
+Informe a **Quantidade de vozes** no topo, de 1 a 16. Uma linha sem voz
+usa a voz 1. **Adicionar nota** insere acima da seleção e copia o intervalo
+de início e fim. **Adicionar pausa** faz o mesmo e procura uma voz livre
+na pauta selecionada. Se todas estiverem ocupadas, edite o intervalo ou a
+voz da pausa. A exportação sinaliza pausas que se sobrepõem a notas ou
+outras pausas da mesma voz e pauta.

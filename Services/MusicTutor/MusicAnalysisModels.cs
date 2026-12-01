@@ -58,7 +58,16 @@ public sealed record TranscribedNote(
     [property: JsonPropertyName("midi")] int Midi,
     [property: JsonPropertyName("note")] string Note,
     [property: JsonPropertyName("amplitude")] double Amplitude,
-    [property: JsonPropertyName("velocity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Velocity = null);
+    [property: JsonPropertyName("velocity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Velocity = null,
+    [property: JsonPropertyName("notation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NoteNotation? Notation = null,
+    [property: JsonPropertyName("is_rest"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsRest = false);
+
+public sealed record NoteNotation(
+    [property: JsonPropertyName("voice")] int Voice = 1,
+    [property: JsonPropertyName("staff")] int Staff = 1,
+    [property: JsonPropertyName("type")] string? Type = null,
+    [property: JsonPropertyName("stem")] string? Stem = null,
+    [property: JsonPropertyName("system")] int? System = null);
 
 public sealed record TranscribedPedal(
     [property: JsonPropertyName("start")] double StartSeconds,
@@ -73,7 +82,8 @@ public sealed record TranscriptionResult(
     [property: JsonPropertyName("total_notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalNotes = null,
     [property: JsonPropertyName("total_pedals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalPedals = null,
     [property: JsonPropertyName("amplitude_source"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AmplitudeSource = null,
-    [property: JsonPropertyName("timing_semantics"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimingSemantics = null)
+    [property: JsonPropertyName("timing_semantics"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimingSemantics = null,
+    [property: JsonPropertyName("voice_count"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? VoiceCount = null)
 {
     internal const string PianoEngine = "piano_transcription";
 }

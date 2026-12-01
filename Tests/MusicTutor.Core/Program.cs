@@ -30,6 +30,7 @@ static async Task RunTestsAsync()
     TestMusicWslConfiguration();
     PianoTranscriptionChecks.Run(Assert);
     TranscriptionEditingChecks.Run(Assert);
+    ScoreEditingChecks.Run(Assert);
     await TestMusicTutorChatServiceAsync();
     Console.WriteLine("MusicTutor.Core.Tests completed.");
 }

@@ -15,32 +15,103 @@ public static partial class MusicXmlExporter
     internal static string ExportWithRhythm(TranscriptionResult transcription, string instrument,
         HarmonicSummary? harmony, RhythmAnalysis? rhythm)
     {
-        if (!ScoreTimeline.HasScoreTiming(rhythm))
+        if (!ScoreTimeline.HasScoreTiming(rhythm) && !HasNotation(transcription))
             return ExportToString(transcription, instrument, harmony);
 
-        var timeline = new ScoreTimeline(rhythm!);
+        var timeline = CreateScoreTimeline(transcription, rhythm);
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
         var bass = name.Contains("bass", StringComparison.OrdinalIgnoreCase)
             || name.Contains("baixo", StringComparison.OrdinalIgnoreCase);
         return SerializeScore(name, BuildRhythmMeasures(transcription, harmony, timeline, bass));
     }
 
+    internal sealed class ExplicitRest;
+
+    internal static bool HasNotation(TranscriptionResult transcription) =>
+        transcription.Notes.Any(note => note.Notation is not null || note.IsRest);
+
+    internal static ScoreTimeline CreateScoreTimeline(TranscriptionResult transcription, RhythmAnalysis? rhythm) =>
+        new(rhythm ?? new RhythmAnalysis(RhythmAnalysis.CurrentVersion,
+            Math.Max(1, transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(1).Max()), [], [], []));
+
     internal static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
         ScoreTimeline timeline, bool bass)
     {
+        if (!HasNotation(transcription))
+            return BuildRhythmLane(transcription, harmony, timeline, bass);
+
+        var endTick = transcription.Notes.Max(note => Math.Max(timeline.TickAt(note.EndSeconds), timeline.TickAt(note.StartSeconds) + 1));
+        var lanes = transcription.Notes.GroupBy(note => (Staff: note.Notation?.Staff ?? 1, Voice: note.Notation?.Voice ?? 1))
+            .OrderBy(group => group.Key.Staff).ThenBy(group => group.Key.Voice).ToArray();
+        var staves = lanes.Max(lane => lane.Key.Staff);
+        var systems = transcription.Notes.Where(note => note.Notation?.System is > 1)
+            .GroupBy(note => note.Notation!.System).Select(group => group.Min(note => timeline.TickAt(note.StartSeconds))).ToArray();
+        List<XElement>? bars = null;
+        foreach (var lane in lanes)
+        {
+            var primary = bars is null;
+            var laneBars = BuildRhythmLane(transcription with { Notes = lane.ToArray() }, primary ? harmony : null,
+                timeline, bass, endTick);
+            var position = 0;
+            for (var index = 0; index < laneBars.Count; index++)
+            {
+                var bar = laneBars[index];
+                var ticks = bar.Elements("note").Where(note => note.Element("chord") is null)
+                    .Sum(note => (int)note.Element("duration")!);
+                if (primary && index > 0 && systems.Any(tick => tick >= position && tick < position + ticks))
+                    bar.AddFirst(new XElement("print", new XAttribute("new-system", "yes")));
+                position += ticks;
+                foreach (var note in bar.Elements("note"))
+                {
+                    note.Element("type")!.AddBeforeSelf(new XElement("voice", lane.Key.Voice));
+                    if (staves > 1)
+                    {
+                        var after = note.Elements().Last(element => element.Name == "stem" || element.Name == "dot" || element.Name == "type");
+                        after.AddAfterSelf(new XElement("staff", lane.Key.Staff));
+                    }
+                }
+
+                if (!primary)
+                {
+                    bars![index].Add(new XElement("backup", new XElement("duration", ticks)));
+                    foreach (var note in bar.Elements("note").ToArray())
+                    {
+                        note.Remove();
+                        bars[index].Add(note);
+                    }
+                }
+            }
+            bars ??= laneBars;
+        }
+
+        if (staves > 1)
+        {
+            var attributes = bars![0].Element("attributes")!;
+            var clef = attributes.Element("clef")!;
+            clef.AddBeforeSelf(new XElement("staves", staves));
+            clef.SetAttributeValue("number", 1);
+            clef.AddAfterSelf(new XElement("clef", new XAttribute("number", 2),
+                new XElement("sign", "F"), new XElement("line", 4)));
+        }
+        return bars!;
+    }
+
+    private static List<XElement> BuildRhythmLane(TranscriptionResult transcription, HarmonicSummary? harmony,
+        ScoreTimeline timeline, bool bass, int requiredEndTick = 1)
+    {
         var notes = transcription.Notes
             .Where(note => double.IsFinite(note.StartSeconds) && double.IsFinite(note.EndSeconds)
-                && note.EndSeconds > note.StartSeconds && note.Midi is >= 0 and <= 127)
+                && note.EndSeconds > note.StartSeconds && (note.IsRest || note.Midi is >= 0 and <= 127))
             .Select(note =>
             {
                 var start = timeline.TickAt(Math.Max(0, note.StartSeconds));
-                return new ScoreNote(start, Math.Max(start + 1, timeline.TickAt(note.EndSeconds)), note.Midi);
+                return new ScoreNote(start, Math.Max(start + 1, timeline.TickAt(note.EndSeconds)), note.Midi, note.Notation);
             })
             .GroupBy(note => note.Midi)
             .SelectMany(group => MergeOverlaps(group.OrderBy(note => note.Start)))
             .ToLookup(note => note.Start);
         var chords = (harmony?.Chords ?? []).ToLookup(chord => timeline.TickAt(Math.Max(0, chord.StartSeconds)));
-        var lastNoteEnd = notes.SelectMany(group => group).Select(note => note.End).DefaultIfEmpty(1).Max();
+        var lastNoteEnd = Math.Max(requiredEndTick, notes.SelectMany(group => group).Select(note => note.End).DefaultIfEmpty(1).Max());
         var meters = timeline.Meters;
         var tempoMarks = timeline.Tempos.ToLookup(change => timeline.TickAt(change.Seconds));
         var events = notes.Select(group => group.Key).Concat(notes.SelectMany(group => group).Select(note => note.End))
@@ -148,20 +219,23 @@ public static partial class MusicXmlExporter
                 >= 2 => (2, "eighth", false),
                 _ => (1, "16th", false)
             };
-            if (notes.Count == 0)
+            var explicitRest = notes.FirstOrDefault(note => note.Midi == -1);
+            if (notes.All(note => note.Midi == -1))
             {
                 var rest = CreateRestElement(length);
-                rest.Element("type")!.Value = type;
-                if (dotted) rest.Add(new XElement("dot"));
+                rest.Element("type")!.Value = explicitRest.Notation?.Type ?? type;
+                if (dotted && explicitRest.Notation?.Type is null) rest.Add(new XElement("dot"));
+                if (explicitRest.Midi == -1) rest.AddAnnotation(new ExplicitRest());
                 measure.Add(rest);
             }
 
             var chord = false;
-            foreach (var active in notes)
+            foreach (var active in notes.Where(note => note.Midi >= 0))
             {
                 var element = CreateNoteElement(active.Midi, length, chord);
-                element.Element("type")!.Value = type;
-                if (dotted) element.Add(new XElement("dot"));
+                element.Element("type")!.Value = active.Notation?.Type ?? type;
+                if (dotted && active.Notation?.Type is null) element.Add(new XElement("dot"));
+                if (active.Notation?.Stem is { } stem) element.Add(new XElement("stem", stem));
                 var ties = new List<string>();
                 if (active.Start < start) ties.Add("stop");
                 if (active.End > start + length) ties.Add("start");
@@ -176,5 +250,5 @@ public static partial class MusicXmlExporter
         }
     }
 
-    private readonly record struct ScoreNote(int Start, int End, int Midi);
+    private readonly record struct ScoreNote(int Start, int End, int Midi, NoteNotation? Notation);
 }

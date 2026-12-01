@@ -358,7 +358,7 @@ IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:simplechord"
 #   Diminuir = identifica processos demorados mais rapidamente como falha.
 # Valores muito baixos podem gerar falsos diagnósticos de indisponibilidade.
 # Não modifica a velocidade ou precisão do reconhecimento de acordes.
-TEMPO_LIMITE_HEALTH_CHORDINO_S = 15
+TEMPO_LIMITE_HEALTH_CHORDINO_S = 150
 
 
 # Função: Define o tempo máximo, em segundos, da execução do Chordino.
@@ -369,7 +369,7 @@ TEMPO_LIMITE_HEALTH_CHORDINO_S = 15
 # Valores muito baixos podem interromper análises legítimas.
 # Valores muito altos aumentam o tempo de espera diante de travamentos.
 # Não representa um limite de duração do arquivo de áudio.
-TEMPO_LIMITE_ANALISE_CHORDINO_S = 120
+TEMPO_LIMITE_ANALISE_CHORDINO_S = 1200
 
 
 # Função: Define o rótulo substituto para eventos com nome de acorde vazio.
@@ -624,7 +624,7 @@ PREFERIR_MODELO_ONNX_BASIC_PITCH = True
 # Não reduz diretamente o custo da inferência neural.
 # Valores baixos podem truncar músicas completas sem indicar explicitamente
 # no JSON que outras notas foram descartadas.
-LIMITE_NOTAS_BASIC_PITCH_JSON = 3000
+LIMITE_NOTAS_BASIC_PITCH_JSON = 10000
 
 
 # Função: Permite fornecer configurações adicionais à função predict().
@@ -702,7 +702,7 @@ PARAMETROS_ADICIONAIS_BASIC_PITCH = {
 }
 
 # Evita truncar prematuramente a transcrição de uma obra completa.
-LIMITE_NOTAS_BASIC_PITCH_JSON = 50000
+LIMITE_NOTAS_BASIC_PITCH_JSON = 100000
 
 
 

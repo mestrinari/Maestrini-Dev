@@ -64,6 +64,48 @@ internal static class GuitarTutorWindowChecks
                 "Adding a note makes it available to the exporters");
             remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(notes.Items.Count == 1, "Removing the selected note updates the editable transcription");
+            var undo = (Button)window.FindName("UndoTranscriptionButton");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items.Count == 2, "Undo restores the removed note");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items.Count == 1 && window.ReadEditedTranscription()?.Transcription?.Notes[0].Midi == 72,
+                "Undo of insertion preserves the earlier transcription edit");
+
+            var xmlButton = (Button)window.FindName("GenerateMusicXmlButton");
+            var xmlEditor = (TextBox)window.FindName("MusicXmlEditor");
+            var voices = (TextBox)window.FindName("TranscriptionVoiceCountBox");
+            ((TranscriptionNoteEdit)notes.Items[0]).Voice = "2";
+            check(window.ReadEditedTranscription() is null, "The voice count rejects notes in undeclared voices");
+            voices.Text = "2";
+            var selectedNote = (TranscriptionNoteEdit)notes.Items[0];
+            notes.SelectedItem = selectedNote;
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items[1] == selectedNote && notes.Items[0] is TranscriptionNoteEdit addedNote
+                && addedNote.Start == selectedNote.Start && addedNote.End == selectedNote.End,
+                "A new note is inserted immediately above the selection and copies its interval");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            selectedNote = (TranscriptionNoteEdit)notes.Items[0];
+            notes.SelectedItem = selectedNote;
+            var addRest = (Button)window.FindName("AddTranscriptionRestButton");
+            addRest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(notes.Items[0] is TranscriptionNoteEdit { IsRest: true, Voice: "1" } addedRest
+                && addedRest.Start == selectedNote.Start && window.ReadEditedTranscription()?.Transcription?.Notes.Any(note => note.IsRest) == true,
+                "An inserted pause uses the selected interval and a free voice");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            xmlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(xmlEditor.Text.Contains("<voice>2</voice>") && !xmlEditor.IsReadOnly,
+                "The MusicXML tab generates editable XML with the configured voice");
+
+            var startPdf = (TextBox)window.FindName("PdfStartBox");
+            startPdf.Text = "2";
+            check(window.BuildEditedPdf() is null, "A PDF starting after the last note is rejected");
+            startPdf.Text = "0,1";
+            var expectedPdf = window.BuildEditedPdf();
+            var livePdf = window.CreatePdfRender(commit: false, _ => { })?.Invoke();
+            check(expectedPdf is { Length: > 0 } && livePdf is not null && expectedPdf.SequenceEqual(livePdf),
+                "Live preview and export generate identical PDFs for the current editor settings");
+            startPdf.Clear();
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
