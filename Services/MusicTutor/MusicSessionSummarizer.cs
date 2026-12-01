@@ -272,10 +272,9 @@ public static class MusicSessionSummarizer
 
     private static TranscriptionSummary? BuildTranscriptionSummary(TranscriptionResult? transcription)
     {
-        if (transcription is null || transcription.Notes.Count == 0)
+        var notes = transcription?.Notes.Where(note => !note.IsRest).ToList();
+        if (notes is null || notes.Count == 0)
             return null;
-
-        var notes = transcription.Notes;
         var predominant = notes
             .GroupBy(n => n.Note)
             .OrderByDescending(g => g.Count())
@@ -294,7 +293,7 @@ public static class MusicSessionSummarizer
         }
 
         var avgPolyphony = Math.Round(overlapSum / notes.Count, 2);
-        return new TranscriptionSummary(transcription.Engine, notes.Count, predominant, avgPolyphony);
+        return new TranscriptionSummary(transcription!.Engine, notes.Count, predominant, avgPolyphony);
     }
 
     private static string ExtractTriadForKeyMatching(string chord)

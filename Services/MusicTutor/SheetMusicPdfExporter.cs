@@ -34,11 +34,12 @@ public static class SheetMusicPdfExporter
         (4, true), (5, false), (5, true), (6, false)
     ];
 
-    internal sealed record Settings(string Title = "", string Author = "", string Instrument = "", bool ShowChords = true);
+    internal sealed record Settings(string Title = "", string Author = "", string Instrument = "", bool ShowChords = true,
+        int MeasuresInSystem = MeasuresPerSystem, int SystemsOnPage = SystemsPerPage);
 
     private sealed record PdfEvent(int TickInMeasure, int DurationTicks, int[] Midis, string? ChordSymbol,
-        bool Dotted = false, int Flags = 0, int[]? TiesStarting = null, int[]? TiesEnding = null);
-    private sealed record PdfMeasure(int Ticks, int Numerator, int Denominator, List<PdfEvent> Events, double[] Tempos);
+        bool Dotted = false, int Flags = 0, int[]? TiesStarting = null, int[]? TiesEnding = null, int Staff = 1, string? Figure = null, string? Stem = null, bool IsRest = false);
+    private sealed record PdfMeasure(int Ticks, int Numerator, int Denominator, List<PdfEvent> Events, double[] Tempos, bool NewSystem = false);
 
     public static void ExportToFile(
         string outputPath,
@@ -103,13 +104,13 @@ public static class SheetMusicPdfExporter
     {
         if (!string.IsNullOrWhiteSpace(settings?.Instrument)) instrument = settings.Instrument;
         if (settings is { ShowChords: false } && harmony is not null) harmony = harmony with { Chords = [] };
-        if (!ScoreTimeline.HasScoreTiming(rhythm))
+        if (!ScoreTimeline.HasScoreTiming(rhythm) && !MusicXmlExporter.HasNotation(transcription))
             return ExportFixedTempo(transcription, instrument, harmony, 120, settings);
 
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
         var bass = name.Contains("bass", StringComparison.OrdinalIgnoreCase)
             || name.Contains("baixo", StringComparison.OrdinalIgnoreCase);
-        var timeline = new ScoreTimeline(rhythm!);
+        var timeline = MusicXmlExporter.CreateScoreTimeline(transcription, rhythm);
         var score = MusicXmlExporter.BuildRhythmMeasures(transcription, harmony, timeline, bass);
         return AssemblePdfDocument(RenderPages(ReadRhythmMeasures(score), name, bass, harmony, settings: settings));
     }
@@ -127,6 +128,7 @@ public static class SheetMusicPdfExporter
                 denominator = (int)time.Element("beat-type")!;
             }
 
+            var position = 0;
             var ticks = 0;
             var events = new List<PdfEvent>();
             var harmony = (string?)null;
@@ -137,6 +139,12 @@ public static class SheetMusicPdfExporter
                     var accidental = (int?)root.Element("root-alter") switch { 1 => "#", -1 => "b", _ => "" };
                     var quality = (string?)element.Element("kind") == "minor" ? "m" : "";
                     harmony = (string?)root.Element("root-step") + accidental + quality;
+                }
+                if (element.Name == "backup")
+                {
+                    position -= (int)element.Element("duration")!;
+                    harmony = null;
+                    continue;
                 }
                 if (element.Name != "note") continue;
 
@@ -160,16 +168,28 @@ public static class SheetMusicPdfExporter
                         };
                         continue;
                     }
-                    var flags = (string?)element.Element("type") switch { "eighth" => 1, "16th" => 2, _ => 0 };
-                    events.Add(new PdfEvent(ticks, duration, [midi], harmony, element.Element("dot") is not null, flags,
-                        tiesStart ? [midi] : null, tiesEnd ? [midi] : null));
+                    var figure = (string?)element.Element("type");
+                    var flags = figure switch { "eighth" => 1, "16th" => 2, "32nd" => 3, "64th" => 4, _ => 0 };
+                    events.Add(new PdfEvent(position, duration, [midi], harmony, element.Element("dot") is not null, flags,
+                        tiesStart ? [midi] : null, tiesEnd ? [midi] : null, (int?)element.Element("staff") ?? 1,
+                        figure, (string?)element.Element("stem")));
                     harmony = null;
                 }
-                ticks += duration;
+                else if (element.Annotation<MusicXmlExporter.ExplicitRest>() is not null)
+                {
+                    var figure = (string?)element.Element("type");
+                    var flags = figure switch { "eighth" => 1, "16th" => 2, "32nd" => 3, "64th" => 4, _ => 0 };
+                    events.Add(new PdfEvent(position, duration, [], null, element.Element("dot") is not null, flags,
+                        Staff: (int?)element.Element("staff") ?? 1, Figure: figure, IsRest: true));
+                }
+                position += duration;
+                ticks = Math.Max(ticks, position);
             }
 
             var tempos = bar.Elements("direction").Select(direction => (double)direction.Element("sound")!.Attribute("tempo")!).ToArray();
-            measures.Add(new PdfMeasure(ticks, numerator, denominator, events, tempos));
+            measures.Add(new PdfMeasure(ticks, numerator, denominator,
+                events.OrderBy(note => note.TickInMeasure).ToList(), tempos,
+                (string?)bar.Element("print")?.Attribute("new-system") == "yes"));
         }
         return measures;
     }
@@ -228,26 +248,33 @@ public static class SheetMusicPdfExporter
         Settings? settings = null)
     {
         var pages = new List<string>();
-        var measuresPerPage = MeasuresPerSystem * SystemsPerPage;
-        var totalPages = Math.Max(1, (int)Math.Ceiling(measures.Count / (double)measuresPerPage));
+        var systemLength = Math.Clamp(settings?.MeasuresInSystem ?? MeasuresPerSystem, 1, 8);
+        var twoStaves = measures.Any(measure => measure.Events.Any(note => note.Staff == 2));
+        var systemsOnPage = Math.Clamp(settings?.SystemsOnPage ?? SystemsPerPage, 1, twoStaves ? 3 : 6);
+        var systems = new List<(int Start, int Count)>();
+        for (var start = 0; start < measures.Count;)
+        {
+            var end = start + 1;
+            while (end < measures.Count && end - start < systemLength && !measures[end].NewSystem) end++;
+            systems.Add((start, end - start));
+            start = end;
+        }
 
-        for (var pageIdx = 0; pageIdx < totalPages; pageIdx++)
+        var upper = twoStaves ? SelectStaff(measures, 1) : measures;
+        var lower = twoStaves ? SelectStaff(measures, 2) : null;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(systems.Count / (double)systemsOnPage));
+        for (var page = 0; page < totalPages; page++)
         {
             var sb = new StringBuilder();
-            DrawHeader(sb, instrumentName, harmony, tempoBpm, pageIdx + 1, totalPages, settings);
+            DrawHeader(sb, instrumentName, harmony, tempoBpm, page + 1, totalPages, settings);
 
-            var startMeasure = pageIdx * measuresPerPage;
-            var endMeasure = Math.Min(measures.Count, startMeasure + measuresPerPage);
-
-            for (var sys = 0; sys < SystemsPerPage; sys++)
+            for (var row = 0; row < systemsOnPage && page * systemsOnPage + row < systems.Count; row++)
             {
-                var sysStart = startMeasure + sys * MeasuresPerSystem;
-                if (sysStart >= endMeasure)
-                    break;
-
-                var sysCount = Math.Min(MeasuresPerSystem, endMeasure - sysStart);
-                var bottomLineY = PageHeight - 135.0 - sys * 112.0;
-                DrawSystem(sb, measures, sysStart, sysCount, bottomLineY, isBass);
+                var (start, count) = systems[page * systemsOnPage + row];
+                var bottom = PageHeight - 135.0 - row * (twoStaves ? 214.0 : 112.0);
+                DrawSystem(sb, upper, start, count, bottom, isBass && !twoStaves);
+                if (lower is not null)
+                    DrawSystem(sb, lower, start, count, bottom - 92, true);
             }
 
             pages.Add(sb.ToString());
@@ -255,6 +282,13 @@ public static class SheetMusicPdfExporter
 
         return pages;
     }
+
+    private static List<PdfMeasure> SelectStaff(IEnumerable<PdfMeasure> measures, int staff) =>
+        measures.Select(measure => measure with
+        {
+            Events = measure.Events.Where(note => note.Staff == staff).ToList(),
+            Tempos = staff == 1 ? measure.Tempos : []
+        }).ToList();
 
     private static void DrawHeader(
         StringBuilder sb,
@@ -356,7 +390,8 @@ public static class SheetMusicPdfExporter
                     {
                         DrawText(sb, "F2", 9, x - 4.0, bottomLineY + 4 * LineSpacing + 18.0, ev.ChordSymbol);
                     }
-                    DrawChordOrNote(sb, x, bottomLineY, ev, isBass);
+                    if (ev.IsRest) DrawRest(sb, x, bottomLineY, ev);
+                    else DrawChordOrNote(sb, x, bottomLineY, ev, isBass);
                     if (ev.TiesStarting is { } tiesStarting)
                     {
                         var tieEnd = index + 1 < events.Count ? Position(events[index + 1].TickInMeasure) - 3 : measureRight;
@@ -397,6 +432,30 @@ public static class SheetMusicPdfExporter
             $"{left:F2} {y:F2} m {left + third:F2} {y - 4:F2} {right - third:F2} {y - 4:F2} {right:F2} {y:F2} c S"));
     }
 
+    private static void DrawRest(StringBuilder sb, double x, double bottom, PdfEvent rest)
+    {
+        sb.AppendLine("0 0 0 rg 0 0 0 RG 0.9 w");
+        var middle = bottom + 2 * LineSpacing;
+        if (rest.Figure is "whole" or "half")
+        {
+            var y = rest.Figure == "whole" ? middle + LineSpacing - 3 : middle;
+            sb.AppendLine(FormattableString.Invariant($"{x - 3:F2} {y:F2} 6 3 re f"));
+        }
+        else if (rest.Flags > 0)
+        {
+            AppendLine(sb, x + 2, middle + 7, x - 2, middle - 2 - 3 * rest.Flags);
+            for (var index = 0; index < rest.Flags; index++)
+                DrawNoteHead(sb, x - index, middle + 6 - 4 * index, false);
+        }
+        else
+        {
+            AppendLine(sb, x - 1, middle + 8, x + 3, middle + 2);
+            AppendLine(sb, x + 3, middle + 2, x - 2, middle - 2);
+            AppendLine(sb, x - 2, middle - 2, x + 2, middle - 7);
+        }
+        if (rest.Dotted) DrawText(sb, "F1", 9, x + 5, middle, ".");
+    }
+
     private static void DrawChordOrNote(
         StringBuilder sb,
         double x,
@@ -407,7 +466,7 @@ public static class SheetMusicPdfExporter
         // Referência diatônica da 1ª linha da pauta: E4 (28+2=30) em Sol; G2 (14+4=18) em Fá.
         var bottomStaffDiatonic = isBass ? 18 : 30;
         var stepHeight = LineSpacing / 2.0; // cada grau diatônico = meio espaço = 3 pt
-        var isHollow = note.DurationTicks >= 8;
+        var isHollow = note.Figure is null ? note.DurationTicks >= 8 : note.Figure is "whole" or "half";
 
         var minY = double.MaxValue;
         var maxY = double.MinValue;
@@ -451,10 +510,10 @@ public static class SheetMusicPdfExporter
         }
 
         // Haste (exceto semibreve >= 16 ticks)
-        if (note.DurationTicks < 16 && minY <= maxY)
+        if (note.Stem != "none" && (note.Figure is null ? note.DurationTicks < 16 : note.Figure != "whole") && minY <= maxY)
         {
             var middleLineY = bottomLineY + 2 * LineSpacing;
-            var stemUp = ((minY + maxY) * 0.5) < middleLineY;
+            var stemUp = note.Stem is "up" || (note.Stem is null && ((minY + maxY) * 0.5) < middleLineY);
             sb.AppendLine("0.75 w 0 0 0 RG");
             if (stemUp)
                 AppendLine(sb, x + 3.2, minY, x + 3.2, maxY + 21.0);

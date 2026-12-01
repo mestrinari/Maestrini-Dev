@@ -51,6 +51,12 @@ public partial class GuitarTutorWindow : Window
     public GuitarTutorWindow()
     {
         InitializeComponent();
+        TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler(PdfPreviewInputChanged), handledEventsToo: true);
+        TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
+            new RoutedEventHandler(PdfPreviewInputChanged), handledEventsToo: true);
+        TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,
+            new RoutedEventHandler(PdfPreviewInputChanged), handledEventsToo: true);
         _beatPreviewTimer.Tick += BeatPreviewTimer_Tick;
         InitializeRhythmCheckpoint();
         _capture.AudioLevelChanged += OnCaptureLevelChanged;
@@ -238,6 +244,7 @@ public partial class GuitarTutorWindow : Window
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         UpdateTranscriptionButtons();
+        if (idle && _lastAnalysis?.Transcription is not null && !_pdfPreviewReady) SchedulePdfPreview();
         AskTutorButton.IsEnabled = idle && _lastSession is not null;
         VoiceRegion.IsEnabled = idle;
         PiperModel.IsEnabled = idle;
@@ -426,7 +433,7 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
-    internal void SetAnalysis(MusicAnalysisResult? analysis, MusicTutorSessionPayload? session)
+    internal void SetAnalysis(MusicAnalysisResult? analysis, MusicTutorSessionPayload? session, bool preserveEditor = false)
     {
         _lastAnalysis = analysis;
         _lastSession = session;
@@ -434,6 +441,14 @@ public partial class GuitarTutorWindow : Window
         TutorFeedbackBox.Clear();
 
         RenderAnalysis(analysis, session);
+        if (!preserveEditor)
+        {
+            ShowTranscriptionRows(analysis?.Transcription);
+            SchedulePdfPreview();
+            MusicXmlEditor.IsUndoEnabled = false;
+            MusicXmlEditor.Clear();
+            MusicXmlEditor.IsUndoEnabled = true;
+        }
         UpdateButtons();
     }
 
@@ -517,8 +532,6 @@ public partial class GuitarTutorWindow : Window
         {
             TranscriptionSummaryText.Text = "Notas polifônicas: —";
         }
-
-        ShowTranscriptionRows(analysis?.Transcription);
     }
 
     private static string FormatMechanicalAction(string action) => action switch
@@ -614,15 +627,6 @@ public partial class GuitarTutorWindow : Window
             "MusicXML",
             MusicXmlExporter.ExportWithRhythm);
 
-    private void ExportPdf_Click(object sender, RoutedEventArgs e) =>
-        ExportTranscriptionScore(
-            "Partitura PDF (*.pdf)|*.pdf",
-            ".pdf",
-            "Partitura PDF",
-            (path, transcription, instrument, harmony, rhythm) =>
-                SheetMusicPdfExporter.ExportConfigured(path, transcription, instrument, harmony, rhythm,
-                    new(PdfTitleBox.Text, PdfAuthorBox.Text, PdfInstrumentBox.Text, PdfShowChordsBox.IsChecked == true)));
-
     private void ExportTranscriptionScore(
         string filter,
         string defaultExt,
@@ -653,11 +657,7 @@ public partial class GuitarTutorWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        var instrumentName = transcription.Engine == TranscriptionResult.PianoEngine ? "Piano"
-            : StemsListBox.SelectedItem is StemFileInfo stem
-            && string.Equals(stem.WindowsPath, _audioPath, StringComparison.OrdinalIgnoreCase)
-            ? stem.Name
-            : "Violão / Guitarra";
+        var instrumentName = ScoreInstrument(transcription);
 
         try
         {
@@ -1095,6 +1095,7 @@ public partial class GuitarTutorWindow : Window
             _liveTuner.Dispose();
             _capture.Dispose();
             StopSpeaking();
+            CleanupPdfPreviews();
             base.OnClosed(e);
         }
         finally
