@@ -241,3 +241,9 @@ intervalo com **Shift+clique**. Use **Selecionar todas** para abranger a
 tabela inteira. Escolha **Figura das selecionadas** e clique em **Aplicar à
 seleção**. **Desfazer** restaura o lote em uma ação. Se uma linha ultrapassar
 o fim do áudio, o Panda informa a linha e mantém o lote intacto.
+
+Para piano, **Piano em duas pautas automáticas** distribui as notas
+por altura na prévia, PDF e MusicXML gerado da tabela. Até Mi4 vai
+para a pauta inferior e acima de Mi4 vai para a superior. A opção
+preserva arranjos com vozes, segunda pauta ou pausas manuais. Desmarque
+o controle para escolher as pautas na tabela.

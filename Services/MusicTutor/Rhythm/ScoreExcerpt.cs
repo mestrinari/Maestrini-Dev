@@ -51,6 +51,15 @@ internal static class ScoreExcerpt
                 }).ToArray()
             };
 
-        return (transcription with { Notes = notes }, harmony, rhythm);
+        var pedals = transcription.Pedals?
+            .Where(pedal => pedal.EndSeconds > start)
+            .Select(pedal => pedal with
+            {
+                StartSeconds = Math.Max(0, pedal.StartSeconds - start),
+                EndSeconds = pedal.EndSeconds - start
+            })
+            .ToArray();
+
+        return (transcription with { Notes = notes, Pedals = pedals, TotalPedals = pedals is null ? transcription.TotalPedals : pedals.Length }, harmony, rhythm);
     }
 }

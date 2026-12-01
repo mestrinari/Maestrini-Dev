@@ -46,6 +46,27 @@ internal static class ScoreEditingChecks
             && cropped.Notes.Notes[^1].StartSeconds == 1.75
             && cropped.Rhythm?.Tempo[0].StartBpm == 92.5 && cropped.Rhythm?.Beats[0].Seconds == 0,
             "PDF crop trims sustained notes and rebases tempo and beats without changing the source");
+        var withPedals = edited with { Pedals = [new(0, 0.4), new(1.5, 2.6)], TotalPedals = 2 };
+        var croppedPedals = ScoreExcerpt.From(withPedals, null, rhythm, ScoreExcerpt.ParseStart("0,5"));
+        check(croppedPedals.Notes.Pedals is [{ StartSeconds: 1.0, EndSeconds: 2.1 }] && croppedPedals.Notes.TotalPedals == 1,
+            "PDF crop trims and rebases sustain pedals");
+
+        var bassOnlyAfterCrop = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(croppedPedals.Notes, "Piano", null, null));
+        check(bassOnlyAfterCrop.Descendants("staves").SingleOrDefault() is null or { Value: "1" }
+            || (bassOnlyAfterCrop.Descendants("note").Any(n => (int?)n.Element("staff") == 1)
+                && bassOnlyAfterCrop.Descendants("note").Any(n => (int?)n.Element("staff") == 2)),
+            "Score excerpt produces consistent staves when only one staff remains");
+
+        var manualStaff2Only = new TranscriptionResult("piano_transcription", 10, [
+            new(0, 0.5, 43, "G2", 0.8, Notation: new NoteNotation(Voice: 2, Staff: 2))
+        ]);
+        var staff2OnlyXml = MusicXmlExporter.ExportWithRhythm(manualStaff2Only, "Piano", null, null);
+        MusicXmlDraft.Validate(staff2OnlyXml);
+        var staff2OnlyDoc = XDocument.Parse(staff2OnlyXml);
+        check((int?)staff2OnlyDoc.Descendants("staves").Single() == 2
+            && staff2OnlyDoc.Descendants("note").Any(n => (int?)n.Element("staff") == 1 && n.Element("rest") is not null),
+            "Staff-2-only piano scores emit complete rests on staff 1");
+
         Reject<FormatException>(() => ScoreExcerpt.From(edited, null, rhythm, 3));
         Reject<FormatException>(() => ScoreExcerpt.ParseStart("NaN"));
         check(edited.Notes[^1].StartSeconds == 2, "Invalid PDF start is rejected without modifying the transcription");
@@ -68,6 +89,13 @@ internal static class ScoreEditingChecks
 
         var restPdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportConfigured(withRest, "Piano", null, null, new()));
         check(restPdf.Contains(" 6 3 re f"), "PDF draws the configured half rest");
+
+        var partialBeatMeasure = new TranscriptionResult("piano_transcription", 10, [
+            new(1.0, 1.5, 60, "C4", 0.8),
+            new(2.0, 2.5, 60, "C4", 0.8)
+        ], Quantization: 16);
+        var autoRestPdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportConfigured(partialBeatMeasure, "Piano", null, null, new()));
+        check(autoRestPdf.Contains(" 6 3 re f"), "PDF draws automatic half rest for leading silence in a partial measure");
 
         Reject<FormatException>(() => TranscriptionNoteEdit.Apply(input, [rows[0], rest], 3, 1));
         rest.Voice = "1";

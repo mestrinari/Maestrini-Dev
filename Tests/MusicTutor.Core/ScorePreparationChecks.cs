@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
@@ -86,5 +88,44 @@ internal static class ScorePreparationChecks
             new(SystemsOnPage: 1, TotalSystems: 3)));
         check(breaks.SequenceEqual([3, 5]) && pdf.Contains("/Count 3"),
             "PDF and MusicXML both honor the requested number of systems");
+
+        var longScore = transcription with
+        {
+            Notes = Enumerable.Range(0, 37).Select(index => new TranscribedNote(2 * index, 2 * index + 0.25,
+                60, "C4", 0.7)).ToArray()
+        };
+        var widePdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportConfigured(longScore, "Piano", null, null,
+            new(TotalSystems: 5)));
+        var measureLabels = Regex.Matches(widePdf, @"BT /F1 8 Tf ([0-9.]+) [0-9.]+ Td \(([0-9]+)\) Tj ET");
+        check(measureLabels.Count == 37 && measureLabels.All(label =>
+                double.Parse(label.Groups[1].Value, CultureInfo.InvariantCulture) <= 553),
+            "All 37 measure labels stay inside the page when systems use up to eight measures");
+
+        var pianoRange = transcription with { Notes = [.. transcription.Notes, new(0.4, 0.6, 67, "G4", 0.7)] };
+        var arranged = MusicXmlExporter.ArrangePianoStaves(pianoRange);
+        var twoStaves = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(arranged, "Piano", null, null));
+        check(arranged.Notes[0].Notation is { Staff: 2, Voice: 2 } && arranged.Notes[1].Notation?.Staff == 2
+            && arranged.Notes[2].Notation is null && (int?)twoStaves.Descendants("staves").Single() == 2
+            && twoStaves.Descendants("clef").Any(clef => (string?)clef.Element("sign") == "F"),
+            "Automatic piano arrangement distributes high and low notes over two staves");
+        var manual = arranged with { Notes = [arranged.Notes[0] with { Notation = new NoteNotation(Voice: 2, Staff: 2) }, .. arranged.Notes.Skip(1)] };
+        check(ReferenceEquals(MusicXmlExporter.ArrangePianoStaves(manual), manual),
+            "Automatic arrangement preserves a manually assigned piano voice");
+
+        var withRestAndMixed = pianoRange with { Notes = [.. pianoRange.Notes, new(0.6, 0.8, -1, "Pausa", 0, IsRest: true)] };
+        var mixedWithRest = MusicXmlExporter.ArrangePianoStaves(withRestAndMixed);
+        check(mixedWithRest.Notes[0].Notation is { Staff: 2, Voice: 2 } && mixedWithRest.Notes[3].IsRest
+            && mixedWithRest.Notes[3].Notation is null,
+            "Automatic piano arrangement preserves two staves even when explicit rests exist");
+
+        var bassStudy = transcription with { Notes = [new(0, 0.5, 43, "G2", 0.7), new(0.5, 1.0, 55, "G3", 0.7)] };
+        var bassArranged = MusicXmlExporter.ArrangePianoStaves(bassStudy);
+        var bassXml = MusicXmlExporter.ExportWithRhythm(bassArranged, "Piano", null, null);
+        MusicXmlDraft.Validate(bassXml);
+        var bassDoc = XDocument.Parse(bassXml);
+        check((int?)bassDoc.Descendants("staves").Single() == 2
+            && bassDoc.Descendants("note").Any(note => (int?)note.Element("staff") == 1 && note.Element("rest") is not null)
+            && bassDoc.Descendants("note").Any(note => (int?)note.Element("staff") == 2 && note.Element("pitch") is not null),
+            "Low piano passages place bass notes on staff 2 with valid rests on staff 1");
     }
 }

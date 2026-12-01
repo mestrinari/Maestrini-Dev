@@ -42,8 +42,14 @@ public static class MusicTutorChatService
 
     public static Task<MusicTutorFeedback> AskAsync(
         MusicTutorSessionPayload session,
-        CancellationToken cancellationToken = default) =>
-        AskAsync(Client, session, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var cfg = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        if (Environment.GetEnvironmentVariable("MAESTRINI_OLLAMA_TIMEOUT_SECONDS") is null)
+            cfg = cfg with { Timeout = TimeSpan.FromSeconds(300) };
+
+        return AskAsync(Client, session, cfg, cancellationToken);
+    }
 
     internal static async Task<MusicTutorFeedback> AskAsync(
         HttpClient client,
