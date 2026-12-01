@@ -212,3 +212,32 @@ distribuição inicial. A prévia, o PDF e o MusicXML repartem os compassos entr
 as linhas e preservam as quebras manuais. O número efetivo é limitado pelos
 compassos existentes e pelo máximo de oito compassos por sistema. Deixe o
 campo vazio para usar a distribuição anterior.
+
+### Ritmo antes da transcrição de piano
+
+**Transcrição (Piano)** analisa primeiro o mesmo WAV ou stem com o Beat This!
+e o modo **Áudio direto** ou **HPSS** selecionado na aba Ritmo. Escolha um
+checkpoint local do Beat This! quando solicitado. Depois, o modelo de piano
+recebe o áudio e estima notas e pedal. O Panda usa as batidas, tempos fortes,
+andamento e compasso para montar a partitura. O primeiro tempo forte alinha
+a grade e pode marcar a anacruse. A grade musical é aplicada às
+notas depois da inferência, pois o modelo de piano recebe apenas o áudio.
+
+**Auto · piano 1/16** usa a grade de semicolcheias quando há andamento
+utilizável. **Desativada** mantém os tempos das notas do modelo e ainda usa
+o mapa na partitura. A exportação JSON do piano inclui o mapa rítmico.
+Se a primeira etapa falhar, dê atenção ao diagnóstico do Beat This! antes
+de tentar transcrever. Se o worker concluir sem andamento utilizável, o
+Panda sinaliza o caso e preserva os tempos no modo automático.
+
+Você também pode mudar **Quantização** depois de transcrever. A prévia,
+o PDF e o MusicXML gerado da tabela aplicam a grade selecionada a uma cópia
+das notas e pausas editadas. A tabela e a exportação JSON mantêm os tempos
+editados. Se a grade criar sobreposição de pausa na mesma voz e pauta,
+escolha uma grade mais fina ou ajuste o intervalo.
+
+Para editar figuras em lote, selecione linhas com **Ctrl+clique** ou um
+intervalo com **Shift+clique**. Use **Selecionar todas** para abranger a
+tabela inteira. Escolha **Figura das selecionadas** e clique em **Aplicar à
+seleção**. **Desfazer** restaura o lote em uma ação. Se uma linha ultrapassar
+o fim do áudio, o Panda informa a linha e mantém o lote intacto.

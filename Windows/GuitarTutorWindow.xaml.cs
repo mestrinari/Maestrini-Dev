@@ -51,6 +51,8 @@ public partial class GuitarTutorWindow : Window
     public GuitarTutorWindow()
     {
         InitializeComponent();
+        BatchTranscriptionFigureBox.ItemsSource = TranscriptionNoteEdit.FigureOptions;
+        BatchTranscriptionFigureBox.SelectedIndex = 0;
         TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
             new TextChangedEventHandler(PdfPreviewInputChanged), handledEventsToo: true);
         TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
@@ -397,10 +399,18 @@ public partial class GuitarTutorWindow : Window
         if (string.IsNullOrWhiteSpace(expectedString))
             expectedString = null;
 
+        var piano = mode == MusicAnalysisMode.PianoTranscribe;
+        var beatSource = SelectedBeatSource();
+        var audioRevision = _rhythmAudioRevision;
+        var grid = piano ? ReadInputGrid() : null;
+        var autoGrid = piano && SelectedQuantizationTag() == "auto";
+        var timing = default(ScoreTimingOverride);
         Func<MusicAnalysisResult, MusicAnalysisResult>? quantize = null;
         try
         {
-            if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe or MusicAnalysisMode.PianoTranscribe)
+            if (piano && (grid is not null || autoGrid))
+                timing = ScoreTimingOverride.Parse(ScoreBpmBox.Text, ScoreMeterBox.Text);
+            if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe)
                 quantize = CaptureInputQuantizer();
         }
         catch (FormatException error)
@@ -409,19 +419,47 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
+        if (piano && !EnsureRhythmCheckpoint())
+        {
+            StatusText.Text = "Selecione o checkpoint do Beat This! para analisar o ritmo antes da transcrição de piano.";
+            return;
+        }
+
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
-        StatusText.Text = "Analisando áudio no WSL (100% CPU)…";
+        StatusText.Text = piano ? "Analisando ritmo antes da transcrição de piano…"
+            : "Analisando áudio no WSL (100% CPU)…";
 
         try
         {
-            if (mode == MusicAnalysisMode.PianoTranscribe)
-                SetAnalysis(null, null);
-
             var options = new MusicAnalysisOptions(Mode: mode);
-            var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
-            if (quantize is not null) analysis = quantize(analysis);
+            MusicAnalysisResult analysis;
+            if (piano)
+            {
+                SetAnalysis(null, null);
+                var result = await PianoRhythmWorkflow.RunAsync(wavPath, _rhythmCheckpoint!, beatSource,
+                    AnalyzeLocalRhythmAsync,
+                    (path, token) => WslMusicAnalysisService.AnalyzeWavAsync(path, options, token),
+                    () => Dispatcher.Invoke(() =>
+                    {
+                        if (ReferenceEquals(audioRevision, _rhythmAudioRevision))
+                            StatusText.Text = "Ritmo analisado. Transcrevendo piano no WSL…";
+                    }),
+                    timing, grid, autoGrid, cancellation.Token);
+                if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
+
+                if (_audioPreview == AudioPreview.BeatGuide) StopAudioPlayback();
+                ResetBeatPreviewRange();
+                PublishRhythm(result.Rhythm, beatSource, result.Cached, result.RhythmWarning);
+                analysis = result.Music;
+            }
+            else
+            {
+                analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
+                if (quantize is not null) analysis = quantize(analysis);
+            }
+
             var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
 
             SetAnalysis(analysis, session);
@@ -625,7 +663,8 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
-            MusicTranscriptionJsonExporter.Export(dialog.FileName, analysis);
+            MusicTranscriptionJsonExporter.Export(dialog.FileName, analysis,
+                analysis.Transcription?.Engine == TranscriptionResult.PianoEngine ? ScoreRhythm : null);
             StatusText.Text = $"JSON exportado em {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)

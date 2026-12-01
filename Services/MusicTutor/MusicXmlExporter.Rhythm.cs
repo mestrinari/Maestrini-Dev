@@ -48,7 +48,8 @@ public static partial class MusicXmlExporter
     internal static ScoreTimeline CreateScoreTimeline(TranscriptionResult transcription, RhythmAnalysis? rhythm) =>
         new(rhythm ?? new RhythmAnalysis(RhythmAnalysis.CurrentVersion,
             Math.Max(1, transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(1).Max()), [], [], []),
-            transcription.Quantization is >= 32 || transcription.Notes.Any(note => note.Notation?.Type is "32nd" or "64th") ? 16 : ScoreTimeline.DivisionsPerQuarter);
+            transcription.Quantization is >= 32 || transcription.Notes.Any(note => note.Notation?.Type is "32nd" or "64th") ? 16 : ScoreTimeline.DivisionsPerQuarter,
+            alignDownbeat: transcription.Engine == TranscriptionResult.PianoEngine);
 
     internal static List<XElement> BuildRhythmMeasures(TranscriptionResult transcription, HarmonicSummary? harmony,
         ScoreTimeline timeline, bool bass)
@@ -144,7 +145,8 @@ public static partial class MusicXmlExporter
         {
             var meter = meters[meterIndex];
             var length = meter.Numerator * timeline.Divisions * 4 / meter.Denominator;
-            var end = partPosition + length;
+            var end = partPosition == 0 && timeline.PickupTicks > 0
+                ? timeline.PickupTicks : partPosition + length;
             if (meterIndex + 1 < meters.Length)
                 end = Math.Min(end, meters[meterIndex + 1].Tick);
 

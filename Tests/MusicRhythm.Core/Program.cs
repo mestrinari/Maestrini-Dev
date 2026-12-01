@@ -118,6 +118,7 @@ try
     await MusicAnalysisReportChecks.RunAsync(root, Check);
     await AudacitySectionLabelsChecks.RunAsync(root, Check);
     SectionPlaybackChecks.Run(root, Check);
+    await PianoRhythmWorkflowChecks.RunAsync(Check);
     await MusicStudySmokeChecks.RunFixtureAsync(root, Check);
     foreach (var meter in new[] { (3, 4), (4, 4), (6, 8) })
     {

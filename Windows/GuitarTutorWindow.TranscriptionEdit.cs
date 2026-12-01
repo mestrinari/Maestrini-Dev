@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Windows;
 
@@ -75,6 +76,8 @@ public partial class GuitarTutorWindow
         TranscriptionGrid.IsReadOnly = !editable;
         UndoTranscriptionButton.IsEnabled = editable && (_transcriptionUndo.Count > 0 || _pendingTranscriptionEdit is not null);
 
+        SelectAllTranscriptionRowsButton.IsEnabled = editable && hasRows;
+        UpdateTranscriptionSelectionButtons();
         GenerateMusicXmlButton.IsEnabled = editable && hasRows;
         AddTranscriptionNoteButton.IsEnabled = editable;
         AddTranscriptionRestButton.IsEnabled = editable;
@@ -95,18 +98,77 @@ public partial class GuitarTutorWindow
             combo.GetBindingExpression(System.Windows.Controls.Primitives.Selector.SelectedValueProperty)?.UpdateTarget();
     }
 
-    internal bool ApplyFigureChoice(TranscriptionNoteEdit row, string code)
+    private void TranscriptionRows_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, TranscriptionGrid))
+            UpdateTranscriptionSelectionButtons();
+    }
+
+    private void UpdateTranscriptionSelectionButtons()
+    {
+        if (BatchTranscriptionFigureBox is null || ApplyBatchTranscriptionFigureButton is null || TranscriptionGrid is null)
+            return;
+
+        var enabled = IsIdle && _lastAnalysis?.Transcription is not null && TranscriptionGrid.SelectedItems.Count > 0;
+        BatchTranscriptionFigureBox.IsEnabled = enabled;
+        ApplyBatchTranscriptionFigureButton.IsEnabled = enabled;
+    }
+
+    private void SelectAllTranscriptionRows_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsIdle && TranscriptionGrid.CommitEdit(DataGridEditingUnit.Row, true))
+            TranscriptionGrid.SelectAll();
+    }
+
+    private void ApplyBatchTranscriptionFigure_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || BatchTranscriptionFigureBox.SelectedValue is not string code ||
+            !TranscriptionGrid.CommitEdit(DataGridEditingUnit.Row, true))
+            return;
+
+        var rows = TranscriptionGrid.SelectedItems.OfType<TranscriptionNoteEdit>().ToArray();
+        if (rows.Length > 0 && ApplyFigureChoices(rows, code))
+            StatusText.Text = $"Figura aplicada a {rows.Length} linha(s).";
+    }
+
+    internal bool ApplyFigureChoice(TranscriptionNoteEdit row, string code) =>
+        code == row.Figure || ApplyFigureChoices([row], code);
+
+    private bool ApplyFigureChoices(IReadOnlyList<TranscriptionNoteEdit> rows, string code)
     {
         if (!IsIdle || _lastAnalysis is not { Transcription: { } transcription } analysis) return false;
-        if (code == row.Figure) return true;
 
         try
         {
-            var previous = SnapshotNotes();
             var maxEnd = Math.Max(analysis.DurationSeconds,
                 transcription.Notes.Select(note => note.EndSeconds).DefaultIfEmpty(0).Max());
-            row.SelectFigure(code, () => MusicXmlExporter.CreateScoreTimeline(transcription, GetExportRhythm(transcription)), maxEnd);
-            RememberNotes(previous);
+            ScoreTimeline? timeline = null;
+            var changes = new List<(TranscriptionNoteEdit Row, TranscriptionNoteEdit Edited)>();
+            foreach (var row in rows)
+            {
+                var edited = row.Copy();
+                try
+                {
+                    edited.SelectFigure(code, () => timeline ??= MusicXmlExporter.CreateScoreTimeline(
+                        transcription, GetExportRhythm(transcription)), maxEnd);
+                }
+                catch (FormatException error)
+                {
+                    throw new FormatException($"Linha {TranscriptionGrid.Items.IndexOf(row) + 1}: {error.Message}", error);
+                }
+
+                if (edited.Figure != row.Figure || edited.End != row.End)
+                    changes.Add((row, edited));
+            }
+
+            if (changes.Count == 0) return true;
+            RememberNotes(SnapshotNotes());
+            foreach (var (row, edited) in changes)
+            {
+                row.End = edited.End;
+                row.Figure = edited.Figure;
+            }
+
             SchedulePdfPreview();
             return true;
         }
