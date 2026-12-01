@@ -210,6 +210,7 @@ public partial class GuitarTutorWindow : Window
         StopButton.IsEnabled = _recording && !_finalizing;
         OpenButton.IsEnabled = idle;
         ModeBox.IsEnabled = idle;
+        InputQuantizationBox.IsEnabled = idle;
         TargetStringBox.IsEnabled = idle || _liveTuner.IsRunning;
         LiveTunerButton.IsEnabled = !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested &&
             (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
@@ -396,6 +397,18 @@ public partial class GuitarTutorWindow : Window
         if (string.IsNullOrWhiteSpace(expectedString))
             expectedString = null;
 
+        Func<MusicAnalysisResult, MusicAnalysisResult>? quantize = null;
+        try
+        {
+            if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe or MusicAnalysisMode.PianoTranscribe)
+                quantize = CaptureInputQuantizer();
+        }
+        catch (FormatException error)
+        {
+            StatusText.Text = error.Message;
+            return;
+        }
+
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -408,6 +421,7 @@ public partial class GuitarTutorWindow : Window
 
             var options = new MusicAnalysisOptions(Mode: mode);
             var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(wavPath, options, cancellation.Token);
+            if (quantize is not null) analysis = quantize(analysis);
             var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
 
             SetAnalysis(analysis, session);
@@ -617,56 +631,6 @@ public partial class GuitarTutorWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             StatusText.Text = $"Falha ao exportar JSON: {error.Message}";
-        }
-    }
-
-    private void ExportMusicXml_Click(object sender, RoutedEventArgs e) =>
-        ExportTranscriptionScore(
-            "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
-            ".xml",
-            "MusicXML",
-            MusicXmlExporter.ExportWithRhythm);
-
-    private void ExportTranscriptionScore(
-        string filter,
-        string defaultExt,
-        string formatLabel,
-        Action<string, TranscriptionResult, string, HarmonicSummary?, RhythmAnalysis?> exportAction)
-    {
-        if (ReadEditedTranscription()?.Transcription is not { Notes.Count: > 0 } transcription) return;
-
-        RhythmAnalysis? exportRhythm;
-        try
-        {
-            exportRhythm = GetExportRhythm(transcription);
-        }
-        catch (FormatException error)
-        {
-            MainTabs.SelectedItem = RhythmTab;
-            StatusText.Text = error.Message;
-            return;
-        }
-
-        var baseName = _audioPath is not null ? Path.GetFileNameWithoutExtension(_audioPath) : "transcricao";
-        var dialog = new SaveFileDialog
-        {
-            Filter = filter,
-            FileName = $"{baseName}{defaultExt}",
-            DefaultExt = defaultExt
-        };
-        if (dialog.ShowDialog(this) != true)
-            return;
-
-        var instrumentName = ScoreInstrument(transcription);
-
-        try
-        {
-            exportAction(dialog.FileName, transcription, instrumentName, _lastSession?.Harmony, exportRhythm);
-            StatusText.Text = $"{formatLabel} exportado em {Path.GetFileName(dialog.FileName)}.";
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = $"Falha ao exportar {formatLabel}: {ex.Message}";
         }
     }
 

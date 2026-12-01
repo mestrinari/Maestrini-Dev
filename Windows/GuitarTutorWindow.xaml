@@ -51,6 +51,25 @@
                 <Button x:Name="CancelButton" Content="Cancelar" Margin="6,0,0,0" Padding="10,4" Click="Cancel_Click" />
                 <Button x:Name="HealthButton" Content="Verificar Motores" Margin="6,0,0,0" Padding="10,4" Click="Health_Click" />
             </WrapPanel>
+            <WrapPanel Margin="0,0,0,8">
+                <TextBlock Text="Quantização" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox x:Name="InputQuantizationBox" Width="138" SelectedIndex="0"
+                          AutomationProperties.Name="Grade de quantização da transcrição"
+                          ToolTip="Aplica a grade às próximas notas transcritas">
+                    <ComboBoxItem Content="Desativada" Tag="" />
+                    <ComboBoxItem Content="1/1 · semibreve" Tag="1" />
+                    <ComboBoxItem Content="1/2 · mínima" Tag="2" />
+                    <ComboBoxItem Content="1/4 · semínima" Tag="4" />
+                    <ComboBoxItem Content="1/8 · colcheia" Tag="8" />
+                    <ComboBoxItem Content="1/16 · semicolcheia" Tag="16" />
+                    <ComboBoxItem Content="1/32 · fusa" Tag="32" />
+                    <ComboBoxItem Content="1/64 · semifusa" Tag="64" />
+                </ComboBox>
+                <TextBlock Text="Total de sistemas" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <TextBox x:Name="ScoreTotalSystemsBox" Width="60" MaxLength="3" TextChanged="PdfPreviewInputChanged"
+                         AutomationProperties.Name="Quantidade total de sistemas na partitura"
+                         ToolTip="Em branco usa a distribuição automática. Preserve as quebras manuais e até 8 compassos por sistema." />
+            </WrapPanel>
         </StackPanel>
 
         <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />

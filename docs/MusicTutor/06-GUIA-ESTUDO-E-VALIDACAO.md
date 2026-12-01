@@ -198,3 +198,17 @@ andamento da partitura. O BPM manual da aba **Ritmo** tem prioridade sobre
 o mapa detectado. Sem andamento disponível, o Panda usa 120 BPM.
 **Automática** deixa o intervalo atual como está. **Desfazer** recupera a
 figura e o fim anteriores.
+
+### Preparar a transcrição
+
+Escolha a **Quantização** antes de clicar em **Analisar**. As opções vão de
+1/1 a 1/64. O Panda ajusta início e fim das notas à grade musical ao receber
+a transcrição. O BPM manual tem prioridade, seguido pelo andamento detectado
+e por 120 BPM. A opção **Desativada** mantém os tempos do modelo. Os eventos
+de pedal mantêm os tempos originais.
+
+Em **Total de sistemas**, informe quantas linhas de partitura deseja na
+distribuição inicial. A prévia, o PDF e o MusicXML repartem os compassos entre
+as linhas e preservam as quebras manuais. O número efetivo é limitado pelos
+compassos existentes e pelo máximo de oito compassos por sistema. Deixe o
+campo vazio para usar a distribuição anterior.

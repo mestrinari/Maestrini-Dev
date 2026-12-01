@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Xml;
 using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
@@ -16,14 +17,57 @@ public partial class GuitarTutorWindow
             && string.Equals(stem.WindowsPath, _audioPath, StringComparison.OrdinalIgnoreCase)
             ? stem.Name : "Violão / Guitarra";
 
+    internal Func<MusicAnalysisResult, MusicAnalysisResult>? CaptureInputQuantizer()
+    {
+        if (InputQuantizationBox.SelectedItem is not ComboBoxItem { Tag: string value }
+            || !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var denominator))
+            return null;
+
+        var timing = ScoreTimingOverride.Parse(ScoreBpmBox.Text, ScoreMeterBox.Text);
+        var detected = ScoreRhythm;
+        return analysis => analysis.Transcription is { } transcription
+            ? TranscriptionQuantizer.Apply(analysis, timing.Apply(detected, transcription), denominator)
+            : analysis;
+    }
+
+    private int? ReadTotalSystems() => string.IsNullOrWhiteSpace(ScoreTotalSystemsBox.Text)
+        ? null : ReadBoundedCount(ScoreTotalSystemsBox.Text, "total de sistemas", 999);
+
+    internal string BuildConfiguredMusicXml(TranscriptionResult transcription) =>
+        MusicXmlExporter.ExportConfigured(transcription, ScoreInstrument(transcription), _lastSession?.Harmony,
+            GetExportRhythm(transcription), ReadTotalSystems(), ScoreSystemLayout.MaximumAutomaticMeasures);
+
+    private void ExportMusicXml_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReadEditedTranscription()?.Transcription is not { Notes.Count: > 0 } transcription) return;
+        try
+        {
+            var xml = BuildConfiguredMusicXml(transcription);
+            var dialog = new SaveFileDialog
+            {
+                Filter = "MusicXML (*.xml)|*.xml|MusicXML (*.musicxml)|*.musicxml",
+                FileName = $"{ScoreBaseName()}.xml",
+                DefaultExt = ".xml",
+                OverwritePrompt = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            File.WriteAllText(dialog.FileName, xml);
+            StatusText.Text = $"MusicXML exportado em {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or ArgumentException or OverflowException)
+        {
+            StatusText.Text = $"Falha ao exportar MusicXML: {error.Message}";
+        }
+    }
+
     private void GenerateMusicXml_Click(object sender, RoutedEventArgs e)
     {
         if (ReadEditedTranscription()?.Transcription is not { Notes.Count: > 0 } transcription) return;
         try
         {
             MusicXmlEditor.SelectAll();
-            MusicXmlEditor.SelectedText = MusicXmlExporter.ExportWithRhythm(transcription, ScoreInstrument(transcription),
-                _lastSession?.Harmony, GetExportRhythm(transcription));
+            MusicXmlEditor.SelectedText = BuildConfiguredMusicXml(transcription);
             MusicXmlEditor.CaretIndex = 0;
             StatusText.Text = "MusicXML gerado a partir da tabela.";
         }
@@ -117,10 +161,13 @@ public partial class GuitarTutorWindow
             return null;
 
         var start = ScoreExcerpt.ParseStart(PdfStartBox.Text);
-        var measures = ReadBoundedCount(PdfMeasuresPerSystemBox.Text, "compassos por sistema", 8);
+        var total = ReadTotalSystems();
+        var measures = total is null
+            ? ReadBoundedCount(PdfMeasuresPerSystemBox.Text, "compassos por sistema", 8)
+            : ScoreSystemLayout.MaximumAutomaticMeasures;
         var systems = ReadBoundedCount(PdfSystemsPerPageBox.Text, "sistemas por página", 6);
         var settings = new SheetMusicPdfExporter.Settings(PdfTitleBox.Text, PdfAuthorBox.Text, PdfInstrumentBox.Text,
-            PdfShowChordsBox.IsChecked == true, measures, systems);
+            PdfShowChordsBox.IsChecked == true, measures, systems, total);
         var instrument = ScoreInstrument(transcription);
         var excerpt = ScoreExcerpt.From(transcription, _lastSession?.Harmony, GetExportRhythm(transcription), start);
         return () => SheetMusicPdfExporter.ExportConfigured(excerpt.Notes, instrument, excerpt.Harmony, excerpt.Rhythm, settings);

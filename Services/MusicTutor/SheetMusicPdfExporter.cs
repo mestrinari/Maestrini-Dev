@@ -35,7 +35,7 @@ public static class SheetMusicPdfExporter
     ];
 
     internal sealed record Settings(string Title = "", string Author = "", string Instrument = "", bool ShowChords = true,
-        int MeasuresInSystem = MeasuresPerSystem, int SystemsOnPage = SystemsPerPage);
+        int MeasuresInSystem = MeasuresPerSystem, int SystemsOnPage = SystemsPerPage, int? TotalSystems = null);
 
     private sealed record PdfEvent(int TickInMeasure, int DurationTicks, int[] Midis, string? ChordSymbol,
         bool Dotted = false, int Flags = 0, int[]? TiesStarting = null, int[]? TiesEnding = null, int Staff = 1, string? Figure = null, string? Stem = null, bool IsRest = false);
@@ -104,7 +104,7 @@ public static class SheetMusicPdfExporter
     {
         if (!string.IsNullOrWhiteSpace(settings?.Instrument)) instrument = settings.Instrument;
         if (settings is { ShowChords: false } && harmony is not null) harmony = harmony with { Chords = [] };
-        if (!ScoreTimeline.HasScoreTiming(rhythm) && !MusicXmlExporter.HasNotation(transcription))
+        if (settings?.TotalSystems is null && !ScoreTimeline.HasScoreTiming(rhythm) && !MusicXmlExporter.HasNotation(transcription))
             return ExportFixedTempo(transcription, instrument, harmony, 120, settings);
 
         var name = string.IsNullOrWhiteSpace(instrument) ? "Violão / Guitarra" : instrument.Trim();
@@ -248,17 +248,14 @@ public static class SheetMusicPdfExporter
         Settings? settings = null)
     {
         var pages = new List<string>();
-        var systemLength = Math.Clamp(settings?.MeasuresInSystem ?? MeasuresPerSystem, 1, 8);
+        var systemLength = settings?.TotalSystems is not null
+            ? ScoreSystemLayout.MaximumAutomaticMeasures
+            : Math.Clamp(settings?.MeasuresInSystem ?? MeasuresPerSystem, 1, 8);
         var twoStaves = measures.Any(measure => measure.Events.Any(note => note.Staff == 2));
         var systemsOnPage = Math.Clamp(settings?.SystemsOnPage ?? SystemsPerPage, 1, twoStaves ? 3 : 6);
-        var systems = new List<(int Start, int Count)>();
-        for (var start = 0; start < measures.Count;)
-        {
-            var end = start + 1;
-            while (end < measures.Count && end - start < systemLength && !measures[end].NewSystem) end++;
-            systems.Add((start, end - start));
-            start = end;
-        }
+        var manualBreaks = measures.Select((measure, index) => (measure, index))
+            .Where(item => item.measure.NewSystem).Select(item => item.index);
+        var systems = ScoreSystemLayout.Build(measures.Count, manualBreaks, systemLength, settings?.TotalSystems);
 
         var upper = twoStaves ? SelectStaff(measures, 1) : measures;
         var lower = twoStaves ? SelectStaff(measures, 2) : null;

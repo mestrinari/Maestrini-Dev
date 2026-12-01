@@ -114,6 +114,23 @@ internal static class GuitarTutorWindowChecks
             check(expectedPdf is { Length: > 0 } && livePdf is not null && expectedPdf.SequenceEqual(livePdf),
                 "Live preview and export generate identical PDFs for the current editor settings");
             startPdf.Clear();
+            var quantizeBox = (ComboBox)window.FindName("InputQuantizationBox");
+            check(window.CaptureInputQuantizer() is null, "Input quantization starts disabled");
+            quantizeBox.SelectedIndex = 4;
+            var capturedQuantizer = window.CaptureInputQuantizer();
+            quantizeBox.SelectedIndex = 0;
+            var quantized = capturedQuantizer?.Invoke(piano with
+            {
+                Transcription = piano.Transcription! with { Notes = [new(0.12, 0.37, 69, "A4", 0.7, 89)] }
+            });
+            check(quantized?.Transcription is { Quantization: 8, Notes: [{ StartSeconds: 0, EndSeconds: 0.25 }] },
+                "Analysis captures the quantization selection before the worker returns");
+            var totalSystems = (TextBox)window.FindName("ScoreTotalSystemsBox");
+            totalSystems.Text = "0";
+            check(window.BuildEditedPdf() is null, "An invalid total system count blocks the preview");
+            totalSystems.Text = "1";
+            check(window.BuildEditedPdf() is { Length: > 0 }, "The PDF preview accepts an explicit system count");
+            totalSystems.Clear();
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
