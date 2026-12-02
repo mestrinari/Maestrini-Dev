@@ -8,16 +8,22 @@ internal sealed class CachedAudioWorker(StageArtifactStore store, string scriptN
 {
     private readonly string _script = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", scriptName);
 
-    internal async Task<StageArtifact> AnalyzeAsync(StageArtifact audio, Action<string> validate, CancellationToken token)
+    internal Task<StageArtifact> AnalyzeAsync(StageArtifact audio, Action<string> validate, CancellationToken token) =>
+        AnalyzeAsync(audio, validate, null, token);
+
+    internal async Task<StageArtifact> AnalyzeAsync(StageArtifact audio, Action<string> validate, string? configJson, CancellationToken token)
     {
         var scriptHash = await StageArtifactStore.HashFileAsync(_script, token).ConfigureAwait(false);
         var versions = await RunAsync("--describe", [], 16 * 1024, TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
-        var key = StageArtifactStore.StageKey(audio.Sha256, stage, "1", scriptHash,
-            new Dictionary<string, string> { ["runtime"] = versions });
+        var parameters = new Dictionary<string, string> { ["runtime"] = versions };
+        if (!string.IsNullOrEmpty(configJson))
+            parameters["config"] = configJson;
+        var key = StageArtifactStore.StageKey(audio.Sha256, stage, "1", scriptHash, parameters);
         return await store.GetOrCreateAsync(key, async (output, cancellation) =>
         {
             var path = OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(audio.Path) : audio.Path;
-            var json = await RunAsync("--audio", [path], 1024 * 1024, analysisTimeout, cancellation).ConfigureAwait(false);
+            var args = string.IsNullOrEmpty(configJson) ? new[] { path } : new[] { path, "--config-json", configJson };
+            var json = await RunAsync("--audio", args, 1024 * 1024, analysisTimeout, cancellation).ConfigureAwait(false);
             validate(json);
             await File.WriteAllTextAsync(output, json, cancellation).ConfigureAwait(false);
         }, token).ConfigureAwait(false);

@@ -22,12 +22,17 @@ def describe():
     return result
 
 
-def segment(audio):
+def segment(audio, cfg=None):
     import numpy as np
     import librosa
     import soundfile as sf
     from msaf.algorithms.foote.config import config
     from msaf.algorithms.foote.segmenter import Segmenter
+
+    cfg = cfg or {}
+    m_gaussian = int(cfg.get("gaussian_kernel", 24))
+    m_median = int(cfg.get("median_filter", 3))
+    l_peaks = int(cfg.get("peak_distance", 20))
 
     with sf.SoundFile(audio) as wave:
         duration = wave.frames / wave.samplerate
@@ -41,7 +46,7 @@ def segment(audio):
         if np.max(np.ptp(features, axis=0), initial=0) > 1e-5:
             # Supply features directly to MSAF; this does not write its global feature files.
             adapter = Segmenter(SimpleNamespace(audio_file=str(audio)), features=SimpleNamespace(features=features),
-                                **{**config, "M_gaussian": 24, "m_median": 3, "L_peaks": 20})
+                                **{**config, "M_gaussian": m_gaussian, "m_median": m_median, "L_peaks": l_peaks})
             indices, _ = adapter.processFlat()
             internal = [int(index) for index in indices[1:-1]
                         if 0 < int(index) * hop / sample_rate < duration]
@@ -65,9 +70,11 @@ def main():
     options = parser.add_mutually_exclusive_group(required=True)
     options.add_argument("--describe", action="store_true")
     options.add_argument("--audio", type=Path)
+    parser.add_argument("--config-json", default="")
     args = parser.parse_args()
+    cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
     with redirect_stdout(sys.stderr):
-        result = describe() if args.describe else segment(args.audio)
+        result = describe() if args.describe else segment(args.audio, cfg)
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))
 
 

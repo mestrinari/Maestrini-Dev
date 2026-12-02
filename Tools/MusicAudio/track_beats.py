@@ -16,12 +16,12 @@ def describe(mode):
     return {"python": sys.version, **{name: metadata.version(name) for name in packages}}
 
 
-def load_local_model(checkpoint):
+def load_local_model(checkpoint, dbn=False):
     from beat_this.inference import Audio2Beats
 
     # Open the file ourselves so a missing path cannot trigger the upstream downloader.
     with checkpoint.open("rb") as weights:
-        return Audio2Beats(checkpoint_path=weights, device="cpu", float16=False, dbn=False)
+        return Audio2Beats(checkpoint_path=weights, device="cpu", float16=False, dbn=dbn)
 
 
 def check_checkpoint(checkpoint):
@@ -30,14 +30,14 @@ def check_checkpoint(checkpoint):
             "torchVersion": metadata.version("torch")}
 
 
-def track(audio, checkpoint, mode):
+def track(audio, checkpoint, mode, dbn=False):
     import soundfile as sf
     signal, sample_rate = sf.read(audio, dtype="float32", always_2d=True)
     if mode == "hpss":
         import librosa
         _, signal = librosa.effects.hpss(signal.mean(axis=1))
 
-    predict = load_local_model(checkpoint)
+    predict = load_local_model(checkpoint, dbn=dbn)
     # Audio2Beats returns (beats, downbeats), as does the upstream postprocessor.
     beats, downbeats = predict(signal, sample_rate)
     duration = len(signal) / sample_rate
@@ -55,7 +55,9 @@ def main():
     action.add_argument("--check-checkpoint", action="store_true")
     action.add_argument("--audio", type=Path)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--config-json", default="")
     args = parser.parse_args()
+    cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
     if args.describe:
         result = describe(args.mode)
     else:
@@ -66,7 +68,7 @@ def main():
         checkpoint = args.checkpoint.resolve()
         with redirect_stdout(sys.stderr):
             result = (check_checkpoint(checkpoint) if args.check_checkpoint
-                      else track(args.audio, checkpoint, args.mode))
+                      else track(args.audio, checkpoint, args.mode, dbn=bool(cfg.get("dbn", False))))
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))
 
 

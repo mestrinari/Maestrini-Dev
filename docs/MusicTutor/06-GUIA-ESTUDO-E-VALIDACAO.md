@@ -251,3 +251,30 @@ armadura de clave e pausas automáticas de compasso parcial são refletidos
 no MusicXML e no PDF, com reaproveitamento automático em cache das etapas
 de IA para o mesmo WAV. Desmarque o controle para escolher todas as
 pautas manualmente na tabela.
+
+## Parâmetros das IAs, Fusão de Análises e Base RAG por Música
+
+Na aba **Ritmo**, o campo **Pulsos/compasso** pode ficar vazio para manter a
+inferência automática. Informe um valor de 2 a 12 para fixar a quantidade de
+pulsos usada na identificação do compasso, por exemplo `4` para 4/4 ou `6`
+para 6/8. O valor entra na identidade do cache e fica salvo no perfil e na
+execução registrada.
+
+- **Parâmetros do Motor IA:** Cada aba (`Afinador`, `Acordes & Harmonia`,
+  `Ritmo`, `Estrutura`, `Transcrição`, `Stems`) possui um painel retrátil com
+  os parâmetros do respectivo motor e descrições em `ToolTip`, além do seletor
+  de perfis e da aba **Laboratório IA & Fusão** com o catálogo completo.
+- **Fusão de Execuções (`Runs`):** Cada execução salva parâmetros e métricas na
+  música correspondente; na aba **Laboratório IA & Fusão** é possível combinar
+  afinação, harmonia, transcrição, ritmo, estrutura e loudness de execuções
+  diferentes na partitura e na base de conhecimento.
+- **Base de Conhecimento & Modal RAG:** A base isola chunks semânticos por
+  música (ficha técnica, seções MSAF, janelas de 4 compassos com overlap, diffs
+  entre experimentos e anotações do músico), suporta embeddings locais via
+  Ollama (`/api/embed`) com busca híbrida BM25 + vetorial e pode ser auditada
+  no modal **Base de Conhecimento (RAG)…** ou consultada na aba **Tutor Panda**.
+  Ao concluir uma análise de ritmo, estrutura, loudness ou música, o Panda
+  registra automaticamente uma execução e reconstrói os chunks. Para gerar a
+  representação vetorial, abra **Base de Conhecimento (RAG)…**, selecione a
+  música e use **Indexar embeddings**. O botão **Reindexar Chunks** refaz os
+  trechos depois de trocar a composição das execuções.

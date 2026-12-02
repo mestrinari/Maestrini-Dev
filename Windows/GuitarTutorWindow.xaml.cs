@@ -68,6 +68,7 @@ public partial class GuitarTutorWindow : Window
 
         VoiceRegion.ItemsSource = WslPiperVoice.Regions;
         VoiceRegion.SelectedIndex = 0;
+        InitializeAiLab();
         RefreshVoices();
         RefreshMicrophones();
         UpdateButtons();
@@ -262,6 +263,8 @@ public partial class GuitarTutorWindow : Window
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         StopStemButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Stem;
         UpdateStructureButtons();
+        UpdateAiLabButtons();
+        UpdateKnowledgeButtons();
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
@@ -312,7 +315,7 @@ public partial class GuitarTutorWindow : Window
         UpdateButtons();
         try
         {
-            SelectAudio(await _capture.StopRecordingAsync());
+            await SelectKnownAudioAsync(await _capture.StopRecordingAsync());
             if (_capture.ReachedDurationLimit)
                 StatusText.Text = "Gravação encerrada ao atingir 5 minutos. Clique em Analisar.";
         }
@@ -329,11 +332,11 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
-    private void Open_Click(object sender, RoutedEventArgs e)
+    private async void Open_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
         if (dialog.ShowDialog(this) == true)
-            SelectAudio(dialog.FileName);
+            await SelectKnownAudioAsync(dialog.FileName);
     }
 
     internal void SelectAudio(string path)
@@ -342,6 +345,8 @@ public partial class GuitarTutorWindow : Window
         StopAudioPlayback();
         _audioPath = path;
         ClearRhythm();
+        ShowKnowledgeSong(null);
+        RagSourcesList.ItemsSource = null;
         SetAnalysis(null, null);
         AudioLabel.Text = $"Arquivo: {Path.GetFileName(path)}";
         StatusText.Text = "Áudio pronto. Clique em Analisar.";
@@ -406,8 +411,10 @@ public partial class GuitarTutorWindow : Window
         var autoGrid = piano && SelectedQuantizationTag() == "auto";
         var timing = default(ScoreTimingOverride);
         Func<MusicAnalysisResult, MusicAnalysisResult>? quantize = null;
+        MusicAiParameterProfile aiProfile;
         try
         {
+            aiProfile = ReadCurrentAiProfile();
             if (piano && (grid is not null || autoGrid))
                 timing = ScoreTimingOverride.Parse(ScoreBpmBox.Text, ScoreMeterBox.Text);
             if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe)
@@ -433,13 +440,13 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
-            var options = new MusicAnalysisOptions(Mode: mode);
+            var options = aiProfile.ToAnalysisOptions(mode);
             MusicAnalysisResult analysis;
             if (piano)
             {
                 SetAnalysis(null, null);
                 var result = await PianoRhythmWorkflow.RunAsync(wavPath, _rhythmCheckpoint!, beatSource,
-                    AnalyzeLocalRhythmAsync,
+                    (p, cp, bs, tok) => AnalyzeLocalRhythmAsync(p, cp, bs, aiProfile.ToRhythmParameters(), tok),
                     (path, token) => WslMusicAnalysisService.AnalyzeWavCachedAsync(path, CreateRhythmStore(), options: options, cancellationToken: token),
                     () => Dispatcher.Invoke(() =>
                     {
@@ -460,7 +467,7 @@ public partial class GuitarTutorWindow : Window
                     && ScoreRhythm is null && BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
                 {
                     StatusText.Text = "Analisando ritmo com Beat This! antes da transcrição…";
-                    var rhythmResult = await AnalyzeLocalRhythmAsync(wavPath, _rhythmCheckpoint!, beatSource, cancellation.Token);
+                    var rhythmResult = await AnalyzeLocalRhythmAsync(wavPath, _rhythmCheckpoint!, beatSource, aiProfile.ToRhythmParameters(), cancellation.Token);
                     if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
 
                     PublishRhythm(rhythmResult.Analysis, beatSource, rhythmResult.Cached, rhythmResult.Warning);
@@ -472,14 +479,31 @@ public partial class GuitarTutorWindow : Window
                 if (quantize is not null) analysis = quantize(analysis);
             }
 
-            var session = MusicSessionSummarizer.BuildPayload(analysis, expectedString: expectedString);
+            if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
+            var session = MusicSessionSummarizer.BuildPayload(
+                analysis,
+                expectedString: expectedString,
+                minChordDurationSeconds: aiProfile.Harmony.MinChordDurationSeconds,
+                minKeyConfidence: aiProfile.Harmony.MinKeyConfidence);
 
             SetAnalysis(analysis, session);
+            var runKind = mode switch
+            {
+                MusicAnalysisMode.Tuner => AnalysisRunKind.Tuner,
+                MusicAnalysisMode.Chords => AnalysisRunKind.Chords,
+                MusicAnalysisMode.Transcribe => AnalysisRunKind.Transcribe,
+                MusicAnalysisMode.PianoTranscribe => AnalysisRunKind.Piano,
+                _ => AnalysisRunKind.Full
+            };
+            var indexWarning = await RecordAudioRunInKnowledgeAsync(wavPath, runKind, aiProfile, analysis, session.Harmony,
+                mode is MusicAnalysisMode.PianoTranscribe or MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe
+                    ? ScoreRhythm : null, null, null, null, cancellation.Token);
+            if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
             if (mode is MusicAnalysisMode.Transcribe or MusicAnalysisMode.PianoTranscribe)
                 MainTabs.SelectedItem = TranscriptionTab;
-            StatusText.Text = analysis.Warnings.Count > 0
+            StatusText.Text = (analysis.Warnings.Count > 0
                 ? $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas."
-                : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).";
+                : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).") + indexWarning;
         }
         catch (OperationCanceledException)
         {
@@ -816,6 +840,10 @@ public partial class GuitarTutorWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "MaestriniDev", "MusicTutor", "Stems");
 
+        MusicAiParameterProfile aiProfile;
+        try { aiProfile = ReadCurrentAiProfile(); }
+        catch (FormatException error) { StatusText.Text = error.Message; return; }
+
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -823,14 +851,28 @@ public partial class GuitarTutorWindow : Window
 
         try
         {
-            var result = await WslStemSeparationService.SeparateCachedAsync(inputPath, outputRoot, CreateRhythmStore(), model, cancellationToken: cancellation.Token);
+            var result = await WslStemSeparationService.SeparateCachedAsync(
+                inputPath, outputRoot, CreateRhythmStore(), model, demucsParameters: aiProfile.Demucs, cancellationToken: cancellation.Token);
             _lastStemsOutputDir = result.OutputDirectory;
             StemsListBox.ItemsSource = result.Stems;
             StemsListBox.SelectedItem =
                 result.Stems.FirstOrDefault(s => s.Name.Equals("guitar", StringComparison.OrdinalIgnoreCase))
                 ?? result.Stems.FirstOrDefault();
 
-            StatusText.Text = $"Separação concluída ({result.Stems.Count} stems em {result.LatencyMs / 1000.0:F1} s).";
+            var indexWarning = "";
+            try
+            {
+                var song = await _knowledgeStore.RegisterStemLinksAsync(inputPath, result.Stems.Select(s => s.WindowsPath).ToArray(), cancellation.Token);
+                if (_audioPath == inputPath)
+                    ShowKnowledgeSong(song);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                RagSongStatusText.Text = $"Falha ao vincular stems à base RAG: {error.Message}";
+                indexWarning = " " + RagSongStatusText.Text;
+            }
+
+            StatusText.Text = $"Separação concluída ({result.Stems.Count} stems em {result.LatencyMs / 1000.0:F1} s)." + indexWarning;
         }
         catch (OperationCanceledException)
         {
@@ -850,12 +892,12 @@ public partial class GuitarTutorWindow : Window
 
     private void StemsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
 
-    private void UseSelectedStem_Click(object sender, RoutedEventArgs e)
+    private async void UseSelectedStem_Click(object sender, RoutedEventArgs e)
     {
         if (StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
             return;
 
-        SelectAudio(stem.WindowsPath);
+        await SelectKnownAudioAsync(stem.WindowsPath);
         StatusText.Text = $"Stem '{stem.Name}' carregado. Clique em Analisar para extrair acordes/notas.";
     }
 

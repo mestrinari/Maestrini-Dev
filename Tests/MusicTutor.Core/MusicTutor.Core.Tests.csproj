@@ -8,6 +8,14 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
+    <Compile Include="../../Services/MusicTutor/MusicAiParameters.cs" />
+    <Compile Include="../../Services/MusicTutor/MusicAiParametersViewModel.cs" />
+    <Compile Include="../../Services/MusicTutor/AnalysisRunModels.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/RhythmWorkerParameters.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/StructureService.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/CachedAudioWorker.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/MusicPythonWorker.cs" />
+    <Compile Include="../../Services/MusicTutor/Knowledge/*.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlExporter.Rhythm.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/RhythmAnalysis.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/ScoreTimeline.cs" />

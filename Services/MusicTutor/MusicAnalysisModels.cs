@@ -14,7 +14,19 @@ public enum MusicAnalysisMode
 public sealed record MusicAnalysisOptions(
     MusicAnalysisMode Mode = MusicAnalysisMode.Full,
     IReadOnlyList<string>? Engines = null,
-    TimeSpan? Timeout = null);
+    TimeSpan? Timeout = null,
+    PitchFilterParameters? Pitch = null,
+    HarmonyParameters? Harmony = null,
+    BasicPitchParameters? BasicPitch = null,
+    PianoParameters? Piano = null)
+{
+    internal bool HasCustomMusicConfig =>
+        (Pitch is not null && !Pitch.IsDefault)
+        || (Harmony is not null && !Harmony.IsDefault)
+        || (BasicPitch is not null && !BasicPitch.IsDefault);
+
+    internal bool HasCustomPianoConfig => Piano is not null && !Piano.IsDefault;
+}
 
 public sealed record MusicHealthReport(
     [property: JsonPropertyName("schema_version")] string SchemaVersion,

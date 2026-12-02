@@ -25,13 +25,13 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         Create("health", engines: null);
 
     internal ProcessStartInfo BuildPianoHealthStartInfo() =>
-        BuildPianoProcessStartInfo("health");
+        BuildPianoProcessStartInfo("health", null);
 
     public ProcessStartInfo BuildStemsHealthStartInfo() =>
         CreateStems("health", inputWindowsPath: null, outputWindowsDir: null, model: "htdemucs_6s");
 
-    public ProcessStartInfo BuildStemsSeparateStartInfo(string windowsInputPath, string windowsOutputDir, string model) =>
-        CreateStems("separate", windowsInputPath, windowsOutputDir, model);
+    public ProcessStartInfo BuildStemsSeparateStartInfo(string windowsInputPath, string windowsOutputDir, string model, DemucsParameters? parameters = null) =>
+        CreateStems("separate", windowsInputPath, windowsOutputDir, model, parameters);
 
     internal ProcessStartInfo BuildBeatWorkerStartInfo(string script)
     {
@@ -67,7 +67,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     public ProcessStartInfo BuildAnalysisStartInfo(MusicAnalysisOptions options)
     {
         if (options.Mode == MusicAnalysisMode.PianoTranscribe)
-            return BuildPianoStartInfo();
+            return BuildPianoProcessStartInfo("transcribe", options.Piano);
 
         var mode = options.Mode switch
         {
@@ -76,10 +76,10 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
             MusicAnalysisMode.Transcribe => "transcribe",
             _ => "full"
         };
-        return Create(mode, options.Engines);
+        return Create(mode, options.Engines, options.HasCustomMusicConfig ? MusicAiParameterProfile.BuildMusicConfigJson(options) : null);
     }
 
-    private ProcessStartInfo Create(string mode, IReadOnlyList<string>? engines)
+    private ProcessStartInfo Create(string mode, IReadOnlyList<string>? engines, string? configJson = null)
     {
         var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
@@ -119,13 +119,19 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         foreach (var item in tail)
             start.ArgumentList.Add(item);
 
+        if (!string.IsNullOrEmpty(configJson))
+        {
+            start.ArgumentList.Add("--config-json");
+            start.ArgumentList.Add(configJson);
+        }
+
         return start;
     }
 
     private ProcessStartInfo BuildPianoStartInfo() =>
-        BuildPianoProcessStartInfo("transcribe");
+        BuildPianoProcessStartInfo("transcribe", null);
 
-    private ProcessStartInfo BuildPianoProcessStartInfo(string mode)
+    private ProcessStartInfo BuildPianoProcessStartInfo(string mode, PianoParameters? piano)
     {
         const string pythonVariable = "MAESTRINI_PIANO_PYTHON";
         const string checkpointVariable = "MAESTRINI_PIANO_CHECKPOINT_WSL";
@@ -152,6 +158,12 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
             start.ArgumentList.Add(WslExecutable(checkpointVariable, checkpoint));
         }
 
+        if (mode == "transcribe" && piano is { IsDefault: false })
+        {
+            start.ArgumentList.Add("--config-json");
+            start.ArgumentList.Add(piano.ToCanonicalJson());
+        }
+
         return start;
     }
 
@@ -167,23 +179,33 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         {
             parameters["python"] = Read("MAESTRINI_PIANO_PYTHON") ?? Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
             parameters["checkpoint"] = Read("MAESTRINI_PIANO_CHECKPOINT_WSL") ?? "";
+            if (options.HasCustomPianoConfig)
+                parameters["config"] = options.Piano!.ToCanonicalJson();
         }
         else
         {
             parameters["python"] = Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
             parameters["btc_checkpoint"] = Read("MAESTRINI_BTC_CHECKPOINT_WSL") ?? DefaultBtcCheckpoint;
+            if (options.HasCustomMusicConfig)
+                parameters["config"] = MusicAiParameterProfile.BuildMusicConfigJson(options);
         }
         return parameters;
     }
 
-    internal Dictionary<string, string> DescribeStemsCacheParameters(string model, string outputWindowsDir) => new(StringComparer.Ordinal)
+    internal Dictionary<string, string> DescribeStemsCacheParameters(string model, string outputWindowsDir, DemucsParameters? parameters = null)
     {
-        ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
-        ["python"] = Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython,
-        ["cache_dir"] = Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache,
-        ["model"] = model,
-        ["output_dir"] = Path.GetFullPath(outputWindowsDir)
-    };
+        var dict = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
+            ["python"] = Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython,
+            ["cache_dir"] = Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache,
+            ["model"] = model,
+            ["output_dir"] = Path.GetFullPath(outputWindowsDir)
+        };
+        if (parameters is { IsDefault: false })
+            dict["config"] = parameters.ToCanonicalJson();
+        return dict;
+    }
 
     internal string ResolveScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", "analyze_music.py");
@@ -206,7 +228,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return ConvertWindowsPathToWsl(windowsScript);
     }
 
-    private ProcessStartInfo CreateStems(string mode, string? inputWindowsPath, string? outputWindowsDir, string model)
+    private ProcessStartInfo CreateStems(string mode, string? inputWindowsPath, string? outputWindowsDir, string model, DemucsParameters? parameters = null)
     {
         var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
@@ -237,6 +259,12 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
             start.ArgumentList.Add(ConvertWindowsPathToWsl(inputWindowsPath));
             start.ArgumentList.Add("--output-dir");
             start.ArgumentList.Add(ConvertWindowsPathToWsl(outputWindowsDir));
+        }
+
+        if (mode == "separate" && parameters is { IsDefault: false })
+        {
+            start.ArgumentList.Add("--config-json");
+            start.ArgumentList.Add(parameters.ToCanonicalJson());
         }
 
         return start;

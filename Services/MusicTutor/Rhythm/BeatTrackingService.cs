@@ -59,19 +59,31 @@ internal sealed class BeatTrackingService(StageArtifactStore store, BeatThisWork
 {
     internal Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
         BeatSource source, CancellationToken token = default) =>
-        TrackAsync(audio, checkpoint, source, worker.GetIdentityAsync, worker.TrackAsync, token);
+        TrackAsync(audio, checkpoint, source, null, token);
+
+    internal Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
+        BeatSource source, BeatThisParameters? parameters, CancellationToken token = default) =>
+        TrackAsync(audio, checkpoint, source, worker.GetIdentityAsync,
+            (a, c, s, t) => worker.TrackAsync(a, c, s, parameters, t), parameters, token);
+
+    internal Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
+        BeatSource source, Func<BeatSource, CancellationToken, Task<string>> getWorkerIdentity,
+        Func<string, string, BeatSource, CancellationToken, Task<string>> run, CancellationToken token) =>
+        TrackAsync(audio, checkpoint, source, getWorkerIdentity, run, null, token);
 
     internal async Task<(BeatTrackingResult Result, bool CacheHit)> TrackAsync(StageArtifact audio, string checkpoint,
         BeatSource source, Func<BeatSource, CancellationToken, Task<string>> getWorkerIdentity,
-        Func<string, string, BeatSource, CancellationToken, Task<string>> run, CancellationToken token)
+        Func<string, string, BeatSource, CancellationToken, Task<string>> run, BeatThisParameters? parameters, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var mode = BeatTrackingResult.SourceName(source);
         checkpoint = Path.GetFullPath(checkpoint);
         var weights = await StageArtifactStore.HashFileAsync(checkpoint, token).ConfigureAwait(false);
         var workerIdentity = await getWorkerIdentity(source, token).ConfigureAwait(false);
-        var key = StageArtifactStore.StageKey(audio.Sha256, "beat-this", "1", weights,
-            new Dictionary<string, string> { ["source"] = mode, ["worker"] = workerIdentity });
+        var keyParameters = new Dictionary<string, string> { ["source"] = mode, ["worker"] = workerIdentity };
+        if (parameters is { IsDefault: false })
+            keyParameters["config"] = parameters.ToCanonicalJson();
+        var key = StageArtifactStore.StageKey(audio.Sha256, "beat-this", "1", weights, keyParameters);
         var artifact = await store.GetOrCreateAsync(key, async (output, cancellation) =>
         {
             var json = await run(audio.Path, checkpoint, source, cancellation).ConfigureAwait(false);

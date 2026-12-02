@@ -6,18 +6,19 @@ internal enum PulseSubdivision { Unknown, Binary, Ternary }
 internal static class RhythmAnalyzer
 {
     internal static RhythmAnalysis Analyze(BeatTrackingResult tracking,
-        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null, int[]? changePoints = null)
+        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null, int[]? changePoints = null,
+        int? fixedPulsesPerBar = null)
     {
         tracking.Validate();
         var strong = tracking.Downbeats.ToHashSet();
         var beats = tracking.Beats.Select(time => new BeatEvent(time, strong.Contains(time), null)).ToArray();
-        var meter = InferMeter(beats, tracking.DurationSeconds, subdivisions);
+        var meter = InferMeter(beats, tracking.DurationSeconds, subdivisions, fixedPulsesPerBar);
         var tempo = DescribeTempo(tracking.Beats, meter, changePoints ?? []);
         return new RhythmAnalysis(RhythmAnalysis.CurrentVersion, tracking.DurationSeconds, beats, tempo, meter);
     }
 
     private static MeterSection[] InferMeter(BeatEvent[] beats, double duration,
-        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions)
+        IReadOnlyDictionary<double, PulseSubdivision>? subdivisions, int? fixedPulsesPerBar)
     {
         var downbeats = Enumerable.Range(0, beats.Length).Where(index => beats[index].IsDownbeat).ToArray();
         var bars = new List<MeterSection>();
@@ -26,15 +27,22 @@ internal static class RhythmAnalyzer
             var first = downbeats[i];
             var end = downbeats[i + 1];
             var start = beats[first].Seconds;
-            var pulseCount = end - first;
+            var pulseCount = fixedPulsesPerBar ?? (end - first);
             var subdivision = subdivisions?.GetValueOrDefault(start) ?? PulseSubdivision.Unknown;
-            (int? Numerator, int? Denominator) signature = (pulseCount, subdivision) switch
-            {
-                (2, PulseSubdivision.Ternary) => (6, 8),
-                (3, not PulseSubdivision.Ternary) => (3, 4),
-                (4, not PulseSubdivision.Ternary) => (4, 4),
-                _ => (null, null)
-            };
+            (int? Numerator, int? Denominator) signature = fixedPulsesPerBar is int fixedPulses
+                ? fixedPulses switch
+                {
+                    2 when subdivision == PulseSubdivision.Ternary => (6, 8),
+                    6 => (6, 8),
+                    _ => (fixedPulses, 4)
+                }
+                : (pulseCount, subdivision) switch
+                {
+                    (2, PulseSubdivision.Ternary) => (6, 8),
+                    (3, not PulseSubdivision.Ternary) => (3, 4),
+                    (4, not PulseSubdivision.Ternary) => (4, 4),
+                    _ => (null, null)
+                };
             bars.Add(new MeterSection(start, beats[end].Seconds, signature.Numerator, signature.Denominator,
                 signature.Numerator.HasValue ? 0.75 : 0));
         }

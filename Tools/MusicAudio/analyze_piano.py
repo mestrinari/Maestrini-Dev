@@ -92,7 +92,28 @@ def argumentos():
     p.add_argument('--checkpoint', default=CAMINHO_CHECKPOINT)
     p.add_argument('--device', default=DISPOSITIVO)
     p.add_argument('--allow-download', action='store_true', default=PERMITIR_DOWNLOAD_CHECKPOINT)
+    p.add_argument('--config-json', default='')
     return p.parse_args()
+
+
+def aplicar_config(raw_json):
+    if not raw_json or not raw_json.strip():
+        return
+    cfg = json.loads(raw_json)
+    global LIMIAR_ATAQUE_NOTA, LIMIAR_TERMINO_NOTA, LIMIAR_ATIVACAO_NOTA, LIMIAR_TERMINO_PEDAL
+    global DURACAO_MINIMA_NOTA_MS, THREADS_CPU
+    if 'onset_threshold' in cfg:
+        LIMIAR_ATAQUE_NOTA = float(cfg['onset_threshold'])
+    if 'offset_threshold' in cfg:
+        LIMIAR_TERMINO_NOTA = float(cfg['offset_threshold'])
+    if 'frame_threshold' in cfg:
+        LIMIAR_ATIVACAO_NOTA = float(cfg['frame_threshold'])
+    if 'pedal_offset_threshold' in cfg:
+        LIMIAR_TERMINO_PEDAL = float(cfg['pedal_offset_threshold'])
+    if 'min_note_ms' in cfg:
+        DURACAO_MINIMA_NOTA_MS = float(cfg['min_note_ms'])
+    if 'cpu_threads' in cfg and cfg['cpu_threads'] is not None:
+        THREADS_CPU = int(cfg['cpu_threads'])
 
 
 def checkpoint_pronto(path):
@@ -238,6 +259,7 @@ def analisar(args):
 
 def main():
     args = argumentos()
+    aplicar_config(args.config_json)
     try:
         # Bibliotecas podem imprimir mensagens; stdout fica reservado ao JSON.
         with contextlib.redirect_stdout(sys.stderr):

@@ -27,6 +27,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default="", help="Pasta WSL de saída para os stems")
     parser.add_argument("--model", choices=("htdemucs_6s", "htdemucs"), default="htdemucs_6s")
     parser.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
+    parser.add_argument("--config-json", default="")
     return parser.parse_args()
 
 
@@ -55,7 +56,7 @@ def check_health() -> dict[str, Any]:
     }
 
 
-def run_separate(input_path: str, output_dir: str, model: str) -> dict[str, Any]:
+def run_separate(input_path: str, output_dir: str, model: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     src = Path(input_path)
     if not src.is_file():
         raise FileNotFoundError(f"Arquivo de entrada não encontrado no WSL: {input_path}")
@@ -66,7 +67,13 @@ def run_separate(input_path: str, output_dir: str, model: str) -> dict[str, Any]
     started = time.perf_counter()
     from demucs.separate import main as demucs_main
 
-    demucs_args = ["-n", model, "-d", "cpu", "--shifts", "1", "-o", str(out_root), str(src)]
+    cfg = cfg or {}
+    shifts = str(int(cfg.get("shifts", 1)))
+    overlap = str(float(cfg.get("overlap", 0.25)))
+    demucs_args = ["-n", model, "-d", "cpu", "--shifts", shifts, "--overlap", overlap]
+    if cfg.get("segment") is not None:
+        demucs_args.extend(["--segment", str(int(cfg["segment"]))])
+    demucs_args.extend(["-o", str(out_root), str(src)])
     with contextlib.redirect_stdout(sys.stderr):
         demucs_main(demucs_args)
 
@@ -104,7 +111,8 @@ def main() -> int:
     if not args.input or not args.output_dir:
         raise ValueError("--input e --output-dir são obrigatórios no modo separate.")
 
-    print(json.dumps(run_separate(args.input, args.output_dir, args.model), ensure_ascii=False))
+    cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
+    print(json.dumps(run_separate(args.input, args.output_dir, args.model, cfg), ensure_ascii=False))
     return 0
 
 

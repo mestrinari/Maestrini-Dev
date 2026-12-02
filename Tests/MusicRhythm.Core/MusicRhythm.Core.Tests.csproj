@@ -15,6 +15,7 @@
     <None Include="../../Tools/MusicAudio/track_beats.py" Link="Tools/MusicAudio/track_beats.py" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
+    <Compile Include="../../Services/MusicTutor/MusicAiParameters.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlExporter.cs" />
     <Compile Include="../../Services/MusicTutor/SheetMusicPdfExporter.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlExporter.Rhythm.cs" />

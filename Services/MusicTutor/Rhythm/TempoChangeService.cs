@@ -14,9 +14,14 @@ internal static class TempoChangeService
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    internal static async Task<int[]> ProposeAsync(double[] beats, double[] bpms, CancellationToken token)
+    internal static Task<int[]> ProposeAsync(double[] beats, double[] bpms, CancellationToken token) =>
+        ProposeAsync(beats, bpms, null, token);
+
+    internal static async Task<int[]> ProposeAsync(double[] beats, double[] bpms, TempoSegmentParameters? parameters, CancellationToken token)
     {
-        if (bpms.Length < 2 * RhythmAnalyzer.MinimumTrendIntervals) return [];
+        var minIntervals = parameters?.MinimumSegmentIntervals ?? RhythmAnalyzer.MinimumTrendIntervals;
+        var penalty = parameters?.Penalty ?? 0.002;
+        if (bpms.Length < 2 * minIntervals) return [];
         // A nearly flat curve does not need an external process.
         if (bpms.Max() - bpms.Min() < 3) return [];
 
@@ -26,7 +31,8 @@ internal static class TempoChangeService
         {
             bpms,
             seconds = beats[..bpms.Length],
-            minimumSegmentIntervals = RhythmAnalyzer.MinimumTrendIntervals
+            minimumSegmentIntervals = minIntervals,
+            penalty
         }));
         using var output = new MemoryStream();
         await MusicPythonWorker.RunAsync(start, input, output, 64 * 1024, "segmentação local com Ruptures",

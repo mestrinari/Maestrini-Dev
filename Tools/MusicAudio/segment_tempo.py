@@ -14,6 +14,7 @@ def main():
     bpms = np.asarray(request["bpms"], dtype=float)
     seconds = np.asarray(request["seconds"], dtype=float)
     minimum = request["minimumSegmentIntervals"]
+    penalty = float(request.get("penalty", 0.002))
     if len(bpms) < 2 * minimum:
         print('{"schemaVersion":1,"breakpoints":[]}')
         return
@@ -23,7 +24,7 @@ def main():
     signal = np.column_stack((normalized_bpm, np.ones_like(bpms), normalized_time))
     # Bound the candidate grid on long tracks while keeping beat precision on short inputs.
     algorithm = ruptures.Binseg(model="linear", min_size=minimum, jump=max(1, len(bpms) // 500))
-    boundaries = algorithm.fit(signal).predict(pen=0.002)
+    boundaries = algorithm.fit(signal).predict(pen=penalty)
     print(json.dumps({"schemaVersion": 1, "breakpoints": [int(i) for i in boundaries[:-1]]}))
 
 
