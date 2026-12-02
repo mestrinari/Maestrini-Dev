@@ -18,7 +18,11 @@ internal sealed class OnsetDetectionService(StageArtifactStore store)
     private sealed record Result(int SchemaVersion, double DurationSeconds, double[] Onsets);
 
     internal Task<StageArtifact> DetectAsync(StageArtifact audio, CancellationToken token) =>
-        _worker.AnalyzeAsync(audio, json => Parse(json), token);
+        DetectAsync(audio, null, token);
+
+    internal Task<StageArtifact> DetectAsync(StageArtifact audio, OnsetParameters? parameters, CancellationToken token) =>
+        _worker.AnalyzeAsync(audio, json => Parse(json),
+            parameters is { IsDefault: false } ? parameters.ToCanonicalJson() : null, token);
 
     internal static double[] Parse(string json)
     {

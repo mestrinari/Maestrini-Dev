@@ -116,9 +116,14 @@ internal sealed class StructureService(StageArtifactStore store)
     private readonly CachedAudioWorker _worker = new(store, "segment_structure.py", "msaf-foote",
         "análise estrutural com MSAF", TimeSpan.FromMinutes(3));
 
-    internal async Task<(StructureEstimate Estimate, bool Cached)> AnalyzeAsync(StageArtifact audio, CancellationToken token)
+    internal Task<(StructureEstimate Estimate, bool Cached)> AnalyzeAsync(StageArtifact audio, CancellationToken token) =>
+        AnalyzeAsync(audio, null, token);
+
+    internal async Task<(StructureEstimate Estimate, bool Cached)> AnalyzeAsync(
+        StageArtifact audio, StructureParameters? parameters, CancellationToken token)
     {
-        var artifact = await _worker.AnalyzeAsync(audio, json => StructureEstimate.Parse(json), token).ConfigureAwait(false);
+        var artifact = await _worker.AnalyzeAsync(audio, json => StructureEstimate.Parse(json),
+            parameters is { IsDefault: false } ? parameters.ToCanonicalJson() : null, token).ConfigureAwait(false);
         var json = await File.ReadAllTextAsync(artifact.Path, token).ConfigureAwait(false);
         return (StructureEstimate.Parse(json), artifact.CacheHit);
     }

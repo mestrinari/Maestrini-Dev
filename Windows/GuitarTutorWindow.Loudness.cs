@@ -1,4 +1,6 @@
+using System.IO;
 using System.Windows;
+using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Windows;
@@ -24,23 +26,26 @@ public partial class GuitarTutorWindow
                 var loudness = measurement.IntegratedLufs is double lufs ? $"{lufs:F1} LUFS" : "LUFS indeterminado";
                 var peak = measurement.SamplePeakDbfs is double dbfs ? $"{dbfs:F1} dBFS (pico de amostra)" : "sem pico de amostra";
                 return $"{loudness} · {peak}" + (cached ? " · cache" : "");
-            });
+            }, (path, measurement, token) => RecordAudioRunInKnowledgeAsync(path, AnalysisRunKind.Loudness,
+                MusicAiParameterProfile.Default, null, null, null, null, measurement.IntegratedLufs, measurement.SamplePeakDbfs, token));
 
     private Task RunAudioInspectionAsync<TResult>(
         Func<string, CancellationToken, Task<(TResult Result, bool Cached)>> inspect,
-        string progress, string operation, Action<string> show, Func<TResult, bool, string> format)
+        string progress, string operation, Action<string> show, Func<TResult, bool, string> format,
+        Func<string, TResult, CancellationToken, Task<string>> index)
         where TResult : class
     {
         if (_audioPath is not { } path) return Task.CompletedTask;
 
         var revision = _rhythmAudioRevision;
         return RunInspectionAsync(token => inspect(path, token), () => ReferenceEquals(revision, _rhythmAudioRevision),
-            progress, operation, show, pair => format(pair.Result, pair.Cached));
+            progress, operation, show, pair => format(pair.Result, pair.Cached),
+            afterResult: (pair, token) => File.Exists(path) ? index(path, pair.Result, token) : Task.FromResult(""));
     }
 
     private async Task RunInspectionAsync<TResult>(Func<CancellationToken, Task<TResult>> inspect,
         Func<bool> stillCurrent, string progress, string operation, Action<string> show, Func<TResult, string> format,
-        bool preserveCompletedResult = false)
+        bool preserveCompletedResult = false, Func<TResult, CancellationToken, Task<string>>? afterResult = null)
     {
         if (!IsIdle) return;
 
@@ -61,7 +66,7 @@ public partial class GuitarTutorWindow
             failure = error.Message;
         }
 
-        await Dispatcher.InvokeAsync(() =>
+        await Dispatcher.InvokeAsync(async () =>
         {
             try
             {
@@ -80,7 +85,13 @@ public partial class GuitarTutorWindow
                 }
 
                 show(format(result));
-                StatusText.Text = $"{operation} concluída.";
+                var indexWarning = afterResult is null ? "" : await afterResult(result, cancellation.Token);
+                if (stillCurrent())
+                    StatusText.Text = $"{operation} concluída." + indexWarning;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                StatusText.Text = $"Indexação de {operation.ToLowerInvariant()} cancelada.";
             }
             finally
             {
@@ -88,6 +99,6 @@ public partial class GuitarTutorWindow
                 UpdateButtons();
                 FinishDeferredClose();
             }
-        });
+        }).Task.Unwrap();
     }
 }

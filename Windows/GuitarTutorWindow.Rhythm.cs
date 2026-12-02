@@ -77,7 +77,12 @@ public partial class GuitarTutorWindow
         if (!IsIdle || _audioPath is null) return Task.CompletedTask;
         if (!EnsureRhythmCheckpoint()) return Task.CompletedTask;
 
-        return AnalyzeRhythmAsync(_rhythmCheckpoint!, SelectedBeatSource(), AnalyzeLocalRhythmAsync);
+        MusicAiParameterProfile profile;
+        try { profile = ReadCurrentAiProfile(); }
+        catch (FormatException error) { StatusText.Text = error.Message; return Task.CompletedTask; }
+
+        return AnalyzeRhythmAsync(_rhythmCheckpoint!, SelectedBeatSource(),
+            (p, cp, bs, tok) => AnalyzeLocalRhythmAsync(p, cp, bs, profile.ToRhythmParameters(), tok), profile);
     }
 
     private bool EnsureRhythmCheckpoint()
@@ -126,10 +131,15 @@ public partial class GuitarTutorWindow
 
     private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
         string path, string checkpoint, BeatSource source, CancellationToken token) =>
-        new RhythmPipeline(CreateRhythmStore()).AnalyzeAsync(path, checkpoint, source, token);
+        AnalyzeLocalRhythmAsync(path, checkpoint, source, null, token);
+
+    private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
+        string path, string checkpoint, BeatSource source, RhythmPipelineParameters? parameters, CancellationToken token) =>
+        new RhythmPipeline(CreateRhythmStore()).AnalyzeAsync(path, checkpoint, source, parameters, token);
 
     internal async Task AnalyzeRhythmAsync(string checkpoint, BeatSource source,
-        Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)>> analyze)
+        Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)>> analyze,
+        MusicAiParameterProfile? profile = null)
     {
         if (!IsIdle || _audioPath is not { } path) return;
 
@@ -160,7 +170,7 @@ public partial class GuitarTutorWindow
         }
 
         // The worker may finish without a WPF synchronization context.
-        await Dispatcher.InvokeAsync(() =>
+        await Dispatcher.InvokeAsync(async () =>
         {
             try
             {
@@ -178,7 +188,16 @@ public partial class GuitarTutorWindow
                 }
 
                 PublishRhythm(analysis, source, cached, warning);
-                StatusText.Text = "Análise rítmica concluída.";
+                var indexWarning = File.Exists(path)
+                    ? await RecordAudioRunInKnowledgeAsync(path, AnalysisRunKind.Rhythm,
+                        profile ?? MusicAiParameterProfile.Default, null, null, analysis, null, null, null, cancellation.Token)
+                    : "";
+                if (ReferenceEquals(revision, _rhythmAudioRevision))
+                    StatusText.Text = "Análise rítmica concluída." + indexWarning;
+            }
+            catch (OperationCanceledException)
+            {
+                StatusText.Text = "Indexação da análise rítmica cancelada.";
             }
             catch (Exception error)
             {
@@ -190,7 +209,7 @@ public partial class GuitarTutorWindow
                 UpdateButtons();
                 FinishDeferredClose();
             }
-        });
+        }).Task.Unwrap();
     }
 
     private void PublishRhythm(RhythmAnalysis analysis, BeatSource source, bool cached, string? warning)

@@ -84,13 +84,14 @@ public static class WslStemSeparationService
         string windowsOutputDir,
         string model = "htdemucs_6s",
         CancellationToken cancellationToken = default) =>
-        SeparateAsync(windowsInputPath, windowsOutputDir, model, new MusicWslConfiguration(), cancellationToken);
+        SeparateAsync(windowsInputPath, windowsOutputDir, model, new MusicWslConfiguration(), null, cancellationToken);
 
     internal static async Task<StemSeparationResult> SeparateAsync(
         string windowsInputPath,
         string windowsOutputDir,
         string model,
         MusicWslConfiguration configuration,
+        DemucsParameters? parameters = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsInputPath);
@@ -101,7 +102,7 @@ public static class WslStemSeparationService
             throw new FileNotFoundException("Arquivo de áudio de entrada não encontrado.", windowsInputPath);
 
         Directory.CreateDirectory(windowsOutputDir);
-        var start = configuration.BuildStemsSeparateStartInfo(windowsInputPath, windowsOutputDir, model);
+        var start = configuration.BuildStemsSeparateStartInfo(windowsInputPath, windowsOutputDir, model, parameters);
         using var output = new MemoryStream();
 
         await PetProcessRunner.RunAsync(
@@ -136,16 +137,17 @@ public static class WslStemSeparationService
         string model = "htdemucs_6s",
         MusicWslConfiguration? configuration = null,
         Func<string, string, string, MusicWslConfiguration, CancellationToken, Task<StemSeparationResult>>? producer = null,
+        DemucsParameters? demucsParameters = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsInputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsOutputDir);
         ArgumentNullException.ThrowIfNull(store);
         configuration ??= new MusicWslConfiguration();
-        producer ??= SeparateAsync;
+        producer ??= (inPath, outDir, mdl, cfg, tok) => SeparateAsync(inPath, outDir, mdl, cfg, demucsParameters, tok);
 
         var audioHash = await StageArtifactStore.HashFileAsync(windowsInputPath, cancellationToken).ConfigureAwait(false);
-        var parameters = configuration.DescribeStemsCacheParameters(model, windowsOutputDir);
+        var parameters = configuration.DescribeStemsCacheParameters(model, windowsOutputDir, demucsParameters);
         var scriptPath = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", "separate_stems.py");
         if (File.Exists(scriptPath))
             parameters["script_sha256"] = await StageArtifactStore.HashFileAsync(scriptPath, cancellationToken).ConfigureAwait(false);

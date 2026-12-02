@@ -19,8 +19,18 @@ internal sealed class BeatThisWorker
     }
 
     internal Task<string> TrackAsync(string audio, string checkpoint, BeatSource source, CancellationToken token) =>
-        RunAsync(source, ["--audio", WorkerPath(audio), "--checkpoint", WorkerPath(checkpoint)],
-            1024 * 1024, TimeSpan.FromMinutes(10), token);
+        TrackAsync(audio, checkpoint, source, null, token);
+
+    internal Task<string> TrackAsync(string audio, string checkpoint, BeatSource source, BeatThisParameters? parameters, CancellationToken token)
+    {
+        var args = new List<string> { "--audio", WorkerPath(audio), "--checkpoint", WorkerPath(checkpoint) };
+        if (parameters is { IsDefault: false })
+        {
+            args.Add("--config-json");
+            args.Add(parameters.ToCanonicalJson());
+        }
+        return RunAsync(source, [.. args], 1024 * 1024, TimeSpan.FromMinutes(10), token);
+    }
 
     internal async Task<BeatCheckpointReport> CheckCheckpointAsync(string checkpoint, CancellationToken token)
     {

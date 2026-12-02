@@ -833,7 +833,55 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--btc-checkpoint", default=CAMINHO_CHECKPOINT_BTC)
     parser.add_argument("--sonic-annotator", default=CAMINHO_SONIC_ANNOTATOR)
     parser.add_argument("--vamp-path", default=CAMINHO_PLUGINS_VAMP)
+    parser.add_argument("--config-json", default="", help="JSON opcional para sobrescrever parâmetros dos motores")
     return parser.parse_args()
+
+
+def aplicar_configuracao_json(raw_json: str) -> None:
+    if not raw_json or not raw_json.strip():
+        return
+    cfg = json.loads(raw_json)
+    global ATIVAR_FILTRO_PASSA_ALTAS, FREQUENCIA_CORTE_PASSA_ALTAS_HZ, ORDEM_FILTRO_PASSA_ALTAS
+    global FREQUENCIA_MINIMA_PITCH_HZ, FREQUENCIA_MAXIMA_PITCH_HZ, CONFIANCA_MINIMA_SWIFTF0, CONFIANCA_MINIMA_PESTO
+    global IDENTIFICADOR_SAIDA_CHORDINO, UNIFICAR_ACORDES_CONSECUTIVOS, VOCABULARIO_BTC, TOLERANCIA_FINAL_BTC_EM_FRAMES
+
+    if "enable_highpass" in cfg:
+        ATIVAR_FILTRO_PASSA_ALTAS = bool(cfg["enable_highpass"])
+    if "highpass_cutoff_hz" in cfg:
+        FREQUENCIA_CORTE_PASSA_ALTAS_HZ = float(cfg["highpass_cutoff_hz"])
+    if "highpass_order" in cfg:
+        ORDEM_FILTRO_PASSA_ALTAS = int(cfg["highpass_order"])
+    if "min_pitch_hz" in cfg:
+        FREQUENCIA_MINIMA_PITCH_HZ = float(cfg["min_pitch_hz"])
+    if "max_pitch_hz" in cfg:
+        FREQUENCIA_MAXIMA_PITCH_HZ = float(cfg["max_pitch_hz"])
+    if "swiftf0_confidence" in cfg:
+        CONFIANCA_MINIMA_SWIFTF0 = float(cfg["swiftf0_confidence"])
+    if "pesto_confidence" in cfg:
+        CONFIANCA_MINIMA_PESTO = float(cfg["pesto_confidence"])
+    if "pesto_step_size_ms" in cfg and float(cfg["pesto_step_size_ms"]) != 10.0:
+        PARAMETROS_ADICIONAIS_PESTO["step_size"] = float(cfg["pesto_step_size_ms"])
+    if "merge_consecutive_chords" in cfg:
+        UNIFICAR_ACORDES_CONSECUTIVOS = bool(cfg["merge_consecutive_chords"])
+    if cfg.get("chordino_output") == "chordnotes":
+        IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:chordnotes"
+    elif cfg.get("chordino_output") == "simplechord":
+        IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:simplechord"
+    if "btc_vocabulary" in cfg:
+        VOCABULARIO_BTC = str(cfg["btc_vocabulary"])
+    if "btc_end_tolerance_frames" in cfg:
+        TOLERANCIA_FINAL_BTC_EM_FRAMES = float(cfg["btc_end_tolerance_frames"])
+    for dst, src in (
+        ("onset_threshold", "basic_pitch_onset"),
+        ("frame_threshold", "basic_pitch_frame"),
+        ("minimum_note_length", "basic_pitch_min_note_ms"),
+        ("melodia_trick", "basic_pitch_melodia_trick"),
+        ("minimum_frequency", "basic_pitch_min_freq"),
+        ("maximum_frequency", "basic_pitch_max_freq"),
+        ("multiple_pitch_bends", "basic_pitch_multiple_pitch_bends"),
+    ):
+        if src in cfg:
+            PARAMETROS_ADICIONAIS_BASIC_PITCH[dst] = cfg[src]
 
 
 def resolve_requested_engines(mode: str, engines_arg: str) -> set[str]:
@@ -1244,6 +1292,7 @@ def run_basic_pitch(wav_path: str) -> dict[str, Any]:
 
 def main() -> int:
     args = parse_args()
+    aplicar_configuracao_json(args.config_json)
     if LIMITE_FRAMES_PITCH_JSON < 0 or LIMITE_NOTAS_BASIC_PITCH_JSON < 0:
         raise ValueError("Limites de saida devem ser nao negativos.")
     if UNIDADE_TEMPO_PESTO not in ("auto", "ms", "s"):

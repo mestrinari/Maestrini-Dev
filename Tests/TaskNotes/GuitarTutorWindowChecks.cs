@@ -1,9 +1,11 @@
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Knowledge;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Windows;
 
@@ -163,6 +165,7 @@ internal static class GuitarTutorWindowChecks
             CheckAnalysisReport(window, check, wait);
             CheckCheckpoint(window, check, wait);
             CheckRhythmEnvironment(window, check, wait);
+            CheckKnowledgeAndAiLab(window, piano, check, wait);
         }
         finally
         {
@@ -657,6 +660,114 @@ internal static class GuitarTutorWindowChecks
         cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         wait(pending);
         check(button.IsEnabled && label.Text.Contains("cancelada"), "Canceling verification restores the environment button");
+    }
+
+    private static void CheckKnowledgeAndAiLab(GuitarTutorWindow window, MusicAnalysisResult piano,
+        Action<bool, string> check, Action<Task> wait)
+    {
+        var profileCombo = (ComboBox)window.FindName("AiProfileCombo");
+        var resetButton = (Button)window.FindName("ResetAiParametersButton");
+        var catalogGrid = (DataGrid)window.FindName("AiCatalogGrid");
+        check(profileCombo.Items.Count >= 4 && catalogGrid.Items.Count >= 30,
+            "AI Lab loads built-in parameter profiles and full parameter catalog");
+
+        window.AiParameters.BpOnsetThreshold = "0.42";
+        resetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(window.AiParameters.BpOnsetThreshold == "0.65",
+            "Reset AI parameters restores Basic Pitch default threshold");
+
+        var tempDir = Directory.CreateTempSubdirectory("panda-ui-kb-");
+        try
+        {
+            var store = new MusicKnowledgeStore(Path.Combine(tempDir.FullName, "kb"));
+            window.UseKnowledgeStoreForTesting(store);
+
+            var wav = Path.Combine(tempDir.FullName, "estudo.wav");
+            File.WriteAllBytes(wav, [1, 3, 5, 7, 9]);
+
+            var withHarmony = piano with
+            {
+                Chords = new ChordsComparisonResult(new Dictionary<string, ChordEngineResult>
+                {
+                    ["chordino"] = new("chordino", 40, [new("C:maj", 0, 1.0), new("G:7", 1.0, 2.0)])
+                }),
+                Transcription = null
+            };
+            var h = MusicSessionSummarizer.BuildPayload(withHarmony, "piano").Harmony;
+            var task1 = store.RecordRunAndReindexAsync(wav, AnalysisRunKind.Chords, MusicAiParameterProfile.Default, withHarmony, h, null, null, null, null);
+            wait(task1);
+            var songId = task1.Result.Song.SongId;
+
+            var extraPiano = piano with
+            {
+                Transcription = piano.Transcription! with
+                {
+                    Notes = [.. piano.Transcription.Notes, new(0.6, 1.1, 67, "G4", 0.8)]
+                }
+            };
+            var task2 = store.RecordRunAndReindexAsync(wav, AnalysisRunKind.Piano, MusicAiParameterProfile.BuiltInProfiles[2], extraPiano, null, null, null, null, null);
+            wait(task2);
+
+            wait(window.SelectKnownAudioAsync(wav));
+            var indexButton = (Button)window.FindName("IndexSongVectorsButton");
+            check(indexButton.IsEnabled, "Opening an indexed recording restores the active song");
+
+            var otherWav = Path.Combine(tempDir.FullName, "outro.wav");
+            File.WriteAllBytes(otherWav, [2, 4, 6, 8]);
+            var otherSong = store.RecordRunAndReindexAsync(otherWav, AnalysisRunKind.Chords,
+                MusicAiParameterProfile.Default, withHarmony, h, null, null, null, null);
+            wait(otherSong);
+            var sources = (ListBox)window.FindName("RagSourcesList");
+            var jump = (Button)window.FindName("JumpToRagSourceButton");
+            var foreignChunk = store.LoadChunks(otherSong.Result.Song.SongId)[0];
+            var localChunk = store.LoadChunks(songId)[0];
+            sources.ItemsSource = new RagSearchHit[] { new(1, foreignChunk, 1, 0, 1, false), new(2, localChunk, 1, 0, 1, false) };
+            sources.SelectedIndex = 0;
+            check(!jump.IsEnabled, "A catalog source from another song cannot seek in the open audio");
+            sources.SelectedIndex = 1;
+            check(jump.IsEnabled, "A catalog source from the current song can set the excerpt start");
+
+            var merged = window.MergeSelectedRuns();
+            check(merged is not null && merged.Session.Harmony?.Chords.Count == 2
+                && merged.Music.Transcription?.Notes.SequenceEqual(extraPiano.Transcription!.Notes) == true,
+                "AI Lab merges harmony and piano transcription from separate runs");
+
+            var modal = new MusicKnowledgeBaseWindow(store, songId);
+            try
+            {
+                var songsList = (ListBox)modal.FindName("SongsListBox");
+                var chunksGrid = (DataGrid)modal.FindName("ChunksGrid");
+                var kindFilter = (ComboBox)modal.FindName("ChunkKindFilterBox");
+                var noteBox = (TextBox)modal.FindName("NewSongNoteBox");
+                var addNote = (Button)modal.FindName("AddSongNoteButton");
+                var queryBox = (TextBox)modal.FindName("TestQueryBox");
+                var simGrid = (DataGrid)modal.FindName("SimulationHitsGrid");
+                var ctxBox = (TextBox)modal.FindName("SimulatedContextBox");
+
+                check(songsList.Items.Count == 2 && chunksGrid.Items.Count >= 3,
+                    "Knowledge Base modal displays indexed song and generated chunks");
+
+                noteBox.Text = "Atenção ao G7 no segundo tempo.";
+                addNote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                kindFilter.SelectedIndex = 5; // UserAnnotation
+                check(chunksGrid.Items.Count == 1,
+                    "Adding a manual note reindexes and appears under UserAnnotation filter");
+                kindFilter.SelectedIndex = 0;
+
+                queryBox.Text = "Onde entra o acorde G7?";
+                wait(modal.RunSimulationAsync(useVectorLookup: false));
+                check(simGrid.Items.Count > 0 && ctxBox.Text.Contains("G7"),
+                    "Knowledge Base modal RAG simulator retrieves relevant chunks and context");
+            }
+            finally
+            {
+                modal.Close();
+            }
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
     }
 
     private static void CheckTheme(Action<bool, string> check)

@@ -1,0 +1,267 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Knowledge;
+using MaestriniDev.Services.MusicTutor.Rhythm;
+using MaestriniDev.Services.PetAi;
+
+internal static class MusicKnowledgeAndLabChecks
+{
+    internal static async Task RunAsync(Action<bool, string> check)
+    {
+        CheckParametersAndProfiles(check);
+        await CheckStoreChunkingAndRagAsync(check);
+    }
+
+    private static void CheckParametersAndProfiles(Action<bool, string> check)
+    {
+        var wsl = new MusicWslConfiguration(name => name switch
+        {
+            "MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL" => "/home/dev/analyze_music.py",
+            "MAESTRINI_MUSIC_ANALYZER_Piano_WSL" => "/home/dev/analyze_piano.py",
+            _ => null
+        });
+        var defaultStart = wsl.BuildAnalysisStartInfo(MusicAiParameterProfile.Default.ToAnalysisOptions(MusicAnalysisMode.Full));
+        check(!defaultStart.ArgumentList.Contains("--config-json"),
+            "Default AI profile omits --config-json to preserve CLI compatibility and cache keys");
+
+        var custom = MusicAiParameterProfile.Default with
+        {
+            Name = "Teste Custom",
+            BasicPitch = new BasicPitchParameters(OnsetThreshold: 0.45, MelodiaTrick: true),
+            Piano = new PianoParameters(OnsetThreshold: 0.22)
+        };
+        var customMusic = wsl.BuildAnalysisStartInfo(custom.ToAnalysisOptions(MusicAnalysisMode.Transcribe));
+        var customPiano = wsl.BuildAnalysisStartInfo(custom.ToAnalysisOptions(MusicAnalysisMode.PianoTranscribe));
+        check(customMusic.ArgumentList.Contains("--config-json") && customPiano.ArgumentList.Contains("--config-json"),
+            "Custom AI parameters pass --config-json to music and piano workers");
+
+        var vm = new MusicAiParametersViewModel();
+        vm.BpOnsetThreshold = "2.5";
+        var rejected = false;
+        try { vm.BuildValidatedProfile("Inválido"); }
+        catch (FormatException) { rejected = true; }
+        check(rejected, "Invalid parameter value is rejected with FormatException");
+
+        vm.ResetDefaults();
+        vm.BpOnsetThreshold = "0.52";
+        var built = vm.BuildValidatedProfile("Meu Perfil");
+        check(Math.Abs(built.BasicPitch.OnsetThreshold - 0.52) < 1e-6 && MusicAiParameterProfile.Catalog.Count >= 30,
+            "Parameter ViewModel validates edits and exposes full catalog descriptions");
+
+        var storeDir = Directory.CreateTempSubdirectory("panda-profiles-");
+        try
+        {
+            var profileStore = new MusicAiProfileStore(storeDir.FullName);
+            profileStore.SaveCustom(built);
+            var reloaded = profileStore.LoadAll();
+            check(reloaded.Any(p => p.Name == "Meu Perfil" && Math.Abs(p.BasicPitch.OnsetThreshold - 0.52) < 1e-6),
+                "Custom AI profile persists and reloads cleanly");
+        }
+        finally
+        {
+            storeDir.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CheckStoreChunkingAndRagAsync(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("panda-kb-");
+        try
+        {
+            var kbDir = Path.Combine(root.FullName, "kb");
+            var store = new MusicKnowledgeStore(kbDir);
+            var wavA = Path.Combine(root.FullName, "valsa_a.wav");
+            var stemGuitar = Path.Combine(root.FullName, "guitar_stem.wav");
+            var wavB = Path.Combine(root.FullName, "rock_b.wav");
+            File.WriteAllBytes(wavA, [10, 20, 30, 40]);
+            File.WriteAllBytes(stemGuitar, [11, 21, 31, 41]);
+            File.WriteAllBytes(wavB, [99, 98, 97, 96]);
+
+            await store.RegisterStemLinksAsync(wavA, [stemGuitar]);
+
+            var musicA1 = new MusicAnalysisResult("1.0", 44100, 12.0,
+                new TunerComparisonResult(new Dictionary<string, PitchEngineResult>
+                {
+                    ["swiftf0"] = new("swiftf0", 110.0, 0.94, 45.0, [new(0.5, 110.0, 0.94)])
+                }),
+                new ChordsComparisonResult(new Dictionary<string, ChordEngineResult>
+                {
+                    ["chordino"] = new("chordino", 80.0, [
+                        new("A:min", 0.0, 4.0),
+                        new("D:min", 4.0, 8.0),
+                        new("E:7", 8.0, 12.0)
+                    ])
+                }),
+                [],
+                new TranscriptionResult("basic_pitch", 200.0, [
+                    new(0.0, 1.0, 57, "A3", 0.8),
+                    new(4.0, 5.0, 62, "D4", 0.75),
+                    new(8.5, 9.5, 64, "E4", 0.82)
+                ], [new(0.1, 3.8)]));
+
+            var customProfile = MusicAiParameterProfile.BuiltInProfiles[1];
+            var musicA2 = musicA1 with
+            {
+                Transcription = musicA1.Transcription! with
+                {
+                    Notes = [.. musicA1.Transcription.Notes, new(9.5, 10.0, 69, "A4", 0.7)]
+                }
+            };
+
+            var rhythmA = new RhythmAnalysis(2, 12.0,
+                [new(0, true, null), new(0.5, false, null)],
+                [new(0, 12.0, 120.0, 120.0, 1, 4, TempoTrend.Stable)],
+                [new(0, 12.0, 4, 4, 1)]);
+            var structA = new StructureEstimate(2, "msaf-foote", 12.0, [6.0]);
+
+            var h1 = MusicSessionSummarizer.BuildPayload(musicA1, "violao").Harmony;
+            var (songA, run1) = await store.RecordRunAndReindexAsync(wavA, AnalysisRunKind.Full,
+                MusicAiParameterProfile.Default, musicA1, h1, rhythmA, structA, -14.2, -1.1);
+            var (_, run2) = await store.RecordRunAndReindexAsync(stemGuitar, AnalysisRunKind.Transcribe,
+                customProfile, musicA2, h1, null, null, null, null);
+
+            check(run1.SongId == run2.SongId && songA.Title == "valsa_a",
+                "Stem audio links to its parent SongId cleanly");
+
+            var merged = AnalysisFusionEngine.Merge(songA.SongId, "valsa_a.wav", songA.PrimaryAudioSha256, 12.0, 44100,
+                run1, run1, run2, run1, run1, run1);
+            songA = store.SaveMergedComposite(merged.MergedRun);
+            check(merged.Music.Transcription?.Notes.Count == 4 && merged.Rhythm?.Tempo[0].StartBpm == 120.0,
+                "AnalysisFusionEngine merges tuner, harmony, rhythm, structure and notes across runs");
+
+            var updatedRhythm = rhythmA with { Tempo = [rhythmA.Tempo[0] with { StartBpm = 90, EndBpm = 90 }] };
+            (songA, _) = await store.RecordRunAndReindexAsync(wavA, AnalysisRunKind.Rhythm,
+                MusicAiParameterProfile.Default, null, null, updatedRhythm, null, null, null);
+            check(songA.AverageBpm == 90 && store.LoadChunks(songA.SongId)
+                .Any(c => c.Kind == MusicChunkKind.SongProfile && c.Text.Contains("4 notas")),
+                "New rhythm supersedes the merged rhythm and keeps its transcription");
+            check(await store.ResolveSongIdAsync(stemGuitar) == songA.SongId,
+                "Reopening an indexed stem resolves the original song by its hash");
+
+            await store.RecordRunAndReindexAsync(wavB, AnalysisRunKind.Full,
+                MusicAiParameterProfile.Default,
+                new MusicAnalysisResult("1.0", 44100, 4.0, null, null, [],
+                    new TranscriptionResult("basic_pitch", 50.0, [new(0.0, 1.0, 48, "C3", 0.9)])),
+                null, null, null, null, null);
+
+            store.AddUserNote(songA.SongId, "Praticar o salto para E7 no compasso 5.", 8.0, 10.0);
+            var chunksA = store.LoadChunks(songA.SongId);
+            check(chunksA.Any(c => c.Kind == MusicChunkKind.SongProfile)
+                && chunksA.Any(c => c.Kind == MusicChunkKind.SectionSummary)
+                && chunksA.Any(c => c.Kind == MusicChunkKind.MeasureWindow)
+                && chunksA.Any(c => c.Kind == MusicChunkKind.ExperimentDiff)
+                && chunksA.Any(c => c.Kind == MusicChunkKind.UserAnnotation),
+                "MusicalChunkBuilder creates all five semantic chunk families per song");
+
+            var citation = "#1";
+            var handler = new StubRagHandler(request =>
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/api/tags")
+                {
+                    var tags = JsonSerializer.Serialize(new { models = new[] { new { name = "qwen3:4b" }, new { name = "nomic-embed-text:latest" } } });
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(tags, Encoding.UTF8, "application/json") };
+                }
+                if (path == "/api/embed")
+                {
+                    using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                    var inputs = body.RootElement.GetProperty("input").EnumerateArray().ToArray();
+                    var vecs = inputs.Select(el =>
+                    {
+                        var text = el.GetString() ?? "";
+                        return text.Contains("E7") || text.Contains("compasso 5", StringComparison.OrdinalIgnoreCase)
+                            ? new[] { 0.9, 0.1, 0.0 }
+                            : new[] { 0.1, 0.9, 0.0 };
+                    }).ToArray();
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { embeddings = vecs })) };
+                }
+                var chat = JsonSerializer.Serialize(new
+                {
+                    done = true,
+                    message = new
+                    {
+                        role = "assistant",
+                        content = JsonSerializer.Serialize(new
+                        {
+                            resposta = "No compasso 5 entra o acorde E7.",
+                            citacoes = new[] { citation },
+                            sugestao_pratica = "Treine D:min -> E:7 em loop.",
+                            fala_curta_panda = "No compasso cinco aparece o Mi com sétima!"
+                        })
+                    }
+                });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(chat, Encoding.UTF8, "application/json") };
+            });
+
+            using var client = new HttpClient(handler);
+            var cfg = new PetChatConfiguration("qwen3:4b", 11434, TimeSpan.FromSeconds(10));
+            var models = await MusicEmbeddingClient.ListInstalledModelsAsync(client, cfg);
+            check(models.EmbeddingModels.Contains("nomic-embed-text:latest") && models.ChatModels.Contains("qwen3:4b"),
+                "Ollama tags parser separates embedding and chat models");
+
+            songA = await MusicEmbeddingClient.IndexSongEmbeddingsAsync(store, songA.SongId, "nomic-embed-text:latest", client, cfg);
+            var qVec = (await MusicEmbeddingClient.EmbedBatchAsync(client, ["Onde aparece o E7 no compasso 5?"], "nomic-embed-text:latest", cfg))[0];
+            var search = MusicRagRetriever.Search(store, songA.SongId, "Onde aparece o E7 no compasso 5?", qVec,
+                topK: 4, embeddingModel: "nomic-embed-text");
+            check(search.UsedVectors
+                && search.Hits.All(h => h.Chunk.SongId == songA.SongId)
+                && search.Hits.Any(h => h.MatchedScope),
+                "Hybrid RAG search isolates by SongId and applies measure scope boost");
+
+            var mismatchedVectors = MusicRagRetriever.Search(store, songA.SongId, "E7", qVec, embeddingModel: "another-embed");
+            check(!mismatchedVectors.UsedVectors && mismatchedVectors.Hits.All(hit => hit.Bm25Score > 0),
+                "Vectors from a different model are ignored even when their dimensions match");
+            var missingEvidence = MusicRagRetriever.Search(store, songA.SongId, "Qual o xilofone?");
+            var outsideSong = MusicRagRetriever.Search(store, songA.SongId, "E7 no compasso 99");
+            check(missingEvidence.Hits.Length == 0 && outsideSong.Hits.Length == 0,
+                "Lexical search excludes unrelated chunks and respects explicit measures");
+
+            var lexicalFallback = MusicRagRetriever.Search(store, songA.SongId, "loudness dBFS", queryVector: null, topK: 3);
+            check(!lexicalFallback.UsedVectors && lexicalFallback.Hits.Length > 0,
+                "RAG search degrades cleanly to BM25 lexical ranking when embeddings are absent");
+
+            var ragReply = await MusicRagChatService.AskAsync(client, "Qual acorde entra no compasso 5?", search, cfg);
+            check(ragReply.Answer.Contains("E7") && ragReply.Citations.Length == 1,
+                "MusicRagChatService returns validated structured answer with citations");
+            citation = "#99";
+            var rejectedCitation = false;
+            try { await MusicRagChatService.AskAsync(client, "Qual acorde entra no compasso 5?", search, cfg); }
+            catch (InvalidDataException) { rejectedCitation = true; }
+            check(rejectedCitation, "The chat service rejects citations outside the retrieved context");
+
+            var pkgPath = Path.Combine(root.FullName, "valsa_a.pandakb.zip");
+            store.ExportSongPackage(songA.SongId, pkgPath);
+            var importedRoot = Path.Combine(root.FullName, "kb2");
+            var store2 = new MusicKnowledgeStore(importedRoot);
+            var imported = store2.ImportSongPackage(pkgPath);
+            check(imported.SongId == songA.SongId && store2.LoadChunks(imported.SongId).Count == chunksA.Count,
+                "Song knowledge package exports and imports cleanly");
+
+            var unsafeZip = Path.Combine(root.FullName, "unsafe.pandakb.zip");
+            using (var zip = ZipFile.Open(unsafeZip, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("../evil.txt");
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write("bad");
+            }
+            var blocked = false;
+            try { store2.ImportSongPackage(unsafeZip); }
+            catch (InvalidDataException) { blocked = true; }
+            check(blocked, "Knowledge package import blocks zip-slip path traversal");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private sealed class StubRagHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+}

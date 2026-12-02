@@ -7,15 +7,20 @@ from pathlib import Path
 import sys
 
 
-def detect(audio):
+def detect(audio, cfg=None):
     import numpy as np
     from scipy.signal import butter, find_peaks, sosfilt
     import soundfile as sf
 
+    cfg = cfg or {}
+    highpass_hz = float(cfg.get("highpass_hz", 80))
+    prominence_ratio = float(cfg.get("prominence_ratio", 0.06))
+    min_distance_s = float(cfg.get("min_distance_ms", 40.0)) / 1000.0
+
     with sf.SoundFile(audio) as source:
         sample_rate = source.samplerate
         hop = round(sample_rate * 0.005)
-        highpass = butter(2, 80, btype="highpass", fs=sample_rate, output="sos")
+        highpass = butter(2, highpass_hz, btype="highpass", fs=sample_rate, output="sos")
         state = np.zeros((len(highpass), 2, source.channels))
         energy = []
         for samples in source.blocks(blocksize=hop * 2000, dtype="float32", always_2d=True):
@@ -30,8 +35,8 @@ def detect(audio):
     energy = np.asarray(energy)
     novelty = np.maximum(0, np.diff(energy, prepend=0))
     peak = float(novelty.max(initial=0))
-    prominence = max(0.0003, peak * 0.06)
-    peaks, _ = find_peaks(np.pad(novelty, 1), distance=max(1, round(0.04 * sample_rate / hop)),
+    prominence = max(0.0003, peak * prominence_ratio)
+    peaks, _ = find_peaks(np.pad(novelty, 1), distance=max(1, round(min_distance_s * sample_rate / hop)),
                           prominence=prominence)
     onsets = [(int(index) - 1) * hop / sample_rate for index in peaks]
     return {"schemaVersion": 1, "durationSeconds": duration,
@@ -43,7 +48,9 @@ def main():
     options = parser.add_mutually_exclusive_group(required=True)
     options.add_argument("--describe", action="store_true")
     options.add_argument("--audio", type=Path)
+    parser.add_argument("--config-json", default="")
     args = parser.parse_args()
+    cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
     if args.describe:
         result = {"python": sys.version}
         missing = []
@@ -55,7 +62,7 @@ def main():
         if missing:
             parser.exit(2, f"Dependências ausentes: {', '.join(missing)}. Python: {sys.executable}\n")
     else:
-        result = detect(args.audio)
+        result = detect(args.audio, cfg)
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))
 
 

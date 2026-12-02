@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using Microsoft.Win32;
 
@@ -11,18 +12,28 @@ public partial class GuitarTutorWindow
 {
     internal sealed record SectionChoice(StructuralSection Section, string Label);
 
-    private async void Structure_Click(object sender, RoutedEventArgs e) =>
-        await AnalyzeStructureAsync(AnalyzeLocalStructureAsync);
+    private async void Structure_Click(object sender, RoutedEventArgs e)
+    {
+        MusicAiParameterProfile profile;
+        try { profile = ReadCurrentAiProfile(); }
+        catch (FormatException error) { StatusText.Text = error.Message; return; }
+        await AnalyzeStructureAsync((p, tok) => AnalyzeLocalStructureAsync(p, profile.Structure, tok), profile);
+    }
+
+    private static Task<(StructureEstimate Estimate, bool Cached)> AnalyzeLocalStructureAsync(
+        string path, CancellationToken token) =>
+        AnalyzeLocalStructureAsync(path, null, token);
 
     private static async Task<(StructureEstimate Estimate, bool Cached)> AnalyzeLocalStructureAsync(
-        string path, CancellationToken token)
+        string path, StructureParameters? parameters, CancellationToken token)
     {
         var store = CreateRhythmStore();
         var audio = await new CanonicalAudioNormalizer(store).NormalizeAsync(path, token).ConfigureAwait(false);
-        return await new StructureService(store).AnalyzeAsync(audio, token).ConfigureAwait(false);
+        return await new StructureService(store).AnalyzeAsync(audio, parameters, token).ConfigureAwait(false);
     }
 
-    internal Task AnalyzeStructureAsync(Func<string, CancellationToken, Task<(StructureEstimate Estimate, bool Cached)>> analyze)
+    internal Task AnalyzeStructureAsync(Func<string, CancellationToken, Task<(StructureEstimate Estimate, bool Cached)>> analyze,
+        MusicAiParameterProfile? profile = null)
     {
         if (!IsIdle || _audioPath is null) return Task.CompletedTask;
         if (_audioPreview == AudioPreview.Structure) StopAudioPlayback();
@@ -44,7 +55,8 @@ public partial class GuitarTutorWindow
                 var title = sections.Count == 1 ? "Sem divisões internas estimadas · MSAF (Foote)"
                     : $"{sections.Count} seções estimadas · MSAF (Foote)";
                 return cached ? title + " · cache" : title;
-            });
+            }, (path, estimate, token) => RecordAudioRunInKnowledgeAsync(path, AnalysisRunKind.Structure,
+                profile ?? MusicAiParameterProfile.Default, null, null, null, estimate, null, null, token));
     }
 
     private void ClearStructureSections()

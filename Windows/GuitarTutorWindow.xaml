@@ -71,6 +71,21 @@
                          AutomationProperties.Name="Quantidade total de sistemas na partitura"
                          ToolTip="Em branco usa a distribuição automática. Preserve as quebras manuais e até 8 compassos por sistema." />
             </WrapPanel>
+            <WrapPanel Margin="0,0,0,8">
+                <TextBlock Text="Perfil IA" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox x:Name="AiProfileCombo" Width="195" DisplayMemberPath="Name"
+                          SelectionChanged="AiProfileCombo_SelectionChanged"
+                          AutomationProperties.Name="Perfil de parâmetros das IAs de áudio" />
+                <TextBox x:Name="AiProfileNameBox" Width="125" Margin="6,0,0,0"
+                         ToolTip="Nome para salvar um novo perfil com os parâmetros atuais"
+                         AutomationProperties.Name="Nome do novo perfil IA" />
+                <Button x:Name="SaveAiProfileButton" Content="Salvar perfil" Margin="6,0,0,0" Padding="8,3"
+                        Click="SaveAiProfile_Click" />
+                <Button x:Name="ResetAiParametersButton" Content="Padrões IA" Margin="6,0,0,0" Padding="8,3"
+                        Click="ResetAiParameters_Click" />
+                <Button x:Name="OpenKnowledgeBaseButton" Content="Base de Conhecimento (RAG)…" Margin="10,0,0,0"
+                        Padding="10,3" FontWeight="SemiBold" Click="OpenKnowledgeBase_Click" />
+            </WrapPanel>
         </StackPanel>
 
         <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />
@@ -78,6 +93,37 @@
         <TabControl x:Name="MainTabs">
             <TabItem Header="Afinador (SwiftF0 + PESTO)">
                 <DockPanel Margin="10" LastChildFill="True">
+                    <Expander DockPanel.Dock="Top" Header="Parâmetros do Motor IA e Descrições (Pré-filtro, SwiftF0, PESTO)" IsExpanded="False" Margin="0,0,0,6">
+                        <StackPanel Margin="0,4,0,2">
+                            <WrapPanel>
+                                <CheckBox Content="Filtro passa-altas" IsChecked="{Binding EnableHighpass}" VerticalAlignment="Center" Margin="0,2,10,2"
+                                          ToolTip="Atenua rumble e DC antes do SwiftF0/PESTO. Desligar ajuda baixos de 5 cordas (B0), mas aumenta ruído grave." />
+                                <TextBlock Text="Corte (Hz):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding HighpassCutoffHz, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                         ToolTip="Aumentar limpa batidas no tampo; diminuir preserva fundamentais graves (15–300 Hz)." />
+                                <TextBlock Text="Ordem:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding HighpassOrder, UpdateSourceTrigger=PropertyChanged}" Width="30" Margin="0,2,10,2"
+                                         ToolTip="Ordem Butterworth (1–8). Maior ordem cria corte mais abrupto." />
+                                <TextBlock Text="F0 Mín (Hz):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding MinPitchHz, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                         ToolTip="Menor fundamental aceita no pós-filtro (20–500 Hz). Ex.: violão E2=82,4Hz, baixo E1=41,2Hz." />
+                                <TextBlock Text="F0 Máx (Hz):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding MaxPitchHz, UpdateSourceTrigger=PropertyChanged}" Width="54" Margin="0,2,10,2"
+                                         ToolTip="Maior fundamental aceita (até 5000 Hz). Reduzir evita falsos harmônicos agudos." />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,4,0,0">
+                                <TextBlock Text="Confiança SwiftF0:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding SwiftF0Confidence, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                         ToolTip="Confiança mínima do SwiftF0 (0,01–0,99). Subir rejeita frames incertos; baixar capta sustentação suave." />
+                                <TextBlock Text="Confiança PESTO:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding PestoConfidence, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                         ToolTip="Confiança mínima do PESTO (0,01–0,99). Escala neural própria." />
+                                <TextBlock Text="Passo PESTO (ms):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding PestoStepSizeMs, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,10,2"
+                                         ToolTip="Resolução temporal do PESTO (5–100 ms). Padrão 10 ms." />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Expander>
                     <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" BorderThickness="1" CornerRadius="6"
                             BorderBrush="#3351D8FF" Background="#16102238">
                         <StackPanel>
@@ -119,16 +165,45 @@
                 <Grid Margin="10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock x:Name="HarmonyKeyText" FontWeight="SemiBold" Margin="0,0,0,6"
+                    <Expander Grid.Row="0" Header="Parâmetros do Motor IA e Descrições (Chordino, BTC-170, Sumarizador)" IsExpanded="False" Margin="0,0,0,6">
+                        <WrapPanel Margin="0,4,0,2">
+                            <TextBlock Text="Duração mín. acorde (s):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding MinChordDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                     ToolTip="Filtra flicker harmônico (0,05–3,0s). Subir suaviza trocas; baixar capta acordes de passagem." />
+                            <CheckBox Content="Unificar consecutivos" IsChecked="{Binding MergeConsecutiveChords}" VerticalAlignment="Center" Margin="0,2,10,2"
+                                      ToolTip="Junta segmentos idênticos seguidos (C + C -> C)." />
+                            <TextBlock Text="Confiança mín. tom:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding MinKeyConfidence, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
+                                     ToolTip="Confiança mínima (0,10–0,95) para definir EstimatedKey e a armadura de clave." />
+                            <TextBlock Text="Chordino:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <ComboBox SelectedValue="{Binding ChordinoOutput}" SelectedValuePath="Tag" Width="110" Margin="0,2,10,2"
+                                      ToolTip="Saída Vamp do plugin Chordino no sonic-annotator.">
+                                <ComboBoxItem Content="simplechord" Tag="simplechord" />
+                                <ComboBoxItem Content="chordnotes" Tag="chordnotes" />
+                            </ComboBox>
+                            <TextBlock Text="Vocabulário BTC:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <ComboBox SelectedValue="{Binding BtcVocabulary}" SelectedValuePath="Tag" Width="104" Margin="0,2,10,2"
+                                      ToolTip="auto detecta pelo checkpoint; 170 usa sétimas/tensões; 25 restringe a tríades maiores/menores.">
+                                <ComboBoxItem Content="auto" Tag="auto" />
+                                <ComboBoxItem Content="170 (Ampliado)" Tag="170" />
+                                <ComboBoxItem Content="25 (Maior/Menor)" Tag="25" />
+                            </ComboBox>
+                            <TextBlock Text="Tol. final BTC:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding BtcEndToleranceFrames, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
+                                     ToolTip="Margem em frames no fim do áudio para descartar eventos do bloco de padding (0–10)." />
+                        </WrapPanel>
+                    </Expander>
+                    <TextBlock Grid.Row="1" x:Name="HarmonyKeyText" FontWeight="SemiBold" Margin="0,0,0,6"
                                Text="Tonalidade estimada: —" />
-                    <TextBox Grid.Row="1" x:Name="HarmonySequenceBox" IsReadOnly="True" AcceptsReturn="True"
+                    <TextBox Grid.Row="2" x:Name="HarmonySequenceBox" IsReadOnly="True" AcceptsReturn="True"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
-                    <TextBlock Grid.Row="2" Text="Comparativo bruto (Chordino vs. BTC-170)" Margin="0,10,0,4" />
-                    <TextBox Grid.Row="3" x:Name="ChordsComparisonBox" IsReadOnly="True" AcceptsReturn="True"
+                    <TextBlock Grid.Row="3" Text="Comparativo bruto (Chordino vs. BTC-170)" Margin="0,10,0,4" />
+                    <TextBox Grid.Row="4" x:Name="ChordsComparisonBox" IsReadOnly="True" AcceptsReturn="True"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" />
                 </Grid>
             </TabItem>
@@ -196,7 +271,7 @@
                         </WrapPanel>
                         <WrapPanel Margin="0,2,0,2">
                             <TextBlock Text="Início da prévia" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <Slider x:Name="BeatPreviewStart" Minimum="0" Maximum="0" Width="134"
+                            <Slider x:Name="BeatPreviewStart" Minimum="0" Maximum="0" Width="234"
                                     SmallChange="0.1" LargeChange="5" VerticalAlignment="Center"
                                     AutomationProperties.Name="Início da prévia em segundos"/>
                             <TextBlock Text="{Binding ElementName=BeatPreviewStart, Path=Value, StringFormat={}{0:F1} s}"
@@ -232,14 +307,38 @@
                             <TextBlock x:Name="LoudnessText" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </WrapPanel>
                         <WrapPanel>
-                            <TextBlock Text="Na exportação" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <TextBlock Text="BPM (semínima)" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Na exportação" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <TextBlock Text="BPM (semínima)" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBox x:Name="ScoreBpmBox" TextChanged="PdfPreviewInputChanged" Width="54" Margin="0,2,12,2" Padding="4"
-                                     AutomationProperties.Name="BPM manual em semínimas" ToolTip="Em branco usa o andamento automático"/>
-                            <TextBlock Text="Compasso" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                     AutomationProperties.Name="BPM manual em semínimas" ToolTip="Em branco usa o andamento automático" />
+                            <TextBlock Text="Compasso" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBox x:Name="ScoreMeterBox" TextChanged="PdfPreviewInputChanged" Width="62" Margin="0,2,8,2" Padding="4"
-                                     AutomationProperties.Name="Compasso manual" ToolTip="Exemplo: 6/8. Em branco usa o compasso automático"/>
+                                     AutomationProperties.Name="Compasso manual" ToolTip="Exemplo: 6/8. Em branco usa o compasso automático" />
                         </WrapPanel>
+                        <Expander Header="Parâmetros do Motor IA e Descrições (Beat This!, Onsets, Ruptures)" IsExpanded="False" Margin="0,2,0,4">
+                            <WrapPanel Margin="0,4,0,2">
+                                <CheckBox Content="DBN (regularizar batida)" IsChecked="{Binding BeatThisDbn}" VerticalAlignment="Center" Margin="0,2,10,2"
+                                          ToolTip="Dynamic Bayesian Network estabiliza andamentos fixos; desligar acompanha melhor rubato e variações." />
+                                <TextBlock Text="Onsets HPF (Hz):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding OnsetHighpassHz, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                         ToolTip="Corte passa-altas para detectar subdivisões binárias/ternárias (20–500 Hz)." />
+                                <TextBlock Text="Onsets Proem.:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding OnsetProminenceRatio, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,8,2"
+                                         ToolTip="Sensibilidade relativa dos picos de ataque (0,005–0,50)." />
+                                <TextBlock Text="Dist. mín (ms):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding OnsetMinDistanceMs, UpdateSourceTrigger=PropertyChanged}" Width="42" Margin="0,2,10,2"
+                                         ToolTip="Tempo morto entre dois onsets consecutivos (10–250 ms)." />
+                                <TextBlock Text="Ruptures pen:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding TempoPenalty, UpdateSourceTrigger=PropertyChanged}" Width="52" Margin="0,2,8,2"
+                                         ToolTip="Penalidade de troca de BPM (0,0001–0,2). Menor detecta rubatos; maior mantém seções largas." />
+                                <TextBlock Text="Mín. batidas:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding TempoMinIntervals, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,0,2"
+                                         ToolTip="Quantidade mínima de intervalos para abrir nova seção de andamento (2–64)." />
+                                <TextBlock Text="Pulsos/compasso:" VerticalAlignment="Center" Margin="10,2,4,2" />
+                                <TextBox Text="{Binding FixedPulsesPerBar, UpdateSourceTrigger=PropertyChanged}" Width="42" Margin="0,2,0,2"
+                                         ToolTip="Deixe vazio para inferir. Informe 2–12 para fixar a quantidade de pulsos por compasso." />
+                            </WrapPanel>
+                        </Expander>
                     </StackPanel>
                     <TextBox x:Name="RhythmResultsBox" IsReadOnly="True" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Andamento e compasso por trecho"/>
@@ -267,6 +366,19 @@
                         <Button x:Name="NextGroupSectionButton" Padding="10,4" Content="Próxima do grupo"
                                 Click="NextGroupSection_Click" ToolTip="Seleciona a próxima seção do mesmo grupo"/>
                     </WrapPanel>
+                    <Expander DockPanel.Dock="Top" Header="Parâmetros do Motor IA e Descrições (MSAF Foote)" IsExpanded="False" Margin="0,4,0,4">
+                        <WrapPanel Margin="0,4,0,2">
+                            <TextBlock Text="M_gaussian:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding StructureGaussianKernel, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,10,2"
+                                     ToolTip="Largura do kernel de novidade estrutural (4–96). Menor detecta passagens curtas; maior foca verso/refrão." />
+                            <TextBlock Text="m_median:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding StructureMedianFilter, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,10,2"
+                                     ToolTip="Suavização mediana da matriz de similaridade (1–15)." />
+                            <TextBlock Text="L_peaks:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                            <TextBox Text="{Binding StructurePeakDistance, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
+                                     ToolTip="Distância mínima em frames (~186 ms) entre duas fronteiras estruturais (4–96)." />
+                        </WrapPanel>
+                    </Expander>
                     <ListBox x:Name="StructureSections" DisplayMemberPath="Label" SelectionChanged="StructureSelection_Changed"
                              MouseDoubleClick="StructureSections_MouseDoubleClick"
                              AutomationProperties.Name="Seções estimadas do áudio"/>
@@ -304,6 +416,50 @@
                         <CheckBox x:Name="AutoPianoStavesBox" Content="Piano em duas pautas automáticas" IsChecked="True"
                                   Margin="0,0,0,4" Checked="PdfPreviewInputChanged" Unchecked="PdfPreviewInputChanged"
                                   ToolTip="Divide as notas por altura quando não há vozes, segunda pauta ou pausas manuais" />
+                        <Expander Header="Parâmetros dos Motores IA e Descrições (Basic Pitch e Piano Note_pedal)" IsExpanded="False" Margin="0,0,0,4">
+                            <StackPanel Margin="0,4,0,2">
+                                <WrapPanel>
+                                    <TextBlock Text="[Basic Pitch] Onset:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding BpOnsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Limiar de ataque (0,05–0,95). Subir reduz notas fantasmas; baixar capta notas suaves." />
+                                    <TextBlock Text="Frame:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding BpFrameThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Limiar de sustentação (0,05–0,95). Subir encurta notas; baixar prolonga ressonância." />
+                                    <TextBlock Text="Mín (ms):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding BpMinNoteLengthMs, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,8,2"
+                                             ToolTip="Duração mínima aceita (10–500 ms). Baixar recupera arpejos; subir limpa palhetadas." />
+                                    <CheckBox Content="melodia_trick" IsChecked="{Binding BpMelodiaTrick}" VerticalAlignment="Center" Margin="0,2,8,2"
+                                              ToolTip="Recupera notas residuais ligadas (pode criar notas espúrias)." />
+                                    <TextBlock Text="Hz mín/máx:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding BpMinFreqHz, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,4,2"
+                                             ToolTip="Frequência mínima Hz (ex.: 75 Hz para violão)." />
+                                    <TextBox Text="{Binding BpMaxFreqHz, UpdateSourceTrigger=PropertyChanged}" Width="54" Margin="0,2,8,2"
+                                             ToolTip="Frequência máxima Hz (até 5000 Hz)." />
+                                    <CheckBox Content="Pitch bends" IsChecked="{Binding BpMultiplePitchBends}" VerticalAlignment="Center" Margin="0,2,0,2"
+                                              ToolTip="Habilita bends polifônicos internos." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,3,0,0">
+                                    <TextBlock Text="[Piano] Onset:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoOnsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Ataque da tecla no piano (0,02–0,95). Baixar capta pianissimo." />
+                                    <TextBlock Text="Offset:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoOffsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Soltura da tecla (0,02–0,95). Subir prolonga duração." />
+                                    <TextBlock Text="Frame:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoFrameThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Ativação de frame no piano (0,02–0,80)." />
+                                    <TextBlock Text="Pedal CC64:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoPedalOffsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Limiar de soltura do pedal CC64 (0,02–0,80). Menor separa trocas rápidas." />
+                                    <TextBlock Text="Mín (ms):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoMinNoteMs, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
+                                             ToolTip="Pós-filtro de duração mínima em ms (0–300)." />
+                                    <TextBlock Text="Threads CPU:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                    <TextBox Text="{Binding PianoCpuThreads, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,0,2"
+                                             ToolTip="Número fixo de threads PyTorch ou em branco para automático." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
                         <Expander Header="Configuração da partitura PDF" IsExpanded="True">
                             <StackPanel>
                                 <WrapPanel>
@@ -393,7 +549,7 @@
 
             <TabItem Header="Tutor Panda (Ollama + Piper)">
                 <DockPanel Margin="10" LastChildFill="True">
-                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <Button x:Name="AskTutorButton" Content="Pedir Feedback ao Panda" Padding="12,4" Click="AskTutor_Click" />
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="10,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
@@ -402,9 +558,128 @@
                         <Button x:Name="SpeakFeedbackButton" Content="Ouvir Panda" Margin="8,0,0,0" Padding="10,4" Click="SpeakFeedback_Click" />
                         <Button x:Name="StopSpeakingButton" Content="Parar Voz" Margin="6,0,0,0" Padding="10,4" Click="StopSpeaking_Click" />
                     </WrapPanel>
-                    <TextBox x:Name="TutorFeedbackBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto" />
+                    <Border DockPanel.Dock="Top" Padding="8" Margin="0,0,0,6" BorderThickness="1" CornerRadius="4" BorderBrush="#3351D8FF">
+                        <StackPanel>
+                            <WrapPanel Margin="0,0,0,4">
+                                <TextBlock Text="Modelo LLM:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <ComboBox x:Name="RagChatModelBox" Width="140" IsEditable="True" Text="qwen3:4b" Margin="0,2,8,2" />
+                                <TextBlock Text="Embedding:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <ComboBox x:Name="RagEmbedModelBox" Width="145" IsEditable="True" Text="nomic-embed-text" Margin="0,2,8,2" />
+                                <Button x:Name="RefreshOllamaModelsButton" Content="Listar Ollama" Padding="8,3" Margin="0,2,6,2" Click="RefreshOllamaModels_Click" />
+                                <CheckBox x:Name="RagIsolateSongBox" Content="Isolar na música atual" IsChecked="True" VerticalAlignment="Center" Margin="4,2,8,2" />
+                                <Button x:Name="IndexSongVectorsButton" Content="Indexar Vetores" Padding="8,3" Margin="0,2,0,2" Click="IndexSongVectors_Click" />
+                            </WrapPanel>
+                            <TextBlock x:Name="RagSongStatusText" FontSize="11.5" Opacity="0.85" Margin="0,0,0,4"
+                                       Text="Base RAG: abra/analise um áudio ou consulte todo o catálogo." />
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right" x:Name="AskRagButton" Content="Perguntar à Base (RAG)"
+                                        Margin="6,0,0,0" Padding="10,4" Click="AskRag_Click" />
+                                <TextBox x:Name="RagQuestionBox" ToolTip="Ex.: Quais acordes entram no compasso 5? Ou compare o Run 1 com o Run 2."
+                                         AutomationProperties.Name="Pergunta ao RAG musical" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="2*" MinWidth="180" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="TutorFeedbackBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto" />
+                        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeDirection="Columns" Background="#64748B" />
+                        <DockPanel Grid.Column="2" LastChildFill="True">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                <Button DockPanel.Dock="Right" x:Name="JumpToRagSourceButton" Content="Ir ao trecho"
+                                        Padding="8,2" Click="JumpToRagSource_Click" />
+                                <TextBlock Text="Fontes RAG Recuperadas" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ListBox x:Name="RagSourcesList" SelectionChanged="RagSourcesList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock TextWrapping="Wrap" Margin="0,2">
+                                            <Run Text="{Binding Rank, StringFormat='#{0}'}" FontWeight="Bold" />
+                                            <Run Text=" · " />
+                                            <Run Text="{Binding Chunk.SongTitle, Mode=OneWay}" />
+                                            <Run Text=" · " />
+                                            <Run Text="{Binding Chunk.MeasureSpanLabel, Mode=OneWay}" />
+                                            <Run Text=" (" />
+                                            <Run Text="{Binding Chunk.TimeSpanLabel, Mode=OneWay}" />
+                                            <Run Text=") · RRF=" />
+                                            <Run Text="{Binding RrfScore, StringFormat={}{0:F3}, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Grid>
                 </DockPanel>
+            </TabItem>
+
+            <TabItem x:Name="AiLabTab" Header="Laboratório IA &amp; Fusão">
+                <Grid Margin="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="4*" />
+                    </Grid.ColumnDefinitions>
+
+                    <DockPanel Grid.Column="0" LastChildFill="True">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Left" Text="Catálogo de Parâmetros e Impacto:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" />
+                            <TextBox x:Name="AiCatalogFilterBox" TextChanged="AiCatalogFilterBox_TextChanged"
+                                     ToolTip="Filtre por motor (Basic Pitch, Piano, BTC, Demucs...) ou palavra-chave" />
+                        </DockPanel>
+                        <DataGrid x:Name="AiCatalogGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                                  Background="#152238" Foreground="#0F172A" RowBackground="#E2E8F0" AlternatingRowBackground="#CBD5E1">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Motor" Binding="{Binding Engine}" Width="110" />
+                                <DataGridTextColumn Header="Parâmetro" Binding="{Binding Parameter}" Width="135" />
+                                <DataGridTextColumn Header="Padrão" Binding="{Binding DefaultValue}" Width="78" />
+                                <DataGridTextColumn Header="Faixa" Binding="{Binding Range}" Width="96" />
+                                <DataGridTextColumn Header="Descrição e Efeito" Binding="{Binding Description}" Width="260" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+
+                    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeDirection="Columns" Background="#64748B" />
+
+                    <DockPanel Grid.Column="2" LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="Fusão de Análises da Música Atual" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="95" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Afinação:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="FusionTunerRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Harmonia:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FusionHarmonyRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Transcrição:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FusionTranscriptionRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Ritmo:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FusionRhythmRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Estrutura:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="FusionStructureRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Loudness:" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="5" Grid.Column="1" x:Name="FusionLoudnessRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                            </Grid>
+                            <Button x:Name="MergeAnalysisRunsButton" Content="Fundir Análises Selecionadas (Partitura + RAG)"
+                                    Margin="0,6,0,6" Padding="10,5" Click="MergeAnalysisRuns_Click" />
+                            <TextBlock Text="Execuções (Runs) desta música:" FontWeight="SemiBold" Margin="0,2,0,4" />
+                        </StackPanel>
+                        <ListBox x:Name="SongRunsListBox" DisplayMemberPath="DisplayLabel" />
+                    </DockPanel>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Stems (Demucs)">
@@ -430,6 +705,19 @@
                         </WrapPanel>
                         <TextBlock x:Name="StemInputLabel" TextWrapping="Wrap"
                                    Text="Escolha uma música (.wav/.mp3/.flac) ou use o áudio já aberto acima." />
+                        <Expander Header="Parâmetros do Motor IA e Descrições (Demucs v4)" IsExpanded="False" Margin="0,4,0,2">
+                            <WrapPanel Margin="0,4,0,2">
+                                <TextBlock Text="shifts:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding DemucsShifts, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,10,2"
+                                         ToolTip="Deslocamentos aleatórios promediados na CPU (0–6). Subir melhora separação, mas multiplica o tempo." />
+                                <TextBlock Text="overlap:" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding DemucsOverlap, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,10,2"
+                                         ToolTip="Sobreposição entre blocos de áudio (0,05–0,60). Ajuda a suavizar transições." />
+                                <TextBlock Text="segment (s):" VerticalAlignment="Center" Margin="0,2,4,2" />
+                                <TextBox Text="{Binding DemucsSegmentSeconds, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
+                                         ToolTip="Duração de cada bloco em segundos (5–30) ou em branco para padrão do modelo." />
+                            </WrapPanel>
+                        </Expander>
                     </StackPanel>
                     <ListBox x:Name="StemsListBox" SelectionChanged="StemsList_SelectionChanged" />
                 </DockPanel>
