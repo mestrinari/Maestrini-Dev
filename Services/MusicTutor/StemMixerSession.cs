@@ -16,7 +16,7 @@ internal sealed record StemTrackState(string Name, string Path, bool Enabled, bo
 }
 
 internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
-    bool Wasapi, int BufferMs, string DriverLatency)
+    bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null)
 {
     internal const string Extension = ".pandamix";
     private const int MaximumBytes = 1024 * 1024;
@@ -34,6 +34,9 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
             || !double.IsFinite(Playhead) || Playhead < 0
             || BufferMs is not (120 or 200 or 400) || DriverLatency is not ("low" or "default" or "stable"))
             throw new InvalidDataException("A sessão da mesa está inválida ou usa uma versão incompatível.");
+        if (Loop is { } loop && (!double.IsFinite(loop.Start) || !double.IsFinite(loop.End) || loop.Start < 0
+            || loop.End <= loop.Start))
+            throw new InvalidDataException("A sessão contém um intervalo de loop inválido.");
 
         foreach (var track in Tracks)
         {

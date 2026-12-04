@@ -13,7 +13,7 @@ public partial class StemMixerWindow
     private TrackRow? _waveformTrack;
     private CancellationTokenSource? _waveformLoad;
 
-    private bool CanEditTiming => !_closing && !_playingRequested && _output is null && _buffer is null && _switchGate.CurrentCount > 0;
+    private bool CanEditTiming => !_closing && !_playingRequested && _output is null && _buffer is null && _mixdownCancellation is null && _switchGate.CurrentCount > 0;
 
     private void UpdateTimingButtons()
     {
@@ -42,6 +42,7 @@ public partial class StemMixerWindow
         _displayedSecond = -1;
         UpdateTimeText();
         UpdateTimingButtons();
+        UpdateMixdownButtons();
         if (_waveformTrack?.Index == index) UpdateWaveformTrim();
     }
 

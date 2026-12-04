@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -71,6 +72,12 @@ public partial class StemMixerWindow : Window
                 OutputMode.SelectedIndex = session.Wasapi ? 0 : 1;
                 PlaybackBufferMode.SelectedValue = session.BufferMs.ToString(CultureInfo.InvariantCulture);
                 DeviceLatencyMode.SelectedValue = session.DriverLatency;
+                if (session.Loop is { } loop)
+                {
+                    LoopEnabledBox.IsChecked = true;
+                    LoopStartBox.Text = loop.Start.ToString("R", CultureInfo.CurrentCulture);
+                    LoopEndBox.Text = loop.End.ToString("R", CultureInfo.CurrentCulture);
+                }
             }
 
             StatusText.Text = session is null
@@ -78,6 +85,7 @@ public partial class StemMixerWindow : Window
                 : "Sessão da mesa carregada.";
             _displayedSecond = -1;
             UpdateTimeText();
+            UpdateMixdownButtons();
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -99,7 +107,8 @@ public partial class StemMixerWindow : Window
         try
         {
             var session = _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0,
-                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default");
+                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default") with { Loop = ReadLoop() };
+            session.Loop?.Resolve(_mixer);
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
         }
@@ -119,6 +128,14 @@ public partial class StemMixerWindow : Window
 
     private async Task ChangePlaybackAsync(double? seconds, string? finalMessage = null)
     {
+        if (seconds.HasValue && _mixdownCancellation is not null) return;
+        StemLoopFrames? loop = null;
+        if (seconds.HasValue)
+        {
+            try { loop = ReadLoop()?.Resolve(_mixer); }
+            catch (ArgumentException error) { StatusText.Text = error.Message; return; }
+        }
+
         var request = ++_request;
         if (seconds.HasValue && _waveformLoad is not null) CancelWaveformLoad();
         var wasapi = OutputMode.SelectedIndex == 0;
@@ -138,6 +155,7 @@ public partial class StemMixerWindow : Window
         OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = PlayButton.IsEnabled = false;
         StopButton.IsEnabled = _playingRequested;
         UpdateTimingButtons();
+        UpdateMixdownButtons();
         StatusText.Text = _playingRequested ? "Preparando reprodução…" : "Parando mixagem…";
         await _switchGate.WaitAsync();
         try
@@ -152,15 +170,22 @@ public partial class StemMixerWindow : Window
 
             MasterMeter.Value = 0;
             foreach (var row in _rows) row.Peak = 0;
-            if (seconds is not double position || position >= PositionSlider.Maximum)
+            if (seconds is not double position || (loop is null && position >= PositionSlider.Maximum))
             {
                 StatusText.Text = finalMessage ?? (seconds.HasValue ? "Fim da mixagem." : "Mixagem parada.");
                 return;
             }
 
-            _startFrame = await Task.Run(() => _mixer.Seek(position));
+            var requestedFrame = _mixer.FrameAt(position);
+            _startFrame = await Task.Run(() => _mixer.SeekFrame(loop?.StartAt(requestedFrame) ?? requestedFrame));
             if (request != _request) return;
-            var next = _buffer = new BufferedStemPlayback(_mixer, bufferMs);
+
+            _activeLoop = loop;
+            ISampleProvider source = loop is { } range
+                ? new LoopSampleProvider(_mixer, range.Count, () => _mixer.RewindTo(range.First), range.End - _startFrame)
+                : _mixer;
+            DisplayPosition((double)_startFrame / _mixer.WaveFormat.SampleRate);
+            var next = _buffer = new BufferedStemPlayback(source, bufferMs);
             await next.Ready;
             if (request != _request) return;
 
@@ -191,7 +216,8 @@ public partial class StemMixerWindow : Window
             DiagnosticsText.Text = string.Empty;
             _maxUiInterval = 0;
             _lastMeterTick = Stopwatch.GetTimestamp();
-            StatusText.Text = wasapi ? "Reproduzindo por WASAPI compartilhado." : "Reproduzindo por WaveOut.";
+            var outputName = wasapi ? "WASAPI compartilhado" : "WaveOut";
+            StatusText.Text = loop.HasValue ? $"Repetindo trecho por {outputName}." : $"Reproduzindo por {outputName}.";
             _meterTimer.Start();
         }
         catch (Exception error)
@@ -216,6 +242,7 @@ public partial class StemMixerWindow : Window
             }
             _switchGate.Release();
             UpdateTimingButtons();
+            UpdateMixdownButtons();
         }
     }
 
@@ -306,7 +333,11 @@ public partial class StemMixerWindow : Window
         _maxUiInterval = Math.Max(_maxUiInterval, Stopwatch.GetElapsedTime(_lastMeterTick, now).TotalMilliseconds);
         _lastMeterTick = now;
         if (!_draggingPosition && !_seekTimer.IsEnabled)
-            DisplayPosition((double)(_startFrame + buffer.PlayedFrames) / _mixer.WaveFormat.SampleRate);
+        {
+            var played = buffer.PlayedFrames;
+            var frame = _activeLoop?.PositionAfter(_startFrame, played) ?? _startFrame + played;
+            DisplayPosition((double)frame / _mixer.WaveFormat.SampleRate);
+        }
 
         var peak = _mixer.TakePeak();
         MasterMeter.Value = DisplayPeak(peak);
@@ -369,6 +400,9 @@ public partial class StemMixerWindow : Window
         _meterTimer.Stop();
         _seekTimer.Stop();
         CancelWaveformLoad();
+        var mixdown = _mixdownCancellation;
+        _mixdownCancellation = null;
+        mixdown?.Cancel();
         _mixer.Dispose();
         _switchGate.Dispose();
         base.OnClosed(e);

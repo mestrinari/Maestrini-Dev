@@ -27,6 +27,10 @@
     <Compile Include="../../Services/MusicTutor/WslStemSeparationService.cs" />
     <Compile Include="../../Services/MusicTutor/StereoGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/GuidedGuitarSeparation.cs" />
+    <Compile Include="../../Services/MusicTutor/StemLoopRegion.cs" />
+    <Compile Include="../../Services/MusicTutor/StemMixdown.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/LoopSampleProvider.cs" />
+    <Compile Include="../../Services/MusicTutor/Rhythm/SectionSampleProvider.cs" />
     <Compile Include="../../Services/MusicTutor/StemMixer.cs" />
     <Compile Include="../../Services/MusicTutor/StemMixerSession.cs" />
     <Compile Include="../../Services/MusicTutor/StemTimingHistory.cs" />
