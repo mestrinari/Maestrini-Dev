@@ -230,6 +230,8 @@ internal static class GuitarTutorWindowChecks
         var list = (ListBox)window.FindName("StemsListBox");
         var button = (Button)window.FindName("SplitGuitarStereoButton");
         check(!button.IsEnabled, "Stereo guitar requires a guitar stem");
+        var suggest = (Button)window.FindName("SuggestGuitarReferencesButton");
+        check(!suggest.IsEnabled, "Guided guitar reference discovery requires a guitar stem");
         var stereoMode = (ComboBox)window.FindName("GuitarStereoModeBox");
         check(stereoMode.SelectedItem is ComboBoxItem { Content: "Reduzir centro" },
             "The guitar split defaults to reducing shared center material");
@@ -239,6 +241,12 @@ internal static class GuitarTutorWindowChecks
         var left = new StemFileInfo(StereoGuitarSeparation.LeftName, "left.wav", "left.wav");
         var right = new StemFileInfo(StereoGuitarSeparation.RightName, "right.wav", "right.wav");
         check(button.IsEnabled, "A guitar stem enables the stereo split");
+        check(suggest.IsEnabled && stereoMode.Items.OfType<ComboBoxItem>()
+                .Any(item => Equals(item.Content, "Guiada por referências A/B")),
+            "A guitar stem enables reference discovery and exposes guided separation");
+        check(stereoMode.Items.OfType<ComboBoxItem>().Any(item => Equals(item.Content, "BANQUET · teste A/B (CPU)"))
+            && ((TextBox)window.FindName("BanquetDuration")).Text == "20",
+            "BANQUET is an optional CPU comparison with a bounded default excerpt");
         wait(window.SplitGuitarStereoAsync((_, _) => [left, right]));
         check(list.Items.Count == 3 && list.Items.Contains(guitar) && Equals(list.SelectedItem, left)
             && ((Button)window.FindName("UseSelectedStemButton")).IsEnabled,

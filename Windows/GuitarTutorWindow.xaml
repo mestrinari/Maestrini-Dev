@@ -753,6 +753,8 @@
                                     <ComboBoxItem Content="Reduzir centro" />
                                     <ComboBoxItem Content="Timbre (corpo e brilho)" />
                                     <ComboBoxItem Content="Centro e laterais" />
+                                    <ComboBoxItem Content="Guiada por referências A/B" />
+                                    <ComboBoxItem Content="BANQUET · teste A/B (CPU)" />
                                 </ComboBox>
                                 <TextBlock Text="Dominância (dB)" VerticalAlignment="Center" />
                                 <TextBox x:Name="GuitarDominanceBox" Text="3" Width="42" Margin="4,0,8,0"
@@ -767,6 +769,30 @@
                                 <TextBox x:Name="GuitarCutoffBox" Text="1200" Width="58" Margin="4,0,0,0"
                                          ToolTip="Frequência de divisão no modo Timbre, entre 100 e 6000 Hz." />
                             </WrapPanel>
+                        </Expander>
+                        <Expander Header="Referências A/B para separação guiada" Margin="0,4,0,2">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="A · início e fim (s)" />
+                                    <TextBox x:Name="GuitarAStart" Width="55" Margin="6,0,4,0" AutomationProperties.Name="Início da referência A" />
+                                    <TextBox x:Name="GuitarAEnd" Width="55" Margin="0,0,4,0" AutomationProperties.Name="Fim da referência A" />
+                                    <Button x:Name="PlayGuitarAButton" Content="Ouvir A" Tag="A" Click="PlayGuitarReference_Click" Margin="0,0,12,0" />
+                                    <TextBlock Text="B · início e fim (s)" />
+                                    <TextBox x:Name="GuitarBStart" Width="55" Margin="6,0,4,0" AutomationProperties.Name="Início da referência B" />
+                                    <TextBox x:Name="GuitarBEnd" Width="55" Margin="0,0,4,0" AutomationProperties.Name="Fim da referência B" />
+                                    <Button x:Name="PlayGuitarBButton" Content="Ouvir B" Tag="B" Click="PlayGuitarReference_Click" />
+                                </WrapPanel>
+                                <Button x:Name="SuggestGuitarReferencesButton" Content="Sugerir referências" Click="SuggestGuitarReferences_Click"
+                                        HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                <WrapPanel Margin="0,4,0,0">
+                                    <TextBlock Text="Teste BANQUET · início e duração (s)" />
+                                    <TextBox x:Name="BanquetStart" Text="0" Width="52" Margin="6,0,4,0"
+                                             AutomationProperties.Name="Início do teste BANQUET" />
+                                    <TextBox x:Name="BanquetDuration" Text="20" Width="52"
+                                             ToolTip="Trecho de teste de 1 a 30 segundos. Fora dele, as candidatas ficam em silêncio."
+                                             AutomationProperties.Name="Duração do teste BANQUET" />
+                                </WrapPanel>
+                            </StackPanel>
                         </Expander>
                     </StackPanel>
                     <ListBox x:Name="StemsListBox" SelectionChanged="StemsList_SelectionChanged" />

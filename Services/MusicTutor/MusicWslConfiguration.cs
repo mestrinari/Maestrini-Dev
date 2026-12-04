@@ -36,13 +36,27 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     internal ProcessStartInfo BuildStemsIdentityStartInfo(string model) =>
         CreateStems("identity", inputWindowsPath: null, outputWindowsDir: null, model);
 
-    internal ProcessStartInfo BuildBeatWorkerStartInfo(string script)
+    internal ProcessStartInfo BuildBeatWorkerStartInfo(string script) =>
+        BuildPythonWorkerStartInfo(script, "MAESTRINI_BEAT_THIS_PYTHON", "/home/mestrinari/AI-LAB/venvs/audio-rhythm/bin/python");
+
+    internal ProcessStartInfo BuildBanquetWorkerStartInfo(string script)
     {
-        const string pythonVariable = "MAESTRINI_BEAT_THIS_PYTHON";
+        var start = BuildPythonWorkerStartInfo(script, "MAESTRINI_BANQUET_PYTHON",
+            "/home/mestrinari/AI-LAB/venvs/audio-banquet/bin/python");
+        start.ArgumentList.Add("--repo");
+        start.ArgumentList.Add(WslDirectory("MAESTRINI_BANQUET_REPO",
+            Read("MAESTRINI_BANQUET_REPO") ?? "/home/mestrinari/AI-LAB/repos/query-bandit"));
+        start.ArgumentList.Add("--checkpoint");
+        start.ArgumentList.Add(WslExecutable("MAESTRINI_BANQUET_CHECKPOINT",
+            Read("MAESTRINI_BANQUET_CHECKPOINT") ??
+            "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Audio/Banquet/ev-pre-aug.ckpt"));
+        return start;
+    }
+
+    private ProcessStartInfo BuildPythonWorkerStartInfo(string script, string pythonVariable, string defaultPath)
+    {
         var windows = OperatingSystem.IsWindows();
-        var python = Read(pythonVariable) ?? (windows
-            ? "/home/mestrinari/AI-LAB/venvs/audio-rhythm/bin/python"
-            : "python3");
+        var python = Read(pythonVariable) ?? (windows ? defaultPath : "python3");
         var start = new ProcessStartInfo(windows ? "wsl.exe" : python)
         {
             UseShellExecute = false,

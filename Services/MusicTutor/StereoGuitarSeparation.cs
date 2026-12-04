@@ -18,7 +18,7 @@ internal static class StereoGuitarSeparation
     internal static bool IsCandidate(string name) =>
         name.StartsWith(LeftName, StringComparison.Ordinal) || name.StartsWith(RightName, StringComparison.Ordinal)
         || name.StartsWith(LowName, StringComparison.Ordinal) || name.StartsWith(HighName, StringComparison.Ordinal)
-        || name == MidName || name == SideName;
+        || name == MidName || name == SideName || name.StartsWith(GuidedGuitarSeparation.NamePrefix, StringComparison.Ordinal);
 
     internal sealed record Settings(double DominanceDb, double ReductionDb, double WindowMs, bool ReduceCenter = false)
     {

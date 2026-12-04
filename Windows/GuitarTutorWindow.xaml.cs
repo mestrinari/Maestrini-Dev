@@ -32,7 +32,7 @@ public partial class GuitarTutorWindow : Window
     private PiperPlaybackSession? _piperPlayback;
     private IWavePlayer? _audioOutput;
     private WaveStream? _audioReader;
-    private enum AudioPreview { Stem, Structure, BeatGuide }
+    private enum AudioPreview { Stem, Structure, BeatGuide, GuitarReference }
     private AudioPreview? _audioPreview;
     private BeatOverlaySampleProvider? _beatOverlay;
     private PetWindow? _speakingPet;
@@ -264,8 +264,10 @@ public partial class GuitarTutorWindow : Window
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         SplitGuitarStereoButton.IsEnabled = idle && FindGuitarStem() is not null;
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        SuggestGuitarReferencesButton.IsEnabled = PlayGuitarAButton.IsEnabled = PlayGuitarBButton.IsEnabled
+            = idle && FindGuitarStem() is not null;
         StemTimeSlider.IsEnabled = idle && StemTimeSlider.Maximum > 0;
-        StopStemButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Stem;
+        StopStemButton.IsEnabled = !_closeRequested && _audioPreview is AudioPreview.Stem or AudioPreview.GuitarReference;
         UpdateStructureButtons();
         UpdateAiLabButtons();
         UpdateKnowledgeButtons();
@@ -916,7 +918,7 @@ public partial class GuitarTutorWindow : Window
 
     private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
         BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null, bool preparedWave = false, double beatPlaybackRate = 1,
-        double stemStartSeconds = 0)
+        double stemStartSeconds = 0, bool guitarReference = false)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -926,7 +928,7 @@ public partial class GuitarTutorWindow : Window
             var reader = _audioReader = preparedWave ? new WaveFileReader(path) : new AudioFileReader(path);
             var samples = reader as ISampleProvider ?? reader.ToSampleProvider();
             var output = _audioOutput = new WaveOutEvent();
-            _audioPreview = section is not null ? AudioPreview.Structure
+            _audioPreview = guitarReference ? AudioPreview.GuitarReference : section is not null ? AudioPreview.Structure
                 : beats is not null ? AudioPreview.BeatGuide : AudioPreview.Stem;
             output.PlaybackStopped += (_, args) =>
             {
@@ -1031,7 +1033,7 @@ public partial class GuitarTutorWindow : Window
 
     private void StopStem_Click(object sender, RoutedEventArgs e)
     {
-        if (_audioPreview != AudioPreview.Stem) return;
+        if (_audioPreview is not (AudioPreview.Stem or AudioPreview.GuitarReference)) return;
         StopAudioPlayback();
         StatusText.Text = "Reprodução do stem interrompida.";
         UpdateButtons();
