@@ -23,6 +23,9 @@
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
     <Compile Include="../../Services/MusicTutor/WslMusicAnalysisService.cs" />
     <Compile Include="../../Services/MusicTutor/WslStemSeparationService.cs" />
+    <Compile Include="../../Services/MusicTutor/StereoGuitarSeparation.cs" />
+    <Compile Include="../../Services/MusicTutor/StemMixer.cs" />
+    <Compile Include="../../Services/MusicTutor/BufferedStemPlayback.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/StageArtifactStore.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAudioCaptureService.cs" />
     <Compile Include="../../Services/MusicTutor/RealtimePitchDetector.cs" />

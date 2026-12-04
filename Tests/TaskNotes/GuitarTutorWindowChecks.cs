@@ -17,6 +17,14 @@ internal static class GuitarTutorWindowChecks
         var window = new GuitarTutorWindow();
         try
         {
+            var tabs = (TabControl)window.FindName("MainTabs");
+            var rhythmLoop = (CheckBox)window.FindName("BeatPreviewLoop");
+            var tunerPanel = (DockPanel)((TabItem)tabs.Items[0]).Content;
+            var tunerSettings = tunerPanel.Children.OfType<Expander>().Single();
+            check(rhythmLoop.Foreground is SolidColorBrush { Color: var loopColor } && loopColor == Colors.White
+                && tunerSettings.Foreground is SolidColorBrush { Color: var settingsColor } && settingsColor == Colors.White,
+                "Guitar Tutor checkboxes and expander captions use white text inside dark tabs");
+
             var exportJson = (Button)window.FindName("ExportTranscriptionJsonButton");
             var exportXml = (Button)window.FindName("ExportMusicXmlButton");
             var exportPdf = (Button)window.FindName("ExportPdfButton");
@@ -158,6 +166,8 @@ internal static class GuitarTutorWindowChecks
             check(!window.BuildConfiguredMusicXml(pianoRange).Contains("<staves>2</staves>"),
                 "The piano notation option can preserve a one-staff export");
             grandStaff.IsChecked = true;
+            CheckStereoGuitar(window, check, wait);
+            CheckStemTransport(window, check);
             CheckRhythm(window, check, wait);
             CheckPracticePreset(window, check, wait);
             CheckLoudness(window, check, wait);
@@ -213,6 +223,91 @@ internal static class GuitarTutorWindowChecks
         figure.SelectedValue = "32nd";
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         check(rows.All(row => row.Figure == "32nd"), "A valid figure applies to every selected row");
+    }
+
+    private static void CheckStereoGuitar(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
+    {
+        var list = (ListBox)window.FindName("StemsListBox");
+        var button = (Button)window.FindName("SplitGuitarStereoButton");
+        check(!button.IsEnabled, "Stereo guitar requires a guitar stem");
+        var stereoMode = (ComboBox)window.FindName("GuitarStereoModeBox");
+        check(stereoMode.SelectedItem is ComboBoxItem { Content: "Reduzir centro" },
+            "The guitar split defaults to reducing shared center material");
+        var guitar = new StemFileInfo("guitar", "guitar.wav", "guitar.wav");
+        list.ItemsSource = new[] { guitar };
+        list.SelectedItem = guitar;
+        var left = new StemFileInfo(StereoGuitarSeparation.LeftName, "left.wav", "left.wav");
+        var right = new StemFileInfo(StereoGuitarSeparation.RightName, "right.wav", "right.wav");
+        check(button.IsEnabled, "A guitar stem enables the stereo split");
+        wait(window.SplitGuitarStereoAsync((_, _) => [left, right]));
+        check(list.Items.Count == 3 && list.Items.Contains(guitar) && Equals(list.SelectedItem, left)
+            && ((Button)window.FindName("UseSelectedStemButton")).IsEnabled,
+            "The guitar split keeps the original and exposes candidates through the normal stem actions");
+        var alternate = left with { Name = left.Name + " [variado]" };
+        wait(window.SplitGuitarStereoAsync((_, _) => [alternate, right]));
+        check(list.Items.Contains(left) && list.Items.Contains(alternate) && list.Items.Count == 4,
+            "Guitar candidates with different settings remain available for comparison");
+        var preset = (Button)window.FindName("DemucsDetailedPresetButton");
+        var originalShifts = window.AiParameters.DemucsShifts;
+        var originalOverlap = window.AiParameters.DemucsOverlap;
+        var originalSegment = window.AiParameters.DemucsSegmentSeconds;
+        preset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(window.AiParameters.DemucsShifts == "2" && window.AiParameters.DemucsOverlap == "0.35"
+            && window.AiParameters.DemucsSegmentSeconds.Length == 0, "A Demucs preset fills editable worker inputs");
+        window.AiParameters.DemucsShifts = originalShifts;
+        window.AiParameters.DemucsOverlap = originalOverlap;
+        window.AiParameters.DemucsSegmentSeconds = originalSegment;
+        list.ItemsSource = null;
+    }
+
+    private static void CheckStemTransport(GuitarTutorWindow window, Action<bool, string> check)
+    {
+        var list = (ListBox)window.FindName("StemsListBox");
+        var slider = (Slider)window.FindName("StemTimeSlider");
+        var time = (TextBlock)window.FindName("StemTimeText");
+        var folder = Directory.CreateTempSubdirectory("panda-stem-transport-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "stem.wav");
+            using (var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(8000, 16, 1)))
+            {
+                var second = new byte[16000];
+                for (var i = 0; i < 65; i++) writer.Write(second, 0, second.Length);
+            }
+
+            var stem = new StemFileInfo("guitar", path, path);
+            var candidates = new[] { stem, stem with { Name = StereoGuitarSeparation.LeftName } };
+            var mixer = new StemMixerWindow(candidates);
+            try
+            {
+                var tracks = (ItemsControl)mixer.FindName("TracksList");
+                var transport = (Slider)mixer.FindName("PositionSlider");
+                check(tracks.Items.Count == 2 && transport.Maximum == 65,
+                    "The mixer opens all available stems on a shared timeline without starting playback");
+                transport.Value = 63;
+                check(((TextBlock)mixer.FindName("TimeText")).Text == "1:03 / 1:05",
+                    "The mixer can choose its starting position before opening an audio device");
+            }
+            finally
+            {
+                mixer.Close();
+            }
+
+            list.ItemsSource = new[] { stem, stem with { Name = "ausente", WindowsPath = path + ".missing" } };
+            list.SelectedIndex = 0;
+            check(slider.IsEnabled && slider.Maximum == 65 && time.Text == "0:00 / 1:05",
+                "Selecting a stem exposes its actual WAV duration before playback");
+            slider.Value = 63;
+            check(time.Text == "1:03 / 1:05", "Seeking while stopped displays the chosen stem position");
+            list.SelectedIndex = 1;
+            check(!slider.IsEnabled && slider.Value == 0 && slider.Maximum == 0,
+                "Changing to an unavailable stem clears the previous duration and seek point");
+        }
+        finally
+        {
+            list.ItemsSource = null;
+            folder.Delete(recursive: true);
+        }
     }
 
     private static void CheckRhythm(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
@@ -784,7 +879,12 @@ internal static class GuitarTutorWindowChecks
             && ((SolidColorBrush)button.Foreground).Color == Colors.White,
             "The global button template draws a dark background for the light caption");
 
+        var tabControl = new TabControl { Style = (Style)resources[typeof(TabControl)] };
         var tab = new TabItem { Header = "Teste", IsSelected = true, Style = (Style)resources[typeof(TabItem)] };
+        tabControl.Items.Add(tab);
+        check(tabControl.Foreground is SolidColorBrush { Color: var panelColor } && panelColor == Colors.White
+            && tab.Foreground is SolidColorBrush { Color: var tabColor } && tabColor == Colors.White,
+            "Dark tab content has a white default foreground");
         tab.ApplyTemplate();
         var tabSurface = (Border)tab.Template.FindName("HeaderSurface", tab);
         var tabLabel = (ContentPresenter)tab.Template.FindName("HeaderLabel", tab);

@@ -60,6 +60,8 @@ public partial class GuitarTutorWindow : Window
         TranscriptionGrid.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,
             new RoutedEventHandler(PdfPreviewInputChanged), handledEventsToo: true);
         _beatPreviewTimer.Tick += BeatPreviewTimer_Tick;
+        _stemProgressTimer.Tick += StemProgressTimer_Tick;
+        _stemSeekTimer.Tick += SeekStemTimer_Tick;
         InitializeRhythmCheckpoint();
         _capture.AudioLevelChanged += OnCaptureLevelChanged;
         _liveTuner.LevelChanged += OnCaptureLevelChanged;
@@ -260,11 +262,14 @@ public partial class GuitarTutorWindow : Window
         StemModelBox.IsEnabled = idle;
         SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        SplitGuitarStereoButton.IsEnabled = idle && FindGuitarStem() is not null;
         PlayStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
+        StemTimeSlider.IsEnabled = idle && StemTimeSlider.Maximum > 0;
         StopStemButton.IsEnabled = !_closeRequested && _audioPreview == AudioPreview.Stem;
         UpdateStructureButtons();
         UpdateAiLabButtons();
         UpdateKnowledgeButtons();
+        OpenStemMixerButton.IsEnabled = idle && StemsListBox.Items.Count > 0;
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
 
@@ -855,6 +860,7 @@ public partial class GuitarTutorWindow : Window
                 inputPath, outputRoot, CreateRhythmStore(), model, demucsParameters: aiProfile.Demucs, cancellationToken: cancellation.Token);
             _lastStemsOutputDir = result.OutputDirectory;
             StemsListBox.ItemsSource = result.Stems;
+            GuitarStereoStatus.Text = string.Empty;
             StemsListBox.SelectedItem =
                 result.Stems.FirstOrDefault(s => s.Name.Equals("guitar", StringComparison.OrdinalIgnoreCase))
                 ?? result.Stems.FirstOrDefault();
@@ -890,8 +896,6 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
-    private void StemsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
-
     private async void UseSelectedStem_Click(object sender, RoutedEventArgs e)
     {
         if (StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
@@ -906,11 +910,13 @@ public partial class GuitarTutorWindow : Window
         if (!IsIdle || StemsListBox.SelectedItem is not StemFileInfo stem || !File.Exists(stem.WindowsPath))
             return;
 
-        StartAudioPlayback(stem.WindowsPath, $"stem '{stem.Name}'");
+        var start = StemTimeSlider.Value < StemTimeSlider.Maximum ? StemTimeSlider.Value : 0;
+        StartAudioPlayback(stem.WindowsPath, $"stem '{stem.Name}'", stemStartSeconds: start);
     }
 
     private void StartAudioPlayback(string path, string label, StructuralSection? section = null,
-        BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null, bool preparedWave = false, double beatPlaybackRate = 1)
+        BeatEvent[]? beats = null, double beatStartSeconds = 0, double? beatEndSeconds = null, bool preparedWave = false, double beatPlaybackRate = 1,
+        double stemStartSeconds = 0)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -929,6 +935,16 @@ public partial class GuitarTutorWindow : Window
                 {
                     if (!ReferenceEquals(_audioOutput, output)) return;
 
+                    if (_audioPreview == AudioPreview.Stem && args.Exception is null)
+                    {
+                        if (_stemSeekTimer.IsEnabled && IsIdle)
+                        {
+                            SeekStemTimer_Tick(null, EventArgs.Empty);
+                            return;
+                        }
+
+                        SetStemPosition(StemTimeSlider.Maximum);
+                    }
                     DisposeAudioPlayback();
                     if (_operation is null && !_closeRequested)
                         StatusText.Text = args.Exception is null
@@ -986,10 +1002,17 @@ public partial class GuitarTutorWindow : Window
             }
             else
             {
+                reader.CurrentTime = TimeSpan.FromSeconds(stemStartSeconds);
+                _stemPlaybackStart = reader.CurrentTime.TotalSeconds;
                 output.Init(reader);
             }
 
             output.Play();
+            if (_audioPreview == AudioPreview.Stem)
+            {
+                SetStemPosition(_stemPlaybackStart);
+                _stemProgressTimer.Start();
+            }
             if (_beatPreviewPosition is not null)
             {
                 RefreshBeatPreviewPosition();
@@ -1034,10 +1057,36 @@ public partial class GuitarTutorWindow : Window
         _audioPreview = null;
         _beatOverlay = null;
         _beatPreviewTimer.Stop();
+        _stemProgressTimer.Stop();
+        _stemSeekTimer.Stop();
         _beatPreviewPosition = null;
         BeatPreviewPositionText.Text = string.Empty;
         output?.Dispose();
         reader?.Dispose();
+    }
+
+    private void OpenStemMixer_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle) return;
+        var stems = StemsListBox.Items.OfType<StemFileInfo>().Where(stem => File.Exists(stem.WindowsPath)).ToArray();
+        if (stems.Length == 0)
+        {
+            StatusText.Text = "Nenhum WAV de stem está disponível para a mesa.";
+            return;
+        }
+
+        StopSpeaking();
+        StopAudioPlayback();
+        UpdateButtons();
+        try
+        {
+            var mixer = new StemMixerWindow(stems) { Owner = this };
+            mixer.ShowDialog();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
+        {
+            StatusText.Text = $"Não foi possível abrir a mesa de stems. {error.Message}";
+        }
     }
 
     private void OpenStemsFolder_Click(object sender, RoutedEventArgs e)
@@ -1147,6 +1196,8 @@ public partial class GuitarTutorWindow : Window
             _liveTuner.LevelChanged -= OnCaptureLevelChanged;
             _liveTuner.ReadingUpdated -= OnLiveReadingUpdated;
             _beatPreviewTimer.Tick -= BeatPreviewTimer_Tick;
+            _stemProgressTimer.Tick -= StemProgressTimer_Tick;
+            _stemSeekTimer.Tick -= SeekStemTimer_Tick;
             _operation?.Cancel();
             StopAudioPlayback();
             _liveTuner.Dispose();

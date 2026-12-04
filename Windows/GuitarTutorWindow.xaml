@@ -91,6 +91,14 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />
 
         <TabControl x:Name="MainTabs">
+            <TabControl.Resources>
+                <Style TargetType="CheckBox">
+                    <Setter Property="Foreground" Value="#FFFFFF" />
+                </Style>
+                <Style TargetType="Expander">
+                    <Setter Property="Foreground" Value="#FFFFFF" />
+                </Style>
+            </TabControl.Resources>
             <TabItem Header="Afinador (SwiftF0 + PESTO)">
                 <DockPanel Margin="10" LastChildFill="True">
                     <Expander DockPanel.Dock="Top" Header="Parâmetros do Motor IA e Descrições (Pré-filtro, SwiftF0, PESTO)" IsExpanded="False" Margin="0,0,0,6">
@@ -698,17 +706,33 @@
                                     Padding="12,4" Click="SeparateStems_Click" />
                             <Button x:Name="UseSelectedStemButton" Content="Analisar Stem Selecionado" Margin="8,0,0,0"
                                     Padding="10,4" Click="UseSelectedStem_Click" />
+                            <Button x:Name="SplitGuitarStereoButton" Content="Separar guitarra por lado…" Margin="6,0,0,0"
+                                    Padding="10,4" Click="SplitGuitarStereo_Click"
+                                    ToolTip="Gera candidatas por panorama quando o stem de guitarra tem conteúdo distinto nos dois canais." />
                             <Button x:Name="PlayStemButton" Content="Ouvir Stem" Margin="6,0,0,0"
                                     Padding="10,4" Click="PlayStem_Click" />
                             <Button x:Name="StopStemButton" Content="Parar Stem" Margin="6,0,0,0"
                                     Padding="10,4" Click="StopStem_Click" />
+                            <Button x:Name="OpenStemMixerButton" Content="Mesa de stems…" Margin="6,0,0,0"
+                                    Padding="10,4" Click="OpenStemMixer_Click" />
                             <Button x:Name="OpenStemsFolderButton" Content="Abrir Pasta" Margin="6,0,0,0"
                                     Padding="10,4" Click="OpenStemsFolder_Click" />
                         </WrapPanel>
                         <TextBlock x:Name="StemInputLabel" TextWrapping="Wrap"
                                    Text="Escolha uma música (.wav/.mp3/.flac) ou use o áudio já aberto acima." />
+                        <DockPanel Margin="0,2,0,4">
+                            <TextBlock DockPanel.Dock="Right" x:Name="StemTimeText" Margin="8,0,0,0"
+                                       VerticalAlignment="Center" Text="0:00 / 0:00" />
+                            <Slider x:Name="StemTimeSlider" IsEnabled="False" IsMoveToPointEnabled="True"
+                                    SmallChange="1" LargeChange="10" ValueChanged="StemTimeSlider_ValueChanged"
+                                    AutomationProperties.Name="Posição no stem em segundos" />
+                        </DockPanel>
+                        <TextBlock x:Name="GuitarStereoStatus" TextWrapping="Wrap" />
                         <Expander Header="Parâmetros do Motor IA e Descrições (Demucs v4)" IsExpanded="False" Margin="0,4,0,2">
                             <WrapPanel Margin="0,4,0,2">
+                                <Button Content="Rápido" Tag="fast" Click="ApplyDemucsPreset_Click" Margin="0,0,4,0" />
+                                <Button Content="Padrão" Tag="default" Click="ApplyDemucsPreset_Click" Margin="0,0,4,0" />
+                                <Button x:Name="DemucsDetailedPresetButton" Content="Detalhado" Tag="detail" Click="ApplyDemucsPreset_Click" Margin="0,0,8,0" />
                                 <TextBlock Text="shifts:" VerticalAlignment="Center" Margin="0,2,4,2" />
                                 <TextBox Text="{Binding DemucsShifts, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,10,2"
                                          ToolTip="Deslocamentos aleatórios promediados na CPU (0–6). Subir melhora separação, mas multiplica o tempo." />
@@ -718,6 +742,25 @@
                                 <TextBlock Text="segment (s):" VerticalAlignment="Center" Margin="0,2,4,2" />
                                 <TextBox Text="{Binding DemucsSegmentSeconds, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
                                          ToolTip="Duração de cada bloco em segundos (5–7) ou em branco para padrão do modelo." />
+                            </WrapPanel>
+                        </Expander>
+                        <Expander Header="Ajustes da guitarra por lado" Margin="0,4,0,2">
+                            <WrapPanel Margin="0,4,0,2">
+                                <ComboBox x:Name="GuitarStereoModeBox" Width="155" SelectedIndex="2" Margin="0,0,8,0"
+                                          AutomationProperties.Name="Modo de separação estéreo da guitarra">
+                                    <ComboBoxItem Content="Canais originais" />
+                                    <ComboBoxItem Content="Por dominância" />
+                                    <ComboBoxItem Content="Reduzir centro" />
+                                </ComboBox>
+                                <TextBlock Text="Dominância (dB)" VerticalAlignment="Center" />
+                                <TextBox x:Name="GuitarDominanceBox" Text="3" Width="42" Margin="4,0,8,0"
+                                         ToolTip="Diferença mínima de energia entre canais (0–24 dB). Só vale em Por dominância." />
+                                <TextBlock Text="Redução (dB)" VerticalAlignment="Center" />
+                                <TextBox x:Name="GuitarReductionBox" Text="6" Width="42" Margin="4,0,8,0"
+                                         ToolTip="Atenuação máxima (0–36 dB) do lado mais fraco ou do conteúdo compartilhado, conforme o modo." />
+                                <TextBlock Text="Janela (ms)" VerticalAlignment="Center" />
+                                <TextBox x:Name="GuitarWindowBox" Text="120" Width="48" Margin="4,0,0,0"
+                                         ToolTip="Suavização da energia (5–500 ms). Janelas maiores seguem menos as oscilações rápidas." />
                             </WrapPanel>
                         </Expander>
                     </StackPanel>

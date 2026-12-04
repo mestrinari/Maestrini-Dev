@@ -298,3 +298,23 @@ Se os pesos não estiverem no cache configurado, o worker verifica também
 WSL (`$XDG_CACHE_HOME/torch/hub/checkpoints` ou
 `~/.cache/torch/hub/checkpoints`). O cache configurado tem prioridade.
 Cada modelo precisa do seu próprio arquivo de pesos.
+
+Em **Stems (Demucs)**, separe com **6 Stems** e use **Separar guitarra
+por lado**. O Panda mantém o stem `guitar` e gera duas candidatas mono
+com o mesmo tempo do original, uma por canal. Use **Ouvir Stem** e
+**Analisar Stem Selecionado** normalmente. O recurso funciona melhor
+quando as guitarras ocupam lados diferentes da gravação. Um stem mono
+ou praticamente idêntico nos dois lados gera um diagnóstico.
+
+Em **Parâmetros do Motor IA (Demucs)**, os botões **Rápido**, **Padrão** e
+**Detalhado** preenchem shifts, overlap e segmento. Você pode editar os valores
+antes de **Separar Instrumentos**. Teste o Detalhado primeiro em trechos curtos.
+
+Em **Ajustes da guitarra por lado**, **Canais originais** mantém a separação
+por canal. **Por dominância** reduz gradualmente o lado mais fraco quando a
+diferença de energia passa do limiar. Para guitarra com reverb ou delay, comece
+com **3 dB** de dominância, **6 dB** de redução e **120 ms** de janela e compare
+com os canais originais. Redução menor preserva mais ambiência. Os ajustes
+aparecem no nome das candidatas, permitindo compará-las na mesma lista.
+Efeitos espalhados pelos dois canais e guitarras no mesmo lado continuam
+difíceis de isolar com informações estéreo.
