@@ -1,10 +1,12 @@
 using System.IO;
 using System.Text.Json;
+using NAudio.Wave;
 
 namespace MaestriniDev.Services.MusicTutor;
 
 internal sealed record StemTrackState(string Name, string Path, bool Enabled, bool Muted, bool Solo,
-    float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset, double FadeIn = 0, double FadeOut = 0)
+    float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset, double FadeIn = 0, double FadeOut = 0,
+    StemWaveIdentity? Source = null)
 {
     internal StemMixTrack CreateTrack() => new(Name, Path, Enabled)
     {
@@ -15,10 +17,17 @@ internal sealed record StemTrackState(string Name, string Path, bool Enabled, bo
     };
 }
 
+internal sealed record StemWaveIdentity(int SampleRate, int Channels, long Frames);
+
 internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
     bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null)
 {
     internal const string Extension = ".pandamix";
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    internal sealed record MissingSource(string Path, StemTrackState[] Tracks);
+
     private const int MaximumBytes = 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -47,6 +56,8 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
                 || track.TrimEnd < track.TrimStart || !double.IsFinite(track.FadeIn) || !double.IsFinite(track.FadeOut)
                 || track.FadeIn < 0 || track.FadeOut < 0 || !double.IsFinite(track.Offset) || track.Offset is < 0 or > 86400)
                 throw new InvalidDataException("A sessão contém uma faixa com ajustes inválidos.");
+            if (track.Source is { } source && (source.SampleRate <= 0 || source.Channels is not (1 or 2) || source.Frames < 0))
+                throw new InvalidDataException("A sessão contém dados inválidos de um WAV.");
         }
     }
 
@@ -76,7 +87,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         }
     }
 
-    internal static async Task<StemMixerSession> LoadAsync(string path, CancellationToken token = default)
+    internal static async Task<StemMixerSession> LoadAsync(string path, CancellationToken token = default, bool allowMissing = false)
     {
         path = Path.GetFullPath(path);
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
@@ -91,9 +102,71 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         session.Validate();
         var folder = Path.GetDirectoryName(path)!;
         var tracks = session.Tracks.Select(track => track with { Path = Path.GetFullPath(track.Path, folder) }).ToArray();
-        var missing = tracks.FirstOrDefault(track => !File.Exists(track.Path));
+        var missing = allowMissing ? null : tracks.FirstOrDefault(track => !File.Exists(track.Path));
         if (missing is not null)
             throw new FileNotFoundException($"WAV ausente na sessão: {missing.Name}. Caminho esperado: {missing.Path}", missing.Path);
         return session with { Tracks = tracks };
+    }
+
+    internal async Task<StemMixerSession?> RelinkAsync(Func<MissingSource, string?, string?> locate, CancellationToken token = default)
+    {
+        var missing = Tracks.Where(track => !File.Exists(track.Path)).GroupBy(track => track.Path, PathComparer)
+            .Select(group => new MissingSource(group.Key, group.ToArray())).ToArray();
+        if (missing.Length == 0) return this;
+
+        var replacements = new Dictionary<string, string>(PathComparer);
+        foreach (var source in missing)
+        {
+            string? failure = null;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var selected = locate(source, failure);
+                if (selected is null) return null;
+                try
+                {
+                    var path = Path.GetFullPath(selected);
+                    await Task.Run(() => ValidateReplacement(source, path), token);
+                    replacements.Add(source.Path, path);
+                    break;
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException
+                    or UnauthorizedAccessException or ArgumentException or FormatException)
+                {
+                    failure = error.Message;
+                }
+            }
+        }
+
+        return this with
+        {
+            Tracks = Tracks.Select(track => replacements.TryGetValue(track.Path, out var path) ? track with { Path = path } : track)
+                .ToArray()
+        };
+    }
+
+    private static void ValidateReplacement(MissingSource missing, string path)
+    {
+        using var reader = new WaveFileReader(path);
+        var format = reader.WaveFormat;
+        if (format.Channels is not (1 or 2) || format.SampleRate <= 0 || reader.BlockAlign <= 0)
+            throw new InvalidDataException("Escolha um WAV mono ou estéreo válido.");
+
+        _ = reader.ToSampleProvider();
+        var frames = reader.Length / reader.BlockAlign;
+        var source = new StemWaveIdentity(format.SampleRate, format.Channels, frames);
+        foreach (var track in missing.Tracks)
+        {
+            if (track.Source is { } expected)
+            {
+                if (source != expected)
+                    throw new InvalidDataException($"O WAV escolhido para {track.Name} precisa ter {expected.SampleRate} Hz, "
+                        + $"{expected.Channels} canal(is) e {expected.Frames} quadros.");
+            }
+            else if (track.TrimEnd > (frames + 1d) / format.SampleRate)
+            {
+                throw new InvalidDataException($"O WAV escolhido é curto demais para os cortes de {track.Name}.");
+            }
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MaestriniDev.Services.MusicTutor;
 using NAudio.Wave;
 
@@ -77,6 +78,55 @@ internal static class StemMixerSessionChecks
                 check(error.Message.Contains("Guitarra") && error.FileName == restored.Tracks[0].Path,
                     "A missing session WAV is identified by track and expected filename");
             }
+            var original = await File.ReadAllBytesAsync(loadedPath);
+            var unresolved = await StemMixerSession.LoadAsync(loadedPath, allowMissing: true);
+            var replacement = Path.Combine(moved, "guitarra-renomeada.wav");
+            File.Move(restored.Tracks[0].Path + ".moved", replacement);
+            var wrong = Path.Combine(moved, "errado.wav");
+            using (var writer = new WaveFileWriter(wrong, WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)))
+                writer.WriteSamples([0, 0, 0, 0, 0, 0], 0, 6);
+
+            var canceledRelink = await unresolved.RelinkAsync((_, _) => null);
+            var afterCancel = await File.ReadAllBytesAsync(loadedPath);
+            check(canceledRelink is null && original.SequenceEqual(afterCancel),
+                "Canceling session recovery leaves the original file intact");
+
+            var legacyPath = Path.Combine(moved, "legacy.pandamix");
+            var legacyDocument = JsonNode.Parse(original)!.AsObject();
+            legacyDocument["tracks"]![0]!.AsObject().Remove("source");
+            await File.WriteAllTextAsync(legacyPath, legacyDocument.ToJsonString());
+            var legacy = await StemMixerSession.LoadAsync(legacyPath, allowMissing: true);
+            var legacyRecovered = await legacy.RelinkAsync((_, _) => replacement);
+            check(legacyRecovered?.Tracks[0].Path == replacement, "Sessions without saved WAV metadata can still be recovered");
+
+            var shared = unresolved with { Tracks = [unresolved.Tracks[0], unresolved.Tracks[0] with { Name = "Tomada B" }] };
+            var prompts = 0;
+            var recovered = await shared.RelinkAsync((source, failure) =>
+            {
+                if (++prompts == 1)
+                {
+                    if (source.Tracks.Length != 2 || failure is not null)
+                        throw new InvalidOperationException("Shared paths should be asked once before validation.");
+                    return wrong;
+                }
+                if (prompts != 2 || failure is null || !failure.Contains("48000 Hz"))
+                    throw new InvalidOperationException("Expected replacement format requirements on retry.");
+                return replacement;
+            });
+            check(prompts == 2 && recovered is not null && recovered.Tracks.All(track => track.Path == replacement)
+                && recovered.Tracks[0] == (shared.Tracks[0] with { Path = replacement })
+                && recovered.Tracks[1].Name == "Tomada B" && recovered.MasterDb == shared.MasterDb,
+                "The recovery rejects mismatched WAV headers and updates all tracks sharing the moved source");
+
+            var recoveredPath = Path.Combine(moved, "recuperada.pandamix");
+            await recovered!.SaveAsync(recoveredPath);
+            var reloaded = await StemMixerSession.LoadAsync(recoveredPath);
+            using var recoveredMixer = new StemMixer(reloaded);
+            var afterRecovery = await File.ReadAllBytesAsync(loadedPath);
+            check(recoveredMixer.GetTiming(0) == new StemTrackTiming(1d / 48000, 2d / 48000, 2d / 48000)
+                && reloaded.Tracks[0].Path == replacement && original.SequenceEqual(afterRecovery),
+                "Saving recovered links preserves timing and can leave the original session untouched");
+
         }
         finally { root.Delete(recursive: true); }
     }

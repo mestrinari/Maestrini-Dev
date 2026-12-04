@@ -93,7 +93,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         var tracks = _inputs.Select(input => new StemTrackState(input.Track.Name, input.Track.Path,
             input.Track.Enabled, input.Track.Muted, input.Track.Solo, input.Track.VolumeDb, input.Track.Pan,
             Seconds(input.TrimStart), Seconds(input.TrimEnd), Seconds(input.Offset),
-            Seconds(input.FadeIn), Seconds(input.FadeOut))).ToArray();
+            Seconds(input.FadeIn), Seconds(input.FadeOut),
+            new StemWaveIdentity(input.SampleRate, input.Channels, input.SourceFrames))).ToArray();
         return new StemMixerSession(1, tracks, MasterDb, playhead, wasapi, bufferMs, driverLatency);
     }
 
@@ -261,6 +262,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         internal StemMixTrack Track { get; }
         internal int Channels => _reader.WaveFormat.Channels;
         internal int SampleRate => _reader.WaveFormat.SampleRate;
+        internal long SourceFrames => _reader.Length / _reader.BlockAlign;
         internal long Frames { get; private set; }
         internal long TrimStart { get; set; }
         internal long TrimEnd { get; set; }
@@ -291,7 +293,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         internal void SetMixRate(int mixRate)
         {
             _mixRate = mixRate;
-            Frames = (long)Math.Ceiling((double)(_reader.Length / _reader.BlockAlign) * mixRate / SampleRate);
+            Frames = (long)Math.Ceiling((double)SourceFrames * mixRate / SampleRate);
             TrimEnd = Frames;
         }
 

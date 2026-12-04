@@ -1111,8 +1111,40 @@ public partial class GuitarTutorWindow : Window
         UpdateButtons();
         try
         {
-            var session = await StemMixerSession.LoadAsync(dialog.FileName);
-            if (IsIdle) ShowStemMixer(() => new StemMixerWindow(session));
+            var session = await StemMixerSession.LoadAsync(dialog.FileName, allowMissing: true);
+            if (!IsIdle) return;
+            var lastFolder = Path.GetDirectoryName(dialog.FileName);
+            var recovered = await session.RelinkAsync((missing, failure) =>
+            {
+                if (!IsIdle) return null;
+                var names = string.Join(", ", missing.Tracks.Select(track => track.Name));
+                if (failure is not null)
+                    MessageBox.Show(this, failure, "WAV incompatível com a sessão", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+                StatusText.Text = $"Localize o WAV de {names}. Caminho anterior: {missing.Path}";
+                var select = new OpenFileDialog
+                {
+                    Title = $"Localizar WAV · {names}",
+                    FileName = Path.GetFileName(missing.Path),
+                    InitialDirectory = lastFolder,
+                    Filter = "Áudio WAV (*.wav)|*.wav",
+                    CheckFileExists = true
+                };
+                if (select.ShowDialog(this) != true) return null;
+                lastFolder = Path.GetDirectoryName(select.FileName);
+                return select.FileName;
+            });
+
+            if (!IsIdle) return;
+            if (recovered is null)
+            {
+                StatusText.Text = "Recuperação da sessão cancelada.";
+                return;
+            }
+
+            var recoveredName = ReferenceEquals(recovered, session) ? null
+                : $"{Path.GetFileNameWithoutExtension(dialog.FileName)}-recuperada{StemMixerSession.Extension}";
+            ShowStemMixer(() => new StemMixerWindow(recovered, recoveredName));
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or ArgumentException or System.Text.Json.JsonException)
