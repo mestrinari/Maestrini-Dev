@@ -52,6 +52,20 @@ internal static class MusicKnowledgeAndLabChecks
         check(Math.Abs(built.BasicPitch.OnsetThreshold - 0.52) < 1e-6 && MusicAiParameterProfile.Catalog.Count >= 30,
             "Parameter ViewModel validates edits and exposes full catalog descriptions");
 
+        vm.PianoOnsetThreshold = "em edição";
+        vm.ApplyUsePreset(AudioSettingsArea.Demucs, "cpu");
+        var stems = vm.BuildValidatedProfile("Stems", AudioSettingsArea.Demucs);
+        check(stems.Demucs == new DemucsParameters(0, 0.25, 5) && vm.PianoOnsetThreshold == "em edição",
+            "A Demucs use preset only edits its own fields and validates independently of the piano");
+        vm.ApplyUsePreset(AudioSettingsArea.Rhythm, "steady");
+        var rhythm = vm.BuildValidatedProfile("Ritmo", AudioSettingsArea.Rhythm);
+        check(rhythm.BeatThis.Dbn && rhythm.Tempo.MinimumSegmentIntervals == 8 && vm.BpOnsetThreshold == "0.52",
+            "The steady pulse preset reaches the rhythm pipeline without changing transcription");
+        vm.ApplyUsePreset(AudioSettingsArea.BasicPitch, "soft");
+        var transcription = vm.BuildValidatedProfile("Basic Pitch", AudioSettingsArea.BasicPitch);
+        check(transcription.BasicPitch.MelodiaTrick && transcription.BasicPitch.OnsetThreshold == 0.45,
+            "The fingerpicking preset changes the validated Basic Pitch options");
+
         var storeDir = Directory.CreateTempSubdirectory("panda-profiles-");
         try
         {

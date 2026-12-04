@@ -60,6 +60,42 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         }
     }
 
+    internal StemMixer(StemMixerSession session) : this(RestoreTracks(session))
+    {
+        try
+        {
+            MasterDb = session.MasterDb;
+            for (var i = 0; i < session.Tracks.Length; i++)
+            {
+                var track = session.Tracks[i];
+                if (track.TrimStart != 0 || track.TrimEnd != DurationOf(i) || track.Offset != 0)
+                    SetTiming(i, track.TrimStart, track.TrimEnd, track.Offset);
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    private static IEnumerable<StemMixTrack> RestoreTracks(StemMixerSession session)
+    {
+        session.Validate();
+        return session.Tracks.Select(track => track.CreateTrack());
+    }
+
+    internal StemMixTrack TrackAt(int index) => _inputs[index].Track;
+
+    internal StemMixerSession CaptureSession(double playhead, bool wasapi, int bufferMs, string driverLatency)
+    {
+        double Seconds(long frames) => (double)frames / WaveFormat.SampleRate;
+        var tracks = _inputs.Select(input => new StemTrackState(input.Track.Name, input.Track.Path,
+            input.Track.Enabled, input.Track.Muted, input.Track.Solo, input.Track.VolumeDb, input.Track.Pan,
+            Seconds(input.TrimStart), Seconds(input.TrimEnd), Seconds(input.Offset))).ToArray();
+        return new StemMixerSession(1, tracks, MasterDb, playhead, wasapi, bufferMs, driverLatency);
+    }
+
     public WaveFormat WaveFormat { get; }
     internal long TotalFrames { get; private set; }
     internal double DurationOf(int trackIndex) => (double)_inputs[trackIndex].Frames / WaveFormat.SampleRate;
@@ -71,7 +107,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         var rate = WaveFormat.SampleRate;
         if (!double.IsFinite(start) || !double.IsFinite(end) || !double.IsFinite(offset)
             || start < 0 || end > DurationOf(trackIndex) || offset < 0 || offset > 86400
-            || end - start < 1d / rate)
+            || end <= start || Math.Round(end * rate) <= Math.Round(start * rate))
             throw new ArgumentOutOfRangeException(nameof(start), "Confira os cortes e a posição da faixa.");
 
         input.TrimStart = (long)Math.Round(start * rate);

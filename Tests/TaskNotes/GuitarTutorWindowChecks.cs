@@ -233,7 +233,7 @@ internal static class GuitarTutorWindowChecks
         var suggest = (Button)window.FindName("SuggestGuitarReferencesButton");
         check(!suggest.IsEnabled, "Guided guitar reference discovery requires a guitar stem");
         var stereoMode = (ComboBox)window.FindName("GuitarStereoModeBox");
-        check(stereoMode.SelectedItem is ComboBoxItem { Content: "Reduzir centro" },
+        check(stereoMode.SelectedItem is ComboBoxItem { Content: "Reduzir centro" } && Equals(stereoMode.SelectedValue, "center"),
             "The guitar split defaults to reducing shared center material");
         var guitar = new StemFileInfo("guitar", "guitar.wav", "guitar.wav");
         list.ItemsSource = new[] { guitar };
@@ -292,6 +292,9 @@ internal static class GuitarTutorWindowChecks
                 var transport = (Slider)mixer.FindName("PositionSlider");
                 check(tracks.Items.Count == 2 && transport.Maximum == 65,
                     "The mixer opens all available stems on a shared timeline without starting playback");
+                check(Equals(((ComboBox)mixer.FindName("PlaybackBufferMode")).SelectedValue, "200")
+                    && Equals(((ComboBox)mixer.FindName("DeviceLatencyMode")).SelectedValue, "default"),
+                    "Mixer buffer and driver selectors preserve the established playback defaults");
                 transport.Value = 63;
                 check(((TextBlock)mixer.FindName("TimeText")).Text == "1:03 / 1:05",
                     "The mixer can choose its starting position before opening an audio device");
@@ -300,6 +303,18 @@ internal static class GuitarTutorWindowChecks
             {
                 mixer.Close();
             }
+
+            var saved = new StemMixerSession(1, [new StemTrackState(stem.Name, path, true, false, false,
+                -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable");
+            var reopened = new StemMixerWindow(saved);
+            try
+            {
+                var position = (Slider)reopened.FindName("PositionSlider");
+                check(position.Value == 12 && position.Maximum == 38 && ((Slider)reopened.FindName("MasterVolume")).Value == -8
+                    && Equals(((ComboBox)reopened.FindName("PlaybackBufferMode")).SelectedValue, "400"),
+                    "The WPF mixer restores the saved playhead, edited duration and playback controls");
+            }
+            finally { reopened.Close(); }
 
             list.ItemsSource = new[] { stem, stem with { Name = "ausente", WindowsPath = path + ".missing" } };
             list.SelectedIndex = 0;

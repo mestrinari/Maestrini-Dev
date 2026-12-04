@@ -24,19 +24,19 @@ def blocked_download(url, *_args, **_kwargs):
     raise RuntimeError(f"Peso auxiliar local ausente: {name}. Preencha o cache do PyTorch/PaSST antes de rodar.")
 
 
-def load_backend(repo, work):
+def load_backend(repo, work, threads, hop):
     os.environ["CONFIG_ROOT"] = str(repo / "config")
     sys.path.insert(0, str(repo))
     import torch
     from omegaconf import OmegaConf
 
     torch.hub.download_url_to_file = blocked_download
-    torch.set_num_threads(2)
+    torch.set_num_threads(threads)
     from train import _load_config, inference_byoq
 
     config = _load_config(str(repo / "expt/bandit-everything-test.yml"))
     # Six-second Hann windows still overlap by 50%, with fewer CPU inference steps.
-    config.data.inference_kwargs.hop_size_seconds = 3.0
+    config.data.inference_kwargs.hop_size_seconds = hop
     path = work / "cpu-preview.yml"
     OmegaConf.save(config, path)
     return inference_byoq, path
@@ -67,7 +67,9 @@ def write_aligned(path, audio, position, estimate):
             remaining -= block
 
 
-def separate(path, output, repo, checkpoint, references, start, duration, backend=load_backend):
+def separate(path, output, repo, checkpoint, references, start, duration, backend=load_backend, threads=2, hop=3):
+    if not 1 <= threads <= 8 or hop not in (1.5, 3):
+        raise ValueError("BANQUET requer de 1 a 8 threads e salto de 1,5 ou 3 s.")
     if not (repo / "train.py").is_file() or not (repo / "expt/bandit-everything-test.yml").is_file():
         raise ValueError("Repositório BANQUET ausente ou incompatível. Confira MAESTRINI_BANQUET_REPO.")
     if not checkpoint.is_file():
@@ -86,11 +88,11 @@ def separate(path, output, repo, checkpoint, references, start, duration, backen
         work = Path(temp)
         segment = stereo(read_frames(audio, position, count))
         # The upstream chunker uses reflection padding and needs a minimum input length.
-        padded = np.pad(segment, ((0, max(0, 22 * audio.samplerate - count)), (0, 0)))
+        padded = np.pad(segment, ((0, max(0, (22 if hop == 3 else 30) * audio.samplerate - count)), (0, 0)))
         mixture = work / "mixture.wav"
         sf.write(mixture, padded, audio.samplerate, subtype="FLOAT")
         with open(os.devnull, "w") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
-            infer, config = backend(repo, work)
+            infer, config = backend(repo, work, threads, hop)
             for index, bounds in enumerate((references[:2], references[2:])):
                 query = work / "query.wav"
                 estimate_path = work / "estimate.wav"
@@ -121,12 +123,14 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--references", type=float, nargs=4, required=True)
     parser.add_argument("--preview", type=float, nargs=2, required=True)
+    parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--hop", type=float, default=3)
     args = parser.parse_args()
     began = time.monotonic()
     try:
-        frames = separate(args.input, args.output, args.repo, args.checkpoint, args.references, *args.preview)
+        frames = separate(args.input, args.output, args.repo, args.checkpoint, args.references, *args.preview, threads=args.threads, hop=args.hop)
         print(json.dumps({"schemaVersion": 1, "frames": frames, "seconds": time.monotonic() - began,
                           "peakRamMiB": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
-                          "preview": args.preview, "references": args.references, "checkpoint": args.checkpoint.name}))
+                          "preview": args.preview, "references": args.references, "threads": args.threads, "hop": args.hop, "checkpoint": args.checkpoint.name}))
     except (ImportError, RuntimeError, OSError, ValueError, sf.LibsndfileError) as error:
         sys.exit(str(error))

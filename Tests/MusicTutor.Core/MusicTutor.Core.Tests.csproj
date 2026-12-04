@@ -28,6 +28,7 @@
     <Compile Include="../../Services/MusicTutor/StereoGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/GuidedGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/StemMixer.cs" />
+    <Compile Include="../../Services/MusicTutor/StemMixerSession.cs" />
     <Compile Include="../../Services/MusicTutor/BufferedStemPlayback.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/StageArtifactStore.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAudioCaptureService.cs" />

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
@@ -29,26 +31,84 @@ public partial class StemMixerWindow : Window
     private bool _draggingPosition;
     private int _displayedSecond = -1;
 
+    internal const string SessionFilter = "Sessão da mesa Panda (*.pandamix)|*.pandamix";
+
     internal StemMixerWindow(IReadOnlyList<StemFileInfo> stems)
+        : this(new StemMixer(stems.Select(stem => new StemMixTrack(stem.Name, stem.WindowsPath,
+            !StereoGuitarSeparation.IsCandidate(stem.Name)))), stems.Count)
     {
-        InitializeComponent();
-        _rows = stems.Select((stem, index) => new TrackRow(index, new StemMixTrack(stem.Name, stem.WindowsPath,
-            !StereoGuitarSeparation.IsCandidate(stem.Name)))).ToArray();
-        _mixer = new StemMixer(_rows.Select(row => row.Track));
-        foreach (var row in _rows)
-            row.TrimEnd = _mixer.DurationOf(row.Index).ToString("R", CultureInfo.CurrentCulture);
-        TracksList.ItemsSource = _rows;
-        PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
-        PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
-        StopButton.IsEnabled = false;
-        StatusText.Text = "Marque as faixas que quer ouvir. As candidatas de guitarra começam desmarcadas.";
-        _displayedSecond = -1;
-        UpdateTimeText();
-        _meterTimer.Tick += MeterTimer_Tick;
-        _seekTimer.Tick += SeekTimer_Tick;
-        PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
-        PositionSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(PositionDragCompleted));
     }
+
+    internal StemMixerWindow(StemMixerSession session) : this(new StemMixer(session), session.Tracks.Length, session)
+    {
+    }
+
+    private StemMixerWindow(StemMixer mixer, int count, StemMixerSession? session = null)
+    {
+        try
+        {
+            InitializeComponent();
+            _mixer = mixer;
+            _rows = Enumerable.Range(0, count).Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
+            foreach (var row in _rows)
+            {
+                var track = session?.Tracks[row.Index];
+                row.TrimStart = (track?.TrimStart ?? 0).ToString("R", CultureInfo.CurrentCulture);
+                row.TrimEnd = (track?.TrimEnd ?? _mixer.DurationOf(row.Index)).ToString("R", CultureInfo.CurrentCulture);
+                row.Offset = (track?.Offset ?? 0).ToString("R", CultureInfo.CurrentCulture);
+            }
+
+            TracksList.ItemsSource = _rows;
+            PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
+            PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
+            StopButton.IsEnabled = false;
+            if (session is not null)
+            {
+                MasterVolume.Value = session.MasterDb;
+                PositionSlider.Value = Math.Min(session.Playhead, PositionSlider.Maximum);
+                OutputMode.SelectedIndex = session.Wasapi ? 0 : 1;
+                PlaybackBufferMode.SelectedValue = session.BufferMs.ToString(CultureInfo.InvariantCulture);
+                DeviceLatencyMode.SelectedValue = session.DriverLatency;
+            }
+
+            StatusText.Text = session is null
+                ? "Marque as faixas que quer ouvir. As candidatas de guitarra começam desmarcadas."
+                : "Sessão da mesa carregada.";
+            _displayedSecond = -1;
+            UpdateTimeText();
+            _meterTimer.Tick += MeterTimer_Tick;
+            _seekTimer.Tick += SeekTimer_Tick;
+            PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
+            PositionSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(PositionDragCompleted));
+        }
+        catch
+        {
+            mixer.Dispose();
+            throw;
+        }
+    }
+
+    private async void SaveSession_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = SessionFilter, DefaultExt = StemMixerSession.Extension, FileName = "mixagem.pandamix" };
+        if (dialog.ShowDialog(this) != true) return;
+
+        SaveSessionButton.IsEnabled = false;
+        try
+        {
+            var session = _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0,
+                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default");
+            await session.SaveAsync(dialog.FileName);
+            StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            StatusText.Text = $"Não foi possível salvar a sessão. {error.Message}";
+        }
+        finally { SaveSessionButton.IsEnabled = true; }
+    }
+
+    private int SelectedBufferMs => PlaybackBufferMode.SelectedValue switch { "120" => 120, "400" => 400, _ => 200 };
 
     private async void Play_Click(object sender, RoutedEventArgs e) =>
         await ChangePlaybackAsync(PositionSlider.Value < PositionSlider.Maximum ? PositionSlider.Value : 0);
@@ -59,10 +119,20 @@ public partial class StemMixerWindow : Window
     {
         var request = ++_request;
         var wasapi = OutputMode.SelectedIndex == 0;
+        var bufferMs = SelectedBufferMs;
+        var latency = (DeviceLatencyMode.SelectedValue as string, wasapi) switch
+        {
+            ("low", true) => 40,
+            ("low", false) => 60,
+            ("stable", true) => 150,
+            ("stable", false) => 200,
+            (_, true) => 80,
+            _ => 100
+        };
         _playingRequested = seconds.HasValue;
         _meterTimer.Stop();
         _seekTimer.Stop();
-        OutputMode.IsEnabled = PlayButton.IsEnabled = false;
+        OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = PlayButton.IsEnabled = false;
         StopButton.IsEnabled = _playingRequested;
         StatusText.Text = _playingRequested ? "Preparando reprodução…" : "Parando mixagem…";
         await _switchGate.WaitAsync();
@@ -86,15 +156,15 @@ public partial class StemMixerWindow : Window
 
             _startFrame = await Task.Run(() => _mixer.Seek(position));
             if (request != _request) return;
-            var next = _buffer = new BufferedStemPlayback(_mixer);
+            var next = _buffer = new BufferedStemPlayback(_mixer, bufferMs);
             await next.Ready;
             if (request != _request) return;
 
             _output = await Task.Run<IWavePlayer>(() =>
             {
                 IWavePlayer device = wasapi
-                    ? new WasapiOut(AudioClientShareMode.Shared, true, 80)
-                    : new WaveOutEvent { DesiredLatency = 100, NumberOfBuffers = 3 };
+                    ? new WasapiOut(AudioClientShareMode.Shared, true, latency)
+                    : new WaveOutEvent { DesiredLatency = latency, NumberOfBuffers = 3 };
                 try
                 {
                     device.Init(next.ToWaveProvider());
@@ -136,7 +206,7 @@ public partial class StemMixerWindow : Window
             if (request == _request)
             {
                 _playingRequested = _output is not null;
-                OutputMode.IsEnabled = !_playingRequested && !_closing;
+                OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = !_playingRequested && !_closing;
                 PlayButton.IsEnabled = !_closing && _mixer.TotalFrames > 0;
                 StopButton.IsEnabled = _playingRequested && !_closing;
             }

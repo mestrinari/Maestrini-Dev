@@ -15,7 +15,7 @@ public partial class GuitarTutorWindow
     private async void Structure_Click(object sender, RoutedEventArgs e)
     {
         MusicAiParameterProfile profile;
-        try { profile = ReadCurrentAiProfile(); }
+        try { profile = ReadCurrentAiProfile(AudioSettingsArea.Structure); }
         catch (FormatException error) { StatusText.Text = error.Message; return; }
         await AnalyzeStructureAsync((p, tok) => AnalyzeLocalStructureAsync(p, profile.Structure, tok), profile);
     }

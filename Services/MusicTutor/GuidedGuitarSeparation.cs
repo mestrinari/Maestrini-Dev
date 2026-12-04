@@ -52,24 +52,37 @@ internal static class GuidedGuitarSeparation
         return references;
     }
 
-    internal sealed record BanquetPreview(double Start, double Duration)
+    internal sealed record MaskSettings(int Iterations = 18, double Smoothing = 0.25, double Power = 2)
+    {
+        internal void Validate()
+        {
+            if (Iterations is < 6 or > 48 || !double.IsFinite(Smoothing) || Smoothing is < 0 or > 0.9
+                || !double.IsFinite(Power) || Power is < 1 or > 3)
+                throw new FormatException("Máscara guiada: iterações de 6 a 48, suavização de 0 a 0,9 e potência de 1 a 3.");
+        }
+    }
+
+    internal sealed record BanquetPreview(double Start, double Duration, int Threads = 2, double Hop = 3)
     {
         internal void Validate(double sourceDuration)
         {
             if (!double.IsFinite(Start) || !double.IsFinite(Duration) || Start < 0 || Start >= sourceDuration
                 || Duration is < 1 or > 30)
                 throw new FormatException("Informe um início dentro do WAV e uma duração de 1 a 30 s para o teste BANQUET.");
+            if (Threads is < 1 or > 8 || Hop is not (1.5 or 3))
+                throw new FormatException("BANQUET: selecione 1 a 8 threads e um salto de 1,5 ou 3 s.");
         }
     }
 
     internal static async Task<StemFileInfo[]> SeparateAsync(string source, References references, CancellationToken token,
-        BanquetPreview? preview = null)
+        BanquetPreview? preview = null, MaskSettings? mask = null)
     {
         token.ThrowIfCancellationRequested();
         using var wave = new WaveFileReader(source);
         var duration = (wave.Length / wave.BlockAlign) / (double)wave.WaveFormat.SampleRate;
         references.Validate(duration);
         preview?.Validate(duration);
+        if (preview is null) mask?.Validate();
         var output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source))!, $"guitarras-guiadas-{Guid.NewGuid():N}");
         var staging = output + ".tmp";
         Directory.CreateDirectory(staging);
@@ -78,7 +91,11 @@ internal static class GuidedGuitarSeparation
             string[] arguments = ["--output", WorkerPath(staging), "--references",
                 Format(references.A.Start), Format(references.A.End), Format(references.B.Start), Format(references.B.End)];
             if (preview is not null)
-                arguments = [.. arguments, "--preview", Format(preview.Start), Format(preview.Duration)];
+                arguments = [.. arguments, "--preview", Format(preview.Start), Format(preview.Duration),
+                    "--threads", preview.Threads.ToString(CultureInfo.InvariantCulture), "--hop", Format(preview.Hop)];
+            else if (mask is not null)
+                arguments = [.. arguments, "--iterations", mask.Iterations.ToString(CultureInfo.InvariantCulture),
+                    "--smoothing", Format(mask.Smoothing), "--mask-power", Format(mask.Power)];
             using var result = await RunAsync("separate", source, arguments, token, preview is not null).ConfigureAwait(false);
 
             var frames = wave.Length / wave.BlockAlign;
@@ -101,6 +118,8 @@ internal static class GuidedGuitarSeparation
             {
                 var range = index == 0 ? references.A : references.B;
                 var name = FormattableString.Invariant($"{NamePrefix}{(index == 0 ? "A" : "B")} [{range.Start:G}–{range.End:G} s]");
+                if (mask is not null && mask != new MaskSettings() && preview is null)
+                    name += FormattableString.Invariant($" · máscara {mask.Iterations}/{mask.Smoothing:G}/{mask.Power:G}");
                 if (preview is not null)
                     name += FormattableString.Invariant($" · BANQUET {preview.Start:G}–{Math.Min(duration, preview.Start + preview.Duration):G} s");
                 var path = Path.Combine(output, file);

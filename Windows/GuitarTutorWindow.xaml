@@ -30,11 +30,11 @@
                 <Button x:Name="OpenButton" Content="Abrir WAV" Margin="6,0,0,0" Padding="10,4" Click="Open_Click" />
                 <ComboBox x:Name="ModeBox" Width="165" Margin="10,0,0,0" SelectedIndex="0"
                           AutomationProperties.Name="Modo de análise">
-                    <ComboBoxItem Content="Completo (Tudo)" Tag="full" />
-                    <ComboBoxItem Content="Somente Afinação" Tag="tuner" />
-                    <ComboBoxItem Content="Somente Acordes" Tag="chords" />
-                    <ComboBoxItem Content="Transcrição (Basic Pitch)" Tag="transcribe" />
-                    <ComboBoxItem Content="Transcrição (Piano)" Tag="piano" />
+                    <ComboBoxItem Content="Completo (Tudo)" ToolTip="Executa afinação, acordes e Basic Pitch no mesmo áudio." Tag="full" />
+                    <ComboBoxItem Content="Somente Afinação" ToolTip="Executa SwiftF0 e PESTO para estimar a frequência fundamental." Tag="tuner" />
+                    <ComboBoxItem Content="Somente Acordes" ToolTip="Executa Chordino e BTC para estimar acordes e tonalidade." Tag="chords" />
+                    <ComboBoxItem Content="Transcrição (Basic Pitch)" ToolTip="Extrai notas de instrumentos, como guitarra e violão." Tag="transcribe" />
+                    <ComboBoxItem Content="Transcrição (Piano)" ToolTip="Analisa primeiro o ritmo e depois estima notas e pedal do piano." Tag="piano" />
                 </ComboBox>
                 <ComboBox x:Name="TargetStringBox" Width="92" Margin="6,0,0,0" SelectedIndex="0"
                           SelectionChanged="TargetStringBox_SelectionChanged"
@@ -56,15 +56,15 @@
                 <ComboBox x:Name="InputQuantizationBox" Width="138" SelectedIndex="0"
                           SelectionChanged="PdfPreviewInputChanged" AutomationProperties.Name="Grade de quantização da transcrição"
                           ToolTip="Usa a grade na transcrição, na prévia e na exportação da partitura">
-                    <ComboBoxItem Content="Auto · piano 1/16" Tag="auto" />
-                    <ComboBoxItem Content="Desativada" Tag="" />
-                    <ComboBoxItem Content="1/1 · semibreve" Tag="1" />
-                    <ComboBoxItem Content="1/2 · mínima" Tag="2" />
-                    <ComboBoxItem Content="1/4 · semínima" Tag="4" />
-                    <ComboBoxItem Content="1/8 · colcheia" Tag="8" />
-                    <ComboBoxItem Content="1/16 · semicolcheia" Tag="16" />
-                    <ComboBoxItem Content="1/32 · fusa" Tag="32" />
-                    <ComboBoxItem Content="1/64 · semifusa" Tag="64" />
+                    <ComboBoxItem Content="Auto · piano 1/16" ToolTip="Aplica semicolcheias automaticamente na transcrição de piano." Tag="auto" />
+                    <ComboBoxItem Content="Desativada" ToolTip="Preserva os tempos originais da transcrição." Tag="" />
+                    <ComboBoxItem Content="1/1 · semibreve" ToolTip="Alinha à grade de semibreves, com pouca subdivisão." Tag="1" />
+                    <ComboBoxItem Content="1/2 · mínima" ToolTip="Alinha à grade de mínimas, para frases em valores longos." Tag="2" />
+                    <ComboBoxItem Content="1/4 · semínima" ToolTip="Alinha à unidade de semínima." Tag="4" />
+                    <ComboBoxItem Content="1/8 · colcheia" ToolTip="Mantém duas subdivisões por semínima." Tag="8" />
+                    <ComboBoxItem Content="1/16 · semicolcheia" ToolTip="Mantém quatro subdivisões por semínima." Tag="16" />
+                    <ComboBoxItem Content="1/32 · fusa" ToolTip="Grade fina para passagens rápidas." Tag="32" />
+                    <ComboBoxItem Content="1/64 · semifusa" ToolTip="Grade mais fina disponível, preserva mais variação temporal." Tag="64" />
                 </ComboBox>
                 <TextBlock Text="Total de sistemas" VerticalAlignment="Center" Margin="12,0,6,0" />
                 <TextBox x:Name="ScoreTotalSystemsBox" Width="60" MaxLength="3" TextChanged="PdfPreviewInputChanged"
@@ -103,6 +103,20 @@
                 <DockPanel Margin="10" LastChildFill="True">
                     <Expander DockPanel.Dock="Top" Header="Parâmetros do Motor IA e Descrições (Pré-filtro, SwiftF0, PESTO)" IsExpanded="False" Margin="0,0,0,6">
                         <StackPanel Margin="0,4,0,2">
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="Pitch:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Baixo / afinação grave" Tag="Pitch:bass" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Baixa o corte do filtro e aceita fundamentais graves." />
+                                <Button Content="Ambiente ruidoso" Tag="Pitch:noise" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Eleva o corte e exige mais confiança de SwiftF0 e PESTO." />
+                            </WrapPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Motor offline" VerticalAlignment="Center" />
+                                <ComboBox x:Name="PitchEngineBox" Width="154" Margin="6,0,0,0" SelectedIndex="0" SelectedValuePath="Tag"
+                                          ToolTip="Aplica-se ao modo Somente Afinação. O modo Completo continua comparando os dois motores.">
+                                    <ComboBoxItem Content="SwiftF0 + PESTO" Tag="" ToolTip="Calcula as duas estimativas de afinação." />
+                                    <ComboBoxItem Content="Somente SwiftF0" Tag="swiftf0" ToolTip="Calcula apenas a estimativa SwiftF0." />
+                                    <ComboBoxItem Content="Somente PESTO" Tag="pesto" ToolTip="Calcula apenas PESTO e usa o passo temporal selecionado." />
+                                </ComboBox>
+                            </WrapPanel>
                             <WrapPanel>
                                 <CheckBox Content="Filtro passa-altas" IsChecked="{Binding EnableHighpass}" VerticalAlignment="Center" Margin="0,2,10,2"
                                           ToolTip="Atenua rumble e DC antes do SwiftF0/PESTO. Desligar ajuda baixos de 5 cordas (B0), mas aumenta ruído grave." />
@@ -140,6 +154,13 @@
                                         Content="Iniciar Afinador Ao Vivo" Click="LiveTuner_Click" />
                                 <TextBlock x:Name="TunerStringText" FontSize="26" FontWeight="Bold" Text="Corda: —" />
                             </DockPanel>
+                            <ComboBox x:Name="LiveTunerGateBox" Width="188" HorizontalAlignment="Left"
+                                      SelectedIndex="1" SelectedValuePath="Tag" AutomationProperties.Name="Sensibilidade do afinador ao vivo"
+                                      ToolTip="Nível mínimo do áudio para o afinador ao vivo. Ajuste antes de iniciar.">
+                                <ComboBoxItem Content="Ao vivo · notas suaves" Tag="soft" ToolTip="Aceita níveis mais baixos. Pode captar mais ruído de fundo." />
+                                <ComboBoxItem Content="Ao vivo · padrão" Tag="default" ToolTip="Usa o limiar padrão do detector ao vivo." />
+                                <ComboBoxItem Content="Ao vivo · ambiente ruidoso" Tag="noise" ToolTip="Exige um sinal mais forte antes de detectar uma nota." />
+                            </ComboBox>
                             <TextBlock x:Name="TunerHzCentsText" FontSize="15" Margin="0,2,0,0"
                                        Text="Detectado: — Hz · Desvio: — cents" />
                             <Grid Margin="0,10,0,4">
@@ -179,7 +200,20 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Expander Grid.Row="0" Header="Parâmetros do Motor IA e Descrições (Chordino, BTC-170, Sumarizador)" IsExpanded="False" Margin="0,0,0,6">
+                        <StackPanel>
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="Harmony:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Acordes de passagem" Tag="Harmony:passing" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Aceita acordes mais curtos e reduz a exigência de confiança para tonalidade." />
+                                <Button Content="Cifra estável" Tag="Harmony:stable" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Descarta trocas muito curtas e exige mais confiança para sugerir o tom." />
+                            </WrapPanel>
                         <WrapPanel Margin="0,4,0,2">
+                            <TextBlock Text="Motor offline" VerticalAlignment="Center" />
+                            <ComboBox x:Name="HarmonyEngineBox" Width="144" Margin="6,0,10,0" SelectedIndex="0" SelectedValuePath="Tag"
+                                      ToolTip="Aplica-se ao modo Somente Acordes. O modo Completo continua comparando os dois motores.">
+                                <ComboBoxItem Content="Chordino + BTC" Tag="" ToolTip="Calcula as duas segmentações de acordes." />
+                                <ComboBoxItem Content="Somente Chordino" Tag="chordino" ToolTip="Usa apenas o plugin Vamp e sua saída selecionada." />
+                                <ComboBoxItem Content="Somente BTC" Tag="btc" ToolTip="Usa apenas BTC e o vocabulário selecionado." />
+                            </ComboBox>
                             <TextBlock Text="Duração mín. acorde (s):" VerticalAlignment="Center" Margin="0,2,4,2" />
                             <TextBox Text="{Binding MinChordDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="46" Margin="0,2,10,2"
                                      ToolTip="Filtra flicker harmônico (0,05–3,0s). Subir suaviza trocas; baixar capta acordes de passagem." />
@@ -205,6 +239,7 @@
                             <TextBox Text="{Binding BtcEndToleranceFrames, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
                                      ToolTip="Margem em frames no fim do áudio para descartar eventos do bloco de padding (0–10)." />
                         </WrapPanel>
+                        </StackPanel>
                     </Expander>
                     <TextBlock Grid.Row="1" x:Name="HarmonyKeyText" FontWeight="SemiBold" Margin="0,0,0,6"
                                Text="Tonalidade estimada: —" />
@@ -324,6 +359,12 @@
                                      AutomationProperties.Name="Compasso manual" ToolTip="Exemplo: 6/8. Em branco usa o compasso automático" />
                         </WrapPanel>
                         <Expander Header="Parâmetros do Motor IA e Descrições (Beat This!, Onsets, Ruptures)" IsExpanded="False" Margin="0,2,0,4">
+                            <StackPanel>
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="Rhythm:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Pulso constante" Tag="Rhythm:steady" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Ativa DBN e exige mais evidência para dividir o andamento em trechos." />
+                                <Button Content="Rubato" Tag="Rhythm:rubato" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Usa DBN desligado e penalidade menor para captar mudanças de andamento." />
+                            </WrapPanel>
                             <WrapPanel Margin="0,4,0,2">
                                 <CheckBox Content="DBN (regularizar batida)" IsChecked="{Binding BeatThisDbn}" VerticalAlignment="Center" Margin="0,2,10,2"
                                           ToolTip="Dynamic Bayesian Network estabiliza andamentos fixos; desligar acompanha melhor rubato e variações." />
@@ -346,7 +387,8 @@
                                 <TextBox Text="{Binding FixedPulsesPerBar, UpdateSourceTrigger=PropertyChanged}" Width="42" Margin="0,2,0,2"
                                          ToolTip="Deixe vazio para inferir. Informe 2–12 para fixar a quantidade de pulsos por compasso." />
                             </WrapPanel>
-                        </Expander>
+                                </StackPanel>
+                    </Expander>
                     </StackPanel>
                     <TextBox x:Name="RhythmResultsBox" IsReadOnly="True" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Andamento e compasso por trecho"/>
@@ -375,6 +417,12 @@
                                 Click="NextGroupSection_Click" ToolTip="Seleciona a próxima seção do mesmo grupo"/>
                     </WrapPanel>
                     <Expander DockPanel.Dock="Top" Header="Parâmetros do Motor IA e Descrições (MSAF Foote)" IsExpanded="False" Margin="0,4,0,4">
+                        <StackPanel>
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="Structure:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Mudanças curtas" Tag="Structure:detail" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Usa janelas e distâncias de pico menores para detectar mais fronteiras." />
+                                <Button Content="Verso e refrão" Tag="Structure:sections" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Suaviza mais e aumenta a distância mínima entre fronteiras." />
+                            </WrapPanel>
                         <WrapPanel Margin="0,4,0,2">
                             <TextBlock Text="M_gaussian:" VerticalAlignment="Center" Margin="0,2,4,2" />
                             <TextBox Text="{Binding StructureGaussianKernel, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,10,2"
@@ -386,6 +434,7 @@
                             <TextBox Text="{Binding StructurePeakDistance, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
                                      ToolTip="Distância mínima em frames (~186 ms) entre duas fronteiras estruturais (4–96)." />
                         </WrapPanel>
+                        </StackPanel>
                     </Expander>
                     <ListBox x:Name="StructureSections" DisplayMemberPath="Label" SelectionChanged="StructureSelection_Changed"
                              MouseDoubleClick="StructureSections_MouseDoubleClick"
@@ -424,8 +473,13 @@
                         <CheckBox x:Name="AutoPianoStavesBox" Content="Piano em duas pautas automáticas" IsChecked="True"
                                   Margin="0,0,0,4" Checked="PdfPreviewInputChanged" Unchecked="PdfPreviewInputChanged"
                                   ToolTip="Divide as notas por altura quando não há vozes, segunda pauta ou pausas manuais" />
-                        <Expander Header="Parâmetros dos Motores IA e Descrições (Basic Pitch e Piano Note_pedal)" IsExpanded="False" Margin="0,0,0,4">
+                        <Expander Header="Transcrição de instrumentos · Basic Pitch" IsExpanded="False" Margin="0,0,0,4">
                             <StackPanel Margin="0,4,0,2">
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="BasicPitch:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Dedilhado suave" Tag="BasicPitch:soft" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Aceita ataques suaves e notas curtas na faixa do violão." />
+                                <Button Content="Palhetada firme" Tag="BasicPitch:firm" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Exige mais evidência de ataque e duração para aceitar uma nota." />
+                            </WrapPanel>
                                 <WrapPanel>
                                     <TextBlock Text="[Basic Pitch] Onset:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,4,2" />
                                     <TextBox Text="{Binding BpOnsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
@@ -446,6 +500,15 @@
                                     <CheckBox Content="Pitch bends" IsChecked="{Binding BpMultiplePitchBends}" VerticalAlignment="Center" Margin="0,2,0,2"
                                               ToolTip="Habilita bends polifônicos internos." />
                                 </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+                        <Expander Header="Transcrição de piano · Piano Note_pedal" IsExpanded="False" Margin="0,0,0,4">
+                            <StackPanel Margin="0,4,0,2">
+                            <WrapPanel Margin="0,3,0,4">
+                                <Button Content="Padrão" Tag="Piano:default" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Restaura os ajustes de fábrica desta etapa." />
+                                <Button Content="Piano expressivo" Tag="Piano:expressive" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Capta ataques e ressonâncias suaves com limiares menores." />
+                                <Button Content="Notas mais limpas" Tag="Piano:clean" Click="ApplyAudioPreset_Click" Margin="0,0,5,0" ToolTip="Exige ataques mais fortes e filtra eventos muito curtos." />
+                            </WrapPanel>
                                 <WrapPanel Margin="0,3,0,0">
                                     <TextBlock Text="[Piano] Onset:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,4,2" />
                                     <TextBox Text="{Binding PianoOnsetThreshold, UpdateSourceTrigger=PropertyChanged}" Width="44" Margin="0,2,8,2"
@@ -481,9 +544,9 @@
                                 </WrapPanel>
                                 <WrapPanel>
                                     <TextBlock Text="Início (s)" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                    <TextBox x:Name="PdfStartBox" TextChanged="PdfPreviewInputChanged" Width="70" Margin="0,2,8,2" AutomationProperties.Name="Início do PDF em segundos" />
+                                    <TextBox x:Name="PdfStartBox" TextChanged="PdfPreviewInputChanged" Width="70" Margin="0,2,8,2" AutomationProperties.Name="Início do PDF em segundos" ToolTip="Desloca o início da partitura exportada em relação ao áudio." />
                                     <TextBlock Text="Compassos por sistema" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                    <TextBox x:Name="PdfMeasuresPerSystemBox" TextChanged="PdfPreviewInputChanged" Width="42" Text="4" Margin="0,2,8,2" AutomationProperties.Name="Compassos por sistema" />
+                                    <TextBox x:Name="PdfMeasuresPerSystemBox" TextChanged="PdfPreviewInputChanged" Width="42" Text="4" Margin="0,2,8,2" AutomationProperties.Name="Compassos por sistema" ToolTip="Controla quantos compassos cabem em cada linha da partitura." />
                                     <TextBlock Text="Sistemas por página" VerticalAlignment="Center" Margin="0,0,4,0" />
                                     <TextBox x:Name="PdfSystemsPerPageBox" TextChanged="PdfPreviewInputChanged" Width="42" Text="6" ToolTip="Até 6 com uma pauta e até 3 com duas pautas" Margin="0,2,8,2" AutomationProperties.Name="Sistemas por página" />
                                 </WrapPanel>
@@ -699,8 +762,8 @@
                             <Button x:Name="PickStemInputButton" Content="Escolher Música..." Padding="10,4" Click="PickStemInput_Click" />
                             <ComboBox x:Name="StemModelBox" Width="210" Margin="8,0,0,0" SelectedIndex="0"
                                       AutomationProperties.Name="Modelo Demucs">
-                                <ComboBoxItem Content="6 Stems (inclui guitarra)" Tag="htdemucs_6s" />
-                                <ComboBoxItem Content="4 Stems (mais rápido)" Tag="htdemucs" />
+                                <ComboBoxItem Content="6 Stems (inclui guitarra)" ToolTip="Gera seis stems, incluindo guitarra e piano." Tag="htdemucs_6s" />
+                                <ComboBoxItem Content="4 Stems (mais rápido)" ToolTip="Gera voz, bateria, baixo e outros. Não inclui um stem próprio de guitarra." Tag="htdemucs" />
                             </ComboBox>
                             <Button x:Name="SeparateStemsButton" Content="Separar Instrumentos" Margin="8,0,0,0"
                                     Padding="12,4" Click="SeparateStems_Click" />
@@ -715,6 +778,9 @@
                                     Padding="10,4" Click="StopStem_Click" />
                             <Button x:Name="OpenStemMixerButton" Content="Mesa de stems…" Margin="6,0,0,0"
                                     Padding="10,4" Click="OpenStemMixer_Click" />
+                            <Button x:Name="OpenStemMixerSessionButton" Content="Abrir sessão da mesa…" Margin="6,0,0,0"
+                                    Padding="10,4" Click="OpenStemMixerSession_Click"
+                                    ToolTip="Reabre a mesa salva com os WAVs e os ajustes da sessão." />
                             <Button x:Name="OpenStemsFolderButton" Content="Abrir Pasta" Margin="6,0,0,0"
                                     Padding="10,4" Click="OpenStemsFolder_Click" />
                         </WrapPanel>
@@ -730,9 +796,11 @@
                         <TextBlock x:Name="GuitarStereoStatus" TextWrapping="Wrap" />
                         <Expander Header="Parâmetros do Motor IA e Descrições (Demucs v4)" IsExpanded="False" Margin="0,4,0,2">
                             <WrapPanel Margin="0,4,0,2">
-                                <Button Content="Rápido" Tag="fast" Click="ApplyDemucsPreset_Click" Margin="0,0,4,0" />
-                                <Button Content="Padrão" Tag="default" Click="ApplyDemucsPreset_Click" Margin="0,0,4,0" />
-                                <Button x:Name="DemucsDetailedPresetButton" Content="Detalhado" Tag="detail" Click="ApplyDemucsPreset_Click" Margin="0,0,8,0" />
+                                <Button Content="Rápido" Tag="Demucs:fast" Click="ApplyAudioPreset_Click" ToolTip="Sem deslocamentos extras. Prioriza tempo de processamento." Margin="0,0,4,0" />
+                                <Button Content="Padrão" Tag="Demucs:default" Click="ApplyAudioPreset_Click" ToolTip="Restaura os parâmetros de fábrica do Demucs." Margin="0,0,4,0" />
+                                <Button x:Name="DemucsDetailedPresetButton" Content="Detalhado" Tag="Demucs:detail" Click="ApplyAudioPreset_Click" ToolTip="Aumenta deslocamentos e sobreposição, com mais custo de CPU." Margin="0,0,8,0" />
+                                <Button Content="Blocos menores" Tag="Demucs:cpu" Click="ApplyAudioPreset_Click" Margin="0,0,8,0"
+                                        ToolTip="Usa blocos de 5 segundos e nenhum deslocamento extra." />
                                 <TextBlock Text="shifts:" VerticalAlignment="Center" Margin="0,2,4,2" />
                                 <TextBox Text="{Binding DemucsShifts, UpdateSourceTrigger=PropertyChanged}" Width="36" Margin="0,2,10,2"
                                          ToolTip="Deslocamentos aleatórios promediados na CPU (0–6). Subir melhora separação, mas multiplica o tempo." />
@@ -745,33 +813,127 @@
                             </WrapPanel>
                         </Expander>
                         <Expander Header="Ajustes da separação de guitarra" Margin="0,4,0,2">
-                            <WrapPanel Margin="0,4,0,2">
-                                <ComboBox x:Name="GuitarStereoModeBox" Width="175" SelectedIndex="2" Margin="0,0,8,0"
-                                          AutomationProperties.Name="Modo de separação estéreo da guitarra">
-                                    <ComboBoxItem Content="Canais originais" />
-                                    <ComboBoxItem Content="Por dominância" />
-                                    <ComboBoxItem Content="Reduzir centro" />
-                                    <ComboBoxItem Content="Timbre (corpo e brilho)" />
-                                    <ComboBoxItem Content="Centro e laterais" />
-                                    <ComboBoxItem Content="Guiada por referências A/B" />
-                                    <ComboBoxItem Content="BANQUET · teste A/B (CPU)" />
-                                </ComboBox>
-                                <TextBlock Text="Dominância (dB)" VerticalAlignment="Center" />
-                                <TextBox x:Name="GuitarDominanceBox" Text="3" Width="42" Margin="4,0,8,0"
-                                         ToolTip="Diferença mínima de energia entre canais (0–24 dB). Só vale em Por dominância." />
-                                <TextBlock Text="Redução (dB)" VerticalAlignment="Center" />
-                                <TextBox x:Name="GuitarReductionBox" Text="6" Width="42" Margin="4,0,8,0"
-                                         ToolTip="Atenuação máxima (0–36 dB) do lado mais fraco ou do conteúdo compartilhado, conforme o modo." />
-                                <TextBlock Text="Janela (ms)" VerticalAlignment="Center" />
-                                <TextBox x:Name="GuitarWindowBox" Text="120" Width="48" Margin="4,0,0,0"
-                                         ToolTip="Suavização da energia (5–500 ms). Janelas maiores seguem menos as oscilações rápidas." />
-                                <TextBlock Text="Divisão (Hz)" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                <TextBox x:Name="GuitarCutoffBox" Text="1200" Width="58" Margin="4,0,0,0"
-                                         ToolTip="Frequência de divisão no modo Timbre, entre 100 e 6000 Hz." />
-                            </WrapPanel>
-                        </Expander>
-                        <Expander Header="Referências A/B para separação guiada" Margin="0,4,0,2">
                             <StackPanel>
+                                <ComboBox x:Name="GuitarStereoModeBox" Width="205" SelectedIndex="2"
+                                          SelectedValuePath="Tag" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Modo de separação da guitarra">
+                                    <ComboBoxItem Tag="channels" Content="Canais originais" ToolTip="Extrai esquerda e direita para comparar guitarras já panoramizadas." />
+                                    <ComboBoxItem Tag="dominant" Content="Por dominância" ToolTip="Atenua o lado menos presente conforme a energia de cada canal." />
+                                    <ComboBoxItem Tag="center" Content="Reduzir centro" ToolTip="Atenua material semelhante nos dois canais antes da divisão por lado." />
+                                    <ComboBoxItem Tag="timbre" Content="Timbre (corpo e brilho)" ToolTip="Divide regiões de frequência, inclusive em stems mono." />
+                                    <ComboBoxItem Tag="mid-side" Content="Centro e laterais" ToolTip="Separa o centro comum da diferença estéreo, útil para efeitos abertos." />
+                                    <ComboBoxItem Tag="guided" Content="Guiada por referências A/B" ToolTip="Usa dois trechos para aprender timbres e aplicar uma máscara ao stem inteiro." />
+                                    <ComboBoxItem Tag="banquet" Content="BANQUET · teste A/B (CPU)" ToolTip="Compara duas referências em um trecho curto usando o modelo local." />
+                                </ComboBox>
+                                <TextBlock Text="{Binding SelectedItem.ToolTip, ElementName=GuitarStereoModeBox}"
+                                           TextWrapping="Wrap" />
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="dominant">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Dominância (dB)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarDominanceBox" Text="3" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Dominância (dB)" ToolTip="Diferença mínima de energia para atenuar o lado mais fraco. De 0 a 24 dB." />
+                                    <TextBlock Text="Redução (dB)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarReductionBox" Text="6" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Redução (dB)" ToolTip="Atenuação máxima do lado menos presente. De 0 a 36 dB." />
+                                    <TextBlock Text="Janela (ms)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarWindowBox" Text="120" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Janela (ms)" ToolTip="Janela de energia. Aumente para reagir menos a ataques curtos. De 5 a 500 ms." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="center">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Redução do centro (dB)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarCenterReduction" Text="6" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Redução do centro (dB)" ToolTip="Quanto pode ser retirado do som compartilhado. De 0 a 36 dB." />
+                                    <TextBlock Text="Janela de correlação (ms)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarCenterWindow" Text="120" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Janela de correlação (ms)" ToolTip="Define a suavidade da comparação entre os canais. De 5 a 500 ms." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="timbre">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Divisão (Hz)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarCutoffBox" Text="1200" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Divisão (Hz)" ToolTip="Frequência do cruzamento entre corpo e brilho. De 100 a 6000 Hz." />
+                                    <TextBlock Text="Fator Q" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarTimbreQ" Text="0.707107" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Fator Q" ToolTip="Controla a resposta perto da divisão. Valores altos podem realçar a região de cruzamento. De 0,4 a 1,4." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="mid-side">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Ganho lateral (dB)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarSideGain" Text="0" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Ganho lateral (dB)" ToolTip="Ajusta o nível da candidata lateral. 0 dB preserva a soma centro + laterais. De -24 a +6 dB." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="guided">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Iterações" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarMaskIterations" Text="18" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Iterações" ToolTip="Mais iterações refinam o ajuste espectral e usam mais CPU. De 6 a 48." />
+                                    <TextBlock Text="Suavização" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarMaskSmoothing" Text="0.25" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Suavização" ToolTip="Aumente para reduzir oscilações na máscara. De 0 a 0,9." />
+                                    <TextBlock Text="Potência da máscara" VerticalAlignment="Center" />
+                                    <TextBox x:Name="GuitarMaskPower" Text="2" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Potência da máscara" ToolTip="Aumente para privilegiar o timbre mais forte na mesma região. De 1 a 3." />
+                                </WrapPanel>
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="guided">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="banquet">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
                                 <WrapPanel>
                                     <TextBlock Text="A · início e fim (s)" />
                                     <TextBox x:Name="GuitarAStart" Width="55" Margin="6,0,4,0" AutomationProperties.Name="Início da referência A" />
@@ -784,13 +946,34 @@
                                 </WrapPanel>
                                 <Button x:Name="SuggestGuitarReferencesButton" Content="Sugerir referências" Click="SuggestGuitarReferences_Click"
                                         HorizontalAlignment="Left" Margin="0,4,0,0" />
-                                <WrapPanel Margin="0,4,0,0">
-                                    <TextBlock Text="Teste BANQUET · início e duração (s)" />
-                                    <TextBox x:Name="BanquetStart" Text="0" Width="52" Margin="6,0,4,0"
-                                             AutomationProperties.Name="Início do teste BANQUET" />
-                                    <TextBox x:Name="BanquetDuration" Text="20" Width="52"
-                                             ToolTip="Trecho de teste de 1 a 30 segundos. Fora dele, as candidatas ficam em silêncio."
-                                             AutomationProperties.Name="Duração do teste BANQUET" />
+                                </StackPanel>
+                                <WrapPanel Margin="0,3,0,2">
+                                    <WrapPanel.Style>
+                                        <Style TargetType="WrapPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=GuitarStereoModeBox}" Value="banquet">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </WrapPanel.Style>
+                                    <TextBlock Text="Início do teste (s)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BanquetStart" Text="0" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Início do teste (s)" ToolTip="Posição inicial no WAV original." />
+                                    <TextBlock Text="Duração do teste (s)" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BanquetDuration" Text="20" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Duração do teste (s)" ToolTip="De 1 a 30 s. Fora da prévia, a candidata fica em silêncio." />
+                                    <TextBlock Text="Threads CPU" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BanquetThreads" Text="2" Width="56" Margin="4,0,10,0"
+                                             AutomationProperties.Name="Threads CPU" ToolTip="Threads PyTorch de 1 a 8. Mais threads podem disputar CPU com a interface." />
+                                    <TextBlock Text="Salto" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="BanquetHop" SelectedIndex="0" SelectedValuePath="Tag" Width="80"
+                                              AutomationProperties.Name="Salto dos blocos BANQUET"
+                                              ToolTip="Salto menor aumenta a sobreposição de blocos de 6 s e o tempo de inferência.">
+                                        <ComboBoxItem Content="3 s" Tag="3" />
+                                        <ComboBoxItem Content="1,5 s" Tag="1.5" />
+                                    </ComboBox>
                                 </WrapPanel>
                             </StackPanel>
                         </Expander>

@@ -19,6 +19,7 @@ public sealed class LiveGuitarTunerSession : IDisposable
     private int _ringWritePos;
     private int _filledSamples;
     private bool _disposed;
+    private double _rmsGate = 0.008;
 
     public bool IsRunning { get; private set; }
     public string? ExpectedString { get; set; }
@@ -26,13 +27,17 @@ public sealed class LiveGuitarTunerSession : IDisposable
     public event Action<double>? LevelChanged;
     public event Action<TuningDeviationResult?>? ReadingUpdated;
 
-    public void Start(int deviceIndex = 0)
+    public void Start(int deviceIndex = 0, double rmsGate = 0.008)
     {
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (IsRunning)
                 return;
+
+            if (!double.IsFinite(rmsGate) || rmsGate is < 0.001 or > 0.1)
+                throw new ArgumentOutOfRangeException(nameof(rmsGate));
+            _rmsGate = rmsGate;
 
             var waveIn = new WaveInEvent
             {
@@ -124,7 +129,7 @@ public sealed class LiveGuitarTunerSession : IDisposable
                 if (_ringWritePos > 0)
                     Array.Copy(_ringBuffer, 0, _analysisWindow, firstLen, _ringWritePos);
 
-                var detected = RealtimePitchDetector.Detect(_analysisWindow, SampleRate);
+                var detected = RealtimePitchDetector.Detect(_analysisWindow, SampleRate, rmsGate: _rmsGate);
                 smoothed = _smoother.Push(detected);
             }
 

@@ -78,7 +78,7 @@ public partial class GuitarTutorWindow
         if (!EnsureRhythmCheckpoint()) return Task.CompletedTask;
 
         MusicAiParameterProfile profile;
-        try { profile = ReadCurrentAiProfile(); }
+        try { profile = ReadCurrentAiProfile(AudioSettingsArea.Rhythm); }
         catch (FormatException error) { StatusText.Text = error.Message; return Task.CompletedTask; }
 
         return AnalyzeRhythmAsync(_rhythmCheckpoint!, SelectedBeatSource(),

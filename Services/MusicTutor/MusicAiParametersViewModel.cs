@@ -4,6 +4,13 @@ using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Services.MusicTutor;
 
+[Flags]
+internal enum AudioSettingsArea
+{
+    Pitch = 1, Harmony = 2, BasicPitch = 4, Piano = 8, Rhythm = 16, Structure = 32, Demucs = 64,
+    All = Pitch | Harmony | BasicPitch | Piano | Rhythm | Structure | Demucs
+}
+
 internal sealed class MusicAiParametersViewModel : INotifyPropertyChanged
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -110,62 +117,123 @@ internal sealed class MusicAiParametersViewModel : INotifyPropertyChanged
 
     public void ResetDefaults() => LoadFrom(MusicAiParameterProfile.Default);
 
-    public void LoadFrom(MusicAiParameterProfile profile)
+    public void LoadFrom(MusicAiParameterProfile profile, AudioSettingsArea areas = AudioSettingsArea.All)
     {
-        EnableHighpass = profile.Pitch.EnableHighpass;
-        HighpassCutoffHz = profile.Pitch.HighpassCutoffHz.ToString(Invariant);
-        HighpassOrder = profile.Pitch.HighpassOrder.ToString(Invariant);
-        MinPitchHz = profile.Pitch.MinPitchHz.ToString(Invariant);
-        MaxPitchHz = profile.Pitch.MaxPitchHz.ToString(Invariant);
-        SwiftF0Confidence = profile.Pitch.SwiftF0Confidence.ToString(Invariant);
-        PestoConfidence = profile.Pitch.PestoConfidence.ToString(Invariant);
-        PestoStepSizeMs = profile.Pitch.PestoStepSizeMs.ToString(Invariant);
+        if (areas.HasFlag(AudioSettingsArea.Pitch))
+        {
+            EnableHighpass = profile.Pitch.EnableHighpass;
+            HighpassCutoffHz = profile.Pitch.HighpassCutoffHz.ToString(Invariant);
+            HighpassOrder = profile.Pitch.HighpassOrder.ToString(Invariant);
+            MinPitchHz = profile.Pitch.MinPitchHz.ToString(Invariant);
+            MaxPitchHz = profile.Pitch.MaxPitchHz.ToString(Invariant);
+            SwiftF0Confidence = profile.Pitch.SwiftF0Confidence.ToString(Invariant);
+            PestoConfidence = profile.Pitch.PestoConfidence.ToString(Invariant);
+            PestoStepSizeMs = profile.Pitch.PestoStepSizeMs.ToString(Invariant);
+        }
 
-        MinChordDurationSeconds = profile.Harmony.MinChordDurationSeconds.ToString(Invariant);
-        MergeConsecutiveChords = profile.Harmony.MergeConsecutiveChords;
-        MinKeyConfidence = profile.Harmony.MinKeyConfidence.ToString(Invariant);
-        ChordinoOutput = profile.Harmony.ChordinoOutput;
-        BtcVocabulary = profile.Harmony.BtcVocabulary;
-        BtcEndToleranceFrames = profile.Harmony.BtcEndToleranceFrames.ToString(Invariant);
+        if (areas.HasFlag(AudioSettingsArea.Harmony))
+        {
+            MinChordDurationSeconds = profile.Harmony.MinChordDurationSeconds.ToString(Invariant);
+            MergeConsecutiveChords = profile.Harmony.MergeConsecutiveChords;
+            MinKeyConfidence = profile.Harmony.MinKeyConfidence.ToString(Invariant);
+            ChordinoOutput = profile.Harmony.ChordinoOutput;
+            BtcVocabulary = profile.Harmony.BtcVocabulary;
+            BtcEndToleranceFrames = profile.Harmony.BtcEndToleranceFrames.ToString(Invariant);
+        }
 
-        BpOnsetThreshold = profile.BasicPitch.OnsetThreshold.ToString(Invariant);
-        BpFrameThreshold = profile.BasicPitch.FrameThreshold.ToString(Invariant);
-        BpMinNoteLengthMs = profile.BasicPitch.MinimumNoteLengthMs.ToString(Invariant);
-        BpMelodiaTrick = profile.BasicPitch.MelodiaTrick;
-        BpMinFreqHz = profile.BasicPitch.MinimumFrequencyHz.ToString(Invariant);
-        BpMaxFreqHz = profile.BasicPitch.MaximumFrequencyHz.ToString(Invariant);
-        BpMultiplePitchBends = profile.BasicPitch.MultiplePitchBends;
+        if (areas.HasFlag(AudioSettingsArea.BasicPitch))
+        {
+            BpOnsetThreshold = profile.BasicPitch.OnsetThreshold.ToString(Invariant);
+            BpFrameThreshold = profile.BasicPitch.FrameThreshold.ToString(Invariant);
+            BpMinNoteLengthMs = profile.BasicPitch.MinimumNoteLengthMs.ToString(Invariant);
+            BpMelodiaTrick = profile.BasicPitch.MelodiaTrick;
+            BpMinFreqHz = profile.BasicPitch.MinimumFrequencyHz.ToString(Invariant);
+            BpMaxFreqHz = profile.BasicPitch.MaximumFrequencyHz.ToString(Invariant);
+            BpMultiplePitchBends = profile.BasicPitch.MultiplePitchBends;
+        }
 
-        PianoOnsetThreshold = profile.Piano.OnsetThreshold.ToString(Invariant);
-        PianoOffsetThreshold = profile.Piano.OffsetThreshold.ToString(Invariant);
-        PianoFrameThreshold = profile.Piano.FrameThreshold.ToString(Invariant);
-        PianoPedalOffsetThreshold = profile.Piano.PedalOffsetThreshold.ToString(Invariant);
-        PianoMinNoteMs = profile.Piano.MinimumNoteDurationMs.ToString(Invariant);
-        PianoCpuThreads = profile.Piano.CpuThreads?.ToString(Invariant) ?? "";
+        if (areas.HasFlag(AudioSettingsArea.Piano))
+        {
+            PianoOnsetThreshold = profile.Piano.OnsetThreshold.ToString(Invariant);
+            PianoOffsetThreshold = profile.Piano.OffsetThreshold.ToString(Invariant);
+            PianoFrameThreshold = profile.Piano.FrameThreshold.ToString(Invariant);
+            PianoPedalOffsetThreshold = profile.Piano.PedalOffsetThreshold.ToString(Invariant);
+            PianoMinNoteMs = profile.Piano.MinimumNoteDurationMs.ToString(Invariant);
+            PianoCpuThreads = profile.Piano.CpuThreads?.ToString(Invariant) ?? "";
+        }
 
-        BeatThisDbn = profile.BeatThis.Dbn;
-        OnsetHighpassHz = profile.Onsets.HighpassHz.ToString(Invariant);
-        OnsetProminenceRatio = profile.Onsets.ProminenceRatio.ToString(Invariant);
-        OnsetMinDistanceMs = profile.Onsets.MinDistanceMs.ToString(Invariant);
-        TempoPenalty = profile.Tempo.Penalty.ToString(Invariant);
-        TempoMinIntervals = profile.Tempo.MinimumSegmentIntervals.ToString(Invariant);
-        FixedPulsesPerBar = profile.Tempo.FixedPulsesPerBar?.ToString(Invariant) ?? "";
+        if (areas.HasFlag(AudioSettingsArea.Rhythm))
+        {
+            BeatThisDbn = profile.BeatThis.Dbn;
+            OnsetHighpassHz = profile.Onsets.HighpassHz.ToString(Invariant);
+            OnsetProminenceRatio = profile.Onsets.ProminenceRatio.ToString(Invariant);
+            OnsetMinDistanceMs = profile.Onsets.MinDistanceMs.ToString(Invariant);
+            TempoPenalty = profile.Tempo.Penalty.ToString(Invariant);
+            TempoMinIntervals = profile.Tempo.MinimumSegmentIntervals.ToString(Invariant);
+            FixedPulsesPerBar = profile.Tempo.FixedPulsesPerBar?.ToString(Invariant) ?? "";
+        }
 
-        StructureGaussianKernel = profile.Structure.GaussianKernel.ToString(Invariant);
-        StructureMedianFilter = profile.Structure.MedianFilter.ToString(Invariant);
-        StructurePeakDistance = profile.Structure.PeakDistance.ToString(Invariant);
+        if (areas.HasFlag(AudioSettingsArea.Structure))
+        {
+            StructureGaussianKernel = profile.Structure.GaussianKernel.ToString(Invariant);
+            StructureMedianFilter = profile.Structure.MedianFilter.ToString(Invariant);
+            StructurePeakDistance = profile.Structure.PeakDistance.ToString(Invariant);
+        }
 
-        DemucsShifts = profile.Demucs.Shifts.ToString(Invariant);
-        DemucsOverlap = profile.Demucs.Overlap.ToString(Invariant);
-        DemucsSegmentSeconds = profile.Demucs.SegmentSeconds?.ToString(Invariant) ?? "";
+        if (areas.HasFlag(AudioSettingsArea.Demucs))
+        {
+            DemucsShifts = profile.Demucs.Shifts.ToString(Invariant);
+            DemucsOverlap = profile.Demucs.Overlap.ToString(Invariant);
+            DemucsSegmentSeconds = profile.Demucs.SegmentSeconds?.ToString(Invariant) ?? "";
+        }
     }
 
-    public MusicAiParameterProfile BuildValidatedProfile(string name)
+    internal void ApplyUsePreset(AudioSettingsArea area, string preset)
+    {
+        var defaults = MusicAiParameterProfile.Default;
+        var profile = (area, preset) switch
+        {
+            (_, "default") => defaults,
+            (AudioSettingsArea.Pitch, "bass") => defaults with
+            {
+                Pitch = defaults.Pitch with { HighpassCutoffHz = 25, MinPitchHz = 25, MaxPitchHz = 1000 }
+            },
+            (AudioSettingsArea.Pitch, "noise") => MusicAiParameterProfile.BuiltInProfiles[3],
+            (AudioSettingsArea.Harmony, "passing") => MusicAiParameterProfile.BuiltInProfiles[1],
+            (AudioSettingsArea.Harmony, "stable") => defaults with
+            {
+                Harmony = defaults.Harmony with { MinChordDurationSeconds = 0.50, MinKeyConfidence = 0.65 }
+            },
+            (AudioSettingsArea.BasicPitch, "soft") => MusicAiParameterProfile.BuiltInProfiles[1],
+            (AudioSettingsArea.BasicPitch, "firm") => MusicAiParameterProfile.BuiltInProfiles[3],
+            (AudioSettingsArea.Piano, "expressive") => MusicAiParameterProfile.BuiltInProfiles[2],
+            (AudioSettingsArea.Piano, "clean") => defaults with
+            {
+                Piano = defaults.Piano with { OnsetThreshold = 0.42, FrameThreshold = 0.15, MinimumNoteDurationMs = 55 }
+            },
+            (AudioSettingsArea.Rhythm, "steady") => defaults with
+            {
+                BeatThis = new BeatThisParameters(Dbn: true),
+                Tempo = defaults.Tempo with { Penalty = 0.008, MinimumSegmentIntervals = 8 }
+            },
+            (AudioSettingsArea.Rhythm, "rubato") => MusicAiParameterProfile.BuiltInProfiles[2],
+            (AudioSettingsArea.Structure, "detail") => defaults with { Structure = new StructureParameters(12, 3, 10) },
+            (AudioSettingsArea.Structure, "sections") => defaults with { Structure = new StructureParameters(36, 5, 32) },
+            (AudioSettingsArea.Demucs, "fast") => defaults with { Demucs = new DemucsParameters(0) },
+            (AudioSettingsArea.Demucs, "detail") => defaults with { Demucs = new DemucsParameters(2, 0.35) },
+            (AudioSettingsArea.Demucs, "cpu") => defaults with { Demucs = new DemucsParameters(0, 0.25, 5) },
+            _ => throw new ArgumentException("Perfil de uso desconhecido.", nameof(preset))
+        };
+        LoadFrom(profile, area);
+    }
+
+    public MusicAiParameterProfile BuildValidatedProfile(string name, AudioSettingsArea areas = AudioSettingsArea.All)
     {
         var cleanName = string.IsNullOrWhiteSpace(name) ? "Personalizado" : name.Trim();
+        var defaults = MusicAiParameterProfile.Default;
         var profile = new MusicAiParameterProfile(
             cleanName,
-            new PitchFilterParameters(
+            areas.HasFlag(AudioSettingsArea.Pitch) ? new PitchFilterParameters(
                 EnableHighpass,
                 ReadDouble(HighpassCutoffHz, "Corte passa-altas (Hz)"),
                 ReadInt(HighpassOrder, "Ordem Butterworth"),
@@ -173,46 +241,46 @@ internal sealed class MusicAiParametersViewModel : INotifyPropertyChanged
                 ReadDouble(MaxPitchHz, "F0 Máxima (Hz)"),
                 ReadDouble(SwiftF0Confidence, "Confiança SwiftF0"),
                 ReadDouble(PestoConfidence, "Confiança PESTO"),
-                ReadDouble(PestoStepSizeMs, "Passo PESTO (ms)")),
-            new HarmonyParameters(
+                ReadDouble(PestoStepSizeMs, "Passo PESTO (ms)")) : defaults.Pitch,
+            areas.HasFlag(AudioSettingsArea.Harmony) ? new HarmonyParameters(
                 ReadDouble(MinChordDurationSeconds, "Duração mínima acorde (s)"),
                 MergeConsecutiveChords,
                 ReadDouble(MinKeyConfidence, "Confiança mínima tonalidade"),
                 string.IsNullOrWhiteSpace(ChordinoOutput) ? "simplechord" : ChordinoOutput.Trim(),
                 string.IsNullOrWhiteSpace(BtcVocabulary) ? "auto" : BtcVocabulary.Trim(),
-                ReadDouble(BtcEndToleranceFrames, "Tolerância final BTC")),
-            new BasicPitchParameters(
+                ReadDouble(BtcEndToleranceFrames, "Tolerância final BTC")) : defaults.Harmony,
+            areas.HasFlag(AudioSettingsArea.BasicPitch) ? new BasicPitchParameters(
                 ReadDouble(BpOnsetThreshold, "Basic Pitch onset_threshold"),
                 ReadDouble(BpFrameThreshold, "Basic Pitch frame_threshold"),
                 ReadDouble(BpMinNoteLengthMs, "Basic Pitch min_note_length"),
                 BpMelodiaTrick,
                 ReadDouble(BpMinFreqHz, "Basic Pitch Freq. mínima"),
                 ReadDouble(BpMaxFreqHz, "Basic Pitch Freq. máxima"),
-                BpMultiplePitchBends),
-            new PianoParameters(
+                BpMultiplePitchBends) : defaults.BasicPitch,
+            areas.HasFlag(AudioSettingsArea.Piano) ? new PianoParameters(
                 ReadDouble(PianoOnsetThreshold, "Piano onset_threshold"),
                 ReadDouble(PianoOffsetThreshold, "Piano offset_threshold"),
                 ReadDouble(PianoFrameThreshold, "Piano frame_threshold"),
                 ReadDouble(PianoPedalOffsetThreshold, "Piano pedal_offset_threshold"),
                 ReadDouble(PianoMinNoteMs, "Piano duração mínima (ms)"),
-                ReadOptionalInt(PianoCpuThreads, "Piano threads CPU")),
-            new BeatThisParameters(BeatThisDbn),
-            new OnsetParameters(
+                ReadOptionalInt(PianoCpuThreads, "Piano threads CPU")) : defaults.Piano,
+            areas.HasFlag(AudioSettingsArea.Rhythm) ? new BeatThisParameters(BeatThisDbn) : defaults.BeatThis,
+            areas.HasFlag(AudioSettingsArea.Rhythm) ? new OnsetParameters(
                 ReadDouble(OnsetHighpassHz, "Onsets passa-altas (Hz)"),
                 ReadDouble(OnsetProminenceRatio, "Onsets proeminência"),
-                ReadDouble(OnsetMinDistanceMs, "Onsets distância mínima (ms)")),
-            new TempoSegmentParameters(
+                ReadDouble(OnsetMinDistanceMs, "Onsets distância mínima (ms)")) : defaults.Onsets,
+            areas.HasFlag(AudioSettingsArea.Rhythm) ? new TempoSegmentParameters(
                 ReadDouble(TempoPenalty, "Ruptures penalidade"),
                 ReadInt(TempoMinIntervals, "Ruptures mínimo batidas"),
-                ReadOptionalInt(FixedPulsesPerBar, "Pulsos fixos por compasso")),
-            new StructureParameters(
+                ReadOptionalInt(FixedPulsesPerBar, "Pulsos fixos por compasso")) : defaults.Tempo,
+            areas.HasFlag(AudioSettingsArea.Structure) ? new StructureParameters(
                 ReadInt(StructureGaussianKernel, "MSAF M_gaussian"),
                 ReadInt(StructureMedianFilter, "MSAF m_median"),
-                ReadInt(StructurePeakDistance, "MSAF L_peaks")),
-            new DemucsParameters(
+                ReadInt(StructurePeakDistance, "MSAF L_peaks")) : defaults.Structure,
+            areas.HasFlag(AudioSettingsArea.Demucs) ? new DemucsParameters(
                 ReadInt(DemucsShifts, "Demucs shifts"),
                 ReadDouble(DemucsOverlap, "Demucs overlap"),
-                ReadOptionalInt(DemucsSegmentSeconds, "Demucs segment")));
+                ReadOptionalInt(DemucsSegmentSeconds, "Demucs segment")) : defaults.Demucs);
 
         return profile.Validate();
     }
