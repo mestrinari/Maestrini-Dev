@@ -19,6 +19,7 @@ public partial class StemMixerWindow : Window
     private readonly DispatcherTimer _seekTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly TrackRow[] _rows;
     private readonly StemMixer _mixer;
+    private readonly string _sessionFileName;
     private readonly StemTimingHistory _timingHistory;
     private readonly SemaphoreSlim _switchGate = new(1);
     private IWavePlayer? _output;
@@ -41,16 +42,18 @@ public partial class StemMixerWindow : Window
     {
     }
 
-    internal StemMixerWindow(StemMixerSession session) : this(new StemMixer(session), session.Tracks.Length, session)
+    internal StemMixerWindow(StemMixerSession session, string? recoveredName = null)
+        : this(new StemMixer(session), session.Tracks.Length, session, recoveredName)
     {
     }
 
-    private StemMixerWindow(StemMixer mixer, int count, StemMixerSession? session = null)
+    private StemMixerWindow(StemMixer mixer, int count, StemMixerSession? session = null, string? recoveredName = null)
     {
         try
         {
             InitializeComponent();
             _mixer = mixer;
+            _sessionFileName = recoveredName ?? "mixagem.pandamix";
             _timingHistory = new StemTimingHistory(mixer);
             _rows = Enumerable.Range(0, count).Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
             foreach (var row in _rows)
@@ -76,7 +79,8 @@ public partial class StemMixerWindow : Window
 
             StatusText.Text = session is null
                 ? "Marque as faixas que quer ouvir. As candidatas de guitarra começam desmarcadas."
-                : "Sessão da mesa carregada.";
+                : recoveredName is null ? "Sessão da mesa carregada."
+                    : "WAVs localizados. Use Salvar sessão para registrar os novos caminhos.";
             _displayedSecond = -1;
             UpdateTimeText();
             UpdateMixdownButtons();
@@ -94,7 +98,7 @@ public partial class StemMixerWindow : Window
 
     private async void SaveSession_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Filter = SessionFilter, DefaultExt = StemMixerSession.Extension, FileName = "mixagem.pandamix" };
+        var dialog = new SaveFileDialog { Filter = SessionFilter, DefaultExt = StemMixerSession.Extension, FileName = _sessionFileName };
         if (dialog.ShowDialog(this) != true) return;
 
         SaveSessionButton.IsEnabled = false;
