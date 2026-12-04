@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NAudio.Wave;
 
 namespace MaestriniDev.Services.MusicTutor;
@@ -19,9 +20,19 @@ internal sealed record StemTrackState(string Name, string Path, bool Enabled, bo
 
 internal sealed record StemWaveIdentity(int SampleRate, int Channels, long Frames);
 
-internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
-    bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null)
+internal sealed record StemExportSettings(bool ExportLoop,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<StemMixdown.Encoding>))] StemMixdown.Encoding Encoding)
 {
+    internal static StemExportSettings Default { get; } = new(false, StemMixdown.Encoding.Float32);
+}
+
+internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
+    bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null,
+    bool? RepeatLoop = null, bool LoopEndsAtMixEnd = false, StemExportSettings? Export = null)
+{
+    internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
+    internal StemExportSettings ExportSettings => Export ?? StemExportSettings.Default;
+
     internal const string Extension = ".pandamix";
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -46,6 +57,10 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         if (Loop is { } loop && (!double.IsFinite(loop.Start) || !double.IsFinite(loop.End) || loop.Start < 0
             || loop.End <= loop.Start))
             throw new InvalidDataException("A sessão contém um intervalo de loop inválido.");
+
+        if ((Loop is null && (ShouldRepeat || LoopEndsAtMixEnd || ExportSettings.ExportLoop))
+            || !Enum.IsDefined(ExportSettings.Encoding))
+            throw new InvalidDataException("A sessão contém ajustes de loop ou exportação inválidos.");
 
         foreach (var track in Tracks)
         {

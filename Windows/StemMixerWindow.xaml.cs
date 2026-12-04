@@ -69,11 +69,19 @@ public partial class StemMixerWindow : Window
                 OutputMode.SelectedIndex = session.Wasapi ? 0 : 1;
                 PlaybackBufferMode.SelectedValue = session.BufferMs.ToString(CultureInfo.InvariantCulture);
                 DeviceLatencyMode.SelectedValue = session.DriverLatency;
+                var export = session.ExportSettings;
+                MixdownRangeBox.SelectedValue = export.ExportLoop ? "loop" : "full";
+                MixdownEncodingBox.SelectedValue = export.Encoding switch
+                {
+                    StemMixdown.Encoding.Pcm16 => "16",
+                    StemMixdown.Encoding.Pcm24 => "24",
+                    _ => "float"
+                };
                 if (session.Loop is { } loop)
                 {
-                    LoopEnabledBox.IsChecked = true;
+                    LoopEnabledBox.IsChecked = session.ShouldRepeat;
                     LoopStartBox.Text = loop.Start.ToString("R", CultureInfo.CurrentCulture);
-                    LoopEndBox.Text = loop.End.ToString("R", CultureInfo.CurrentCulture);
+                    LoopEndBox.Text = session.LoopEndsAtMixEnd ? "" : loop.End.ToString("R", CultureInfo.CurrentCulture);
                 }
             }
 
@@ -104,9 +112,21 @@ public partial class StemMixerWindow : Window
         SaveSessionButton.IsEnabled = false;
         try
         {
+            var export = SelectedExportSettings;
+            var repeat = LoopEnabledBox.IsChecked == true;
+            var automaticEnd = string.IsNullOrWhiteSpace(LoopEndBox.Text);
+            var hasMarkers = repeat || export.ExportLoop || !automaticEnd
+                || !TrySeconds(LoopStartBox.Text, out var start) || start != 0;
+            var loop = hasMarkers ? ReadLoop(exportRange: true) : null;
+            loop?.Resolve(_mixer);
             var session = _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0,
-                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default") with { Loop = ReadLoop() };
-            session.Loop?.Resolve(_mixer);
+                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default") with
+            {
+                Loop = loop,
+                RepeatLoop = repeat,
+                LoopEndsAtMixEnd = loop is not null && automaticEnd,
+                Export = export
+            };
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
         }
