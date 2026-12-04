@@ -278,3 +278,23 @@ execução registrada.
   representação vetorial, abra **Base de Conhecimento (RAG)…**, selecione a
   música e use **Indexar embeddings**. O botão **Reindexar Chunks** refaz os
   trechos depois de trocar a composição das execuções.
+
+### Separação de instrumentos com Demucs
+
+Use o segmento automático ou informe um número inteiro de **5 a 7 s**
+para os modelos HTDemucs disponíveis. O Panda identifica o worker, as
+versões do ambiente e os pesos locais antes de consultar o cache. Os
+pesos precisam existir em `hub/checkpoints` dentro de
+`MAESTRINI_DEMUCS_CACHE_WSL` (o diretório usado como `TORCH_HOME`).
+
+Cada separação concluída tem uma pasta própria em
+`%LOCALAPPDATA%\MaestriniDev\MusicTutor\Stems`. As faixas só aparecem
+depois que o Panda valida os WAVs esperados. Um cache de separação já
+válido pode ser reaproveitado se a entrada, o ambiente e os ajustes
+coincidirem e os WAVs estiverem íntegros.
+
+Se os pesos não estiverem no cache configurado, o worker verifica também
+`checkpoints` diretamente nesse diretório e o cache padrão do PyTorch no
+WSL (`$XDG_CACHE_HOME/torch/hub/checkpoints` ou
+`~/.cache/torch/hub/checkpoints`). O cache configurado tem prioridade.
+Cada modelo precisa do seu próprio arquivo de pesos.

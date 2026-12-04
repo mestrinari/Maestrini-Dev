@@ -178,8 +178,8 @@ public sealed record DemucsParameters(
             throw new FormatException("Demucs: shifts deve estar entre 0 e 6.");
         if (!double.IsFinite(Overlap) || Overlap is < 0.05 or > 0.60)
             throw new FormatException("Demucs: overlap deve estar entre 0,05 e 0,60.");
-        if (SegmentSeconds is int seg && (seg < 5 || seg > 30))
-            throw new FormatException("Demucs: segment deve estar entre 5 e 30 segundos ou vazio.");
+        if (SegmentSeconds is int seg && (seg < 5 || seg > 7))
+            throw new FormatException("Demucs: segment deve estar entre 5 e 7 segundos ou vazio.");
         return this;
     }
 
@@ -298,7 +298,7 @@ public sealed record MusicAiParameterProfile(
         new("Ruptures", "Mínimo batidas/seção", "4", "2 – 64", "Tamanho mínimo de intervalo para criar um novo bloco de tempo."),
         new("MSAF Foote", "Kernel / Mediana / Picos", "24 / 3 / 20", "4–96 / 1–15 / 4–96", "Largura de novidade estrutural (~4,5s), suavização e distância mínima entre seções."),
         new("Demucs", "shifts", "1", "0 – 6", "Deslocamentos aleatórios promediados na CPU. Mais shifts melhora separação, multiplicando o tempo."),
-        new("Demucs", "overlap / segment (s)", "0,25 / Auto", "0,05–0,60 / 5–30s", "Sobreposição entre janelas (reduz cortes audíveis) e duração dos blocos.")
+        new("Demucs", "overlap / segment (s)", "0,25 / Auto", "0,05–0,60 / 5–7s", "Sobreposição entre janelas (reduz cortes audíveis) e duração dos blocos.")
     ];
 
     [JsonIgnore]

@@ -143,19 +143,16 @@ internal static class PianoTranscriptionChecks
 
             var stemOut = Path.Combine(cacheDir.FullName, "stems");
             Directory.CreateDirectory(stemOut);
-            var stemWav = Path.Combine(stemOut, "guitar.wav");
             var stemRuns = 0;
-            Task<StemSeparationResult> FakeStems(string _, string __, string ___, MusicWslConfiguration ____, CancellationToken _____)
+            Task<StemSeparationResult> FakeStems(string input, string staging, string model, MusicWslConfiguration cfg, CancellationToken token)
             {
                 stemRuns++;
-                File.WriteAllBytes(stemWav, [5, 6, 7, 8]);
-                return Task.FromResult(new StemSeparationResult("1.0", "htdemucs_6s", 10, stemOut,
-                    [new StemFileInfo("guitar", "/mnt/d/guitar.wav", stemWav)], []));
+                return Task.FromResult(StemPublicationChecks.WriteStems(staging, "htdemucs_6s"));
             }
-            _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
+            var stems = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
             _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
             check(stemRuns == 1, "Stem separation cache reuses generated stems while files remain intact");
-            File.Delete(stemWav);
+            File.Delete(stems.Stems[0].WindowsPath);
             _ = WslStemSeparationService.SeparateCachedAsync(wav, stemOut, store, "htdemucs_6s", configuration, FakeStems).GetAwaiter().GetResult();
             check(stemRuns == 2, "Stem separation cache re-runs worker when output stem file is missing");
         }
