@@ -31,7 +31,15 @@ internal static class StemWaveformChecks
             var original = mixer.GetTiming(0);
             var first = new StemTrackTiming(1d / 48000, 3d / 48000, 5d / 48000);
             var second = new StemTrackTiming(2d / 48000, 4d / 48000, 9d / 48000);
-            history.Apply(0, first);
+            history.Apply(0, first.WithCut(1d / 48000, start: true));
+            var placed = new StemTrackTiming(1.25, 3.25, 5.5, 0.1, 0.2);
+            check(placed.ToTimeline(1.75) == 6 && placed.ToSource(6) == 1.75
+                && placed.ToTimeline(3.25) is null && placed.ToTimeline(3.25, includeEnd: true) == 7.5
+                && placed.ToSource(4.5) is null,
+                "Waveform points map between the trimmed source and its timeline offset with an optional end marker");
+            var visualCut = placed.WithCut(1.5, start: true);
+            check(visualCut is { Start: 1.5, End: 3.25, Offset: 5.5, FadeIn: 0.1, FadeOut: 0.2 },
+                "Visual cuts preserve offset and fades");
             history.Apply(1, second);
             check(mixer.TotalFrames == 11 && history.Undo() == 1 && history.Undo() == 0
                 && mixer.TotalFrames == 5 && mixer.GetTiming(0) == original && history.CanRedo,

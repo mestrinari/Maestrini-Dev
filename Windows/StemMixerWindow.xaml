@@ -55,9 +55,9 @@
                     <CheckBox x:Name="LoopEnabledBox" Foreground="#FFFFFF" Content="Repetir trecho" VerticalAlignment="Center"
                               ToolTip="Ative com a mixagem parada. O loop vale para a reprodução da mesa." />
                     <TextBlock Text="Início (s)" VerticalAlignment="Center" Margin="6,0,0,0" />
-                    <TextBox x:Name="LoopStartBox" Text="0" Width="50" Margin="4,0,6,0" AutomationProperties.Name="Início do loop" />
+                    <TextBox x:Name="LoopStartBox" Text="0" TextChanged="WaveformLoopMarker_Changed" Width="50" Margin="4,0,6,0" AutomationProperties.Name="Início do loop" />
                     <TextBlock Text="Fim (s)" VerticalAlignment="Center" />
-                    <TextBox x:Name="LoopEndBox" Width="50" Margin="4,0,0,0" AutomationProperties.Name="Fim do loop"
+                    <TextBox x:Name="LoopEndBox" Width="50" TextChanged="WaveformLoopMarker_Changed" Margin="4,0,0,0" AutomationProperties.Name="Fim do loop"
                              ToolTip="Em branco usa o fim da mixagem. O intervalo precisa ter pelo menos 0,1 s." />
                 </StackPanel>
                 <ComboBox x:Name="MixdownRangeBox" Width="144" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,6,0"
@@ -87,15 +87,25 @@
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Fechar forma de onda" Click="CloseWaveform_Click" />
+                        <ComboBox x:Name="WaveformToolBox" DockPanel.Dock="Left" SelectedIndex="0" SelectedValuePath="Tag" Width="166"
+                                  HorizontalAlignment="Left" AutomationProperties.Name="Ação ao clicar na forma de onda">
+                            <ComboBoxItem Content="Ir ao ponto" Tag="seek" ToolTip="Move a reprodução ao ponto do trecho ativo." />
+                            <ComboBoxItem Content="Marcar início do corte" Tag="trim-start" ToolTip="Aplica o novo limite no WAV e registra no histórico." />
+                            <ComboBoxItem Content="Marcar fim do corte" Tag="trim-end" ToolTip="Aplica o novo limite no WAV e registra no histórico." />
+                            <ComboBoxItem Content="Marcar início do loop" Tag="loop-start" ToolTip="Converte o ponto da faixa para a posição na mixagem." />
+                            <ComboBoxItem Content="Marcar fim do loop" Tag="loop-end" ToolTip="Atualiza o marcador de repetição e exportação do trecho." />
+                        </ComboBox>
                         <TextBlock x:Name="WaveformTitle" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                     <Viewbox Stretch="Fill" Height="62" Visibility="Collapsed" x:Name="WaveformView">
                         <Canvas x:Name="WaveformPlot" Width="640" Height="62" Background="#0B1220"
-                                MouseLeftButtonDown="WaveformPlot_Click" ToolTip="Clique no trecho ativo para mover a reprodução.">
+                                MouseLeftButtonDown="WaveformPlot_Click" ToolTip="Clique para aplicar a ação escolhida acima.">
                             <Rectangle x:Name="WaveformTrim" Height="62" Fill="#234870" IsHitTestVisible="False" />
                             <Rectangle x:Name="WaveformFadeIn" Height="62" Fill="#806D527F" IsHitTestVisible="False" />
                             <Rectangle x:Name="WaveformFadeOut" Height="62" Fill="#806D527F" IsHitTestVisible="False" />
                             <Path x:Name="WaveformPath" Stroke="#79C3F3" StrokeThickness="1" IsHitTestVisible="False" />
+                            <Rectangle x:Name="WaveformLoopStart" Height="62" Width="2" Fill="#7DE2AE" IsHitTestVisible="False" />
+                            <Rectangle x:Name="WaveformLoopEnd" Height="62" Width="2" Fill="#F3BE72" IsHitTestVisible="False" />
                             <Rectangle x:Name="WaveformCursor" Height="62" Width="2" Fill="#FFFFFF" IsHitTestVisible="False" />
                         </Canvas>
                     </Viewbox>

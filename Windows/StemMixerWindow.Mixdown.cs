@@ -10,13 +10,14 @@ public partial class StemMixerWindow
     private StemLoopFrames? _activeLoop;
     private CancellationTokenSource? _mixdownCancellation;
 
-    private StemLoopRegion? ReadLoop(bool exportRange = false)
+    private StemLoopRegion? ReadLoop(bool exportRange = false, double? startOverride = null, double? endOverride = null)
     {
         if (!exportRange && LoopEnabledBox.IsChecked != true) return null;
-        if (!TrySeconds(LoopStartBox.Text, out var start))
+        var start = startOverride.GetValueOrDefault();
+        if (!startOverride.HasValue && !TrySeconds(LoopStartBox.Text, out start))
             throw new ArgumentException("Informe o início do loop em segundos.");
-        var end = PositionSlider.Maximum;
-        if (!string.IsNullOrWhiteSpace(LoopEndBox.Text) && !TrySeconds(LoopEndBox.Text, out end))
+        var end = endOverride ?? PositionSlider.Maximum;
+        if (!endOverride.HasValue && !string.IsNullOrWhiteSpace(LoopEndBox.Text) && !TrySeconds(LoopEndBox.Text, out end))
             throw new ArgumentException("Informe o fim do loop em segundos.");
         return new StemLoopRegion(start, end);
     }
