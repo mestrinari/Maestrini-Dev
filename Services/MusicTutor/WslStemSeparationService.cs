@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Services.PetAi;
+using NAudio.Wave;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -84,9 +85,11 @@ public static class WslStemSeparationService
         string windowsOutputDir,
         string model = "htdemucs_6s",
         CancellationToken cancellationToken = default) =>
-        SeparateAsync(windowsInputPath, windowsOutputDir, model, new MusicWslConfiguration(), null, cancellationToken);
+        PublishRunAsync(windowsInputPath, windowsOutputDir, model,
+            (input, staging, token) => RunWorkerAsync(input, staging, model, new MusicWslConfiguration(), null, token),
+            cancellationToken);
 
-    internal static async Task<StemSeparationResult> SeparateAsync(
+    private static async Task<StemSeparationResult> RunWorkerAsync(
         string windowsInputPath,
         string windowsOutputDir,
         string model,
@@ -96,8 +99,7 @@ public static class WslStemSeparationService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsInputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsOutputDir);
-        if (model is not ("htdemucs_6s" or "htdemucs"))
-            throw new ArgumentException("Modelo Demucs inválido. Use htdemucs_6s ou htdemucs.", nameof(model));
+        ExpectedStems(model);
         if (!File.Exists(windowsInputPath))
             throw new FileNotFoundException("Arquivo de áudio de entrada não encontrado.", windowsInputPath);
 
@@ -112,7 +114,7 @@ public static class WslStemSeparationService
             MaximumOutputBytes,
             "Demucs no WSL",
             SeparationTimeout,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, includeErrorDetail: true).ConfigureAwait(false);
 
         var raw = DeserializeJson<RawSeparationResult>(output, "Demucs no WSL");
         var stems = raw.Stems
@@ -144,46 +146,146 @@ public static class WslStemSeparationService
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsOutputDir);
         ArgumentNullException.ThrowIfNull(store);
         configuration ??= new MusicWslConfiguration();
-        producer ??= (inPath, outDir, mdl, cfg, tok) => SeparateAsync(inPath, outDir, mdl, cfg, demucsParameters, tok);
+        ExpectedStems(model);
+        demucsParameters?.Validate();
 
         var audioHash = await StageArtifactStore.HashFileAsync(windowsInputPath, cancellationToken).ConfigureAwait(false);
         var parameters = configuration.DescribeStemsCacheParameters(model, windowsOutputDir, demucsParameters);
-        var scriptPath = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", "separate_stems.py");
-        if (File.Exists(scriptPath))
-            parameters["script_sha256"] = await StageArtifactStore.HashFileAsync(scriptPath, cancellationToken).ConfigureAwait(false);
-
-        var key = StageArtifactStore.StageKey(audioHash, "demucs-stems", "1", model, parameters);
-        async Task WritePayloadAsync(string outputPath, StemSeparationResult result, CancellationToken token)
+        if (producer is null)
         {
-            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var stem in result.Stems)
-                if (File.Exists(stem.WindowsPath))
-                    hashes[stem.Name] = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
-            var payload = new CachedStemsPayload(result, hashes);
-            await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(payload), Encoding.UTF8, token).ConfigureAwait(false);
+            using var identity = new MemoryStream();
+            await PetProcessRunner.RunAsync(configuration.BuildStemsIdentityStartInfo(model), Stream.Null, identity,
+                MaximumOutputBytes, "Ambiente local do Demucs", HealthTimeout, cancellationToken,
+                includeErrorDetail: true).ConfigureAwait(false);
+            var identityFields = DeserializeJson<SortedDictionary<string, string>>(identity, "Ambiente local do Demucs");
+            if (!identityFields.TryGetValue("weights_sha256", out var weights) || weights.Length != 64
+                || !identityFields.TryGetValue("worker_sha256", out var script) || script.Length != 64)
+                throw new InvalidDataException("O Demucs não identificou os pesos locais e o script em uso.");
+            parameters["identity"] = JsonSerializer.Serialize(identityFields);
         }
+        producer ??= (inPath, outDir, mdl, cfg, tok) => RunWorkerAsync(inPath, outDir, mdl, cfg, demucsParameters, tok);
 
-        var artifact = await store.GetOrCreateAsync(key, async (outputPath, token) =>
+        var key = StageArtifactStore.StageKey(audioHash, "demucs-stems", "2", model, parameters);
+        StemSeparationResult? result = null;
+        string? producedRoot = null;
+        try
         {
-            var separated = await producer(windowsInputPath, windowsOutputDir, model, configuration, token).ConfigureAwait(false);
-            await WritePayloadAsync(outputPath, separated, token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
-
-        var cached = JsonSerializer.Deserialize<CachedStemsPayload>(
-            await File.ReadAllTextAsync(artifact.Path, Encoding.UTF8, cancellationToken).ConfigureAwait(false),
-            JsonOptions);
-
-        if (cached is not null && await AllStemsIntactAsync(cached, cancellationToken).ConfigureAwait(false))
-            return cached.Result;
-
-        var fresh = await producer(windowsInputPath, windowsOutputDir, model, configuration, cancellationToken).ConfigureAwait(false);
-        var artifactDir = Path.GetDirectoryName(artifact.Path);
-        if (artifactDir is not null && Directory.Exists(artifactDir))
-            Directory.Delete(artifactDir, recursive: true);
-        await store.GetOrCreateAsync(key, (outputPath, token) => WritePayloadAsync(outputPath, fresh, token), cancellationToken)
-            .ConfigureAwait(false);
-        return fresh;
+            await store.GetOrCreateAsync(key, async (outputPath, token) =>
+            {
+                result = await PublishRunAsync(windowsInputPath, windowsOutputDir, model,
+                    (input, staging, runToken) => producer(input, staging, model, configuration, runToken), token,
+                    root => producedRoot = root).ConfigureAwait(false);
+                if (audioHash != await StageArtifactStore.HashFileAsync(windowsInputPath, token).ConfigureAwait(false))
+                    throw new IOException("O áudio de entrada mudou durante a separação. Tente novamente.");
+                var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var stem in result.Stems)
+                    hashes[stem.Name] = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(outputPath,
+                    JsonSerializer.Serialize(new CachedStemsPayload(result, hashes)), Encoding.UTF8, token).ConfigureAwait(false);
+            }, cancellationToken, async (path, token) =>
+            {
+                var cached = JsonSerializer.Deserialize<CachedStemsPayload>(
+                    await File.ReadAllTextAsync(path, Encoding.UTF8, token).ConfigureAwait(false), JsonOptions);
+                if (cached is null || !await AllStemsIntactAsync(cached, token).ConfigureAwait(false)) return false;
+                result = cached.Result;
+                return true;
+            }).ConfigureAwait(false);
+            return result ?? throw new InvalidDataException("Demucs concluiu sem resultado publicado.");
+        }
+        catch
+        {
+            if (producedRoot is not null) DeleteUnpublishedFolder(producedRoot);
+            throw;
+        }
     }
+
+    private static async Task<StemSeparationResult> PublishRunAsync(string input, string output, string model,
+        Func<string, string, CancellationToken, Task<StemSeparationResult>> run, CancellationToken token,
+        Action<string>? published = null)
+    {
+        token.ThrowIfCancellationRequested();
+        var expected = ExpectedStems(model);
+        var root = Path.GetFullPath(output);
+        var destination = Path.Combine(root, $"run-{Guid.NewGuid():N}");
+        var staging = destination + ".tmp";
+        Directory.CreateDirectory(staging);
+        try
+        {
+            var result = await run(input, staging, token).ConfigureAwait(false);
+            var relativeFolder = RelativeChild(staging, result.OutputDirectory);
+            if (result.Model != model || result.Stems.Count != expected.Length
+                || !expected.ToHashSet(StringComparer.Ordinal).SetEquals(result.Stems.Select(stem => stem.Name)))
+                throw new InvalidDataException("O Demucs não retornou o conjunto completo de stems esperado.");
+
+            (int Rate, int Channels, long Frames)? format = null;
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var stems = new List<StemFileInfo>(expected.Length);
+            foreach (var stem in result.Stems)
+            {
+                token.ThrowIfCancellationRequested();
+                var relative = RelativeChild(staging, stem.WindowsPath);
+                var filename = Path.GetFullPath(stem.WindowsPath);
+                if (!files.Add(filename)
+                    || !string.Equals(Path.GetDirectoryName(filename), Path.GetFullPath(result.OutputDirectory), StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(Path.GetExtension(filename), ".wav", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("O Demucs retornou um caminho de stem inválido.");
+
+                using var inputFile = File.OpenRead(filename);
+                using var wave = new WaveFileReader(inputFile);
+                var alignment = wave.WaveFormat.BlockAlign;
+                if (alignment <= 0 || wave.Length <= 0 || wave.Length % alignment != 0
+                    || wave.Length > inputFile.Length - inputFile.Position || wave.WaveFormat.SampleRate <= 0
+                    || wave.WaveFormat.Channels <= 0)
+                    throw new InvalidDataException($"O stem '{stem.Name}' está vazio, truncado ou tem formato inválido.");
+
+                var current = (wave.WaveFormat.SampleRate, wave.WaveFormat.Channels, wave.Length / alignment);
+                if (format is not null && format.Value != current)
+                    throw new InvalidDataException("Os stems do Demucs não têm a mesma taxa, canais e duração.");
+                format = current;
+
+                var finalPath = Path.Combine(destination, relative);
+                stems.Add(stem with
+                {
+                    WindowsPath = finalPath,
+                    WslPath = OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(finalPath) : finalPath
+                });
+            }
+
+            token.ThrowIfCancellationRequested();
+            Directory.Move(staging, destination);
+            published?.Invoke(destination);
+            return result with { OutputDirectory = Path.Combine(destination, relativeFolder), Stems = stems };
+        }
+        finally
+        {
+            DeleteUnpublishedFolder(staging);
+        }
+    }
+
+    private static void DeleteUnpublishedFolder(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static string RelativeChild(string parent, string path)
+    {
+        var relative = Path.GetRelativePath(parent, path);
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new InvalidDataException("O Demucs retornou um caminho fora da pasta da execução.");
+        return relative;
+    }
+
+    private static string[] ExpectedStems(string model) => model switch
+    {
+        "htdemucs" => ["bass", "drums", "other", "vocals"],
+        "htdemucs_6s" => ["bass", "drums", "guitar", "other", "piano", "vocals"],
+        _ => throw new ArgumentException("Modelo Demucs inválido. Use htdemucs_6s ou htdemucs.", nameof(model))
+    };
 
     private static async Task<bool> AllStemsIntactAsync(CachedStemsPayload cached, CancellationToken token)
     {
@@ -194,9 +296,14 @@ public static class WslStemSeparationService
         {
             if (!File.Exists(stem.WindowsPath) || !cached.StemHashes.TryGetValue(stem.Name, out var expected))
                 return false;
-            var actual = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
-            if (!string.Equals(actual, expected, StringComparison.Ordinal))
-                return false;
+            try
+            {
+                var actual = await StageArtifactStore.HashFileAsync(stem.WindowsPath, token).ConfigureAwait(false);
+                if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                    return false;
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
         }
         return true;
     }

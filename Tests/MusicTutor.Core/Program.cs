@@ -29,6 +29,7 @@ static async Task RunTestsAsync()
     TestSheetMusicPdfExporter();
     TestMusicWslConfiguration();
     PianoTranscriptionChecks.Run(Assert);
+    await StemPublicationChecks.RunAsync(Assert);
     TranscriptionEditingChecks.Run(Assert);
     ScoreEditingChecks.Run(Assert);
     ScorePreparationChecks.Run(Assert);

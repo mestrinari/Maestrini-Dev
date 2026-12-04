@@ -21,7 +21,8 @@ internal sealed class StageArtifactStore(string root)
     }
 
     internal async Task<StageArtifact> GetOrCreateAsync(string key,
-        Func<string, CancellationToken, Task> produce, CancellationToken token = default)
+        Func<string, CancellationToken, Task> produce, CancellationToken token = default,
+        Func<string, CancellationToken, Task<bool>>? validateCached = null)
     {
         if (key.Length != 64 || key.Any(character => !Uri.IsHexDigit(character)) || key != key.ToLowerInvariant())
             throw new ArgumentException("Chave SHA-256 inválida.", nameof(key));
@@ -31,7 +32,7 @@ internal sealed class StageArtifactStore(string root)
         var destination = Path.Combine(_root, key);
         using var lease = await AcquireAsync(destination + ".lock", token).ConfigureAwait(false);
         var cached = await VerifyAsync(destination, key, token).ConfigureAwait(false);
-        if (cached is not null)
+        if (cached is not null && (validateCached is null || await validateCached(cached.Path, token).ConfigureAwait(false)))
             return cached;
 
         var staging = destination + ".tmp";

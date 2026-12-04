@@ -33,6 +33,9 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     public ProcessStartInfo BuildStemsSeparateStartInfo(string windowsInputPath, string windowsOutputDir, string model, DemucsParameters? parameters = null) =>
         CreateStems("separate", windowsInputPath, windowsOutputDir, model, parameters);
 
+    internal ProcessStartInfo BuildStemsIdentityStartInfo(string model) =>
+        CreateStems("identity", inputWindowsPath: null, outputWindowsDir: null, model);
+
     internal ProcessStartInfo BuildBeatWorkerStartInfo(string script)
     {
         const string pythonVariable = "MAESTRINI_BEAT_THIS_PYTHON";
@@ -196,6 +199,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     {
         var dict = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["user"] = Read("MAESTRINI_WSL_USER") ?? "mestrinari",
+            ["script_override"] = Read("MAESTRINI_STEMS_SCRIPT_WSL") ?? "",
             ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
             ["python"] = Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython,
             ["cache_dir"] = Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache,

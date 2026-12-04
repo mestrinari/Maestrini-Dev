@@ -717,7 +717,7 @@
                                          ToolTip="Sobreposição entre blocos de áudio (0,05–0,60). Ajuda a suavizar transições." />
                                 <TextBlock Text="segment (s):" VerticalAlignment="Center" Margin="0,2,4,2" />
                                 <TextBox Text="{Binding DemucsSegmentSeconds, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,2,0,2"
-                                         ToolTip="Duração de cada bloco em segundos (5–30) ou em branco para padrão do modelo." />
+                                         ToolTip="Duração de cada bloco em segundos (5–7) ou em branco para padrão do modelo." />
                             </WrapPanel>
                         </Expander>
                     </StackPanel>
