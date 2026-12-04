@@ -46,7 +46,9 @@ internal static class MusicBm25Index
     {
         var queryTokens = Tokenize(query).Where(term => !CommonQueryWords.Contains(term))
             .Distinct(StringComparer.Ordinal).ToArray();
-        var scores = documents.ToDictionary(d => d.Id, _ => 0.0, StringComparer.Ordinal);
+        var scores = new Dictionary<string, double>(documents.Count, StringComparer.Ordinal);
+        foreach (var doc in documents)
+            scores[doc.Id] = 0.0;
         if (documents.Count == 0 || queryTokens.Length == 0)
             return scores;
 

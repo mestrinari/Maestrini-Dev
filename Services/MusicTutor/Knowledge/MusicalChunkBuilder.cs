@@ -90,7 +90,8 @@ internal static class MusicalChunkBuilder
             var header = $"[Música: {song.Title} | Anotação do Músico | {note.CreatedAtUtc.ToLocalTime():dd/MM HH:mm}]";
             var text = $"{header}\n{note.Text.Trim()}";
             chunks.Add(CreateChunk(song.SongId, song.Title, MusicChunkKind.UserAnnotation, null,
-                "Anotação", mStart, mEnd, start, end, header, text, ["anotacao", "nota", "estudo"]));
+                "Anotação", mStart, mEnd, start, end, header, text, ["anotacao", "nota", "estudo"],
+                sourceKey: note.NoteId));
         }
 
         return chunks;
@@ -375,9 +376,12 @@ internal static class MusicalChunkBuilder
         double endSeconds,
         string header,
         string text,
-        string[] keywords)
+        string[] keywords,
+        string? sourceKey = null)
     {
-        var idInput = $"{songId}|{kind}|{runId}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}";
+        var idInput = string.IsNullOrEmpty(sourceKey)
+            ? $"{songId}|{kind}|{runId}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}"
+            : $"{songId}|{kind}|{runId}|{sourceKey}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}";
         var chunkId = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(idInput)))[..16];
         var tokens = Math.Max(1, (int)Math.Ceiling(text.Length / 3.8));
         return new MusicKnowledgeChunk(

@@ -266,6 +266,48 @@ internal static class MusicKnowledgeAndLabChecks
             try { store2.ImportSongPackage(unsafeZip); }
             catch (InvalidDataException) { blocked = true; }
             check(blocked, "Knowledge package import blocks zip-slip path traversal");
+
+            store.AddUserNote(songA.SongId, "Repetir passagem lenta");
+            store.AddUserNote(songA.SongId, "Repetir passagem lenta");
+            var dupChunks = store.LoadChunks(songA.SongId);
+            var dupSearch = MusicRagRetriever.Search(store, songA.SongId, "Repetir passagem lenta");
+            check(dupChunks.Select(c => c.ChunkId).Distinct(StringComparer.Ordinal).Count() == dupChunks.Count
+                && dupSearch.Hits.Length > 0,
+                "Duplicate annotation texts created in the same minute keep distinct ChunkIds and searchable index");
+
+            var embedRequestCount = 0;
+            using var batchedClient = new HttpClient(new StubRagHandler(request =>
+            {
+                Interlocked.Increment(ref embedRequestCount);
+                using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                var inputs = body.RootElement.GetProperty("input").EnumerateArray().ToArray();
+                var vecs = inputs.Select(_ => new[] { 0.5, 0.5, 0.0 }).ToArray();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { embeddings = vecs }))
+                };
+            }));
+            var batchedSong = await MusicEmbeddingClient.IndexSongEmbeddingsAsync(
+                store, songA.SongId, "nomic-embed-text:latest", batchedClient, cfg, token: default, batchSize: 2);
+            check(embedRequestCount >= 3 && batchedSong.EmbeddedChunkCount == batchedSong.ChunkCount,
+                "IndexSongEmbeddingsAsync partitions chunks into bounded batches without losing vectors");
+
+            var concurrentStoreA = new MusicKnowledgeStore(kbDir);
+            var concurrentStoreB = new MusicKnowledgeStore(kbDir);
+            var noteBeforeCount = store.LoadSong(songA.SongId)!.UserNotes.Length;
+            var runBeforeCount = store.LoadRuns(songA.SongId).Count;
+            await Task.WhenAll(
+                Task.Run(() => concurrentStoreA.AddUserNote(songA.SongId, "Nota concorrente A")),
+                Task.Run(() => concurrentStoreB.AddUserNote(songA.SongId, "Nota concorrente B")),
+                concurrentStoreA.RecordRunAndReindexAsync(wavA, AnalysisRunKind.Loudness,
+                    MusicAiParameterProfile.Default, null, null, null, null, -13.5, -1.2),
+                Task.Run(() => concurrentStoreB.SaveEmbeddings(songA.SongId, "nomic-embed-text:latest", 3,
+                    [new SongChunkVector(dupChunks[0].ChunkId, [1f, 0f, 0f])])));
+            var afterSong = store.LoadSong(songA.SongId)!;
+            check(afterSong.UserNotes.Length == noteBeforeCount + 2
+                && store.LoadRuns(songA.SongId).Count == runBeforeCount + 1
+                && store.LoadCatalog().Any(s => s.SongId == songA.SongId),
+                "Concurrent store mutations preserve all notes, runs and catalog integrity");
         }
         finally
         {

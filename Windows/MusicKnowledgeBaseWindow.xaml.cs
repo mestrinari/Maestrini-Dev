@@ -13,9 +13,12 @@ namespace MaestriniDev.Windows;
 public partial class MusicKnowledgeBaseWindow : Window
 {
     private readonly MusicKnowledgeStore _store;
+    private readonly CancellationTokenSource _lifetime = new();
     private IReadOnlyList<KnowledgeSongEntry> _allSongs = [];
     private ChunkRow[] _currentChunkRows = [];
     private string? _initialSongId;
+    private bool _isClosed;
+    private bool _busy;
 
     internal sealed record ChunkRow(MusicKnowledgeChunk Chunk, bool HasVector)
     {
@@ -36,6 +39,7 @@ public partial class MusicKnowledgeBaseWindow : Window
         _store = store;
         _initialSongId = selectedSongId;
         InitializeComponent();
+        Closed += (_, _) => { _isClosed = true; _lifetime.Cancel(); _lifetime.Dispose(); };
         if (!string.IsNullOrWhiteSpace(defaultEmbedModel))
             ModalEmbedModelBox.Text = defaultEmbedModel;
         LoadCatalog(selectedSongId);
@@ -177,7 +181,7 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void AddSongNote_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song)
+        if (_busy || _isClosed || SelectedSong is not { } song)
             return;
         try
         {
@@ -194,7 +198,7 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void DeleteSelectedRun_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song || RunsGrid.SelectedItem is not AnalysisRunRecord run)
+        if (_busy || _isClosed || SelectedSong is not { } song || RunsGrid.SelectedItem is not AnalysisRunRecord run)
             return;
         var updated = _store.DeleteRun(song.SongId, run.RunId);
         LoadCatalog(updated.SongId);
@@ -203,7 +207,7 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void ReindexChunks_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song)
+        if (_busy || _isClosed || SelectedSong is not { } song)
             return;
         var updated = _store.ReindexSong(song.SongId);
         LoadCatalog(updated.SongId);
@@ -212,24 +216,34 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private async void IndexEmbeddings_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song)
+        if (_busy || _isClosed || SelectedSong is not { } song)
             return;
         var model = ModalEmbedModelBox.Text.Trim();
-        IndexEmbeddingsButton.IsEnabled = false;
+        _busy = true;
+        UpdateActionButtons();
         ModalStatusText.Text = $"Gerando embeddings com '{model}' no Ollama local...";
         try
         {
-            var updated = await MusicEmbeddingClient.IndexSongEmbeddingsAsync(_store, song.SongId, model);
+            var updated = await MusicEmbeddingClient.IndexSongEmbeddingsAsync(
+                _store, song.SongId, model, token: _lifetime.Token);
+            if (_isClosed)
+                return;
             LoadCatalog(updated.SongId);
             ModalStatusText.Text = $"{updated.EmbeddedChunkCount} vetores ({updated.EmbeddingDimensions} dims) indexados para '{updated.Title}'.";
         }
+        catch (OperationCanceledException) when (_isClosed)
+        {
+        }
         catch (Exception ex)
         {
-            ModalStatusText.Text = $"Falha nos embeddings: {ex.Message}";
+            if (!_isClosed)
+                ModalStatusText.Text = $"Falha nos embeddings: {ex.Message}";
         }
         finally
         {
-            UpdateActionButtons();
+            _busy = false;
+            if (!_isClosed)
+                UpdateActionButtons();
         }
     }
 
@@ -265,13 +279,21 @@ public partial class MusicKnowledgeBaseWindow : Window
         {
             try
             {
-                qVec = (await MusicEmbeddingClient.EmbedBatchAsync([query], embedModel)).FirstOrDefault();
+                qVec = (await MusicEmbeddingClient.EmbedBatchAsync([query], embedModel, _lifetime.Token)).FirstOrDefault();
+            }
+            catch (OperationCanceledException) when (_isClosed)
+            {
+                return;
             }
             catch (Exception ex)
             {
+                if (_isClosed) return;
                 ModalStatusText.Text = $"Embedding da consulta indisponível ({ex.Message}); usando fallback léxico BM25.";
             }
         }
+
+        if (_isClosed)
+            return;
 
         var result = MusicRagRetriever.Search(_store, songId, query, qVec, topK,
             searchAllSongs: !singleSong, embeddingModel: embedModel);
@@ -283,7 +305,7 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void ExportPackage_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song)
+        if (_busy || _isClosed || SelectedSong is not { } song)
             return;
         var dialog = new SaveFileDialog
         {
@@ -301,6 +323,8 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void ImportPackage_Click(object sender, RoutedEventArgs e)
     {
+        if (_busy || _isClosed)
+            return;
         var dialog = new OpenFileDialog
         {
             Filter = "Pacote Base de Conhecimento Panda (*.pandakb.zip)|*.pandakb.zip"
@@ -322,7 +346,7 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void DeleteSong_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedSong is not { } song)
+        if (_busy || _isClosed || SelectedSong is not { } song)
             return;
         _store.DeleteSong(song.SongId);
         LoadCatalog();
@@ -335,7 +359,8 @@ public partial class MusicKnowledgeBaseWindow : Window
 
     private void UpdateActionButtons()
     {
-        var hasSong = SelectedSong is not null;
+        var canEdit = !_busy;
+        var hasSong = SelectedSong is not null && canEdit;
         AddSongNoteButton.IsEnabled = hasSong;
         ReindexChunksButton.IsEnabled = hasSong;
         IndexEmbeddingsButton.IsEnabled = hasSong;

@@ -13,6 +13,7 @@ internal sealed record OllamaInstalledModels(string[] ChatModels, string[] Embed
 internal static class MusicEmbeddingClient
 {
     private const int MaximumResponseBytes = 8 * 1024 * 1024;
+    internal const int DefaultEmbeddingBatchSize = 24;
 
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -140,20 +141,36 @@ internal static class MusicEmbeddingClient
         string embeddingModel,
         HttpClient? httpClient = null,
         PetChatConfiguration? configuration = null,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        int batchSize = DefaultEmbeddingBatchSize)
     {
         var chunks = store.LoadChunks(songId);
         if (chunks.Count == 0)
             return store.ReindexSong(songId);
 
-        var texts = chunks.Select(c => c.Text).ToArray();
         var cfg = configuration ?? PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
-        var vectors = httpClient is null
-            ? await EmbedBatchAsync(texts, embeddingModel, token).ConfigureAwait(false)
-            : await EmbedBatchAsync(httpClient, texts, embeddingModel, cfg, token).ConfigureAwait(false);
+        var effectiveBatchSize = Math.Max(1, batchSize);
+        var items = new List<SongChunkVector>(chunks.Count);
+        var dims = 0;
+        for (var offset = 0; offset < chunks.Count; offset += effectiveBatchSize)
+        {
+            token.ThrowIfCancellationRequested();
+            var slice = chunks.Skip(offset).Take(effectiveBatchSize).ToArray();
+            var texts = slice.Select(c => c.Text).ToArray();
+            var vectors = httpClient is null
+                ? await EmbedBatchAsync(texts, embeddingModel, token).ConfigureAwait(false)
+                : await EmbedBatchAsync(httpClient, texts, embeddingModel, cfg, token).ConfigureAwait(false);
 
-        var dims = vectors[0].Length;
-        var items = chunks.Select((chunk, i) => new SongChunkVector(chunk.ChunkId, vectors[i])).ToArray();
+            for (var i = 0; i < slice.Length; i++)
+            {
+                if (dims == 0)
+                    dims = vectors[i].Length;
+                else if (vectors[i].Length != dims)
+                    throw new InvalidDataException("O Ollama retornou vetores com dimensionalidade inconsistente entre lotes.");
+                items.Add(new SongChunkVector(slice[i].ChunkId, vectors[i]));
+            }
+        }
+
         return store.SaveEmbeddings(songId, embeddingModel.Trim(), dims, items);
     }
 
