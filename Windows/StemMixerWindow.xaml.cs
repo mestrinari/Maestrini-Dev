@@ -71,6 +71,7 @@ public partial class StemMixerWindow : Window
                 DeviceLatencyMode.SelectedValue = session.DriverLatency;
                 var export = session.ExportSettings;
                 MixdownRangeBox.SelectedValue = export.ExportLoop ? "loop" : "full";
+                MixdownNormalizeBox.SelectedValue = export.NormalizeDb?.ToString(CultureInfo.InvariantCulture) ?? "off";
                 MixdownEncodingBox.SelectedValue = export.Encoding switch
                 {
                     StemMixdown.Encoding.Pcm16 => "16",

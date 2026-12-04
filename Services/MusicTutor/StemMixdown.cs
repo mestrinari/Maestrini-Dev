@@ -7,7 +7,21 @@ internal static class StemMixdown
 {
     internal enum Encoding { Float32, Pcm16, Pcm24 }
 
-    internal sealed record Result(double Duration, float Peak);
+    internal sealed record Result(double Duration, float Peak, double? NormalizedPeak = null, double? GainDb = null);
+
+    internal static bool ValidTarget(int? target) => target is null or -1 or -3 or -6;
+
+    private static double NormalizationGain(float peak, int target)
+    {
+        if (!float.IsFinite(peak)) throw new InvalidDataException("A mixagem contém amostras inválidas.");
+        return peak == 0 ? 1 : Math.Pow(10, target / 20d) / peak;
+    }
+
+    private static Result WithNormalization(Result original, double gain) => original with
+    {
+        NormalizedPeak = original.Peak * gain,
+        GainDb = 20 * Math.Log10(gain)
+    };
 
     private static StemLoopFrames RenderRange(StemMixer mixer, StemLoopRegion? region)
     {
@@ -17,10 +31,11 @@ internal static class StemMixdown
     }
 
     internal static Result Export(StemMixerSession session, string destination, CancellationToken token,
-        IProgress<int>? progress = null, Encoding encoding = Encoding.Float32, StemLoopRegion? region = null)
+        IProgress<int>? progress = null, Encoding encoding = Encoding.Float32, StemLoopRegion? region = null, int? normalizeDb = null)
     {
         token.ThrowIfCancellationRequested();
         session.Validate();
+        if (!ValidTarget(normalizeDb)) throw new ArgumentOutOfRangeException(nameof(normalizeDb));
         destination = Path.GetFullPath(destination);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!string.Equals(Path.GetExtension(destination), ".wav", StringComparison.OrdinalIgnoreCase))
@@ -39,15 +54,23 @@ internal static class StemMixdown
         };
         if (range.Count > (uint.MaxValue - 1024L) / format.BlockAlign)
             throw new InvalidDataException("A mixagem ultrapassa o limite do formato WAV.");
+        Result? analysis = null;
+        double? gain = null;
+        if (normalizeDb is int target)
+        {
+            analysis = Render(mixer, range, token, progress, null, progressEnd: 50);
+            gain = NormalizationGain(analysis.Peak, target);
+        }
+
         var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".panda-mix-{Guid.NewGuid():N}.tmp");
         try
         {
             Result result;
             using (var writer = new WaveFileWriter(temporary, format))
-                result = Render(mixer, range, token, progress, writer);
+                result = Render(mixer, range, token, progress, writer, gain, progressStart: gain.HasValue ? 50 : 0);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
-            return result;
+            return analysis is not null && gain is double factor ? WithNormalization(analysis, factor) : result;
         }
         finally
         {
@@ -55,15 +78,17 @@ internal static class StemMixdown
         }
     }
     internal static Result Measure(StemMixerSession session, CancellationToken token, IProgress<int>? progress = null,
-        StemLoopRegion? region = null)
+        StemLoopRegion? region = null, int? normalizeDb = null)
     {
         token.ThrowIfCancellationRequested();
+        if (!ValidTarget(normalizeDb)) throw new ArgumentOutOfRangeException(nameof(normalizeDb));
         using var mixer = new StemMixer(session);
-        return Render(mixer, RenderRange(mixer, region), token, progress, null);
+        var result = Render(mixer, RenderRange(mixer, region), token, progress, null);
+        return normalizeDb is int target ? WithNormalization(result, NormalizationGain(result.Peak, target)) : result;
     }
 
     private static Result Render(StemMixer mixer, StemLoopFrames range, CancellationToken token, IProgress<int>? progress,
-        WaveFileWriter? writer)
+        WaveFileWriter? writer, double? gain = null, int progressStart = 0, int progressEnd = 100)
     {
         mixer.SeekFrame(range.First);
         var buffer = new float[8192];
@@ -77,17 +102,26 @@ internal static class StemMixdown
         {
             token.ThrowIfCancellationRequested();
             var requested = (int)Math.Min(buffer.Length / channels, range.Count - frames) * channels;
-            var samples = mixer.Read(buffer, 0, requested);
+            var samples = gain.HasValue ? mixer.ReadUnclipped(buffer, 0, requested) : mixer.Read(buffer, 0, requested);
             if (samples == 0) throw new EndOfStreamException("A mixagem terminou antes do esperado.");
             if (writer is not null)
             {
+                if (gain is double factor)
+                {
+                    for (var sample = 0; sample < samples; sample++)
+                    {
+                        var value = buffer[sample] * factor;
+                        if (!double.IsFinite(value)) throw new InvalidDataException("A mixagem contém amostras inválidas.");
+                        buffer[sample] = (float)Math.Clamp(value, -1, 1);
+                    }
+                }
                 if (pcm is null) writer.WriteSamples(buffer, 0, samples);
                 else WritePcm(writer, buffer, samples, pcm, bytesPerSample);
             }
 
             peak = Math.Max(peak, mixer.TakePeak());
             frames += samples / channels;
-            var percent = (int)(frames * 100 / range.Count);
+            var percent = progressStart + (int)(frames * (progressEnd - progressStart) / range.Count);
             if (percent == previousPercent) continue;
             previousPercent = percent;
             progress?.Report(percent);

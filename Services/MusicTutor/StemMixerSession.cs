@@ -21,7 +21,7 @@ internal sealed record StemTrackState(string Name, string Path, bool Enabled, bo
 internal sealed record StemWaveIdentity(int SampleRate, int Channels, long Frames);
 
 internal sealed record StemExportSettings(bool ExportLoop,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<StemMixdown.Encoding>))] StemMixdown.Encoding Encoding)
+    [property: JsonConverter(typeof(JsonStringEnumConverter<StemMixdown.Encoding>))] StemMixdown.Encoding Encoding, int? NormalizeDb = null)
 {
     internal static StemExportSettings Default { get; } = new(false, StemMixdown.Encoding.Float32);
 }
@@ -59,7 +59,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
             throw new InvalidDataException("A sessão contém um intervalo de loop inválido.");
 
         if ((Loop is null && (ShouldRepeat || LoopEndsAtMixEnd || ExportSettings.ExportLoop))
-            || !Enum.IsDefined(ExportSettings.Encoding))
+            || !Enum.IsDefined(ExportSettings.Encoding) || !StemMixdown.ValidTarget(ExportSettings.NormalizeDb))
             throw new InvalidDataException("A sessão contém ajustes de loop ou exportação inválidos.");
 
         foreach (var track in Tracks)

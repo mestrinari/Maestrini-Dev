@@ -26,6 +26,14 @@ if (args is ["--child", var mode])
         case "error-overflow":
             await errors.WriteAsync(new byte[70 * 1024]);
             break;
+        case "error-tail-ok":
+            await errors.WriteAsync(Encoding.UTF8.GetBytes(new string('x', 128 * 1024) + "TAIL_MARKER_OK\n"));
+            await output.WriteAsync(Encoding.UTF8.GetBytes("ok"));
+            return;
+        case "error-tail-fail":
+            await errors.WriteAsync(Encoding.UTF8.GetBytes(new string('x', 128 * 1024) + "TAIL_MARKER_FAIL\n"));
+            Environment.ExitCode = 78;
+            return;
         case "cancel":
             await output.WriteAsync(new byte[] { 1 });
             break;
@@ -441,6 +449,21 @@ await CheckFailure<PetProcessExitException>(
     () => PetProcessRunner.RunAsync(StartChild("exit-error"), Stream.Null, Stream.Null, 1024,
         "Provedor sintético", TimeSpan.FromSeconds(5), CancellationToken.None, includeErrorDetail: true),
     "Dependência sintética ausente", "o diagnóstico solicitado inclui a mensagem do processo");
+
+using (var tailOkOutput = new MemoryStream())
+{
+    await PetProcessRunner.RunAsync(StartChild("error-tail-ok"), Stream.Null, tailOkOutput, 1024,
+        "Provedor sintético", TimeSpan.FromSeconds(5), CancellationToken.None,
+        includeErrorDetail: true, retainErrorTailOnly: true);
+    Check(Encoding.UTF8.GetString(tailOkOutput.ToArray()) == "ok",
+        "o modo de cauda de stderr permite logs acima de 64 KiB sem abortar processo bem-sucedido");
+}
+
+await CheckFailure<PetProcessExitException>(
+    () => PetProcessRunner.RunAsync(StartChild("error-tail-fail"), Stream.Null, Stream.Null, 1024,
+        "Provedor sintético", TimeSpan.FromSeconds(5), CancellationToken.None,
+        includeErrorDetail: true, retainErrorTailOnly: true),
+    "TAIL_MARKER_FAIL", "o modo de cauda de stderr preserva a parte final do erro em falhas");
 
 using (var input = new MemoryStream(new byte[2 * 1024 * 1024], writable: false))
 {

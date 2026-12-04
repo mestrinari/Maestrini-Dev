@@ -74,7 +74,7 @@ internal static class WslWhisperService
         try
         {
             await PetProcessRunner.RunAsync(start, wav, output, WhisperTranscript.MaximumBytes, "faster-whisper no WSL",
-                TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
+                TimeSpan.FromMinutes(10), cancellationToken, retainErrorTailOnly: true).ConfigureAwait(false);
         }
         catch (PetProcessExitException error) when (error.ExitCode == MissingModelExitCode)
         {

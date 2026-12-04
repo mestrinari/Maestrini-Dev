@@ -73,6 +73,14 @@
                     <ComboBoxItem Content="24 bits PCM" Tag="24" ToolTip="PCM inteiro com resolução para edição e masterização." />
                     <ComboBoxItem Content="16 bits PCM" Tag="16" ToolTip="PCM inteiro para arquivos menores e maior compatibilidade." />
                 </ComboBox>
+                <ComboBox x:Name="MixdownNormalizeBox" Width="155" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,6,0"
+                          AutomationProperties.Name="Normalização de pico"
+                          ToolTip="Opcional. Mede o trecho e aplica um ganho uniforme antes da saturação de saída. Pode aumentar ou reduzir o volume.">
+                    <ComboBoxItem Content="Ganho da mesa" Tag="off" />
+                    <ComboBoxItem Content="Pico em −1 dBFS" Tag="-1" />
+                    <ComboBoxItem Content="Pico em −3 dBFS" Tag="-3" />
+                    <ComboBoxItem Content="Pico em −6 dBFS" Tag="-6" />
+                </ComboBox>
                 <Button x:Name="MeasureMixButton" Content="Medir pico" Click="MeasureMix_Click" Margin="0,0,6,0"
                         ToolTip="Mede o pico do trecho escolhido antes da limitação de saída." />
                 <Button x:Name="ExportMixButton" Content="Exportar WAV…" Click="ExportMix_Click" Margin="0,0,6,0"

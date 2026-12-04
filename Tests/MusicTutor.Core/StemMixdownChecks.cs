@@ -40,7 +40,7 @@ internal static class StemMixdownChecks
             {
                 RepeatLoop = false,
                 LoopEndsAtMixEnd = true,
-                Export = new StemExportSettings(true, StemMixdown.Encoding.Pcm24)
+                Export = new StemExportSettings(true, StemMixdown.Encoding.Pcm24, -3)
             };
             await preferences.SaveAsync(sessionPath);
             var continued = await StemMixerSession.LoadAsync(sessionPath);
@@ -154,11 +154,33 @@ internal static class StemMixdownChecks
                 check(mixer.GetTiming(0) == timing, "Overlapping fades do not change the applied track edit");
             }
 
+            var normalizedPath = Path.Combine(folder.FullName, "normalizado.wav");
+            var normalized = StemMixdown.Export(restoredFades, normalizedPath, default, normalizeDb: -3);
+            var estimation = StemMixdown.Measure(restoredFades, default, normalizeDb: -3);
+            using (var rendered = new WaveFileReader(normalizedPath))
+            {
+                var raw = new float[mixer.TotalFrames * 2];
+                var actual = new float[raw.Length];
+                mixer.Seek(0);
+                mixer.ReadUnclipped(raw, 0, raw.Length);
+                var factor = Math.Pow(10, -3d / 20) / raw.Select(Math.Abs).Max();
+                rendered.ToSampleProvider().Read(actual, 0, actual.Length);
+                var error = actual.Zip(raw, (output, input) => Math.Abs(output - input * factor)).Max();
+                check(normalized == estimation && normalized.Peak > 1
+                    && Math.Abs(actual.Select(Math.Abs).Max() - Math.Pow(10, -3d / 20)) < 1e-6 && error < 1e-6,
+                    "Peak normalization is computed before clipping and keeps the same gain for the entire mix");
+            }
+
+            var silent = session with { Tracks = [session.Tracks[0] with { Muted = true }] };
+            var silence = StemMixdown.Measure(silent, default, normalizeDb: -6);
+            check(silence is { Peak: 0, NormalizedPeak: 0, GainDb: 0 },
+                "A silent mix retains silence and does not divide by zero during normalization");
+
             var before = await File.ReadAllBytesAsync(target);
             using var canceled = new CancellationTokenSource();
             try
             {
-                StemMixdown.Export(session, target, canceled.Token, new CancelOnProgress(canceled));
+                StemMixdown.Export(session, target, canceled.Token, new CancelOnProgress(canceled), normalizeDb: -1);
                 throw new InvalidOperationException("Expected export cancellation.");
             }
             catch (OperationCanceledException)
@@ -183,6 +205,9 @@ internal static class StemMixdownChecks
 
     private sealed class CancelOnProgress(CancellationTokenSource source) : IProgress<int>
     {
-        public void Report(int value) => source.Cancel();
+        public void Report(int value)
+        {
+            if (value > 50) source.Cancel();
+        }
     }
 }

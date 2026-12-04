@@ -118,8 +118,16 @@ def run_separate(input_path: str, output_dir: str, model: str, weights: Path, cf
     demucs_args.extend(["-o", str(out_root), str(src)])
     # RemoteRepo usa o diretório hub ativo para resolver checkpoints já presentes.
     set_dir(str(weights.parent.parent))
-    with contextlib.redirect_stdout(sys.stderr):
-        demucs_main(demucs_args)
+    previous_tqdm_disable = os.environ.get("TQDM_DISABLE")
+    os.environ["TQDM_DISABLE"] = "1"
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            demucs_main(demucs_args)
+    finally:
+        if previous_tqdm_disable is None:
+            os.environ.pop("TQDM_DISABLE", None)
+        else:
+            os.environ["TQDM_DISABLE"] = previous_tqdm_disable
 
     track_dir = out_root / model / src.stem
     stems: list[dict[str, str]] = []

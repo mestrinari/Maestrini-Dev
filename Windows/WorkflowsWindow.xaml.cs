@@ -16,7 +16,8 @@ public partial class WorkflowsWindow : Window
  private readonly PacketCaptureService _packets = new();
  private readonly DispatcherTimer _networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
  private readonly ConnectionViewState _connectionView = new();
- private bool _sampling, _closing, _canClose, _busy;
+ private bool _sampling, _closing, _canClose, _busy, _isClosed;
+ private TaskCompletionSource<bool>? _closeCompletion;
  private CancellationTokenSource? _packetConversion;
  public WorkflowsWindow() : this(new SystemNetworkMonitor()) { }
  internal WorkflowsWindow(SystemNetworkMonitor network)
@@ -27,7 +28,17 @@ public partial class WorkflowsWindow : Window
   _networkTimer.Tick += async (_, _) => await SampleConnections();
   Loaded += async (_, _) => { Refresh(); _timer.Start(); _networkTimer.Start(); await SampleConnections(); };
   Closing += Window_Closing;
-  Closed += (_, _) => { _timer.Stop(); _networkTimer.Stop(); };
+  Closed += (_, _) => { _isClosed = true; _timer.Stop(); _networkTimer.Stop(); _closeCompletion?.TrySetResult(true); };
+ }
+
+ internal Task<bool> RequestCloseAsync()
+ {
+  if (_isClosed) return Task.FromResult(true);
+  if (_closeCompletion is not null) return _closeCompletion.Task;
+  if (_busy) return Task.FromResult(false);
+  _closeCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  Close();
+  return _closeCompletion.Task;
  }
  private void Refresh()
  {
@@ -233,7 +244,13 @@ public partial class WorkflowsWindow : Window
  {
   if (_canClose) return;
   e.Cancel = true;
-  if (_closing || _busy) return;
+  if (_closing) return;
+  if (_busy)
+  {
+   _closeCompletion?.TrySetResult(false);
+   _closeCompletion = null;
+   return;
+  }
   _closing = true; IsEnabled = false;
   // Leave the current WPF Closing event before issuing the final Close.
   await Task.Yield();
@@ -251,6 +268,8 @@ public partial class WorkflowsWindow : Window
    if (_capture.State == HttpCaptureState.Stopped && _packets.ConversionPending) ShowPacketError(ex);
    RefreshPacketControls();
    MessageBox.Show(this, "Não foi possível encerrar a captura. Tente parar novamente antes de fechar.\n" + ex.Message, "Flow · Network");
+   _closeCompletion?.TrySetResult(false);
+   _closeCompletion = null;
   }
  }
 }
