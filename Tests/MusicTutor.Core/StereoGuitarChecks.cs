@@ -66,6 +66,13 @@ internal static class StereoGuitarChecks
             check(Math.Abs(mid[0] - 0.4f) < 0.0001f && mid[0] == mid[1] && mid[2] == 0 && mid[3] == 0
                 && Math.Abs(side[0] + side[1]) < 0.0001f && side[2] == 0.4f && side[3] == -0.4f,
                 "Mid/side guitar preserves the common center and the stereo difference as aligned components");
+            var quieter = StereoGuitarSeparation.SeparateMidSide(spatialSource, default, -6);
+            var quietSide = ReadFull(quieter[1].WindowsPath, 2);
+            check(Math.Abs(quietSide[2] - 0.4f * Math.Pow(10, -6d / 20)) < 1e-6
+                && ReadFull(quieter[0].WindowsPath, 2).SequenceEqual(mid),
+                "Mid/side gain changes the sides without changing the center");
+            var centerSettings = StereoGuitarSeparation.Settings.Parse("unused", "6", "120", reduceCenter: true);
+            check(centerSettings.ReduceCenter, "Center mode ignores the hidden dominance field");
             Reject<InvalidDataException>(() => StereoGuitarSeparation.SeparateMidSide(identical, default));
 
             const int length = 44100;

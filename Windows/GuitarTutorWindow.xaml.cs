@@ -46,6 +46,7 @@ public partial class GuitarTutorWindow : Window
     private bool _finalizing;
     private bool _closeRequested;
     private bool _isClosed;
+    private bool _loadingMixerSession;
     private TaskCompletionSource<bool>? _deferredClose;
 
     public GuitarTutorWindow()
@@ -156,7 +157,8 @@ public partial class GuitarTutorWindow : Window
             StopSpeaking();
             StopAudioPlayback();
             _liveTuner.ExpectedString = SelectedExpectedString();
-            _liveTuner.Start(Microphones.SelectedIndex);
+            var gate = LiveTunerGateBox.SelectedValue switch { "soft" => 0.004, "noise" => 0.018, _ => 0.008 };
+            _liveTuner.Start(Microphones.SelectedIndex, gate);
             LiveTunerButton.Content = "Parar Afinador Ao Vivo";
             TunerActionText.Text = "Ação: Toque uma corda…";
             StatusText.Text = "Afinador ao vivo ativo (< 50 ms).";
@@ -216,6 +218,7 @@ public partial class GuitarTutorWindow : Window
         OpenButton.IsEnabled = idle;
         ModeBox.IsEnabled = idle;
         InputQuantizationBox.IsEnabled = idle;
+        LiveTunerGateBox.IsEnabled = idle;
         TargetStringBox.IsEnabled = idle || _liveTuner.IsRunning;
         LiveTunerButton.IsEnabled = !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested &&
             (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
@@ -271,6 +274,7 @@ public partial class GuitarTutorWindow : Window
         UpdateStructureButtons();
         UpdateAiLabButtons();
         UpdateKnowledgeButtons();
+        OpenStemMixerSessionButton.IsEnabled = idle && !_loadingMixerSession;
         OpenStemMixerButton.IsEnabled = idle && StemsListBox.Items.Count > 0;
         OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
     }
@@ -418,10 +422,20 @@ public partial class GuitarTutorWindow : Window
         var autoGrid = piano && SelectedQuantizationTag() == "auto";
         var timing = default(ScoreTimingOverride);
         Func<MusicAnalysisResult, MusicAnalysisResult>? quantize = null;
+        var needsRhythm = mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe
+            && ScoreRhythm is null && BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint);
         MusicAiParameterProfile aiProfile;
         try
         {
-            aiProfile = ReadCurrentAiProfile();
+            var areas = mode switch
+            {
+                MusicAnalysisMode.Tuner => AudioSettingsArea.Pitch,
+                MusicAnalysisMode.Chords => AudioSettingsArea.Harmony,
+                MusicAnalysisMode.PianoTranscribe => AudioSettingsArea.Piano | AudioSettingsArea.Rhythm,
+                MusicAnalysisMode.Transcribe => AudioSettingsArea.BasicPitch,
+                _ => AudioSettingsArea.Pitch | AudioSettingsArea.Harmony | AudioSettingsArea.BasicPitch
+            };
+            aiProfile = ReadCurrentAiProfile(areas | (needsRhythm ? AudioSettingsArea.Rhythm : 0));
             if (piano && (grid is not null || autoGrid))
                 timing = ScoreTimingOverride.Parse(ScoreBpmBox.Text, ScoreMeterBox.Text);
             if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe)
@@ -448,6 +462,14 @@ public partial class GuitarTutorWindow : Window
         try
         {
             var options = aiProfile.ToAnalysisOptions(mode);
+            var engine = mode switch
+            {
+                MusicAnalysisMode.Tuner => PitchEngineBox.SelectedValue as string,
+                MusicAnalysisMode.Chords => HarmonyEngineBox.SelectedValue as string,
+                _ => null
+            };
+            if (!string.IsNullOrEmpty(engine))
+                options = options with { Engines = [engine] };
             MusicAnalysisResult analysis;
             if (piano)
             {
@@ -470,8 +492,7 @@ public partial class GuitarTutorWindow : Window
             }
             else
             {
-                if (mode is MusicAnalysisMode.Full or MusicAnalysisMode.Transcribe
-                    && ScoreRhythm is null && BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint))
+                if (needsRhythm)
                 {
                     StatusText.Text = "Analisando ritmo com Beat This! antes da transcrição…";
                     var rhythmResult = await AnalyzeLocalRhythmAsync(wavPath, _rhythmCheckpoint!, beatSource, aiProfile.ToRhythmParameters(), cancellation.Token);
@@ -848,7 +869,7 @@ public partial class GuitarTutorWindow : Window
             "MaestriniDev", "MusicTutor", "Stems");
 
         MusicAiParameterProfile aiProfile;
-        try { aiProfile = ReadCurrentAiProfile(); }
+        try { aiProfile = ReadCurrentAiProfile(AudioSettingsArea.Demucs); }
         catch (FormatException error) { StatusText.Text = error.Message; return; }
 
         using var cancellation = new CancellationTokenSource();
@@ -1077,15 +1098,46 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
+        ShowStemMixer(() => new StemMixerWindow(stems));
+    }
+
+    private async void OpenStemMixerSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsIdle || _loadingMixerSession) return;
+        var dialog = new OpenFileDialog { Filter = StemMixerWindow.SessionFilter, CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+
+        _loadingMixerSession = true;
+        UpdateButtons();
+        try
+        {
+            var session = await StemMixerSession.LoadAsync(dialog.FileName);
+            if (IsIdle) ShowStemMixer(() => new StemMixerWindow(session));
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or ArgumentException or System.Text.Json.JsonException)
+        {
+            if (!_isClosed) StatusText.Text = $"Não foi possível abrir a sessão. {error.Message}";
+        }
+        finally
+        {
+            _loadingMixerSession = false;
+            if (!_isClosed) UpdateButtons();
+        }
+    }
+
+    private void ShowStemMixer(Func<StemMixerWindow> create)
+    {
         StopSpeaking();
         StopAudioPlayback();
         UpdateButtons();
         try
         {
-            var mixer = new StemMixerWindow(stems) { Owner = this };
+            var mixer = create();
+            mixer.Owner = this;
             mixer.ShowDialog();
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
         {
             StatusText.Text = $"Não foi possível abrir a mesa de stems. {error.Message}";
         }

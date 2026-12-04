@@ -67,9 +67,10 @@ internal static class GuidedGuitarChecks
             }
 
             var stems = await GuidedGuitarSeparation.SeparateAsync(path,
-                new(new(0.25, 1.75), new(2.25, 3.75)), default);
+                new(new(0.25, 1.75), new(2.25, 3.75)), default,
+                mask: new GuidedGuitarSeparation.MaskSettings(12, 0.4, 1.8));
             check(stems.Length == 2 && stems.All(stem => File.Exists(stem.WindowsPath)
-                && StereoGuitarSeparation.IsCandidate(stem.Name)) && !folder.EnumerateDirectories("*.tmp").Any(),
+                && StereoGuitarSeparation.IsCandidate(stem.Name) && stem.Name.Contains("12/0.4/1.8")) && !folder.EnumerateDirectories("*.tmp").Any(),
                 "The real guided worker publishes two validated WAV candidates through the C# adapter");
             try
             {

@@ -18,12 +18,12 @@ internal static class StereoGuitarSeparation
     internal static bool IsCandidate(string name) =>
         name.StartsWith(LeftName, StringComparison.Ordinal) || name.StartsWith(RightName, StringComparison.Ordinal)
         || name.StartsWith(LowName, StringComparison.Ordinal) || name.StartsWith(HighName, StringComparison.Ordinal)
-        || name == MidName || name == SideName || name.StartsWith(GuidedGuitarSeparation.NamePrefix, StringComparison.Ordinal);
+        || name == MidName || name.StartsWith(SideName, StringComparison.Ordinal) || name.StartsWith(GuidedGuitarSeparation.NamePrefix, StringComparison.Ordinal);
 
     internal sealed record Settings(double DominanceDb, double ReductionDb, double WindowMs, bool ReduceCenter = false)
     {
         internal static Settings Parse(string dominance, string reduction, string window, bool reduceCenter = false) => new(
-            Read(dominance, "Dominância", 0, 24),
+            reduceCenter ? 0 : Read(dominance, "Dominância", 0, 24),
             Read(reduction, "Redução", 0, 36),
             Read(window, "Janela", 5, 500), reduceCenter);
 
@@ -55,13 +55,13 @@ internal static class StereoGuitarSeparation
             (left, right) => WriteChannels(wave.ToSampleProvider(), left, right, settings, token), token);
     }
 
-    internal static StemFileInfo[] SeparateByTimbre(string source, double cutoff, CancellationToken token) =>
-        SeparateComponents(source, cutoff, token);
+    internal static StemFileInfo[] SeparateByTimbre(string source, double cutoff, CancellationToken token, double quality = 0.707107) =>
+        SeparateComponents(source, cutoff, quality, 0, token);
 
-    internal static StemFileInfo[] SeparateMidSide(string source, CancellationToken token) =>
-        SeparateComponents(source, null, token);
+    internal static StemFileInfo[] SeparateMidSide(string source, CancellationToken token, double sideGainDb = 0) =>
+        SeparateComponents(source, null, 0, sideGainDb, token);
 
-    private static StemFileInfo[] SeparateComponents(string source, double? cutoff, CancellationToken token)
+    private static StemFileInfo[] SeparateComponents(string source, double? cutoff, double quality, double sideGainDb, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         source = Path.GetFullPath(source);
@@ -73,14 +73,19 @@ internal static class StereoGuitarSeparation
         if (cutoff is double frequency && (!double.IsFinite(frequency) || frequency < 100 || frequency > 6000 || frequency >= rate / 2d))
             throw new InvalidDataException("Informe uma divisão entre 100 e 6000 Hz, abaixo da metade da taxa do WAV.");
 
+        if (cutoff.HasValue && (!double.IsFinite(quality) || quality is < 0.4 or > 1.4))
+            throw new FormatException("O fator Q deve estar entre 0,4 e 1,4.");
+        if (!double.IsFinite(sideGainDb) || sideGainDb is < -24 or > 6)
+            throw new FormatException("O ganho lateral deve estar entre -24 e +6 dB.");
+
         var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, channels);
-        var suffix = cutoff.HasValue ? FormattableString.Invariant($" [{cutoff:G} Hz]") : "";
+        var suffix = cutoff.HasValue ? FormattableString.Invariant($" [{cutoff:G} Hz, Q {quality:G}]") : "";
         var firstName = cutoff.HasValue ? LowName + suffix : MidName;
-        var secondName = cutoff.HasValue ? HighName + suffix : SideName;
+        var secondName = cutoff.HasValue ? HighName + suffix : sideGainDb == 0 ? SideName : FormattableString.Invariant($"{SideName} [{sideGainDb:G} dB]");
         return Publish(source, format, firstName, secondName,
             cutoff.HasValue ? "guitarra-corpo.wav" : "guitarra-centro.wav",
             cutoff.HasValue ? "guitarra-brilho.wav" : "guitarra-laterais.wav",
-            (first, second) => WriteComponents(wave.ToSampleProvider(), first, second, cutoff, token), token);
+            (first, second) => WriteComponents(wave.ToSampleProvider(), first, second, cutoff, quality, sideGainDb, token), token);
     }
 
     private static StemFileInfo[] Publish(string source, WaveFormat format, string firstName, string secondName,
@@ -107,19 +112,20 @@ internal static class StereoGuitarSeparation
     }
 
     private static void WriteComponents(ISampleProvider source, WaveFileWriter first, WaveFileWriter second,
-        double? cutoff, CancellationToken token)
+        double? cutoff, double quality, double sideGainDb, CancellationToken token)
     {
         var channels = source.WaveFormat.Channels;
         var samples = new float[8192];
         var component = new float[samples.Length];
         var filters = cutoff is double frequency
             ? Enumerable.Range(0, channels).Select(_ =>
-                BiQuadFilter.LowPassFilter(source.WaveFormat.SampleRate, (float)frequency, 0.707107f)).ToArray()
+                BiQuadFilter.LowPassFilter(source.WaveFormat.SampleRate, (float)frequency, (float)quality)).ToArray()
             : null;
         var highFilters = cutoff is double highFrequency
             ? Enumerable.Range(0, channels).Select(_ =>
-                BiQuadFilter.HighPassFilter(source.WaveFormat.SampleRate, (float)highFrequency, 0.707107f)).ToArray()
+                BiQuadFilter.HighPassFilter(source.WaveFormat.SampleRate, (float)highFrequency, (float)quality)).ToArray()
             : null;
+        var sideGain = (float)Math.Pow(10, sideGainDb / 20);
         double firstEnergy = 0, secondEnergy = 0;
         while (true)
         {
@@ -147,6 +153,7 @@ internal static class StereoGuitarSeparation
                     throw new InvalidDataException("O WAV possui amostras inválidas.");
                 firstEnergy += (double)component[i] * component[i];
                 secondEnergy += (double)samples[i] * samples[i];
+                if (highFilters is null) samples[i] *= sideGain;
             }
 
             first.WriteSamples(component, 0, read);

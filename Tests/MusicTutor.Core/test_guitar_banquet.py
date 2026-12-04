@@ -37,16 +37,17 @@ class BanquetAdapterTests(unittest.TestCase):
                 self.assertEqual(Path(kwargs["ckpt_path"]), weights)
                 audio, audio_rate = sf.read(kwargs["input_path"], always_2d=True)
                 query, _ = sf.read(kwargs["query_path"], always_2d=True)
-                self.assertEqual(audio.shape, (rate * 22, 2))
+                self.assertEqual(audio.shape, (rate * 30, 2))
                 self.assertEqual(query.shape, (rate, 2))
                 calls.append(query[0, 0])
                 sf.write(kwargs["output_path"], audio * query[0, 0], audio_rate, subtype="FLOAT")
 
-            def backend(repo, work):
+            def backend(repo, work, threads, hop):
+                self.assertEqual((threads, hop), (4, 1.5))
                 self.assertEqual(repo, root)
                 return fake_inference, work / "preview.yml"
 
-            frames = worker.separate(input_path, output, root, weights, (0, 1, 1, 2), 2, 1, backend)
+            frames = worker.separate(input_path, output, root, weights, (0, 1, 1, 2), 2, 1, backend, threads=4, hop=1.5)
             np.testing.assert_allclose(calls, [0.2, 0.4])
             self.assertEqual(frames, len(original))
             for label, scale in zip(("a", "b"), calls):

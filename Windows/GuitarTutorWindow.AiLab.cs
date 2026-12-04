@@ -45,10 +45,10 @@ public partial class GuitarTutorWindow
         }
     }
 
-    private MusicAiParameterProfile ReadCurrentAiProfile()
+    private MusicAiParameterProfile ReadCurrentAiProfile(AudioSettingsArea areas)
     {
         var name = (AiProfileCombo.SelectedItem as MusicAiParameterProfile)?.Name ?? "Personalizado";
-        return _aiParams.BuildValidatedProfile(name);
+        return _aiParams.BuildValidatedProfile(name, areas);
     }
 
     private void AiProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

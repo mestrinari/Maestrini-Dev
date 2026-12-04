@@ -17,15 +17,21 @@ public partial class GuitarTutorWindow
 
     private async void SplitGuitarStereo_Click(object sender, RoutedEventArgs e)
     {
-        if (GuitarStereoModeBox.SelectedIndex is 5 or 6)
+        var mode = GuitarStereoModeBox.SelectedValue as string;
+        if (mode is "guided" or "banquet")
         {
             try
             {
                 var references = new GuidedGuitarSeparation.References(ReadReference(true), ReadReference(false));
-                var preview = GuitarStereoModeBox.SelectedIndex == 6
-                    ? new GuidedGuitarSeparation.BanquetPreview(ReadSeconds(BanquetStart.Text), ReadSeconds(BanquetDuration.Text))
+                var preview = mode == "banquet"
+                    ? new GuidedGuitarSeparation.BanquetPreview(ReadSeconds(BanquetStart.Text), ReadSeconds(BanquetDuration.Text),
+                        ReadWhole(BanquetThreads.Text, "Threads BANQUET"), ReadSeconds((string)BanquetHop.SelectedValue))
                     : null;
-                await RunGuitarSplitAsync((path, token) => GuidedGuitarSeparation.SeparateAsync(path, references, token, preview),
+                var mask = mode == "guided"
+                    ? new GuidedGuitarSeparation.MaskSettings(ReadWhole(GuitarMaskIterations.Text, "Iterações"),
+                        ReadSeconds(GuitarMaskSmoothing.Text), ReadSeconds(GuitarMaskPower.Text))
+                    : null;
+                await RunGuitarSplitAsync((path, token) => GuidedGuitarSeparation.SeparateAsync(path, references, token, preview, mask),
                     preview?.Start);
             }
             catch (FormatException error) { GuitarStereoStatus.Text = error.Message; }
@@ -35,18 +41,24 @@ public partial class GuitarTutorWindow
         Func<string, CancellationToken, StemFileInfo[]> split;
         try
         {
-            switch (GuitarStereoModeBox.SelectedIndex)
+            switch (mode)
             {
-                case 3:
+                case "timbre":
                     var cutoff = StereoGuitarSeparation.Settings.Read(GuitarCutoffBox.Text, "Divisão", 100, 6000);
-                    split = (path, token) => StereoGuitarSeparation.SeparateByTimbre(path, cutoff, token);
+                    var quality = StereoGuitarSeparation.Settings.Read(GuitarTimbreQ.Text, "Fator Q", 0.4, 1.4);
+                    split = (path, token) => StereoGuitarSeparation.SeparateByTimbre(path, cutoff, token, quality);
                     break;
-                case 4:
-                    split = StereoGuitarSeparation.SeparateMidSide;
+                case "mid-side":
+                    var gain = StereoGuitarSeparation.Settings.Read(GuitarSideGain.Text, "Ganho lateral", -24, 6);
+                    split = (path, token) => StereoGuitarSeparation.SeparateMidSide(path, token, gain);
                     break;
                 default:
-                    var settings = GuitarStereoModeBox.SelectedIndex == 0 ? null : StereoGuitarSeparation.Settings.Parse(
-                        GuitarDominanceBox.Text, GuitarReductionBox.Text, GuitarWindowBox.Text, reduceCenter: GuitarStereoModeBox.SelectedIndex == 2);
+                    var settings = mode switch
+                    {
+                        "dominant" => StereoGuitarSeparation.Settings.Parse(GuitarDominanceBox.Text, GuitarReductionBox.Text, GuitarWindowBox.Text),
+                        "center" => StereoGuitarSeparation.Settings.Parse("", GuitarCenterReduction.Text, GuitarCenterWindow.Text, reduceCenter: true),
+                        _ => null
+                    };
                     split = (path, token) => StereoGuitarSeparation.Separate(path, settings, token);
                     break;
             }
@@ -67,10 +79,17 @@ public partial class GuitarTutorWindow
         return new GuidedGuitarSeparation.Range(ReadSeconds(start), ReadSeconds(end));
     }
 
+    private static int ReadWhole(string input, string label)
+    {
+        if (!int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            throw new FormatException($"{label}: informe um número inteiro.");
+        return value;
+    }
+
     private static double ReadSeconds(string input)
     {
         if (!double.TryParse(input.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-            throw new FormatException("Informe os tempos em segundos.");
+            throw new FormatException("Informe um valor numérico válido.");
         return value;
     }
 
@@ -109,15 +128,13 @@ public partial class GuitarTutorWindow
         }
     }
 
-    private void ApplyDemucsPreset_Click(object sender, RoutedEventArgs e)
+    private void ApplyAudioPreset_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsIdle || sender is not System.Windows.Controls.Button { Tag: string preset }) return;
-        (_aiParams.DemucsShifts, _aiParams.DemucsOverlap, _aiParams.DemucsSegmentSeconds) = preset switch
-        {
-            "fast" => ("0", "0.25", ""),
-            "detail" => ("2", "0.35", ""),
-            _ => ("1", "0.25", "")
-        };
+        if (!IsIdle || sender is not Button { Tag: string tag } button) return;
+        var parts = tag.Split(':', 2);
+        if (parts.Length != 2 || !Enum.TryParse<AudioSettingsArea>(parts[0], out var area)) return;
+        _aiParams.ApplyUsePreset(area, parts[1]);
+        StatusText.Text = $"Ajustes aplicados: {button.Content}.";
     }
 
     internal Task SplitGuitarStereoAsync(Func<string, CancellationToken, StemFileInfo[]> split) =>

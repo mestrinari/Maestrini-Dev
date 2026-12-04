@@ -11,14 +11,30 @@
             <WrapPanel>
                 <Button x:Name="PlayButton" Content="Ouvir mixagem" Click="Play_Click" Margin="0,0,6,0" />
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
+                <Button x:Name="SaveSessionButton" Content="Salvar sessão…" Click="SaveSession_Click" Margin="0,0,12,0"
+                        ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
                 <ComboBox x:Name="OutputMode" Width="170" SelectedIndex="0" Margin="0,0,12,0"
                           AutomationProperties.Name="Saída de áudio">
-                    <ComboBoxItem Content="WASAPI compartilhado" />
-                    <ComboBoxItem Content="WaveOut" />
+                    <ComboBoxItem Content="WASAPI compartilhado" ToolTip="Saída compartilhada do Windows. Comece aqui e compare com WaveOut se houver cortes." />
+                    <ComboBoxItem Content="WaveOut" ToolTip="Saída alternativa para comparar o comportamento do dispositivo." />
+                </ComboBox>
+                <ComboBox x:Name="PlaybackBufferMode" Width="136" SelectedIndex="1" SelectedValuePath="Tag" Margin="0,0,8,0"
+                          AutomationProperties.Name="Reserva de áudio da mesa"
+                          ToolTip="Reserva do produtor. Aumente se houver faltas no buffer e reduza para responder mais rápido aos controles.">
+                    <ComboBoxItem Content="Reserva · 120 ms" Tag="120" ToolTip="Menor atraso para ajustar volume e pan." />
+                    <ComboBoxItem Content="Reserva · 200 ms" Tag="200" ToolTip="Equilíbrio entre resposta dos controles e tolerância a atrasos na leitura." />
+                    <ComboBoxItem Content="Reserva · 400 ms" Tag="400" ToolTip="Mais tolerância a picos de CPU ou disco." />
+                </ComboBox>
+                <ComboBox x:Name="DeviceLatencyMode" Width="144" SelectedIndex="1" SelectedValuePath="Tag" Margin="0,0,8,0"
+                          AutomationProperties.Name="Latência do dispositivo"
+                          ToolTip="Latência solicitada ao driver. O valor efetivo depende do dispositivo.">
+                    <ComboBoxItem Content="Driver · baixa" Tag="low" ToolTip="Solicita 40 ms em WASAPI ou 60 ms em WaveOut." />
+                    <ComboBoxItem Content="Driver · padrão" Tag="default" ToolTip="Solicita 80 ms em WASAPI ou 100 ms em WaveOut." />
+                    <ComboBoxItem Content="Driver · estável" Tag="stable" ToolTip="Solicita 150 ms em WASAPI ou 200 ms em WaveOut." />
                 </ComboBox>
                 <TextBlock Text="Volume master" VerticalAlignment="Center" />
                 <Slider x:Name="MasterVolume" Minimum="-60" Maximum="6" Value="-6" Width="110" Margin="6,0"
-                        VerticalAlignment="Center" ValueChanged="MasterVolume_Changed" AutomationProperties.Name="Volume master em dB"/>
+                        VerticalAlignment="Center" ValueChanged="MasterVolume_Changed" AutomationProperties.Name="Volume master em dB" ToolTip="Nível da soma. Reduza se o indicador acusar saturação."/>
                 <TextBlock Text="{Binding Value, ElementName=MasterVolume, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Width="72" />
                 <ProgressBar x:Name="MasterMeter" Maximum="1" Width="100" Height="10" VerticalAlignment="Center"
                              AutomationProperties.Name="Pico da mixagem" />
@@ -52,16 +68,16 @@
                                 <CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
                                           VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox IsChecked="{Binding Track.Muted}" Content="Mudo" Foreground="#FFFFFF" Margin="0,0,8,0" />
-                                    <CheckBox IsChecked="{Binding Track.Solo}" Content="Solo" Foreground="#FFFFFF" />
+                                    <CheckBox IsChecked="{Binding Track.Muted}" Content="Mudo" ToolTip="Silencia esta faixa sem removê-la da mesa." Foreground="#FFFFFF" Margin="0,0,8,0" />
+                                    <CheckBox IsChecked="{Binding Track.Solo}" Content="Solo" ToolTip="Ouve só as faixas marcadas em solo." Foreground="#FFFFFF" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2" Margin="6,0">
                                     <TextBlock Text="{Binding Value, ElementName=TrackVolume, StringFormat={}Volume {0:0.0} dB}" />
-                                    <Slider x:Name="TrackVolume" Minimum="-60" Maximum="6" Value="{Binding Track.VolumeDb}" AutomationProperties.Name="Volume da faixa em dB" />
+                                    <Slider x:Name="TrackVolume" Minimum="-60" Maximum="6" Value="{Binding Track.VolumeDb}" AutomationProperties.Name="Volume da faixa em dB" ToolTip="Ganho individual em decibéis antes do master." />
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Margin="6,0">
                                     <TextBlock Text="{Binding Value, ElementName=TrackPan, StringFormat={}Pan/Balanço {0:0.00}}" />
-                                    <Slider x:Name="TrackPan" Minimum="-1" Maximum="1" SmallChange="0.1" Value="{Binding Track.Pan}" AutomationProperties.Name="Pan ou balanço da faixa" />
+                                    <Slider x:Name="TrackPan" Minimum="-1" Maximum="1" SmallChange="0.1" Value="{Binding Track.Pan}" AutomationProperties.Name="Pan ou balanço da faixa" ToolTip="Distribui faixas mono entre os lados. Em estéreo, reduz o lado oposto." />
                                     <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
                                                  AutomationProperties.Name="Pico da faixa" />
                                 </StackPanel>

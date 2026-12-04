@@ -112,7 +112,9 @@ def suggest(audio):
     return {"schemaVersion": 1, "references": [a, a + length, b, min(duration, b + length)]}
 
 
-def separate(audio, original, out_a, out_b, a, b):
+def separate(audio, original, out_a, out_b, a, b, iterations=18, smoothing=0.25, mask_power=2):
+    if not (6 <= iterations <= 48 and 0 <= smoothing <= 0.9 and 1 <= mask_power <= 3):
+        raise ValueError("Ajustes da máscara guiada fora dos limites.")
     check_ranges(audio, a, b)
     ref_a, ref_b = (signature(audio, *ref) for ref in (a, b))
     if float(unit(ref_a.mean(axis=1)) @ unit(ref_b.mean(axis=1))) > 0.985:
@@ -132,17 +134,17 @@ def separate(audio, original, out_a, out_b, a, b):
         values = magnitude(spec)
         projected = basis.T @ values
         weights = np.maximum(projected, EPS)
-        for _ in range(18):
+        for _ in range(iterations):
             weights *= projected / np.maximum(gram @ weights, EPS)
         split = basis_a.shape[1]
-        estimate_a = (basis_a @ weights[:split]) ** 2
-        estimate_b = (basis_b @ weights[split:]) ** 2
+        estimate_a = (basis_a @ weights[:split]) ** mask_power
+        estimate_b = (basis_b @ weights[split:]) ** mask_power
         total = estimate_a + estimate_b
         masks = np.divide(estimate_a, total, out=np.full_like(total, 0.5), where=total > EPS)
         for index in range(count):
             mask = masks[:, index]
             if previous is not None:
-                mask = 0.75 * mask + 0.25 * previous
+                mask = (1 - smoothing) * mask + smoothing * previous
             previous = mask
             frame = irfft(spec[index] * mask, n=FFT, axis=-1).T
             accum += frame * WINDOW[:, None]
@@ -172,6 +174,9 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--references", type=float, nargs=4)
+    parser.add_argument("--iterations", type=int, default=18)
+    parser.add_argument("--smoothing", type=float, default=0.25)
+    parser.add_argument("--mask-power", type=float, default=2)
     args = parser.parse_args()
     with sf.SoundFile(args.input) as audio:
         if audio.channels not in (1, 2) or not 8000 <= audio.samplerate <= 96000 or not len(audio):
@@ -187,7 +192,7 @@ def main():
                            format="WAV", subtype="FLOAT") as out_a,
               sf.SoundFile(args.output / "guitarra-b.wav", "w", audio.samplerate, audio.channels,
                            format="WAV", subtype="FLOAT") as out_b):
-            separate(audio, original, out_a, out_b, a, b)
+            separate(audio, original, out_a, out_b, a, b, args.iterations, args.smoothing, args.mask_power)
         print(json.dumps({"schemaVersion": 1, "frames": len(audio)}))
 
 
