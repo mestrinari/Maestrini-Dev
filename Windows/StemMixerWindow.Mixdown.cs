@@ -10,6 +10,15 @@ public partial class StemMixerWindow
     private StemLoopFrames? _activeLoop;
     private CancellationTokenSource? _mixdownCancellation;
 
+    private StemExportSettings SelectedExportSettings => new(
+        Equals(MixdownRangeBox.SelectedValue, "loop"),
+        MixdownEncodingBox.SelectedValue switch
+        {
+            "16" => StemMixdown.Encoding.Pcm16,
+            "24" => StemMixdown.Encoding.Pcm24,
+            _ => StemMixdown.Encoding.Float32
+        });
+
     private StemLoopRegion? ReadLoop(bool exportRange = false, double? startOverride = null, double? endOverride = null)
     {
         if (!exportRange && LoopEnabledBox.IsChecked != true) return null;
@@ -44,10 +53,11 @@ public partial class StemMixerWindow
     private async Task ProcessMixdownAsync(string? destination)
     {
         if (!CanEditTiming || _mixdownCancellation is not null) return;
+        var settings = SelectedExportSettings;
         StemLoopRegion? region = null;
         try
         {
-            if (Equals(MixdownRangeBox.SelectedValue, "loop"))
+            if (settings.ExportLoop)
             {
                 region = ReadLoop(exportRange: true);
                 region?.Resolve(_mixer);
@@ -60,12 +70,6 @@ public partial class StemMixerWindow
             return;
         }
 
-        var encoding = MixdownEncodingBox.SelectedValue switch
-        {
-            "16" => StemMixdown.Encoding.Pcm16,
-            "24" => StemMixdown.Encoding.Pcm24,
-            _ => StemMixdown.Encoding.Float32
-        };
         CancelWaveformLoad();
         using var cancellation = new CancellationTokenSource();
         _mixdownCancellation = cancellation;
@@ -88,7 +92,7 @@ public partial class StemMixerWindow
             var token = cancellation.Token;
             var result = await Task.Run(() => destination is null
                 ? StemMixdown.Measure(session, token, progress, region)
-                : StemMixdown.Export(session, destination, token, progress, encoding, region), token);
+                : StemMixdown.Export(session, destination, token, progress, settings.Encoding, region), token);
             if (!ReferenceEquals(_mixdownCancellation, cancellation)) return;
             var peak = result.Peak > 0 ? $"{20 * Math.Log10(result.Peak):+0.0;-0.0;0.0} dBFS" : "silêncio";
             var message = destination is null ? "Medição concluída." : "WAV exportado.";

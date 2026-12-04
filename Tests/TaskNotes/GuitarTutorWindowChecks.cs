@@ -305,7 +305,8 @@ internal static class GuitarTutorWindowChecks
             }
 
             var saved = new StemMixerSession(1, [new StemTrackState(stem.Name, path, true, false, false,
-                -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable", new StemLoopRegion(5, 10));
+                -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable", new StemLoopRegion(5, 38),
+                RepeatLoop: false, LoopEndsAtMixEnd: true, Export: new StemExportSettings(true, StemMixdown.Encoding.Pcm24));
             var reopened = new StemMixerWindow(saved);
             try
             {
@@ -313,13 +314,14 @@ internal static class GuitarTutorWindowChecks
                 check(position.Value == 12 && position.Maximum == 38 && ((Slider)reopened.FindName("MasterVolume")).Value == -8
                     && Equals(((ComboBox)reopened.FindName("PlaybackBufferMode")).SelectedValue, "400"),
                     "The WPF mixer restores the saved playhead, edited duration and playback controls");
-                check(((CheckBox)reopened.FindName("LoopEnabledBox")).IsChecked == true
+                check(((CheckBox)reopened.FindName("LoopEnabledBox")).IsChecked == false
                     && ((TextBox)reopened.FindName("LoopStartBox")).Text == "5"
+                    && ((TextBox)reopened.FindName("LoopEndBox")).Text.Length == 0
                     && ((Button)reopened.FindName("ExportMixButton")).IsEnabled,
-                    "The mixer restores loop markers and exposes WAV export when idle");
-                check(Equals(((ComboBox)reopened.FindName("MixdownRangeBox")).SelectedValue, "full")
-                    && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "float"),
-                    "New export choices retain full-length floating-point WAV as the default");
+                    "The mixer restores explicit and automatic markers with repeat turned off");
+                check(Equals(((ComboBox)reopened.FindName("MixdownRangeBox")).SelectedValue, "loop")
+                    && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "24"),
+                    "The mixer restores the saved excerpt and PCM encoding choices");
                 var waveformTool = (ComboBox)reopened.FindName("WaveformToolBox");
                 check(Equals(waveformTool.SelectedValue, "seek") && waveformTool.Items.Count == 5,
                     "The waveform defaults to seeking and offers separate cut and loop markers");

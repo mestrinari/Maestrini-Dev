@@ -33,10 +33,28 @@ internal static class StemMixdownChecks
             var sessionPath = Path.Combine(folder.FullName, "session.pandamix");
             await session.SaveAsync(sessionPath);
             var opened = await StemMixerSession.LoadAsync(sessionPath);
-            check(opened.Loop == session.Loop, "A mixer session restores the active loop markers");
+            check(opened.Loop == session.Loop && opened.ShouldRepeat && opened.ExportSettings == StemExportSettings.Default,
+                "Older sessions with loop markers retain repeat and the original WAV export defaults");
+
+            var preferences = session with
+            {
+                RepeatLoop = false,
+                LoopEndsAtMixEnd = true,
+                Export = new StemExportSettings(true, StemMixdown.Encoding.Pcm24)
+            };
+            await preferences.SaveAsync(sessionPath);
+            var continued = await StemMixerSession.LoadAsync(sessionPath);
+            check(continued.Loop == preferences.Loop && !continued.ShouldRepeat && continued.LoopEndsAtMixEnd
+                && continued.ExportSettings == preferences.Export,
+                "Sessions save loop markers and export preferences while repeat is switched off");
+
+            await session.SaveAsync(sessionPath);
 
             var older = JsonNode.Parse(await File.ReadAllTextAsync(sessionPath))!.AsObject();
             older.Remove("loop");
+            older.Remove("repeatLoop");
+            older.Remove("loopEndsAtMixEnd");
+            older.Remove("export");
             await File.WriteAllTextAsync(sessionPath, older.ToJsonString());
             check((await StemMixerSession.LoadAsync(sessionPath)).Loop is null,
                 "Sessions saved before the loop feature still load without repeat enabled");
