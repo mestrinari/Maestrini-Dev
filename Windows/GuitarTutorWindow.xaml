@@ -668,6 +668,8 @@
                                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FusionTranscriptionRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Ritmo:" VerticalAlignment="Center" />
                                 <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FusionRhythmRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
+                                <CheckBox Grid.Row="3" Grid.Column="1" x:Name="FusionAllRhythmRunsBox" Content="Somar todos os ritmos desta música" Margin="220,2,0,2"
+                                          ToolTip="Agrupa batidas do áudio principal e dos stems por proximidade temporal." />
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Estrutura:" VerticalAlignment="Center" />
                                 <ComboBox Grid.Row="4" Grid.Column="1" x:Name="FusionStructureRunBox" DisplayMemberPath="DisplayLabel" Margin="0,2" />
                                 <TextBlock Grid.Row="5" Grid.Column="0" Text="Loudness:" VerticalAlignment="Center" />

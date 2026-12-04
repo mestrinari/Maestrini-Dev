@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Rhythm;
 
 namespace MaestriniDev.Windows;
 
@@ -141,6 +142,25 @@ public partial class GuitarTutorWindow
         if (song is null)
             return null;
 
+        var selectedRhythm = FusionRhythmRunBox.SelectedItem as AnalysisRunRecord;
+        if (FusionAllRhythmRunsBox.IsChecked == true)
+        {
+            var rhythmRuns = _currentSongRuns.Where(run => run.Rhythm is not null).ToArray();
+            if (rhythmRuns.Length > 0)
+            {
+                var profile = selectedRhythm?.Profile ?? rhythmRuns[0].Profile;
+                var fusedRhythm = RhythmFusionEngine.Merge(rhythmRuns.Select(run => run.Rhythm!).ToArray(), song.DurationSeconds,
+                    profile.Tempo.FixedPulsesPerBar);
+                selectedRhythm = rhythmRuns[0] with
+                {
+                    Kind = AnalysisRunKind.Rhythm,
+                    ProfileName = $"Fusão de {rhythmRuns.Length} ritmos",
+                    Rhythm = fusedRhythm,
+                    MetricsSummary = AnalysisRunRecord.DescribeMetrics(null, null, fusedRhythm, null, null)
+                };
+            }
+        }
+
         var merged = AnalysisFusionEngine.Merge(
             song.SongId,
             song.PrimaryFileName,
@@ -150,7 +170,7 @@ public partial class GuitarTutorWindow
             FusionTunerRunBox.SelectedItem as AnalysisRunRecord,
             FusionHarmonyRunBox.SelectedItem as AnalysisRunRecord,
             FusionTranscriptionRunBox.SelectedItem as AnalysisRunRecord,
-            FusionRhythmRunBox.SelectedItem as AnalysisRunRecord,
+            selectedRhythm,
             FusionStructureRunBox.SelectedItem as AnalysisRunRecord,
             FusionLoudnessRunBox.SelectedItem as AnalysisRunRecord,
             SelectedExpectedString());
