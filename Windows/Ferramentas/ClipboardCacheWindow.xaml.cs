@@ -82,7 +82,10 @@ public partial class ClipboardCacheWindow : Window
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton == MouseButtonState.Pressed)
-            DragMove();
+        {
+            try { DragMove(); }
+            catch (InvalidOperationException) { }
+        }
     }
 
     private void Fechar_Click(object sender, RoutedEventArgs e) => Close();

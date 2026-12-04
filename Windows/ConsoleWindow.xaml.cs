@@ -192,6 +192,11 @@ public partial class ConsoleWindow : Window
     private void DeleteDraft_Click(object sender, RoutedEventArgs e)
     {
         if (DraftsList.SelectedItem is not NoteDraft draft) return;
+        DeleteDraft(draft);
+    }
+
+    private void DeleteDraft(NoteDraft draft)
+    {
         if (MessageBox.Show(this, $"Excluir o rascunho local “{draft.Title}”? O texto aberto continuará no editor.",
             "Rascunhos locais", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try

@@ -478,7 +478,8 @@ public class CubeController
         if (_mode == "move" && !_pressStartedOnButton)
         {
             _lastPoint = null;
-            _host.Window.DragMove();
+            try { _host.Window.DragMove(); }
+            catch (InvalidOperationException) { }
             e.Handled = true;
         }
     }
