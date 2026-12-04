@@ -45,6 +45,10 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
                                           VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -61,6 +65,18 @@
                                     <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
                                                  AutomationProperties.Name="Pico da faixa" />
                                 </StackPanel>
+                                <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição e cortes (segundos)"
+                                          Foreground="#FFFFFF" Margin="0,6,0,0">
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Posição" VerticalAlignment="Center" />
+                                        <TextBox Text="{Binding Offset}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Posição da faixa na mesa" />
+                                        <TextBlock Text="Início no WAV" VerticalAlignment="Center" />
+                                        <TextBox Text="{Binding TrimStart}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Início no WAV" />
+                                        <TextBlock Text="Fim no WAV" VerticalAlignment="Center" />
+                                        <TextBox Text="{Binding TrimEnd}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Fim no WAV" />
+                                        <Button Content="Aplicar" Click="ApplyTrackTiming_Click" Margin="0,0,6,0" />
+                                    </WrapPanel>
+                                </Expander>
                             </Grid>
                         </Border>
                     </DataTemplate>

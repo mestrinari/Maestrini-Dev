@@ -706,9 +706,9 @@
                                     Padding="12,4" Click="SeparateStems_Click" />
                             <Button x:Name="UseSelectedStemButton" Content="Analisar Stem Selecionado" Margin="8,0,0,0"
                                     Padding="10,4" Click="UseSelectedStem_Click" />
-                            <Button x:Name="SplitGuitarStereoButton" Content="Separar guitarra por lado…" Margin="6,0,0,0"
+                            <Button x:Name="SplitGuitarStereoButton" Content="Separar guitarra…" Margin="6,0,0,0"
                                     Padding="10,4" Click="SplitGuitarStereo_Click"
-                                    ToolTip="Gera candidatas por panorama quando o stem de guitarra tem conteúdo distinto nos dois canais." />
+                                    ToolTip="Gera componentes do stem de guitarra conforme o modo escolhido." />
                             <Button x:Name="PlayStemButton" Content="Ouvir Stem" Margin="6,0,0,0"
                                     Padding="10,4" Click="PlayStem_Click" />
                             <Button x:Name="StopStemButton" Content="Parar Stem" Margin="6,0,0,0"
@@ -744,13 +744,15 @@
                                          ToolTip="Duração de cada bloco em segundos (5–7) ou em branco para padrão do modelo." />
                             </WrapPanel>
                         </Expander>
-                        <Expander Header="Ajustes da guitarra por lado" Margin="0,4,0,2">
+                        <Expander Header="Ajustes da separação de guitarra" Margin="0,4,0,2">
                             <WrapPanel Margin="0,4,0,2">
-                                <ComboBox x:Name="GuitarStereoModeBox" Width="155" SelectedIndex="2" Margin="0,0,8,0"
+                                <ComboBox x:Name="GuitarStereoModeBox" Width="175" SelectedIndex="2" Margin="0,0,8,0"
                                           AutomationProperties.Name="Modo de separação estéreo da guitarra">
                                     <ComboBoxItem Content="Canais originais" />
                                     <ComboBoxItem Content="Por dominância" />
                                     <ComboBoxItem Content="Reduzir centro" />
+                                    <ComboBoxItem Content="Timbre (corpo e brilho)" />
+                                    <ComboBoxItem Content="Centro e laterais" />
                                 </ComboBox>
                                 <TextBlock Text="Dominância (dB)" VerticalAlignment="Center" />
                                 <TextBox x:Name="GuitarDominanceBox" Text="3" Width="42" Margin="4,0,8,0"
@@ -761,6 +763,9 @@
                                 <TextBlock Text="Janela (ms)" VerticalAlignment="Center" />
                                 <TextBox x:Name="GuitarWindowBox" Text="120" Width="48" Margin="4,0,0,0"
                                          ToolTip="Suavização da energia (5–500 ms). Janelas maiores seguem menos as oscilações rápidas." />
+                                <TextBlock Text="Divisão (Hz)" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <TextBox x:Name="GuitarCutoffBox" Text="1200" Width="58" Margin="4,0,0,0"
+                                         ToolTip="Frequência de divisão no modo Timbre, entre 100 e 6000 Hz." />
                             </WrapPanel>
                         </Expander>
                     </StackPanel>

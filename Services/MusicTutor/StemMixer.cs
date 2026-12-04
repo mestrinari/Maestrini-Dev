@@ -61,7 +61,26 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
     }
 
     public WaveFormat WaveFormat { get; }
-    internal long TotalFrames { get; }
+    internal long TotalFrames { get; private set; }
+    internal double DurationOf(int trackIndex) => (double)_inputs[trackIndex].Frames / WaveFormat.SampleRate;
+
+    // Timing edits are committed only while the producer is stopped.
+    internal void SetTiming(int trackIndex, double start, double end, double offset)
+    {
+        var input = _inputs[trackIndex];
+        var rate = WaveFormat.SampleRate;
+        if (!double.IsFinite(start) || !double.IsFinite(end) || !double.IsFinite(offset)
+            || start < 0 || end > DurationOf(trackIndex) || offset < 0 || offset > 86400
+            || end - start < 1d / rate)
+            throw new ArgumentOutOfRangeException(nameof(start), "Confira os cortes e a posição da faixa.");
+
+        input.TrimStart = (long)Math.Round(start * rate);
+        input.TrimEnd = (long)Math.Round(end * rate);
+        input.Offset = (long)Math.Round(offset * rate);
+        TotalFrames = _inputs.Max(item => item.End);
+        _position = Math.Min(_position, TotalFrames);
+    }
+
     internal float MasterDb { get => _masterDb; set => _masterDb = value; }
     internal float TakePeak() => Interlocked.Exchange(ref _peak, 0);
 
@@ -101,11 +120,14 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         foreach (var input in _inputs)
         {
             var track = input.Track;
-            if (!track.Enabled || track.Muted || (solo && !track.Solo) || position >= input.Frames)
+            if (!track.Enabled || track.Muted || (solo && !track.Solo) || position >= input.End || position + frames <= input.Offset)
                 continue;
 
+            var first = Math.Max(position, input.Offset);
+            var startIndex = offset + (int)(first - position) * 2;
+            var framesToRead = (int)(Math.Min(position + frames, input.End) - first);
             var started = Stopwatch.GetTimestamp();
-            var read = input.ReadAt(_scratch, position, frames);
+            var read = input.ReadAt(_scratch, first - input.Offset + input.TrimStart, framesToRead);
             BufferedStemPlayback.RecordMaximum(ref _maxReadTicks, Stopwatch.GetTimestamp() - started);
 
             var gain = Gain(track.VolumeDb);
@@ -117,8 +139,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             {
                 var left = _scratch[frame * input.Channels] * leftGain;
                 var right = _scratch[frame * input.Channels + input.Channels - 1] * rightGain;
-                buffer[offset + frame * 2] += left;
-                buffer[offset + frame * 2 + 1] += right;
+                buffer[startIndex + frame * 2] += left;
+                buffer[startIndex + frame * 2 + 1] += right;
                 peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
             }
             track.ReportPeak(peak);
@@ -161,6 +183,10 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         internal int Channels => _reader.WaveFormat.Channels;
         internal int SampleRate => _reader.WaveFormat.SampleRate;
         internal long Frames { get; private set; }
+        internal long TrimStart { get; set; }
+        internal long TrimEnd { get; set; }
+        internal long Offset { get; set; }
+        internal long End => Offset + TrimEnd - TrimStart;
         private int _mixRate;
         private long _nextFrame = -1;
         private ISampleProvider? _source;
@@ -185,6 +211,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         {
             _mixRate = mixRate;
             Frames = (long)Math.Ceiling((double)(_reader.Length / _reader.BlockAlign) * mixRate / SampleRate);
+            TrimEnd = Frames;
         }
 
         internal int ReadAt(float[] buffer, long outputFrame, int frames)

@@ -74,6 +74,24 @@ internal static class StemMixerChecks
             nativeMix.Seek(0);
             check(nativeMix.Read(buffer, 0, 2) == 2 && buffer[0] == 0.1f && buffer[1] == 0.2f,
                 "Seeking backwards repositions the reused sample reader");
+            var edited = Track("edited", 1, 48000, [0.2f, 0.4f, 0.6f], pan: -1);
+            using var editedMix = new StemMixer([edited]) { MasterDb = 0 };
+            editedMix.SetTiming(0, 1d / 48000, 2d / 48000, 2d / 48000);
+            check(editedMix.TotalFrames == 3 && editedMix.Read(buffer, 0, 6) == 6
+                && buffer.Take(6).SequenceEqual([0, 0, 0, 0, 0.4f, 0]),
+                "Track cuts and placement play only the selected sample at the assigned timeline position");
+            editedMix.Seek(2d / 48000);
+            check(editedMix.Read(buffer, 0, 6) == 2 && buffer[0] == 0.4f,
+                "Seeking into a shifted track maps the playhead to the trimmed source position");
+            try
+            {
+                editedMix.SetTiming(0, 0, 1, 0);
+                throw new InvalidOperationException("Expected a cut beyond the WAV to be rejected.");
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                check(editedMix.TotalFrames == 3, "An out-of-range trim leaves the prior track timing intact");
+            }
         }
         finally
         {
