@@ -84,10 +84,15 @@ internal static partial class MusicRagRetriever
             : store.LoadCatalog().Select(s => s.SongId).ToArray();
 
         var candidates = new List<MusicKnowledgeChunk>();
+        var seenChunkIds = new HashSet<string>(StringComparer.Ordinal);
         var vectorMap = new Dictionary<string, float[]>(StringComparer.Ordinal);
         foreach (var id in targetSongIds)
         {
-            candidates.AddRange(store.LoadChunks(id));
+            foreach (var chunk in store.LoadChunks(id))
+            {
+                if (seenChunkIds.Add(chunk.ChunkId))
+                    candidates.Add(chunk);
+            }
             var bundle = queryVector is null || string.IsNullOrWhiteSpace(embeddingModel)
                 ? null : store.LoadEmbeddings(id);
             if (bundle is not null && MusicEmbeddingClient.SameEmbeddingModel(bundle.Model, embeddingModel))

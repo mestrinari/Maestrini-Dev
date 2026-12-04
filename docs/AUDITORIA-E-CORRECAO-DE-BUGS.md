@@ -45,7 +45,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 | [BUG-02](#bug-02) | Alta | Stems / PetAi | `PetProcessRunner.cs`, `separate_stems.py` | Limite rígido de 64 KiB no `stderr` aborta Demucs (e workers com `includeErrorDetail = false`) — **Corrigido (Etapa 1)** |
 | [BUG-03](#bug-03) | Alta | Stems / DSP | `StereoGuitarSeparation.cs` | Cancelamento total de fase (notch de $-\infty\text{ dB}$) na frequência de corte no modo Timbre — **Corrigido (Etapa 2)** |
 | [BUG-04](#bug-04) | Alta | IA Musical | `analyze_music.py` | `highpass_cutoff_hz` via `--config-json` é ignorado por valor default capturado na definição — **Corrigido (Etapa 3)** |
-| [BUG-05](#bug-05) | Alta | RAG / Storage | `MusicKnowledgeStore.cs`, `MusicKnowledgeBaseWindow.xaml.cs` | Race conditions de escrita e `.tmp` fixo sem lock nem cancelamento no modal |
+| [BUG-05](#bug-05) | Alta | RAG / Storage | `MusicKnowledgeStore.cs`, `MusicKnowledgeBaseWindow.xaml.cs` | Race conditions de escrita e `.tmp` fixo sem lock nem cancelamento no modal — **Corrigido (Etapa 4)** |
 | [BUG-06](#bug-06) | Alta | Ritmo | `RhythmAnalyzer.cs`, `ScoreTimeline.cs` | `FixedPulsesPerBar` $\notin \{3,4,6\}$ descarta mapa de tempo (cai para 120 BPM) e `6` triplica BPM — **Corrigido (Etapa 3)** |
 | [BUG-07](#bug-07) | Alta | Partitura PDF | `SheetMusicPdfExporter.cs` | Acidentes ocorrentes vazam entre oitavas diferentes no mesmo compasso — **Corrigido (Etapa 3)** |
 | [BUG-08](#bug-08) | Alta | Rede / API | `NativeApiService.cs` | `SendWithRedirectsAsync` reenvia `StreamContent` já consumido em redirects 307/308 — **Já coberto / Falso positivo (.NET 10)** |
@@ -53,7 +53,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 | [BUG-10](#bug-10) | Média | Mesa / DSP | `StemMixer.cs` | Amostras `NaN`/`Infinity` em WAV 32-bit float corrompem saída e burlam `ReportPeak` — **Corrigido (Etapa 2)** |
 | [BUG-11](#bug-11) | Média | Mesa / Playback | `BufferedStemPlayback.cs` | Race condition no EOF gera falso *underrun* e injeta bloco extra de silêncio — **Corrigido (Etapa 2)** |
 | [BUG-12](#bug-12) | Média | Stems / IO | `StemMixerSession.cs`, `StemMixdown.cs`, `StereoGuitarSeparation.cs`, `GuidedGuitarSeparation.cs` | Limpeza de temporários em `finally` sem `try/catch` mascara a exceção original — **Corrigido (Etapa 2)** |
-| [BUG-13](#bug-13) | Média | RAG / Busca | `MusicalChunkBuilder.cs`, `MusicBm25Index.cs`, `MusicRagRetriever.cs` | Colisão de `ChunkId` em anotações no mesmo minuto causa `ArgumentException` na busca RAG |
+| [BUG-13](#bug-13) | Média | RAG / Busca | `MusicalChunkBuilder.cs`, `MusicBm25Index.cs`, `MusicRagRetriever.cs` | Colisão de `ChunkId` em anotações no mesmo minuto causa `ArgumentException` na busca RAG — **Corrigido (Etapa 4)** |
 | [BUG-14](#bug-14) | Média | MusicXML | `MusicXmlExporter.cs`, `MusicXmlExporter.Rhythm.cs` | `<pedal>` invertido no mesmo compasso e deslocado com múltiplas vozes na pauta 1 — **Corrigido (Etapa 3)** |
 | [BUG-15](#bug-15) | Média | Ritmo | `RhythmAnalyzer.cs`, `RhythmPipeline.cs`, `TempoChangeService.cs` | `MinimumSegmentIntervals` é ignorado em `RhythmAnalyzer` (constante fixa `8`) — **Corrigido (Etapa 3)** |
 | [BUG-16](#bug-16) | Média | MusicXML | `MusicXmlExporter.Rhythm.cs` | `WriteSlice` aplica `Notation.Type` da nota inteira em cada fatia ligada — **Corrigido (Etapa 3)** |
@@ -63,7 +63,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 | [BUG-20](#bug-20) | Média | Temas WPF | `App.xaml`, `ImageEditorTheme.xaml`, `NativeTheme.xaml` | Estilo global implícito de `ListBoxItem` sem `x:Key`, contraste quebrado no hover, caret escuro e seta deslocada |
 | [BUG-21](#bug-21) | Baixa | Mesa / DSP | `StemMixer.cs` | Re-seek e recriação repetida de `WdlResamplingSampleProvider` no EOF de faixas reamostradas — **Corrigido (Etapa 2)** |
 | [BUG-22](#bug-22) | Baixa | BANQUET CPU | `separate_guitar_banquet.py` | Variáveis BLAS/OpenMP fixadas em `"2"` antes do parsing de `--threads` — **Corrigido (Etapa 2)** |
-| [BUG-23](#bug-23) | Baixa | RAG / Ollama | `MusicEmbeddingClient.cs` | Envio de todos os chunks em um único lote HTTP sujeito ao limite de 8 MiB e timeout único |
+| [BUG-23](#bug-23) | Baixa | RAG / Ollama | `MusicEmbeddingClient.cs` | Envio de todos os chunks em um único lote HTTP sujeito ao limite de 8 MiB e timeout único — **Corrigido (Etapa 4)** |
 | [BUG-24](#bug-24) | Baixa | Janelas WPF | `WindowPip.cs`, `CubeController.cs`, `ConsoleWindow.Editor3D.cs`, `ClipboardCache*.cs` | Chamadas a `DragMove()` sem `try/catch (InvalidOperationException)` |
 | [BUG-25](#bug-25) | Baixa | Console / Notas | `ConsoleWindow.Editor3D.cs`, `ConsoleWindow.xaml.cs` | Excluir rascunho em `OpenDraftsWindow` carrega-o no editor antes da exclusão |
 
@@ -183,7 +183,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-05"></a>`BUG-05` — Race conditions de escrita e `.tmp` determinístico em `MusicKnowledgeStore` (exposto via `MusicKnowledgeBaseWindow`)
+#### <a id="bug-05"></a>`BUG-05` — Race conditions de escrita e `.tmp` determinístico em `MusicKnowledgeStore` (exposto via `MusicKnowledgeBaseWindow`) — **[Corrigido na Etapa 4]**
 - **Severidade:** Alta
 - **Arquivos e linhas:**
   - `Services/MusicTutor/Knowledge/MusicKnowledgeStore.cs` (linhas 119–288, 397–420 — `WriteAtomic`, `UpsertCatalog`, `RebuildAndPersistSong`, `SaveEmbeddings`, `RecordRunAndReindexAsync`, `RegisterStemLinksAsync`)
@@ -222,7 +222,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-13"></a>`BUG-13` — Colisão de `ChunkId` em `MusicalChunkBuilder` provoca `ArgumentException` na busca RAG
+#### <a id="bug-13"></a>`BUG-13` — Colisão de `ChunkId` em `MusicalChunkBuilder` provoca `ArgumentException` na busca RAG — **[Corrigido na Etapa 4]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `Services/MusicTutor/Knowledge/MusicalChunkBuilder.cs` (linhas 85–94, 380–381)
@@ -287,7 +287,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-23"></a>`BUG-23` — `MusicEmbeddingClient.IndexSongEmbeddingsAsync` envia todos os chunks em um único lote HTTP sem particionamento
+#### <a id="bug-23"></a>`BUG-23` — `MusicEmbeddingClient.IndexSongEmbeddingsAsync` envia todos os chunks em um único lote HTTP sem particionamento — **[Corrigido na Etapa 4]**
 - **Severidade:** Baixa
 - **Arquivos e linhas:**
   - `Services/MusicTutor/Knowledge/MusicEmbeddingClient.cs` (linhas 15, 137–158)
@@ -408,8 +408,8 @@ Recomenda-se executar as correções em **5 etapas incrementais**, validando bui
    - Corrigido cancelamento de fase no modo Timbre, sanitização de `NaN`/`Infinity`, EOF de `BufferedStemPlayback`, resiliência de cache/limpeza temporária, EOF do resampler e `--threads` do BANQUET.
 3. **Etapa 3 — IA Musical, Ritmo e Notação MusicXML/PDF (`BUG-04`, `BUG-06`, `BUG-07`, `BUG-14`, `BUG-15`, `BUG-16`, `BUG-17`) — [Concluída]**
    - `highpass_cutoff_hz`/`LIMITE_FRAMES_PITCH_JSON` resolvidos dinamicamente em `analyze_music.py`, `PulseAt` e `MinimumSegmentIntervals` corrigidos em `RhythmAnalyzer`, acidentes isolados por oitava no PDF, ordem/cálculo de `<pedal>` e tipo de fatias no MusicXML corrigidos, e estado/limpeza da prévia PDF estabilizados.
-4. **Etapa 4 — Concorrência e Resiliência do RAG/Base de Conhecimento (`BUG-05`, `BUG-13`, `BUG-23`)**
-   - Adiciona locks e `.tmp` único em `MusicKnowledgeStore`, proteção de concorrência/cancelamento em `MusicKnowledgeBaseWindow`, inclusão de `NoteId` no hash de `ChunkId` e particionamento em lotes em `MusicEmbeddingClient`.
+4. **Etapa 4 — Concorrência e Resiliência do RAG/Base de Conhecimento (`BUG-05`, `BUG-13`, `BUG-23`) — [Concluída]**
+   - `MusicKnowledgeStore` serializado via `SemaphoreSlim` por diretório raiz e temporários únicos (`Guid`), `MusicKnowledgeBaseWindow` com guarda `_busy`/`_isClosed` + `CancellationTokenSource`, `NoteId` incluído no hash de `ChunkId` (com deduplicação defensiva no BM25/Retriever) e `IndexSongEmbeddingsAsync` particionado em lotes.
 5. **Etapa 5 — UI, Temas WPF e Polimento (`BUG-20`, `BUG-24`, `BUG-25`)**
    - Isola estilos em `ImageEditorTheme.xaml` / `NativeTheme.xaml`, protege `DragMove()` nas janelas flutuantes e corrige exclusão de rascunhos no `ConsoleWindow`.
 
