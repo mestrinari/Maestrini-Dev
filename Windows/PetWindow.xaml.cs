@@ -566,50 +566,69 @@ public partial class PetWindow : Window
         return voice;
     }
 
+    private static bool IsVoiceWindowAlive(PetVoiceWindow voice) =>
+        Application.Current?.Windows.OfType<PetVoiceWindow>().Contains(voice) == true;
+
     private async void PetImage_LostMouseCapture(object sender, MouseEventArgs e)
     {
-        if (_bellyPress is null)
-            return;
+        try
+        {
+            if (_bellyPress is null)
+                return;
 
-        var voice = ClearBellyPress();
-        if (voice is null)
-            return;
+            var voice = ClearBellyPress();
+            if (voice is null)
+                return;
 
-        await voice.FinishRecordingAsync();
-        if (!voice.IsVisible && Application.Current?.Windows.OfType<PetVoiceWindow>().Contains(voice) == true)
-            voice.Close();
+            await voice.FinishRecordingAsync();
+            if (!voice.IsVisible && IsVoiceWindowAlive(voice))
+                voice.Close();
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"Falha ao encerrar gravação no Pet: {error}");
+        }
     }
 
     private async void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        var wasTransforming = _transformationIndex >= 0;
-        var voice = ClearBellyPress();
-        if (voice is not null)
+        try
         {
-            e.Handled = true;
-            if (!voice.IsVisible)
-                voice.Show();
-            if (voice.WindowState == WindowState.Minimized)
-                voice.WindowState = WindowState.Normal;
-            voice.Activate();
-            await voice.FinishRecordingAsync(transcribe: true);
-            return;
-        }
+            var wasTransforming = _transformationIndex >= 0;
+            var voice = ClearBellyPress();
+            if (voice is not null)
+            {
+                e.Handled = true;
+                if (!IsVoiceWindowAlive(voice))
+                    return;
+                if (!voice.IsVisible)
+                    voice.Show();
+                if (voice.WindowState == WindowState.Minimized)
+                    voice.WindowState = WindowState.Normal;
+                voice.Activate();
+                await voice.FinishRecordingAsync(transcribe: true);
+                return;
+            }
 
-        if (wasTransforming)
+            if (wasTransforming)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (_didDrag)
+            {
+                _didDrag = false;
+                return;
+            }
+
+            PetState[] reactions = [PetState.Wave, PetState.Jump, PetState.Glasses, PetState.Review, PetState.Grumpy];
+            SetState(reactions[_random.Next(reactions.Length)]);
+        }
+        catch (Exception error)
         {
-            e.Handled = true;
-            return;
+            System.Diagnostics.Debug.WriteLine($"Falha ao tratar clique no Pet: {error}");
         }
-
-        if (_didDrag)
-        {
-            _didDrag = false;
-            return;
-        }
-
-        PetState[] reactions = [PetState.Wave, PetState.Jump, PetState.Glasses, PetState.Review, PetState.Grumpy];
-        SetState(reactions[_random.Next(reactions.Length)]);
     }
 
     private void UpdateCursor()
@@ -796,6 +815,20 @@ public partial class PetWindow : Window
                 if (application.Windows.OfType<GuitarTutorWindow>().FirstOrDefault() is { } guitar)
                 {
                     if (!await guitar.RequestCloseAsync())
+                        return;
+                    continue;
+                }
+
+                if (application.Windows.OfType<WorkflowsWindow>().FirstOrDefault() is { } workflows)
+                {
+                    if (!await workflows.RequestCloseAsync())
+                        return;
+                    continue;
+                }
+
+                if (application.Windows.OfType<ConsoleWindow>().FirstOrDefault() is { } console)
+                {
+                    if (!await console.RequestCloseAsync())
                         return;
                     continue;
                 }

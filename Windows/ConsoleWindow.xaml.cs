@@ -24,6 +24,7 @@ public partial class ConsoleWindow : Window
     private bool _isRichTextMode;
     private bool _forcePlainPaste;
     private bool _syncingRich;
+    private bool _isClosed;
     private long _richDocumentRevision;
     public bool IsRichTextMode => _isRichTextMode;
     public string DocumentText
@@ -79,7 +80,7 @@ public partial class ConsoleWindow : Window
         var formatCommand = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(formatCommand, async (_, _) => await FormatDocumentAsync()));
         InputBindings.Add(new KeyBinding(formatCommand, Key.F, ModifierKeys.Control | ModifierKeys.Shift));
-        Closed += (_, _) => { EncerrarIntegradorTipografico(); EncerrarTipografiaEspecializada(); _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); OpenEditors.Remove(this); EditorListChanged?.Invoke(null, EventArgs.Empty); if (OpenEditors.Count == 0 && _sharedEditorCube is { IsLoaded: true }) _sharedEditorCube.Close(); };
+        Closed += (_, _) => { _isClosed = true; EncerrarIntegradorTipografico(); EncerrarTipografiaEspecializada(); _lifetime.Cancel(); _foldTimer.Stop(); if (_folding != null) FoldingManager.Uninstall(_folding); OpenEditors.Remove(this); EditorListChanged?.Invoke(null, EventArgs.Empty); if (OpenEditors.Count == 0 && _sharedEditorCube is { IsLoaded: true }) _sharedEditorCube.Close(); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenDocument()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => SaveCurrentDocument()));
@@ -425,6 +426,13 @@ public partial class ConsoleWindow : Window
     }
 
     private void OnClosing(object? sender, CancelEventArgs e) => e.Cancel = !ConfirmDiscard();
+
+    internal Task<bool> RequestCloseAsync()
+    {
+        if (_isClosed) return Task.FromResult(true);
+        Close();
+        return Task.FromResult(_isClosed);
+    }
 
     private void ToggleWordWrap_Click(object sender, RoutedEventArgs e)
     {

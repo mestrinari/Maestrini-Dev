@@ -19,7 +19,7 @@ internal static class PetProcessRunner
 
     public static async Task RunAsync(ProcessStartInfo start, Stream input, Stream output,
         int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken,
-        bool includeErrorDetail = false)
+        bool includeErrorDetail = false, bool retainErrorTailOnly = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
@@ -39,7 +39,9 @@ internal static class PetProcessRunner
         {
             var write = WriteInputAsync(process.StandardInput.BaseStream, input, provider, stop.Token, StopForStreamFailure);
             var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure);
-            var errors = DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
+            var errors = retainErrorTailOnly
+                ? DrainErrorTailAsync(process.StandardError.BaseStream, standardError, MaximumErrorBytes, stop.Token, StopForStreamFailure)
+                : DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
             var exit = process.WaitForExitAsync(stop.Token);
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
@@ -139,6 +141,56 @@ internal static class PetProcessRunner
 
                 remaining -= read;
                 await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            onFailure(error);
+            throw;
+        }
+    }
+
+    private static async Task DrainErrorTailAsync(Stream pipe, MemoryStream? destination, int maximumTailBytes,
+        CancellationToken cancellationToken, Action<Exception> onFailure)
+    {
+        var buffer = new byte[8192];
+        byte[]? tail = destination is not null && maximumTailBytes > 0 ? new byte[maximumTailBytes] : null;
+        var head = 0;
+        var count = 0;
+        try
+        {
+            while (true)
+            {
+                int read = await pipe.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                    break;
+                if (tail is null)
+                    continue;
+
+                if (read >= tail.Length)
+                {
+                    Buffer.BlockCopy(buffer, read - tail.Length, tail, 0, tail.Length);
+                    head = 0;
+                    count = tail.Length;
+                    continue;
+                }
+
+                var firstCopy = Math.Min(read, tail.Length - head);
+                Buffer.BlockCopy(buffer, 0, tail, head, firstCopy);
+                var remainingCopy = read - firstCopy;
+                if (remainingCopy > 0)
+                    Buffer.BlockCopy(buffer, firstCopy, tail, 0, remainingCopy);
+                head = (head + read) % tail.Length;
+                count = Math.Min(tail.Length, count + read);
+            }
+
+            if (destination is not null && tail is not null && count > 0)
+            {
+                var start = (head - count + tail.Length) % tail.Length;
+                var firstSegment = Math.Min(count, tail.Length - start);
+                destination.Write(tail, start, firstSegment);
+                if (firstSegment < count)
+                    destination.Write(tail, 0, count - firstSegment);
             }
         }
         catch (Exception error)

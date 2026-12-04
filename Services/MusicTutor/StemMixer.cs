@@ -163,13 +163,17 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         return _position;
     }
 
-    public int Read(float[] buffer, int offset, int count)
+    public int Read(float[] buffer, int offset, int count) => Read(buffer, offset, count, clamp: true);
+
+    internal int ReadUnclipped(float[] buffer, int offset, int count) => Read(buffer, offset, count, clamp: false);
+
+    private int Read(float[] buffer, int offset, int count, bool clamp)
     {
         var frames = (int)Math.Min(count / 2, TotalFrames - _position);
         for (var mixed = 0; mixed < frames;)
         {
             var block = Math.Min(frames - mixed, _scratch.Length / 2);
-            MixBlock(buffer, offset + mixed * 2, block, _position + mixed);
+            MixBlock(buffer, offset + mixed * 2, block, _position + mixed, clamp);
             mixed += block;
         }
 
@@ -177,7 +181,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         return frames * 2;
     }
 
-    private void MixBlock(float[] buffer, int offset, int frames, long position)
+    private void MixBlock(float[] buffer, int offset, int frames, long position, bool clamp)
     {
         var samples = frames * 2;
         Array.Clear(buffer, offset, samples);
@@ -232,7 +236,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         {
             var value = buffer[i] * masterGain;
             masterPeak = Math.Max(masterPeak, Math.Abs(value));
-            buffer[i] = Math.Clamp(value, -1, 1);
+            buffer[i] = clamp ? Math.Clamp(value, -1, 1) : value;
         }
         ReportPeak(ref _peak, masterPeak);
     }

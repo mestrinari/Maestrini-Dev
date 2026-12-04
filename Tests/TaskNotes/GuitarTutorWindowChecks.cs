@@ -306,7 +306,7 @@ internal static class GuitarTutorWindowChecks
 
             var saved = new StemMixerSession(1, [new StemTrackState(stem.Name, path, true, false, false,
                 -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable", new StemLoopRegion(5, 38),
-                RepeatLoop: false, LoopEndsAtMixEnd: true, Export: new StemExportSettings(true, StemMixdown.Encoding.Pcm24));
+                RepeatLoop: false, LoopEndsAtMixEnd: true, Export: new StemExportSettings(true, StemMixdown.Encoding.Pcm24, -3));
             var reopened = new StemMixerWindow(saved);
             try
             {
@@ -320,7 +320,8 @@ internal static class GuitarTutorWindowChecks
                     && ((Button)reopened.FindName("ExportMixButton")).IsEnabled,
                     "The mixer restores explicit and automatic markers with repeat turned off");
                 check(Equals(((ComboBox)reopened.FindName("MixdownRangeBox")).SelectedValue, "loop")
-                    && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "24"),
+                    && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "24")
+                    && Equals(((ComboBox)reopened.FindName("MixdownNormalizeBox")).SelectedValue, "-3"),
                     "The mixer restores the saved excerpt and PCM encoding choices");
                 var waveformTool = (ComboBox)reopened.FindName("WaveformToolBox");
                 check(Equals(waveformTool.SelectedValue, "seek") && waveformTool.Items.Count == 5,

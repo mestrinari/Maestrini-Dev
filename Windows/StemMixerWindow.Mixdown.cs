@@ -17,7 +17,8 @@ public partial class StemMixerWindow
             "16" => StemMixdown.Encoding.Pcm16,
             "24" => StemMixdown.Encoding.Pcm24,
             _ => StemMixdown.Encoding.Float32
-        });
+        },
+        MixdownNormalizeBox.SelectedValue switch { "-1" => -1, "-3" => -3, "-6" => -6, _ => null });
 
     private StemLoopRegion? ReadLoop(bool exportRange = false, double? startOverride = null, double? endOverride = null)
     {
@@ -34,7 +35,7 @@ public partial class StemMixerWindow
     private void UpdateMixdownButtons()
     {
         var idle = CanEditTiming && _mixdownCancellation is null;
-        LoopOptions.IsEnabled = MixdownRangeBox.IsEnabled = MixdownEncodingBox.IsEnabled = idle;
+        LoopOptions.IsEnabled = MixdownRangeBox.IsEnabled = MixdownEncodingBox.IsEnabled = MixdownNormalizeBox.IsEnabled = idle;
         ExportMixButton.IsEnabled = MeasureMixButton.IsEnabled = idle && _mixer.TotalFrames > 0;
         CancelMixdownButton.Visibility = _mixdownCancellation is null ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -91,13 +92,15 @@ public partial class StemMixerWindow
         {
             var token = cancellation.Token;
             var result = await Task.Run(() => destination is null
-                ? StemMixdown.Measure(session, token, progress, region)
-                : StemMixdown.Export(session, destination, token, progress, settings.Encoding, region), token);
+                ? StemMixdown.Measure(session, token, progress, region, settings.NormalizeDb)
+                : StemMixdown.Export(session, destination, token, progress, settings.Encoding, region, settings.NormalizeDb), token);
             if (!ReferenceEquals(_mixdownCancellation, cancellation)) return;
-            var peak = result.Peak > 0 ? $"{20 * Math.Log10(result.Peak):+0.0;-0.0;0.0} dBFS" : "silêncio";
             var message = destination is null ? "Medição concluída." : "WAV exportado.";
-            MixdownText.Text = $"{message} {scope} · Duração {result.Duration:0.##} s · Pico {peak}"
-                + (result.Peak > 1 ? " · Saturação. Reduza o master e meça novamente." : "");
+            var peak = PeakText(result.Peak);
+            var detail = result.NormalizedPeak is double normalized
+                ? $" · Pico após ganho {PeakText(normalized)} · Ganho {result.GainDb:+0.0;-0.0;0.0} dB"
+                : result.Peak > 1 ? " · Saturação. Reduza o master e meça novamente." : "";
+            MixdownText.Text = $"{message} {scope} · Duração {result.Duration:0.##} s · Pico original {peak}" + detail;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -118,4 +121,5 @@ public partial class StemMixerWindow
             }
         }
     }
+    private static string PeakText(double peak) => peak > 0 ? $"{20 * Math.Log10(peak):+0.0;-0.0;0.0} dBFS" : "silêncio";
 }

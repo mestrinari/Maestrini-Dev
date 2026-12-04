@@ -155,7 +155,7 @@ internal static class GuidedGuitarSeparation
             try
             {
                 await PetProcessRunner.RunAsync(start, Stream.Null, output, 16 * 1024, "BANQUET local",
-                    TimeSpan.FromMinutes(30), token, includeErrorDetail: true).ConfigureAwait(false);
+                    TimeSpan.FromMinutes(30), token, includeErrorDetail: true, retainErrorTailOnly: true).ConfigureAwait(false);
             }
             catch (PetProcessExitException error) when (error.Message.Contains("execvpe(", StringComparison.Ordinal))
             {

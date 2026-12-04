@@ -51,8 +51,15 @@ public static class NoteFormatter
         {
             var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-            await process.StandardInput.WriteAsync(text.AsMemory(), timeout.Token);
-            process.StandardInput.Close();
+            try
+            {
+                await process.StandardInput.WriteAsync(text.AsMemory(), timeout.Token);
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+                // O processo pode ter encerrado com erro antes de consumir toda a entrada.
+            }
             await process.WaitForExitAsync(timeout.Token);
             var formatted = await output;
             var message = await errors;
@@ -63,6 +70,16 @@ public static class NoteFormatter
         {
             throw new TimeoutException("A formatação excedeu 30 segundos. O texto original foi preservado.");
         }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        finally
+        {
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+        }
     }
 }

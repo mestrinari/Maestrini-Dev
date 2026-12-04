@@ -91,7 +91,7 @@ internal static class WslPiperVoice
         try
         {
             await PetProcessRunner.RunAsync(start, input, audio, MaximumWaveBytes, "Piper no WSL",
-                TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
+                TimeSpan.FromMinutes(2), cancellationToken, retainErrorTailOnly: true).ConfigureAwait(false);
             if (audio.Length <= 44)
                 throw new InvalidOperationException("O Piper não gerou áudio.");
 

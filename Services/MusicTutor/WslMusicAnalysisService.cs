@@ -81,7 +81,8 @@ public static class WslMusicAnalysisService
             MaximumOutputBytes,
             provider,
             DefaultHealthTimeout,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            retainErrorTailOnly: true).ConfigureAwait(false);
 
         return DeserializeJson<MusicHealthReport>(output, provider);
     }
@@ -150,7 +151,8 @@ public static class WslMusicAnalysisService
             provider,
             timeout,
             cancellationToken,
-            includeErrorDetail: piano).ConfigureAwait(false);
+            includeErrorDetail: piano,
+            retainErrorTailOnly: true).ConfigureAwait(false);
 
         var result = DeserializeJson<MusicAnalysisResult>(output, provider);
         if (piano && result.Transcription is not { Engine: TranscriptionResult.PianoEngine, Notes: not null })
