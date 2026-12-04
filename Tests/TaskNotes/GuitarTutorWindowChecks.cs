@@ -320,6 +320,9 @@ internal static class GuitarTutorWindowChecks
                 check(Equals(((ComboBox)reopened.FindName("MixdownRangeBox")).SelectedValue, "full")
                     && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "float"),
                     "New export choices retain full-length floating-point WAV as the default");
+                var waveformTool = (ComboBox)reopened.FindName("WaveformToolBox");
+                check(Equals(waveformTool.SelectedValue, "seek") && waveformTool.Items.Count == 5,
+                    "The waveform defaults to seeking and offers separate cut and loop markers");
             }
             finally { reopened.Close(); }
 

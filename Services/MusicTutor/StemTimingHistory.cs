@@ -1,6 +1,22 @@
 namespace MaestriniDev.Services.MusicTutor;
 
-internal readonly record struct StemTrackTiming(double Start, double End, double Offset, double FadeIn = 0, double FadeOut = 0);
+internal readonly record struct StemTrackTiming(double Start, double End, double Offset, double FadeIn = 0, double FadeOut = 0)
+{
+    internal StemTrackTiming WithCut(double sourceTime, bool start) =>
+        start ? this with { Start = sourceTime } : this with { End = sourceTime };
+
+    internal double? ToTimeline(double sourceTime, bool includeEnd = false) =>
+        double.IsFinite(sourceTime) && sourceTime >= Start && (sourceTime < End || (includeEnd && sourceTime == End))
+            ? Offset + (sourceTime - Start)
+            : null;
+
+    internal double? ToSource(double timelineTime)
+    {
+        if (!double.IsFinite(timelineTime) || timelineTime < Offset || timelineTime > Offset + (End - Start))
+            return null;
+        return Math.Min(End, Start + (timelineTime - Offset));
+    }
+}
 
 internal sealed class StemTimingHistory(StemMixer mixer)
 {

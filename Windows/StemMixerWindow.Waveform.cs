@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO;
+using System.Windows.Shapes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -44,6 +46,7 @@ public partial class StemMixerWindow
         UpdateTimingButtons();
         UpdateMixdownButtons();
         if (_waveformTrack?.Index == index) UpdateWaveformTrim();
+        else UpdateWaveformLoopMarkers();
     }
 
     private async void ShowWaveform_Click(object sender, RoutedEventArgs e)
@@ -127,15 +130,14 @@ public partial class StemMixerWindow
         WaveformLegend.Text = $"Trecho ativo no WAV {timing.Start:0.###}–{timing.End:0.###} s · Posição na mesa {timing.Offset:0.###} s"
             + (timing.FadeIn > 0 || timing.FadeOut > 0 ? $" · Fades {timing.FadeIn:0.###} / {timing.FadeOut:0.###} s" : "");
         UpdateWaveformCursor();
+        UpdateWaveformLoopMarkers();
     }
 
     private void UpdateWaveformCursor()
     {
         if (_waveform is not { Duration: > 0 } || _waveformTrack is not { } row) return;
         var timing = _mixer.GetTiming(row.Index);
-        var position = PositionSlider.Value - timing.Offset + timing.Start;
-        WaveformCursor.Visibility = position < timing.Start || position > timing.End ? Visibility.Collapsed : Visibility.Visible;
-        Canvas.SetLeft(WaveformCursor, Math.Clamp(WaveformX(position), 0, WaveformPlot.Width - WaveformCursor.Width));
+        SetWaveformMarker(WaveformCursor, timing.ToSource(PositionSlider.Value));
     }
 
     private double WaveformX(double sourceTime) => Math.Clamp(sourceTime / _waveform!.Duration, 0, 1) * WaveformPlot.Width;
@@ -143,10 +145,68 @@ public partial class StemMixerWindow
     private void WaveformPlot_Click(object sender, MouseButtonEventArgs e)
     {
         if (_waveform is not { Duration: > 0 } waveform || _waveformTrack is not { } row) return;
-        var sourceTime = e.GetPosition(WaveformPlot).X / WaveformPlot.Width * waveform.Duration;
+        var fraction = Math.Clamp(e.GetPosition(WaveformPlot).X / WaveformPlot.Width, 0, 1);
+        var sourceTime = fraction * waveform.Duration;
         var timing = _mixer.GetTiming(row.Index);
-        if (sourceTime >= timing.Start && sourceTime < timing.End)
-            PositionSlider.Value = timing.Offset + sourceTime - timing.Start;
+        var tool = WaveformToolBox.SelectedValue as string;
+
+        if (tool is null or "seek")
+        {
+            if (timing.ToTimeline(sourceTime) is double position) PositionSlider.Value = position;
+            return;
+        }
+
+        if (!CanEditTiming)
+        {
+            StatusText.Text = "Pare a mixagem antes de editar os marcadores.";
+            return;
+        }
+
+        try
+        {
+            if (tool is "trim-start" or "trim-end")
+            {
+                _timingHistory.Apply(row.Index, timing.WithCut(sourceTime, start: tool == "trim-start"));
+                UpdateAppliedTiming(row.Index);
+                StatusText.Text = "Corte aplicado pela forma de onda.";
+                return;
+            }
+
+            if (timing.ToTimeline(sourceTime, includeEnd: true) is not double timelineTime)
+            {
+                StatusText.Text = "Marque o loop dentro do trecho ativo da faixa.";
+                return;
+            }
+
+            var start = tool == "loop-start";
+            var region = ReadLoop(exportRange: true, startOverride: start ? timelineTime : null,
+                endOverride: start ? null : timelineTime)!;
+            region.Resolve(_mixer);
+            var box = start ? LoopStartBox : LoopEndBox;
+            box.Text = timelineTime.ToString("R", CultureInfo.CurrentCulture);
+            StatusText.Text = start ? "Início do loop marcado." : "Fim do loop marcado.";
+        }
+        catch (ArgumentException error)
+        {
+            StatusText.Text = error.Message.Split(Environment.NewLine)[0];
+        }
+    }
+
+    private void WaveformLoopMarker_Changed(object sender, TextChangedEventArgs e) => UpdateWaveformLoopMarkers();
+
+    private void UpdateWaveformLoopMarkers()
+    {
+        if (_waveform is not { Duration: > 0 } || _waveformTrack is not { } row) return;
+        var timing = _mixer.GetTiming(row.Index);
+        SetWaveformMarker(WaveformLoopStart, TrySeconds(LoopStartBox.Text, out var start) ? timing.ToSource(start) : null);
+        SetWaveformMarker(WaveformLoopEnd, TrySeconds(LoopEndBox.Text, out var end) ? timing.ToSource(end) : null);
+    }
+
+    private void SetWaveformMarker(Rectangle marker, double? sourceTime)
+    {
+        marker.Visibility = sourceTime.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (sourceTime is double position)
+            Canvas.SetLeft(marker, Math.Clamp(WaveformX(position), 0, WaveformPlot.Width - marker.Width));
     }
 
     private void CloseWaveform_Click(object sender, RoutedEventArgs e)
