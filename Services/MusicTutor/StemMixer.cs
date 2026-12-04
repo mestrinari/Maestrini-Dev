@@ -1,0 +1,212 @@
+using System.Diagnostics;
+using System.IO;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+internal sealed class StemMixTrack(string name, string path, bool enabled)
+{
+    private volatile bool _enabled = enabled;
+    private volatile bool _muted;
+    private volatile bool _solo;
+    private volatile float _volumeDb;
+    private volatile float _pan;
+    private float _peak;
+
+    public string Name { get; } = name;
+    public string Path { get; } = path;
+    public bool Enabled { get => _enabled; set => _enabled = value; }
+    public bool Muted { get => _muted; set => _muted = value; }
+    public bool Solo { get => _solo; set => _solo = value; }
+    public float VolumeDb { get => _volumeDb; set => _volumeDb = value; }
+    public float Pan { get => _pan; set => _pan = value; }
+    public float TakePeak() => Interlocked.Exchange(ref _peak, 0);
+    internal void ReportPeak(float peak) => StemMixer.ReportPeak(ref _peak, peak);
+}
+
+internal sealed class StemMixer : ISampleProvider, IDisposable
+{
+    private readonly List<Input> _inputs = [];
+    private readonly float[] _scratch = new float[4096];
+    private long _position;
+    private float _peak;
+    private long _maxReadTicks;
+    private volatile float _masterDb = -6;
+
+    internal StemMixer(IEnumerable<StemMixTrack> tracks)
+    {
+        try
+        {
+            foreach (var track in tracks)
+                _inputs.Add(new Input(track));
+
+            // Demucs typically emits all its stems at the same rate. Mix at that rate directly.
+            var sampleRate = _inputs.GroupBy(input => input.SampleRate)
+                .OrderByDescending(group => group.Count())
+                .ThenByDescending(group => group.Key)
+                .Select(group => group.Key)
+                .FirstOrDefault(48000);
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 2);
+            foreach (var input in _inputs)
+                input.SetMixRate(sampleRate);
+
+            TotalFrames = _inputs.Count == 0 ? 0 : _inputs.Max(input => input.Frames);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public WaveFormat WaveFormat { get; }
+    internal long TotalFrames { get; }
+    internal float MasterDb { get => _masterDb; set => _masterDb = value; }
+    internal float TakePeak() => Interlocked.Exchange(ref _peak, 0);
+
+    internal double PeakReadMs => Stopwatch.GetElapsedTime(0, Interlocked.Read(ref _maxReadTicks)).TotalMilliseconds;
+
+    // The caller stops the output before repositioning all the readers.
+    internal long Seek(double seconds)
+    {
+        _position = (long)Math.Clamp(seconds * WaveFormat.SampleRate, 0, TotalFrames);
+        foreach (var input in _inputs)
+            input.Track.TakePeak();
+
+        TakePeak();
+        Interlocked.Exchange(ref _maxReadTicks, 0);
+        return _position;
+    }
+
+    public int Read(float[] buffer, int offset, int count)
+    {
+        var frames = (int)Math.Min(count / 2, TotalFrames - _position);
+        for (var mixed = 0; mixed < frames;)
+        {
+            var block = Math.Min(frames - mixed, _scratch.Length / 2);
+            MixBlock(buffer, offset + mixed * 2, block, _position + mixed);
+            mixed += block;
+        }
+
+        _position += frames;
+        return frames * 2;
+    }
+
+    private void MixBlock(float[] buffer, int offset, int frames, long position)
+    {
+        var samples = frames * 2;
+        Array.Clear(buffer, offset, samples);
+        var solo = _inputs.Any(input => input.Track.Enabled && !input.Track.Muted && input.Track.Solo);
+        foreach (var input in _inputs)
+        {
+            var track = input.Track;
+            if (!track.Enabled || track.Muted || (solo && !track.Solo) || position >= input.Frames)
+                continue;
+
+            var started = Stopwatch.GetTimestamp();
+            var read = input.ReadAt(_scratch, position, frames);
+            BufferedStemPlayback.RecordMaximum(ref _maxReadTicks, Stopwatch.GetTimestamp() - started);
+
+            var gain = Gain(track.VolumeDb);
+            var pan = Math.Clamp(track.Pan, -1, 1);
+            var leftGain = gain * (input.Channels == 1 ? MathF.Sqrt((1 - pan) / 2) : 1 - Math.Max(0, pan));
+            var rightGain = gain * (input.Channels == 1 ? MathF.Sqrt((1 + pan) / 2) : 1 + Math.Min(0, pan));
+            var peak = 0f;
+            for (var frame = 0; frame < read; frame++)
+            {
+                var left = _scratch[frame * input.Channels] * leftGain;
+                var right = _scratch[frame * input.Channels + input.Channels - 1] * rightGain;
+                buffer[offset + frame * 2] += left;
+                buffer[offset + frame * 2 + 1] += right;
+                peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
+            }
+            track.ReportPeak(peak);
+        }
+
+        var masterGain = Gain(MasterDb);
+        var masterPeak = 0f;
+        for (var i = offset; i < offset + samples; i++)
+        {
+            var value = buffer[i] * masterGain;
+            masterPeak = Math.Max(masterPeak, Math.Abs(value));
+            buffer[i] = Math.Clamp(value, -1, 1);
+        }
+        ReportPeak(ref _peak, masterPeak);
+    }
+
+    private static float Gain(float decibels) => MathF.Pow(10, decibels / 20);
+
+    internal static void ReportPeak(ref float target, float peak)
+    {
+        var previous = Volatile.Read(ref target);
+        while (peak > previous)
+        {
+            var observed = Interlocked.CompareExchange(ref target, peak, previous);
+            if (observed == previous) break;
+            previous = observed;
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var input in _inputs) input.Dispose();
+        _inputs.Clear();
+    }
+
+    private sealed class Input : IDisposable
+    {
+        private readonly WaveFileReader _reader;
+        internal StemMixTrack Track { get; }
+        internal int Channels => _reader.WaveFormat.Channels;
+        internal int SampleRate => _reader.WaveFormat.SampleRate;
+        internal long Frames { get; private set; }
+        private int _mixRate;
+        private long _nextFrame = -1;
+        private ISampleProvider? _source;
+
+        internal Input(StemMixTrack track)
+        {
+            Track = track;
+            _reader = new WaveFileReader(track.Path);
+            try
+            {
+                if (Channels is not (1 or 2))
+                    throw new InvalidDataException($"A faixa '{track.Name}' precisa ser mono ou estéreo.");
+            }
+            catch
+            {
+                _reader.Dispose();
+                throw;
+            }
+        }
+
+        internal void SetMixRate(int mixRate)
+        {
+            _mixRate = mixRate;
+            Frames = (long)Math.Ceiling((double)(_reader.Length / _reader.BlockAlign) * mixRate / SampleRate);
+        }
+
+        internal int ReadAt(float[] buffer, long outputFrame, int frames)
+        {
+            // Excluded inputs perform no reads. When activated, they join at the shared playhead.
+            if (_nextFrame != outputFrame)
+            {
+                var sourceFrame = (long)((double)outputFrame * SampleRate / _mixRate);
+                _reader.Position = sourceFrame * _reader.BlockAlign;
+                if (_source is null || SampleRate != _mixRate)
+                {
+                    var samples = _reader.ToSampleProvider();
+                    _source = SampleRate == _mixRate ? samples : new WdlResamplingSampleProvider(samples, _mixRate);
+                }
+            }
+
+            var count = (int)Math.Min(frames, Frames - outputFrame) * Channels;
+            var read = _source!.Read(buffer, 0, count) / Channels;
+            _nextFrame = outputFrame + read;
+            return read;
+        }
+
+        public void Dispose() => _reader.Dispose();
+    }
+}

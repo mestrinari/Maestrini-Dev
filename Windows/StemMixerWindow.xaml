@@ -1,0 +1,71 @@
+<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Panda · Mesa de stems" Width="920" Height="460" MinWidth="640" MinHeight="330"
+        WindowStartupLocation="CenterOwner" Background="#101B2B" Foreground="#FFFFFF">
+    <Window.Resources>
+        <ResourceDictionary Source="/Maestrini Dev;component/Resources/NativeTheme.xaml" />
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <WrapPanel>
+                <Button x:Name="PlayButton" Content="Ouvir mixagem" Click="Play_Click" Margin="0,0,6,0" />
+                <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
+                <ComboBox x:Name="OutputMode" Width="170" SelectedIndex="0" Margin="0,0,12,0"
+                          AutomationProperties.Name="Saída de áudio">
+                    <ComboBoxItem Content="WASAPI compartilhado" />
+                    <ComboBoxItem Content="WaveOut" />
+                </ComboBox>
+                <TextBlock Text="Volume master" VerticalAlignment="Center" />
+                <Slider x:Name="MasterVolume" Minimum="-60" Maximum="6" Value="-6" Width="110" Margin="6,0"
+                        VerticalAlignment="Center" ValueChanged="MasterVolume_Changed" AutomationProperties.Name="Volume master em dB"/>
+                <TextBlock Text="{Binding Value, ElementName=MasterVolume, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Width="72" />
+                <ProgressBar x:Name="MasterMeter" Maximum="1" Width="100" Height="10" VerticalAlignment="Center"
+                             AutomationProperties.Name="Pico da mixagem" />
+                <TextBlock x:Name="ClippingText" Foreground="#FFC078" Margin="8,0,0,0" VerticalAlignment="Center" />
+            </WrapPanel>
+            <DockPanel Margin="0,8,0,0">
+                <TextBlock DockPanel.Dock="Right" x:Name="TimeText" Margin="8,0,0,0" VerticalAlignment="Center" />
+                <Slider x:Name="PositionSlider" IsMoveToPointEnabled="True" SmallChange="1" LargeChange="10"
+                        VerticalAlignment="Center" ValueChanged="PositionSlider_Changed"
+                        AutomationProperties.Name="Posição da mixagem em segundos" />
+            </DockPanel>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" />
+            <TextBlock x:Name="DiagnosticsText" TextWrapping="Wrap" />
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="TracksList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="#152238" CornerRadius="4" Padding="10" Margin="0,0,0,6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="105" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
+                                          VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox IsChecked="{Binding Track.Muted}" Content="Mudo" Foreground="#FFFFFF" Margin="0,0,8,0" />
+                                    <CheckBox IsChecked="{Binding Track.Solo}" Content="Solo" Foreground="#FFFFFF" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Margin="6,0">
+                                    <TextBlock Text="{Binding Value, ElementName=TrackVolume, StringFormat={}Volume {0:0.0} dB}" />
+                                    <Slider x:Name="TrackVolume" Minimum="-60" Maximum="6" Value="{Binding Track.VolumeDb}" AutomationProperties.Name="Volume da faixa em dB" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" Margin="6,0">
+                                    <TextBlock Text="{Binding Value, ElementName=TrackPan, StringFormat={}Pan/Balanço {0:0.00}}" />
+                                    <Slider x:Name="TrackPan" Minimum="-1" Maximum="1" SmallChange="0.1" Value="{Binding Track.Pan}" AutomationProperties.Name="Pan ou balanço da faixa" />
+                                    <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
+                                                 AutomationProperties.Name="Pico da faixa" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
