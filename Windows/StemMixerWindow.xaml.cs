@@ -18,6 +18,7 @@ public partial class StemMixerWindow : Window
     private readonly DispatcherTimer _seekTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly TrackRow[] _rows;
     private readonly StemMixer _mixer;
+    private readonly StemTimingHistory _timingHistory;
     private readonly SemaphoreSlim _switchGate = new(1);
     private IWavePlayer? _output;
     private BufferedStemPlayback? _buffer;
@@ -49,6 +50,7 @@ public partial class StemMixerWindow : Window
         {
             InitializeComponent();
             _mixer = mixer;
+            _timingHistory = new StemTimingHistory(mixer);
             _rows = Enumerable.Range(0, count).Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
             foreach (var row in _rows)
             {
@@ -118,6 +120,7 @@ public partial class StemMixerWindow : Window
     private async Task ChangePlaybackAsync(double? seconds, string? finalMessage = null)
     {
         var request = ++_request;
+        if (seconds.HasValue && _waveformLoad is not null) CancelWaveformLoad();
         var wasapi = OutputMode.SelectedIndex == 0;
         var bufferMs = SelectedBufferMs;
         var latency = (DeviceLatencyMode.SelectedValue as string, wasapi) switch
@@ -134,6 +137,7 @@ public partial class StemMixerWindow : Window
         _seekTimer.Stop();
         OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = PlayButton.IsEnabled = false;
         StopButton.IsEnabled = _playingRequested;
+        UpdateTimingButtons();
         StatusText.Text = _playingRequested ? "Preparando reprodução…" : "Parando mixagem…";
         await _switchGate.WaitAsync();
         try
@@ -211,6 +215,7 @@ public partial class StemMixerWindow : Window
                 StopButton.IsEnabled = _playingRequested && !_closing;
             }
             _switchGate.Release();
+            UpdateTimingButtons();
         }
     }
 
@@ -237,7 +242,7 @@ public partial class StemMixerWindow : Window
     private void ApplyTrackTiming_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: TrackRow row }) return;
-        if (_output is not null || _buffer is not null || _switchGate.CurrentCount == 0)
+        if (!CanEditTiming)
         {
             StatusText.Text = "Pare a mixagem antes de aplicar o corte ou deslocamento.";
             return;
@@ -252,10 +257,8 @@ public partial class StemMixerWindow : Window
 
         try
         {
-            _mixer.SetTiming(row.Index, start, end, offset);
-            PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
-            _displayedSecond = -1;
-            UpdateTimeText();
+            _timingHistory.Apply(row.Index, new StemTrackTiming(start, end, offset));
+            UpdateAppliedTiming(row.Index);
             StatusText.Text = $"Posição e cortes aplicados a {row.Track.Name}.";
         }
         catch (ArgumentOutOfRangeException error)
@@ -275,6 +278,7 @@ public partial class StemMixerWindow : Window
     private void PositionSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         UpdateTimeText();
+        UpdateWaveformCursor();
         if (_displayingPosition || _draggingPosition || !_playingRequested) return;
         _seekTimer.Stop();
         _seekTimer.Start();
@@ -364,6 +368,7 @@ public partial class StemMixerWindow : Window
     {
         _meterTimer.Stop();
         _seekTimer.Stop();
+        CancelWaveformLoad();
         _mixer.Dispose();
         _switchGate.Dispose();
         base.OnClosed(e);
@@ -378,6 +383,16 @@ public partial class StemMixerWindow : Window
         public string Offset { get; set; } = "0";
         public string TrimStart { get; set; } = "0";
         public string TrimEnd { get; set; } = "";
+        internal void UpdateTiming(StemTrackTiming timing)
+        {
+            TrimStart = timing.Start.ToString("R", CultureInfo.CurrentCulture);
+            TrimEnd = timing.End.ToString("R", CultureInfo.CurrentCulture);
+            Offset = timing.Offset.ToString("R", CultureInfo.CurrentCulture);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrimStart)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrimEnd)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Offset)));
+        }
+
         public float Peak
         {
             get => _peak;

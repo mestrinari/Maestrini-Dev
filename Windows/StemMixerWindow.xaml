@@ -13,6 +13,10 @@
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
                 <Button x:Name="SaveSessionButton" Content="Salvar sessão…" Click="SaveSession_Click" Margin="0,0,12,0"
                         ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
+                <Button x:Name="UndoTimingButton" Content="Desfazer corte" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
+                        ToolTip="Desfaz o último corte ou deslocamento aplicado à mesa." />
+                <Button x:Name="RedoTimingButton" Content="Refazer" Click="RedoTiming_Click" IsEnabled="False" Margin="0,0,12,0"
+                        ToolTip="Refaz a edição de corte ou deslocamento." />
                 <ComboBox x:Name="OutputMode" Width="170" SelectedIndex="0" Margin="0,0,12,0"
                           AutomationProperties.Name="Saída de áudio">
                     <ComboBoxItem Content="WASAPI compartilhado" ToolTip="Saída compartilhada do Windows. Comece aqui e compare com WaveOut se houver cortes." />
@@ -48,6 +52,23 @@
             </DockPanel>
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" />
             <TextBlock x:Name="DiagnosticsText" TextWrapping="Wrap" />
+            <Border x:Name="WaveformPanel" Visibility="Collapsed" Background="#152238" Padding="8" CornerRadius="4">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Fechar forma de onda" Click="CloseWaveform_Click" />
+                        <TextBlock x:Name="WaveformTitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <Viewbox Stretch="Fill" Height="62" Visibility="Collapsed" x:Name="WaveformView">
+                        <Canvas x:Name="WaveformPlot" Width="640" Height="62" Background="#0B1220"
+                                MouseLeftButtonDown="WaveformPlot_Click" ToolTip="Clique no trecho ativo para mover a reprodução.">
+                            <Rectangle x:Name="WaveformTrim" Height="62" Fill="#234870" IsHitTestVisible="False" />
+                            <Path x:Name="WaveformPath" Stroke="#79C3F3" StrokeThickness="1" IsHitTestVisible="False" />
+                            <Rectangle x:Name="WaveformCursor" Height="62" Width="2" Fill="#FFFFFF" IsHitTestVisible="False" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock x:Name="WaveformLegend" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="TracksList">
@@ -91,6 +112,8 @@
                                         <TextBlock Text="Fim no WAV" VerticalAlignment="Center" />
                                         <TextBox Text="{Binding TrimEnd}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Fim no WAV" />
                                         <Button Content="Aplicar" Click="ApplyTrackTiming_Click" Margin="0,0,6,0" />
+                                        <Button Content="Forma de onda…" Click="ShowWaveform_Click"
+                                                ToolTip="Lê somente os picos necessários para desenhar esta faixa." />
                                     </WrapPanel>
                                 </Expander>
                             </Grid>
