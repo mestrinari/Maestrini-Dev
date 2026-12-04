@@ -317,6 +317,9 @@ internal static class GuitarTutorWindowChecks
                     && ((TextBox)reopened.FindName("LoopStartBox")).Text == "5"
                     && ((Button)reopened.FindName("ExportMixButton")).IsEnabled,
                     "The mixer restores loop markers and exposes WAV export when idle");
+                check(Equals(((ComboBox)reopened.FindName("MixdownRangeBox")).SelectedValue, "full")
+                    && Equals(((ComboBox)reopened.FindName("MixdownEncodingBox")).SelectedValue, "float"),
+                    "New export choices retain full-length floating-point WAV as the default");
             }
             finally { reopened.Close(); }
 
