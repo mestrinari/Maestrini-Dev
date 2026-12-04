@@ -124,6 +124,32 @@
         <Setter Property="Foreground" Value="{StaticResource EditorAccentText}"/>
         <Setter Property="Background" Value="{StaticResource EditorAccent}"/>
         <Setter Property="BorderBrush" Value="#E2C7FF"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Root"
+                            CornerRadius="11"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Background="{TemplateBinding Background}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="#DFC2FF"/>
+                            <Setter TargetName="Root" Property="BorderBrush" Value="#F1E3FF"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="#BA8EFF"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="EditorCompactButtonStyle" TargetType="Button" BasedOn="{StaticResource EditorButtonStyle}">
@@ -190,6 +216,7 @@
 
     <Style x:Key="EditorTextBoxStyle" TargetType="TextBox">
         <Setter Property="Foreground" Value="{StaticResource EditorTextPrimary}"/>
+        <Setter Property="CaretBrush" Value="{StaticResource EditorTextPrimary}"/>
         <Setter Property="Background" Value="{StaticResource EditorInput}"/>
         <Setter Property="BorderBrush" Value="{StaticResource EditorInputBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
@@ -225,15 +252,7 @@
         <Setter Property="Margin" Value="0,0,0,8"/>
     </Style>
 
-    <Style x:Key="EditorListStyle" TargetType="ListBox">
-        <Setter Property="Foreground" Value="{StaticResource EditorTextPrimary}"/>
-        <Setter Property="Background" Value="{StaticResource EditorInput}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource EditorInputBorder}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="4"/>
-    </Style>
-
-    <Style TargetType="ListBoxItem">
+    <Style x:Key="EditorListBoxItemStyle" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{StaticResource EditorTextPrimary}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Padding" Value="8,6"/>
@@ -255,6 +274,15 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <Style x:Key="EditorListStyle" TargetType="ListBox">
+        <Setter Property="Foreground" Value="{StaticResource EditorTextPrimary}"/>
+        <Setter Property="Background" Value="{StaticResource EditorInput}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource EditorInputBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="4"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource EditorListBoxItemStyle}"/>
     </Style>
 
     <Style x:Key="EditorCheckBoxStyle" TargetType="CheckBox">
@@ -281,7 +309,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="ArrowGlyph" Grid.Column="1" Text="⌃" FontSize="14" Foreground="{StaticResource EditorTextSecondary}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="ArrowGlyph" Grid.Column="1" Text="⌃" FontSize="14" Foreground="{StaticResource EditorTextSecondary}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
                                 </Grid>
                             </ToggleButton>
                             <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="0"/>

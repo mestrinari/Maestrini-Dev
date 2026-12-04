@@ -60,12 +60,12 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 | [BUG-17](#bug-17) | Média | UI / WebView2 | `GuitarTutorWindow.PdfPreview.cs`, `GuitarTutorWindow.xaml.cs` | Loop de re-agendamento de `PdfPreview` em erro/vazio e vazamento de `panda-partitura-*` em `%TEMP%` — **Corrigido (Etapa 3)** |
 | [BUG-18](#bug-18) | Média | Formatador | `NoteFormatter.cs` | `process.Kill()` desprotegido no `finally` e perda do erro real de `stderr` em `IOException` — **Corrigido (Etapa 1)** |
 | [BUG-19](#bug-19) | Média | Pet / UI | `PetWindow.xaml.cs` | `PetImage_LostMouseCapture` e `PetImage_MouseLeftButtonUp` são `async void` sem `try/catch` — **Corrigido (Etapa 1)** |
-| [BUG-20](#bug-20) | Média | Temas WPF | `App.xaml`, `ImageEditorTheme.xaml`, `NativeTheme.xaml` | Estilo global implícito de `ListBoxItem` sem `x:Key`, contraste quebrado no hover, caret escuro e seta deslocada |
+| [BUG-20](#bug-20) | Média | Temas WPF | `App.xaml`, `ImageEditorTheme.xaml`, `NativeTheme.xaml` | Estilo global implícito de `ListBoxItem` sem `x:Key`, contraste quebrado no hover, caret escuro e seta deslocada — **Corrigido (Etapa 5)** |
 | [BUG-21](#bug-21) | Baixa | Mesa / DSP | `StemMixer.cs` | Re-seek e recriação repetida de `WdlResamplingSampleProvider` no EOF de faixas reamostradas — **Corrigido (Etapa 2)** |
 | [BUG-22](#bug-22) | Baixa | BANQUET CPU | `separate_guitar_banquet.py` | Variáveis BLAS/OpenMP fixadas em `"2"` antes do parsing de `--threads` — **Corrigido (Etapa 2)** |
 | [BUG-23](#bug-23) | Baixa | RAG / Ollama | `MusicEmbeddingClient.cs` | Envio de todos os chunks em um único lote HTTP sujeito ao limite de 8 MiB e timeout único — **Corrigido (Etapa 4)** |
-| [BUG-24](#bug-24) | Baixa | Janelas WPF | `WindowPip.cs`, `CubeController.cs`, `ConsoleWindow.Editor3D.cs`, `ClipboardCache*.cs` | Chamadas a `DragMove()` sem `try/catch (InvalidOperationException)` |
-| [BUG-25](#bug-25) | Baixa | Console / Notas | `ConsoleWindow.Editor3D.cs`, `ConsoleWindow.xaml.cs` | Excluir rascunho em `OpenDraftsWindow` carrega-o no editor antes da exclusão |
+| [BUG-24](#bug-24) | Baixa | Janelas WPF | `WindowPip.cs`, `CubeController.cs`, `ConsoleWindow.Editor3D.cs`, `ClipboardCache*.cs` | Chamadas a `DragMove()` sem `try/catch (InvalidOperationException)` — **Corrigido (Etapa 5)** |
+| [BUG-25](#bug-25) | Baixa | Console / Notas | `ConsoleWindow.Editor3D.cs`, `ConsoleWindow.xaml.cs` | Excluir rascunho em `OpenDraftsWindow` carrega-o no editor antes da exclusão — **Corrigido (Etapa 5)** |
 
 ---
 
@@ -353,7 +353,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-20"></a>`BUG-20` — Vazamento global de estilo implícito de `ListBoxItem` e defeitos visuais em `ImageEditorTheme.xaml` (e estilo de `Window` ineficaz em `NativeTheme.xaml`)
+#### <a id="bug-20"></a>`BUG-20` — Vazamento global de estilo implícito de `ListBoxItem` e defeitos visuais em `ImageEditorTheme.xaml` (e estilo de `Window` ineficaz em `NativeTheme.xaml`) — **[Corrigido na Etapa 5]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `App.xaml` (linha 10)
@@ -371,7 +371,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-24"></a>`BUG-24` — Chamadas a `DragMove()` sem `try/catch (InvalidOperationException)` em múltiplos hosts/janelas
+#### <a id="bug-24"></a>`BUG-24` — Chamadas a `DragMove()` sem `try/catch (InvalidOperationException)` em múltiplos hosts/janelas — **[Corrigido na Etapa 5]**
 - **Severidade:** Baixa
 - **Arquivos e linhas:**
   - `Services/WindowPip.cs` (linhas 93–97)
@@ -386,7 +386,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-25"></a>`BUG-25` — Excluir rascunho em `ConsoleWindow.OpenDraftsWindow` carrega-o no editor antes da exclusão
+#### <a id="bug-25"></a>`BUG-25` — Excluir rascunho em `ConsoleWindow.OpenDraftsWindow` carrega-o no editor antes da exclusão — **[Corrigido na Etapa 5]**
 - **Severidade:** Baixa
 - **Arquivos e linhas:**
   - `Windows/ConsoleWindow.Editor3D.cs` (linhas 396–402)
@@ -410,8 +410,8 @@ Recomenda-se executar as correções em **5 etapas incrementais**, validando bui
    - `highpass_cutoff_hz`/`LIMITE_FRAMES_PITCH_JSON` resolvidos dinamicamente em `analyze_music.py`, `PulseAt` e `MinimumSegmentIntervals` corrigidos em `RhythmAnalyzer`, acidentes isolados por oitava no PDF, ordem/cálculo de `<pedal>` e tipo de fatias no MusicXML corrigidos, e estado/limpeza da prévia PDF estabilizados.
 4. **Etapa 4 — Concorrência e Resiliência do RAG/Base de Conhecimento (`BUG-05`, `BUG-13`, `BUG-23`) — [Concluída]**
    - `MusicKnowledgeStore` serializado via `SemaphoreSlim` por diretório raiz e temporários únicos (`Guid`), `MusicKnowledgeBaseWindow` com guarda `_busy`/`_isClosed` + `CancellationTokenSource`, `NoteId` incluído no hash de `ChunkId` (com deduplicação defensiva no BM25/Retriever) e `IndexSongEmbeddingsAsync` particionado em lotes.
-5. **Etapa 5 — UI, Temas WPF e Polimento (`BUG-20`, `BUG-24`, `BUG-25`)**
-   - Isola estilos em `ImageEditorTheme.xaml` / `NativeTheme.xaml`, protege `DragMove()` nas janelas flutuantes e corrige exclusão de rascunhos no `ConsoleWindow`.
+5. **Etapa 5 — UI, Temas WPF e Polimento (`BUG-20`, `BUG-24`, `BUG-25`) — [Concluída]**
+   - `EditorListBoxItemStyle` com chave em `ImageEditorTheme.xaml`, contraste corrigido no hover de `EditorPrimaryButtonStyle`, `CaretBrush` em `EditorTextBoxStyle`, `RenderTransformOrigin="0.5,0.5"` em `ArrowGlyph`, `NativeWindowStyle` em `NativeTheme.xaml`, `DragMove()` protegido contra `InvalidOperationException` nos 5 pontos e exclusão direta de rascunho em `ConsoleWindow`.
 
 ### Comandos de Validação por Etapa (PowerShell)
 

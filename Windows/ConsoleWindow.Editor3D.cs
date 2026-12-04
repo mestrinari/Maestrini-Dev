@@ -41,7 +41,11 @@ public partial class ConsoleWindow
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             return;
         }
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+        if (e.LeftButton == MouseButtonState.Pressed)
+        {
+            try { DragMove(); }
+            catch (InvalidOperationException) { }
+        }
     }
 
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
@@ -395,9 +399,8 @@ public partial class ConsoleWindow
         };
         remove.Click += (_, _) =>
         {
-            if (list.SelectedItem == null) return;
-            DraftsList.SelectedItem = list.SelectedItem;
-            DeleteDraft_Click(remove, new RoutedEventArgs());
+            if (list.SelectedItem is not NoteDraft selectedDraft) return;
+            DeleteDraft(selectedDraft);
             list.ItemsSource = DraftsList.ItemsSource;
         };
         dialog.Content = layout;

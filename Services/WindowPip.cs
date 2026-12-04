@@ -93,7 +93,10 @@ public static class WindowPip
             background.MouseLeftButtonDown += (_, e) =>
             {
                 if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
-                    window.DragMove();
+                {
+                    try { window.DragMove(); }
+                    catch (InvalidOperationException) { }
+                }
             };
             shell.PreviewMouseRightButtonDown += (_, e) =>
             {
