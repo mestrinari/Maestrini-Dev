@@ -74,7 +74,12 @@ internal static class StemMixdown
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            try
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
     internal static Result Measure(StemMixerSession session, CancellationToken token, IProgress<int>? progress = null,
