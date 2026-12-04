@@ -100,6 +100,13 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
     internal long TotalFrames { get; private set; }
     internal double DurationOf(int trackIndex) => (double)_inputs[trackIndex].Frames / WaveFormat.SampleRate;
 
+    internal StemTrackTiming GetTiming(int trackIndex)
+    {
+        var input = _inputs[trackIndex];
+        var rate = (double)WaveFormat.SampleRate;
+        return new StemTrackTiming(input.TrimStart / rate, input.TrimEnd / rate, input.Offset / rate);
+    }
+
     // Timing edits are committed only while the producer is stopped.
     internal void SetTiming(int trackIndex, double start, double end, double offset)
     {
