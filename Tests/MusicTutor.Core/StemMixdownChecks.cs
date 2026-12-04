@@ -12,7 +12,7 @@ internal static class StemMixdownChecks
         {
             const int rate = 8000;
             var source = Path.Combine(folder.FullName, "mono.wav");
-            var samples = Enumerable.Range(0, rate).Select(i => i < 3200 ? 0.2f : 0.8f).ToArray();
+            var samples = Enumerable.Range(0, rate).Select(i => (i < 3200 ? 0.2f : 0.8f) * (i % 2 == 0 ? 1 : -1)).ToArray();
             using (var writer = new WaveFileWriter(source, WaveFormat.CreateIeeeFloatWaveFormat(rate, 1)))
                 writer.WriteSamples(samples, 0, samples.Length);
 
@@ -56,6 +56,30 @@ internal static class StemMixdownChecks
                     && result == measured && result.Duration == 0.85 && result.Peak > 1 && actual.Max() == 1,
                     "Peak analysis reports clipping before the WAV limit and export matches the full stereo preview");
             }
+
+            var excerpt = new StemLoopRegion(0.2, 0.6);
+            var frames = excerpt.Resolve(mixer);
+            mixer.SeekFrame(frames.First);
+            var reference = new float[frames.Count * 2];
+            mixer.Read(reference, 0, reference.Length);
+            foreach (var (encoding, bits) in new[] { (StemMixdown.Encoding.Pcm16, 16), (StemMixdown.Encoding.Pcm24, 24) })
+            {
+                var file = Path.Combine(folder.FullName, $"excerpt-{bits}.wav");
+                var excerptResult = StemMixdown.Export(session, file, default, encoding: encoding, region: excerpt);
+                using var pcm = new WaveFileReader(file);
+                var decoded = new float[reference.Length];
+                var written = pcm.ToSampleProvider().Read(decoded, 0, decoded.Length);
+                var maxError = decoded.Zip(reference, (actual, expected) => Math.Abs(actual - expected)).Max();
+                check(pcm.WaveFormat is { Encoding: WaveFormatEncoding.Pcm, Channels: 2, SampleRate: rate }
+                    && pcm.WaveFormat.BitsPerSample == bits && written == reference.Length
+                    && pcm.Length == frames.Count * pcm.WaveFormat.BlockAlign
+                    && excerptResult.Duration == (double)frames.Count / rate
+                    && maxError <= 1 / Math.Pow(2, bits - 1),
+                    $"The {bits}-bit PCM excerpt starts at zero and preserves the selected stereo frames within one quantization step");
+            }
+            var quiet = StemMixdown.Measure(session, default, region: new StemLoopRegion(0.15, 0.25));
+            check(quiet.Duration == 0.1 && quiet.Peak is > 0.39f and < 0.41f && measured.Peak > 1,
+                "Peak measurement follows the selected excerpt and skips louder audio outside it");
 
             var before = await File.ReadAllBytesAsync(target);
             using var canceled = new CancellationTokenSource();

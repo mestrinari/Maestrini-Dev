@@ -60,10 +60,23 @@
                     <TextBox x:Name="LoopEndBox" Width="50" Margin="4,0,0,0" AutomationProperties.Name="Fim do loop"
                              ToolTip="Em branco usa o fim da mixagem. O intervalo precisa ter pelo menos 0,1 s." />
                 </StackPanel>
+                <ComboBox x:Name="MixdownRangeBox" Width="144" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,6,0"
+                          AutomationProperties.Name="Trecho para medir ou exportar"
+                          ToolTip="Define o trecho usado por Medir pico e Exportar WAV. Os marcadores valem mesmo com Repetir trecho desativado.">
+                    <ComboBoxItem Content="Mixagem inteira" Tag="full" />
+                    <ComboBoxItem Content="Trecho do loop" Tag="loop" />
+                </ComboBox>
+                <ComboBox x:Name="MixdownEncodingBox" Width="142" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,6,0"
+                          AutomationProperties.Name="Formato de amostra do WAV"
+                          ToolTip="Escolhe a representação das amostras WAV. O arquivo continua estéreo na taxa da mesa.">
+                    <ComboBoxItem Content="32 bits float" Tag="float" ToolTip="Mantém as amostras da mixagem em ponto flutuante." />
+                    <ComboBoxItem Content="24 bits PCM" Tag="24" ToolTip="PCM inteiro com resolução para edição e masterização." />
+                    <ComboBoxItem Content="16 bits PCM" Tag="16" ToolTip="PCM inteiro para arquivos menores e maior compatibilidade." />
+                </ComboBox>
                 <Button x:Name="MeasureMixButton" Content="Medir pico" Click="MeasureMix_Click" Margin="0,0,6,0"
-                        ToolTip="Mede o pico da mixagem antes da limitação de saída." />
+                        ToolTip="Mede o pico do trecho escolhido antes da limitação de saída." />
                 <Button x:Name="ExportMixButton" Content="Exportar WAV…" Click="ExportMix_Click" Margin="0,0,6,0"
-                        ToolTip="Renderiza a mixagem inteira em WAV estéreo com os ajustes aplicados." />
+                        ToolTip="Renderiza o trecho escolhido em WAV estéreo com os ajustes aplicados." />
                 <Button x:Name="CancelMixdownButton" Content="Cancelar processamento" Click="CancelMixdown_Click"
                         Visibility="Collapsed" />
             </WrapPanel>
