@@ -54,13 +54,7 @@ public partial class StemMixerWindow : Window
             _timingHistory = new StemTimingHistory(mixer);
             _rows = Enumerable.Range(0, count).Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
             foreach (var row in _rows)
-            {
-                var track = session?.Tracks[row.Index];
-                row.TrimStart = (track?.TrimStart ?? 0).ToString("R", CultureInfo.CurrentCulture);
-                row.TrimEnd = (track?.TrimEnd ?? _mixer.DurationOf(row.Index)).ToString("R", CultureInfo.CurrentCulture);
-                row.Offset = (track?.Offset ?? 0).ToString("R", CultureInfo.CurrentCulture);
-            }
-
+                row.UpdateTiming(_mixer.GetTiming(row.Index));
             TracksList.ItemsSource = _rows;
             PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
             PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
@@ -276,17 +270,18 @@ public partial class StemMixerWindow : Window
         }
 
         if (!TrySeconds(row.Offset, out var offset) || !TrySeconds(row.TrimStart, out var start)
-            || !TrySeconds(row.TrimEnd, out var end))
+            || !TrySeconds(row.TrimEnd, out var end) || !TrySeconds(row.FadeIn, out var fadeIn)
+            || !TrySeconds(row.FadeOut, out var fadeOut))
         {
-            StatusText.Text = "Informe a posição, o início e o fim em segundos.";
+            StatusText.Text = "Informe a posição, os cortes e os fades em segundos.";
             return;
         }
 
         try
         {
-            _timingHistory.Apply(row.Index, new StemTrackTiming(start, end, offset));
+            _timingHistory.Apply(row.Index, new StemTrackTiming(start, end, offset, fadeIn, fadeOut));
             UpdateAppliedTiming(row.Index);
-            StatusText.Text = $"Posição e cortes aplicados a {row.Track.Name}.";
+            StatusText.Text = $"Posição, cortes e fades aplicados a {row.Track.Name}.";
         }
         catch (ArgumentOutOfRangeException error)
         {
@@ -417,14 +412,20 @@ public partial class StemMixerWindow : Window
         public string Offset { get; set; } = "0";
         public string TrimStart { get; set; } = "0";
         public string TrimEnd { get; set; } = "";
+        public string FadeIn { get; set; } = "0";
+        public string FadeOut { get; set; } = "0";
         internal void UpdateTiming(StemTrackTiming timing)
         {
             TrimStart = timing.Start.ToString("R", CultureInfo.CurrentCulture);
             TrimEnd = timing.End.ToString("R", CultureInfo.CurrentCulture);
             Offset = timing.Offset.ToString("R", CultureInfo.CurrentCulture);
+            FadeIn = timing.FadeIn.ToString("R", CultureInfo.CurrentCulture);
+            FadeOut = timing.FadeOut.ToString("R", CultureInfo.CurrentCulture);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrimStart)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrimEnd)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Offset)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FadeIn)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FadeOut)));
         }
 
         public float Peak

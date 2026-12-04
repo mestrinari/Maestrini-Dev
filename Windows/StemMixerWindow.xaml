@@ -13,10 +13,10 @@
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
                 <Button x:Name="SaveSessionButton" Content="Salvar sessão…" Click="SaveSession_Click" Margin="0,0,12,0"
                         ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
-                <Button x:Name="UndoTimingButton" Content="Desfazer corte" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
-                        ToolTip="Desfaz o último corte ou deslocamento aplicado à mesa." />
+                <Button x:Name="UndoTimingButton" Content="Desfazer" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
+                        ToolTip="Desfaz o último corte, deslocamento ou fade aplicado à mesa." />
                 <Button x:Name="RedoTimingButton" Content="Refazer" Click="RedoTiming_Click" IsEnabled="False" Margin="0,0,12,0"
-                        ToolTip="Refaz a edição de corte ou deslocamento." />
+                        ToolTip="Refaz a edição de corte, deslocamento ou fade." />
                 <ComboBox x:Name="OutputMode" Width="170" SelectedIndex="0" Margin="0,0,12,0"
                           AutomationProperties.Name="Saída de áudio">
                     <ComboBoxItem Content="WASAPI compartilhado" ToolTip="Saída compartilhada do Windows. Comece aqui e compare com WaveOut se houver cortes." />
@@ -93,6 +93,8 @@
                         <Canvas x:Name="WaveformPlot" Width="640" Height="62" Background="#0B1220"
                                 MouseLeftButtonDown="WaveformPlot_Click" ToolTip="Clique no trecho ativo para mover a reprodução.">
                             <Rectangle x:Name="WaveformTrim" Height="62" Fill="#234870" IsHitTestVisible="False" />
+                            <Rectangle x:Name="WaveformFadeIn" Height="62" Fill="#806D527F" IsHitTestVisible="False" />
+                            <Rectangle x:Name="WaveformFadeOut" Height="62" Fill="#806D527F" IsHitTestVisible="False" />
                             <Path x:Name="WaveformPath" Stroke="#79C3F3" StrokeThickness="1" IsHitTestVisible="False" />
                             <Rectangle x:Name="WaveformCursor" Height="62" Width="2" Fill="#FFFFFF" IsHitTestVisible="False" />
                         </Canvas>
@@ -133,7 +135,7 @@
                                     <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
                                                  AutomationProperties.Name="Pico da faixa" />
                                 </StackPanel>
-                                <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição e cortes (segundos)"
+                                <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição, cortes e fades (segundos)"
                                           Foreground="#FFFFFF" Margin="0,6,0,0">
                                     <WrapPanel VerticalAlignment="Center">
                                         <TextBlock Text="Posição" VerticalAlignment="Center" />
@@ -142,6 +144,14 @@
                                         <TextBox Text="{Binding TrimStart}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Início no WAV" />
                                         <TextBlock Text="Fim no WAV" VerticalAlignment="Center" />
                                         <TextBox Text="{Binding TrimEnd}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Fim no WAV" />
+                                        <TextBlock Text="Fade in" VerticalAlignment="Center" />
+                                        <TextBox Text="{Binding FadeIn}" Width="62" Margin="6,0,10,0"
+                                                 AutomationProperties.Name="Fade de entrada em segundos"
+                                                 ToolTip="Sobe o volume a partir do início do trecho ativo. Use 0 para desativar." />
+                                        <TextBlock Text="Fade out" VerticalAlignment="Center" />
+                                        <TextBox Text="{Binding FadeOut}" Width="62" Margin="6,0,10,0"
+                                                 AutomationProperties.Name="Fade de saída em segundos"
+                                                 ToolTip="Reduz o volume até o fim do trecho ativo. Use 0 para desativar." />
                                         <Button Content="Aplicar" Click="ApplyTrackTiming_Click" Margin="0,0,6,0" />
                                         <Button Content="Forma de onda…" Click="ShowWaveform_Click"
                                                 ToolTip="Lê somente os picos necessários para desenhar esta faixa." />

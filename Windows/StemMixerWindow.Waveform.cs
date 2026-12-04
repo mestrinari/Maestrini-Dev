@@ -120,7 +120,12 @@ public partial class StemMixerWindow
         var timing = _mixer.GetTiming(row.Index);
         Canvas.SetLeft(WaveformTrim, WaveformX(timing.Start));
         WaveformTrim.Width = Math.Max(0, WaveformX(timing.End) - WaveformX(timing.Start));
-        WaveformLegend.Text = $"Trecho ativo no WAV {timing.Start:0.###}–{timing.End:0.###} s · Posição na mesa {timing.Offset:0.###} s";
+        Canvas.SetLeft(WaveformFadeIn, WaveformX(timing.Start));
+        WaveformFadeIn.Width = Math.Max(0, WaveformX(timing.Start + timing.FadeIn) - WaveformX(timing.Start));
+        Canvas.SetLeft(WaveformFadeOut, WaveformX(timing.End - timing.FadeOut));
+        WaveformFadeOut.Width = Math.Max(0, WaveformX(timing.End) - WaveformX(timing.End - timing.FadeOut));
+        WaveformLegend.Text = $"Trecho ativo no WAV {timing.Start:0.###}–{timing.End:0.###} s · Posição na mesa {timing.Offset:0.###} s"
+            + (timing.FadeIn > 0 || timing.FadeOut > 0 ? $" · Fades {timing.FadeIn:0.###} / {timing.FadeOut:0.###} s" : "");
         UpdateWaveformCursor();
     }
 
