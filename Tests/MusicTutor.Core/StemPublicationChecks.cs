@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using NAudio.Wave;
@@ -86,6 +89,24 @@ internal static class StemPublicationChecks
                     return Task.FromResult(malformed);
                 }));
             check(Directory.GetDirectories(output).Length == 3, "Stem WAVs with mismatched lengths are rejected before publication");
+
+            var beforeCorruptRuns = runs;
+            var corruptTarget = await Separate(firstInput, shifts: 6);
+            foreach (var manifestPath in Directory.GetFiles(Path.Combine(temp.FullName, "cache"), "manifest.json", SearchOption.AllDirectories))
+            {
+                var artifactPath = Path.Combine(Path.GetDirectoryName(manifestPath)!, "artifact");
+                var payloadText = "{corrupt-json";
+                await File.WriteAllTextAsync(artifactPath, payloadText);
+                var manifestJson = await File.ReadAllTextAsync(manifestPath);
+                using var doc = JsonDocument.Parse(manifestJson);
+                var key = doc.RootElement.GetProperty("Key").GetString()!;
+                var newHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payloadText)));
+                await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new { Key = key, Sha256 = newHash }));
+            }
+            var regenerated = await Separate(firstInput, shifts: 6);
+            check(runs == beforeCorruptRuns + 2 && regenerated.OutputDirectory != corruptTarget.OutputDirectory
+                && regenerated.Stems.All(stem => File.Exists(stem.WindowsPath)),
+                "Corrupted stem cache payload is treated as a cache miss and regenerated safely");
         }
         finally
         {

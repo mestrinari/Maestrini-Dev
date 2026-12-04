@@ -92,6 +92,14 @@ internal static class StemMixerChecks
             {
                 check(editedMix.TotalFrames == 3, "An out-of-range trim leaves the prior track timing intact");
             }
+
+            var nonFinite = Track("nonfinite", 1, 48000, [0.25f, float.NaN, float.PositiveInfinity, -0.5f], pan: 0);
+            using var nonFiniteMix = new StemMixer([nonFinite]) { MasterDb = 0 };
+            var safeBuffer = new float[8];
+            check(nonFiniteMix.Read(safeBuffer, 0, safeBuffer.Length) == 8
+                && safeBuffer.All(s => float.IsFinite(s) && s >= -1f && s <= 1f)
+                && float.IsFinite(nonFiniteMix.TakePeak()),
+                "Non-finite stem samples are sanitized without corrupting mixer output or peak metering");
         }
         finally
         {

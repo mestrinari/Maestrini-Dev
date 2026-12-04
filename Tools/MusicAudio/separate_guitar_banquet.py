@@ -9,14 +9,18 @@ import sys
 import tempfile
 import time
 
-for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ[variable] = "2"
-os.environ.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+def _configure_runtime_env(threads):
+    value = str(threads)
+    for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[variable] = value
+    os.environ.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
 
-import numpy as np
-import soundfile as sf
 
-from separate_guitar_timbres import check_ranges, read_frames
+def _load_audio_deps():
+    import numpy as np
+    import soundfile as sf
+    from separate_guitar_timbres import check_ranges, read_frames
+    return np, sf, check_ranges, read_frames
 
 
 def blocked_download(url, *_args, **_kwargs):
@@ -43,6 +47,7 @@ def load_backend(repo, work, threads, hop):
 
 
 def read_query(audio, bounds):
+    np, _sf, _check_ranges, read_frames = _load_audio_deps()
     start, end = (round(value * audio.samplerate) for value in bounds)
     samples = read_frames(audio, start, end - start)
     if float(np.mean(samples ** 2)) < 1e-10:
@@ -51,10 +56,12 @@ def read_query(audio, bounds):
 
 
 def stereo(samples):
+    np, _sf, _check_ranges, _read_frames = _load_audio_deps()
     return np.repeat(samples, 2, axis=1) if samples.shape[1] == 1 else samples
 
 
 def write_aligned(path, audio, position, estimate):
+    np, sf, _check_ranges, _read_frames = _load_audio_deps()
     with sf.SoundFile(path, "w", audio.samplerate, audio.channels, format="WAV", subtype="FLOAT") as output:
         silence = np.zeros((65536, audio.channels), dtype=np.float32)
         while output.tell() < position:
@@ -70,6 +77,8 @@ def write_aligned(path, audio, position, estimate):
 def separate(path, output, repo, checkpoint, references, start, duration, backend=load_backend, threads=2, hop=3):
     if not 1 <= threads <= 8 or hop not in (1.5, 3):
         raise ValueError("BANQUET requer de 1 a 8 threads e salto de 1,5 ou 3 s.")
+    _configure_runtime_env(threads)
+    np, sf, check_ranges, _read_frames = _load_audio_deps()
     if not (repo / "train.py").is_file() or not (repo / "expt/bandit-everything-test.yml").is_file():
         raise ValueError("Repositório BANQUET ausente ou incompatível. Confira MAESTRINI_BANQUET_REPO.")
     if not checkpoint.is_file():
@@ -126,6 +135,10 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--hop", type=float, default=3)
     args = parser.parse_args()
+    if not 1 <= args.threads <= 8:
+        sys.exit("BANQUET requer de 1 a 8 threads e salto de 1,5 ou 3 s.")
+    _configure_runtime_env(args.threads)
+    _np, sf, _check_ranges, _read_frames = _load_audio_deps()
     began = time.monotonic()
     try:
         frames = separate(args.input, args.output, args.repo, args.checkpoint, args.references, *args.preview, threads=args.threads, hop=args.hop)

@@ -87,6 +87,15 @@ internal static class StereoGuitarChecks
                 && timbre.All(stem => StereoGuitarSeparation.IsCandidate(stem.Name)),
                 "Timbre split creates aligned body and brightness bands even from a mono guitar stem");
             Reject<InvalidDataException>(() => StereoGuitarSeparation.SeparateByTimbre(toneSource, 1, default));
+
+            var cutoffTones = Enumerable.Range(0, length).Select(i => Tone(i, 1200)).ToArray();
+            var cutoffSource = WriteWave("cutoff", 1, cutoffTones);
+            var cutoffTimbre = StereoGuitarSeparation.SeparateByTimbre(cutoffSource, 1200, default);
+            var cutoffLow = ReadFull(cutoffTimbre[0].WindowsPath, 1);
+            var cutoffHigh = ReadFull(cutoffTimbre[1].WindowsPath, 1);
+            var cutoffSum = cutoffLow.Zip(cutoffHigh, (l, h) => l + h).ToArray();
+            check(Amplitude(cutoffSum, 1200) >= Amplitude(cutoffTones, 1200) * 0.85,
+                "Timbre split preserves amplitude across the crossover frequency without phase cancellation");
         }
         finally
         {

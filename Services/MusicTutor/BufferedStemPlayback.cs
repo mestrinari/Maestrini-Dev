@@ -49,6 +49,11 @@ internal sealed class BufferedStemPlayback : ISampleProvider, IAsyncDisposable
             var read = _read;
             var finished = _finished;
             var available = (int)Math.Min(count, Volatile.Read(ref _written) - read);
+            if (available < count && !finished && _finished)
+            {
+                finished = true;
+                available = (int)Math.Min(count, Volatile.Read(ref _written) - read);
+            }
             var from = (int)(read % _ring.Length);
             var first = Math.Min(available, _ring.Length - from);
             // NAudio's adapter can expose a byte array through its float[] view.

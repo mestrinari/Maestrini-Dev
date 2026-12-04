@@ -107,7 +107,12 @@ internal static class StereoGuitarSeparation
         }
         finally
         {
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            try
+            {
+                if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -148,7 +153,7 @@ internal static class StereoGuitarSeparation
             {
                 samples[i] = highFilters is null
                     ? samples[i] - component[i]
-                    : highFilters[i % channels].Transform(samples[i]);
+                    : -highFilters[i % channels].Transform(samples[i]);
                 if (!float.IsFinite(samples[i]) || !float.IsFinite(component[i]))
                     throw new InvalidDataException("O WAV possui amostras inválidas.");
                 firstEnergy += (double)component[i] * component[i];

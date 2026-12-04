@@ -76,6 +76,17 @@ internal static class BufferedStemPlaybackChecks
         {
             check(ReferenceEquals(error, broken.Error), "A source failure during priming is reported to the transport");
         }
+
+        var eofUnderruns = 0L;
+        for (var cycle = 0; cycle < 15; cycle++)
+        {
+            await using var cycleSource = new BufferedStemPlayback(new TestSamples(Enumerable.Repeat(0.1f, 80).ToArray()), bufferMilliseconds: 40);
+            await cycleSource.Ready.WaitAsync(TimeSpan.FromSeconds(5));
+            var drain = new float[64];
+            while (cycleSource.Read(drain, 0, drain.Length) > 0) { }
+            eofUnderruns += cycleSource.Diagnostics.Count;
+        }
+        check(eofUnderruns == 0, "Short playback cycles reaching EOF report zero false underruns");
     }
 
     private sealed class FailingSource : ISampleProvider

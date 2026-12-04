@@ -98,7 +98,12 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            try
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 

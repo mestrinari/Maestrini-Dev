@@ -184,11 +184,17 @@ public static class WslStemSeparationService
                     JsonSerializer.Serialize(new CachedStemsPayload(result, hashes)), Encoding.UTF8, token).ConfigureAwait(false);
             }, cancellationToken, async (path, token) =>
             {
-                var cached = JsonSerializer.Deserialize<CachedStemsPayload>(
-                    await File.ReadAllTextAsync(path, Encoding.UTF8, token).ConfigureAwait(false), JsonOptions);
-                if (cached is null || !await AllStemsIntactAsync(cached, token).ConfigureAwait(false)) return false;
-                result = cached.Result;
-                return true;
+                try
+                {
+                    var cached = JsonSerializer.Deserialize<CachedStemsPayload>(
+                        await File.ReadAllTextAsync(path, Encoding.UTF8, token).ConfigureAwait(false), JsonOptions);
+                    if (cached is null || !await AllStemsIntactAsync(cached, token).ConfigureAwait(false)) return false;
+                    result = cached.Result;
+                    return true;
+                }
+                catch (JsonException) { return false; }
+                catch (IOException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
             }).ConfigureAwait(false);
             return result ?? throw new InvalidDataException("Demucs concluiu sem resultado publicado.");
         }
@@ -289,12 +295,13 @@ public static class WslStemSeparationService
 
     private static async Task<bool> AllStemsIntactAsync(CachedStemsPayload cached, CancellationToken token)
     {
-        if (cached.Result.Stems.Count == 0)
+        if (cached.Result?.Stems is not { Count: > 0 } || cached.StemHashes is null)
             return false;
 
         foreach (var stem in cached.Result.Stems)
         {
-            if (!File.Exists(stem.WindowsPath) || !cached.StemHashes.TryGetValue(stem.Name, out var expected))
+            if (stem is null || string.IsNullOrWhiteSpace(stem.WindowsPath) || string.IsNullOrWhiteSpace(stem.Name)
+                || !File.Exists(stem.WindowsPath) || !cached.StemHashes.TryGetValue(stem.Name, out var expected))
                 return false;
             try
             {
@@ -302,8 +309,8 @@ public static class WslStemSeparationService
                 if (!string.Equals(actual, expected, StringComparison.Ordinal))
                     return false;
             }
-            catch (FileNotFoundException) { return false; }
-            catch (DirectoryNotFoundException) { return false; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
         return true;
     }

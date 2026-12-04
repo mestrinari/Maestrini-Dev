@@ -209,8 +209,10 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             var applyFade = clipFrame < input.FadeIn || clipFrame + read > clipLength - input.FadeOut;
             for (var frame = 0; frame < read; frame++)
             {
-                var left = _scratch[frame * input.Channels] * leftGain;
-                var right = _scratch[frame * input.Channels + input.Channels - 1] * rightGain;
+                var rawLeft = _scratch[frame * input.Channels];
+                var rawRight = _scratch[frame * input.Channels + input.Channels - 1];
+                var left = float.IsFinite(rawLeft) ? rawLeft * leftGain : 0f;
+                var right = float.IsFinite(rawRight) ? rawRight * rightGain : 0f;
                 if (applyFade)
                 {
                     var relative = clipFrame + frame;
@@ -235,6 +237,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         for (var i = offset; i < offset + samples; i++)
         {
             var value = buffer[i] * masterGain;
+            if (!float.IsFinite(value)) value = 0f;
             masterPeak = Math.Max(masterPeak, Math.Abs(value));
             buffer[i] = clamp ? Math.Clamp(value, -1, 1) : value;
         }
@@ -245,6 +248,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
 
     internal static void ReportPeak(ref float target, float peak)
     {
+        if (!float.IsFinite(peak)) return;
         var previous = Volatile.Read(ref target);
         while (peak > previous)
         {
@@ -317,7 +321,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
 
             var count = (int)Math.Min(frames, Frames - outputFrame) * Channels;
             var read = _source!.Read(buffer, 0, count) / Channels;
-            _nextFrame = outputFrame + read;
+            _nextFrame = read == 0 ? outputFrame + frames : outputFrame + read;
             return read;
         }
 
