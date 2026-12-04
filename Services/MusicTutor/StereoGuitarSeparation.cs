@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using NAudio.Wave;
+using NAudio.Dsp;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -9,6 +10,16 @@ internal static class StereoGuitarSeparation
     internal const string LeftName = "Guitarra · candidata esquerda";
     internal const string RightName = "Guitarra · candidata direita";
 
+    private const string LowName = "Guitarra · corpo";
+    private const string HighName = "Guitarra · brilho";
+    private const string MidName = "Guitarra · centro estéreo";
+    private const string SideName = "Guitarra · laterais estéreo";
+
+    internal static bool IsCandidate(string name) =>
+        name.StartsWith(LeftName, StringComparison.Ordinal) || name.StartsWith(RightName, StringComparison.Ordinal)
+        || name.StartsWith(LowName, StringComparison.Ordinal) || name.StartsWith(HighName, StringComparison.Ordinal)
+        || name == MidName || name == SideName;
+
     internal sealed record Settings(double DominanceDb, double ReductionDb, double WindowMs, bool ReduceCenter = false)
     {
         internal static Settings Parse(string dominance, string reduction, string window, bool reduceCenter = false) => new(
@@ -16,7 +27,7 @@ internal static class StereoGuitarSeparation
             Read(reduction, "Redução", 0, 36),
             Read(window, "Janela", 5, 500), reduceCenter);
 
-        private static double Read(string input, string name, double min, double max)
+        internal static double Read(string input, string name, double min, double max)
         {
             if (!double.TryParse(input.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                 || !double.IsFinite(value) || value < min || value > max)
@@ -38,20 +49,53 @@ internal static class StereoGuitarSeparation
         if (wave.WaveFormat.Channels != 2)
             throw new InvalidDataException("O stem de guitarra precisa ser estéreo para separar por lado.");
 
+        var suffix = settings is null ? "" : " " + settings.Label;
+        return Publish(source, WaveFormat.CreateIeeeFloatWaveFormat(wave.WaveFormat.SampleRate, 1),
+            LeftName + suffix, RightName + suffix, "guitarra-esquerda.wav", "guitarra-direita.wav",
+            (left, right) => WriteChannels(wave.ToSampleProvider(), left, right, settings, token), token);
+    }
+
+    internal static StemFileInfo[] SeparateByTimbre(string source, double cutoff, CancellationToken token) =>
+        SeparateComponents(source, cutoff, token);
+
+    internal static StemFileInfo[] SeparateMidSide(string source, CancellationToken token) =>
+        SeparateComponents(source, null, token);
+
+    private static StemFileInfo[] SeparateComponents(string source, double? cutoff, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        source = Path.GetFullPath(source);
+        using var wave = new WaveFileReader(source);
+        var channels = wave.WaveFormat.Channels;
+        var rate = wave.WaveFormat.SampleRate;
+        if (channels is not (1 or 2) || (cutoff is null && channels != 2))
+            throw new InvalidDataException("Centro e laterais exigem um WAV estéreo. Timbre aceita WAV mono ou estéreo.");
+        if (cutoff is double frequency && (!double.IsFinite(frequency) || frequency < 100 || frequency > 6000 || frequency >= rate / 2d))
+            throw new InvalidDataException("Informe uma divisão entre 100 e 6000 Hz, abaixo da metade da taxa do WAV.");
+
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, channels);
+        var suffix = cutoff.HasValue ? FormattableString.Invariant($" [{cutoff:G} Hz]") : "";
+        var firstName = cutoff.HasValue ? LowName + suffix : MidName;
+        var secondName = cutoff.HasValue ? HighName + suffix : SideName;
+        return Publish(source, format, firstName, secondName,
+            cutoff.HasValue ? "guitarra-corpo.wav" : "guitarra-centro.wav",
+            cutoff.HasValue ? "guitarra-brilho.wav" : "guitarra-laterais.wav",
+            (first, second) => WriteComponents(wave.ToSampleProvider(), first, second, cutoff, token), token);
+    }
+
+    private static StemFileInfo[] Publish(string source, WaveFormat format, string firstName, string secondName,
+        string firstFile, string secondFile, Action<WaveFileWriter, WaveFileWriter> write, CancellationToken token)
+    {
         var output = Path.Combine(Path.GetDirectoryName(source)!, $"guitarras-{Guid.NewGuid():N}");
         var staging = output + ".tmp";
         Directory.CreateDirectory(staging);
         try
         {
-            var format = WaveFormat.CreateIeeeFloatWaveFormat(wave.WaveFormat.SampleRate, 1);
-            const string leftFile = "guitarra-esquerda.wav";
-            const string rightFile = "guitarra-direita.wav";
-            using (var left = new WaveFileWriter(Path.Combine(staging, leftFile), format))
-            using (var right = new WaveFileWriter(Path.Combine(staging, rightFile), format))
-                WriteChannels(wave.ToSampleProvider(), left, right, settings, token);
+            using (var first = new WaveFileWriter(Path.Combine(staging, firstFile), format))
+            using (var second = new WaveFileWriter(Path.Combine(staging, secondFile), format))
+                write(first, second);
 
-            var suffix = settings is null ? "" : " " + settings.Label;
-            var stems = new[] { CreateStem(output, leftFile, LeftName + suffix), CreateStem(output, rightFile, RightName + suffix) };
+            var stems = new[] { CreateStem(output, firstFile, firstName), CreateStem(output, secondFile, secondName) };
             token.ThrowIfCancellationRequested();
             Directory.Move(staging, output);
             return stems;
@@ -60,6 +104,57 @@ internal static class StereoGuitarSeparation
         {
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         }
+    }
+
+    private static void WriteComponents(ISampleProvider source, WaveFileWriter first, WaveFileWriter second,
+        double? cutoff, CancellationToken token)
+    {
+        var channels = source.WaveFormat.Channels;
+        var samples = new float[8192];
+        var component = new float[samples.Length];
+        var filters = cutoff is double frequency
+            ? Enumerable.Range(0, channels).Select(_ =>
+                BiQuadFilter.LowPassFilter(source.WaveFormat.SampleRate, (float)frequency, 0.707107f)).ToArray()
+            : null;
+        var highFilters = cutoff is double highFrequency
+            ? Enumerable.Range(0, channels).Select(_ =>
+                BiQuadFilter.HighPassFilter(source.WaveFormat.SampleRate, (float)highFrequency, 0.707107f)).ToArray()
+            : null;
+        double firstEnergy = 0, secondEnergy = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var read = source.Read(samples, 0, samples.Length);
+            if (read == 0) break;
+            if (read % channels != 0) throw new InvalidDataException("O WAV contém um quadro incompleto.");
+            if (filters is null)
+            {
+                for (var i = 0; i < read; i += 2)
+                    component[i + 1] = component[i] = samples[i] * 0.5f + samples[i + 1] * 0.5f;
+            }
+            else
+            {
+                for (var i = 0; i < read; i++)
+                    component[i] = filters[i % channels].Transform(samples[i]);
+            }
+
+            for (var i = 0; i < read; i++)
+            {
+                samples[i] = highFilters is null
+                    ? samples[i] - component[i]
+                    : highFilters[i % channels].Transform(samples[i]);
+                if (!float.IsFinite(samples[i]) || !float.IsFinite(component[i]))
+                    throw new InvalidDataException("O WAV possui amostras inválidas.");
+                firstEnergy += (double)component[i] * component[i];
+                secondEnergy += (double)samples[i] * samples[i];
+            }
+
+            first.WriteSamples(component, 0, read);
+            second.WriteSamples(samples, 0, read);
+        }
+
+        if (Math.Min(firstEnergy, secondEnergy) <= (firstEnergy + secondEnergy) * 0.0001)
+            throw new InvalidDataException("O stem tem pouca energia em um dos componentes. Experimente outra divisão ou outro modo.");
     }
 
     private static void WriteChannels(ISampleProvider samples, WaveFileWriter left, WaveFileWriter right, Settings? settings, CancellationToken token)

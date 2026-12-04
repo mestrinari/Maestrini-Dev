@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
@@ -31,10 +32,11 @@ public partial class StemMixerWindow : Window
     internal StemMixerWindow(IReadOnlyList<StemFileInfo> stems)
     {
         InitializeComponent();
-        _rows = stems.Select(stem => new TrackRow(new StemMixTrack(stem.Name, stem.WindowsPath,
-            !stem.Name.StartsWith(StereoGuitarSeparation.LeftName, StringComparison.Ordinal)
-            && !stem.Name.StartsWith(StereoGuitarSeparation.RightName, StringComparison.Ordinal)))).ToArray();
+        _rows = stems.Select((stem, index) => new TrackRow(index, new StemMixTrack(stem.Name, stem.WindowsPath,
+            !StereoGuitarSeparation.IsCandidate(stem.Name)))).ToArray();
         _mixer = new StemMixer(_rows.Select(row => row.Track));
+        foreach (var row in _rows)
+            row.TrimEnd = _mixer.DurationOf(row.Index).ToString("R", CultureInfo.CurrentCulture);
         TracksList.ItemsSource = _rows;
         PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
         PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
@@ -162,6 +164,39 @@ public partial class StemMixerWindow : Window
         await ChangePlaybackAsync(null, error?.Message ?? "Fim da mixagem.");
     }
 
+    private void ApplyTrackTiming_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TrackRow row }) return;
+        if (_output is not null || _buffer is not null || _switchGate.CurrentCount == 0)
+        {
+            StatusText.Text = "Pare a mixagem antes de aplicar o corte ou deslocamento.";
+            return;
+        }
+
+        if (!TrySeconds(row.Offset, out var offset) || !TrySeconds(row.TrimStart, out var start)
+            || !TrySeconds(row.TrimEnd, out var end))
+        {
+            StatusText.Text = "Informe a posição, o início e o fim em segundos.";
+            return;
+        }
+
+        try
+        {
+            _mixer.SetTiming(row.Index, start, end, offset);
+            PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
+            _displayedSecond = -1;
+            UpdateTimeText();
+            StatusText.Text = $"Posição e cortes aplicados a {row.Track.Name}.";
+        }
+        catch (ArgumentOutOfRangeException error)
+        {
+            StatusText.Text = $"{error.Message.Split(Environment.NewLine)[0]} Duração do WAV: {_mixer.DurationOf(row.Index):0.###} s.";
+        }
+    }
+
+    private static bool TrySeconds(string input, out double value) =>
+        double.TryParse(input.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
     private void MasterVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_mixer is not null) _mixer.MasterDb = (float)e.NewValue;
@@ -264,11 +299,15 @@ public partial class StemMixerWindow : Window
         base.OnClosed(e);
     }
 
-    private sealed class TrackRow(StemMixTrack track) : INotifyPropertyChanged
+    private sealed class TrackRow(int index, StemMixTrack track) : INotifyPropertyChanged
     {
         private float _peak;
 
+        internal int Index { get; } = index;
         public StemMixTrack Track { get; } = track;
+        public string Offset { get; set; } = "0";
+        public string TrimStart { get; set; } = "0";
+        public string TrimEnd { get; set; } = "";
         public float Peak
         {
             get => _peak;

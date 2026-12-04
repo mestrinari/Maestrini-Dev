@@ -58,6 +58,28 @@ internal static class StereoGuitarChecks
             Reject<OperationCanceledException>(() => StereoGuitarSeparation.Separate(source, new CancellationToken(true)));
             check(folder.GetDirectories().Length == 5 && !folder.EnumerateDirectories("*.tmp").Any(),
                 "Mono, gain-shifted or inverted copies and canceled operations publish no guitar candidates");
+
+            var spatialSource = WriteWave("spatial", 2, [0.6f, 0.2f, 0.4f, -0.4f]);
+            var spatial = StereoGuitarSeparation.SeparateMidSide(spatialSource, default);
+            var mid = ReadFull(spatial[0].WindowsPath, 2);
+            var side = ReadFull(spatial[1].WindowsPath, 2);
+            check(Math.Abs(mid[0] - 0.4f) < 0.0001f && mid[0] == mid[1] && mid[2] == 0 && mid[3] == 0
+                && Math.Abs(side[0] + side[1]) < 0.0001f && side[2] == 0.4f && side[3] == -0.4f,
+                "Mid/side guitar preserves the common center and the stereo difference as aligned components");
+            Reject<InvalidDataException>(() => StereoGuitarSeparation.SeparateMidSide(identical, default));
+
+            const int length = 44100;
+            var tones = Enumerable.Range(0, length).Select(i => Tone(i, 200) + Tone(i, 4000)).ToArray();
+            var toneSource = WriteWave("tones", 1, tones);
+            var timbre = StereoGuitarSeparation.SeparateByTimbre(toneSource, 1200, default);
+            var low = ReadFull(timbre[0].WindowsPath, 1);
+            var high = ReadFull(timbre[1].WindowsPath, 1);
+            check(low.Length == length && high.Length == length
+                && Amplitude(low, 200) > 8 * Amplitude(low, 4000)
+                && Amplitude(high, 4000) > 8 * Amplitude(high, 200)
+                && timbre.All(stem => StereoGuitarSeparation.IsCandidate(stem.Name)),
+                "Timbre split creates aligned body and brightness bands even from a mono guitar stem");
+            Reject<InvalidDataException>(() => StereoGuitarSeparation.SeparateByTimbre(toneSource, 1, default));
         }
         finally
         {
@@ -70,6 +92,32 @@ internal static class StereoGuitarChecks
             using var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(44100, channels));
             writer.WriteSamples(data, 0, data.Length);
             return path;
+        }
+
+        static float Tone(int index, int frequency) =>
+            0.3f * MathF.Sin(2 * MathF.PI * frequency * index / 44100);
+
+        static double Amplitude(float[] samples, int frequency)
+        {
+            double sine = 0, cosine = 0;
+            for (var i = 4410; i < samples.Length; i++)
+            {
+                var phase = 2 * Math.PI * frequency * i / 44100;
+                sine += samples[i] * Math.Sin(phase);
+                cosine += samples[i] * Math.Cos(phase);
+            }
+            return Math.Sqrt(sine * sine + cosine * cosine);
+        }
+
+        static float[] ReadFull(string path, int channels)
+        {
+            using var reader = new WaveFileReader(path);
+            if (reader.WaveFormat.Channels != channels || reader.WaveFormat.SampleRate != 44100)
+                throw new InvalidDataException("Unexpected component WAV format.");
+            var samples = new float[reader.Length / sizeof(float)];
+            if (reader.ToSampleProvider().Read(samples, 0, samples.Length) != samples.Length)
+                throw new EndOfStreamException();
+            return samples;
         }
 
         static float[] Read(string path)

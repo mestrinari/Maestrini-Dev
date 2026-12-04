@@ -11,11 +11,24 @@ public partial class GuitarTutorWindow
 
     private async void SplitGuitarStereo_Click(object sender, RoutedEventArgs e)
     {
-        StereoGuitarSeparation.Settings? settings;
+        Func<string, CancellationToken, StemFileInfo[]> split;
         try
         {
-            settings = GuitarStereoModeBox.SelectedIndex == 0 ? null : StereoGuitarSeparation.Settings.Parse(
-                GuitarDominanceBox.Text, GuitarReductionBox.Text, GuitarWindowBox.Text, reduceCenter: GuitarStereoModeBox.SelectedIndex == 2);
+            switch (GuitarStereoModeBox.SelectedIndex)
+            {
+                case 3:
+                    var cutoff = StereoGuitarSeparation.Settings.Read(GuitarCutoffBox.Text, "Divisão", 100, 6000);
+                    split = (path, token) => StereoGuitarSeparation.SeparateByTimbre(path, cutoff, token);
+                    break;
+                case 4:
+                    split = StereoGuitarSeparation.SeparateMidSide;
+                    break;
+                default:
+                    var settings = GuitarStereoModeBox.SelectedIndex == 0 ? null : StereoGuitarSeparation.Settings.Parse(
+                        GuitarDominanceBox.Text, GuitarReductionBox.Text, GuitarWindowBox.Text, reduceCenter: GuitarStereoModeBox.SelectedIndex == 2);
+                    split = (path, token) => StereoGuitarSeparation.Separate(path, settings, token);
+                    break;
+            }
         }
         catch (FormatException error)
         {
@@ -23,7 +36,7 @@ public partial class GuitarTutorWindow
             return;
         }
 
-        await SplitGuitarStereoAsync((path, token) => StereoGuitarSeparation.Separate(path, settings, token));
+        await SplitGuitarStereoAsync(split);
     }
 
     private void ApplyDemucsPreset_Click(object sender, RoutedEventArgs e)
@@ -45,13 +58,13 @@ public partial class GuitarTutorWindow
 
         await RunInspectionAsync(token => Task.Run(() => split(source.WindowsPath, token), token),
             () => ReferenceEquals(source, FindGuitarStem()),
-            "Separando os lados do stem de guitarra…", "Separação estéreo de guitarra",
+            "Preparando os componentes do stem de guitarra…", "Separação de guitarra",
             text => GuitarStereoStatus.Text = text, candidates =>
             {
                 var names = candidates.Select(candidate => candidate.Name).ToHashSet(StringComparer.Ordinal);
                 StemsListBox.ItemsSource = existing.Where(stem => !names.Contains(stem.Name)).Concat(candidates).ToArray();
                 StemsListBox.SelectedItem = candidates[0];
-                return "Candidatas esquerda e direita disponíveis. Ouça cada faixa antes de analisar.";
+                return "Componentes da guitarra disponíveis. Ouça cada faixa antes de analisar.";
             }, preserveCompletedResult: true);
     }
 }
