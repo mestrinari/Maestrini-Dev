@@ -1,6 +1,6 @@
 namespace MaestriniDev.Services.MusicTutor;
 
-internal readonly record struct StemTrackTiming(double Start, double End, double Offset);
+internal readonly record struct StemTrackTiming(double Start, double End, double Offset, double FadeIn = 0, double FadeOut = 0);
 
 internal sealed class StemTimingHistory(StemMixer mixer)
 {
@@ -14,7 +14,7 @@ internal sealed class StemTimingHistory(StemMixer mixer)
     internal void Apply(int index, StemTrackTiming timing)
     {
         var before = mixer.GetTiming(index);
-        mixer.SetTiming(index, timing.Start, timing.End, timing.Offset);
+        mixer.SetTiming(index, timing.Start, timing.End, timing.Offset, timing.FadeIn, timing.FadeOut);
         var after = mixer.GetTiming(index);
         if (after == before) return;
 
@@ -42,7 +42,7 @@ internal sealed class StemTimingHistory(StemMixer mixer)
 
     private void Set(int index, StemTrackTiming timing)
     {
-        mixer.SetTiming(index, timing.Start, timing.End, timing.Offset);
+        mixer.SetTiming(index, timing.Start, timing.End, timing.Offset, timing.FadeIn, timing.FadeOut);
     }
 
     private sealed record Change(int Index, StemTrackTiming Before, StemTrackTiming After);

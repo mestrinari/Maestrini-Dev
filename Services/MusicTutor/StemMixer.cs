@@ -68,8 +68,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             for (var i = 0; i < session.Tracks.Length; i++)
             {
                 var track = session.Tracks[i];
-                if (track.TrimStart != 0 || track.TrimEnd != DurationOf(i) || track.Offset != 0)
-                    SetTiming(i, track.TrimStart, track.TrimEnd, track.Offset);
+                if (track.TrimStart != 0 || track.TrimEnd != DurationOf(i) || track.Offset != 0 || track.FadeIn != 0 || track.FadeOut != 0)
+                    SetTiming(i, track.TrimStart, track.TrimEnd, track.Offset, track.FadeIn, track.FadeOut);
             }
         }
         catch
@@ -92,7 +92,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         double Seconds(long frames) => (double)frames / WaveFormat.SampleRate;
         var tracks = _inputs.Select(input => new StemTrackState(input.Track.Name, input.Track.Path,
             input.Track.Enabled, input.Track.Muted, input.Track.Solo, input.Track.VolumeDb, input.Track.Pan,
-            Seconds(input.TrimStart), Seconds(input.TrimEnd), Seconds(input.Offset))).ToArray();
+            Seconds(input.TrimStart), Seconds(input.TrimEnd), Seconds(input.Offset),
+            Seconds(input.FadeIn), Seconds(input.FadeOut))).ToArray();
         return new StemMixerSession(1, tracks, MasterDb, playhead, wasapi, bufferMs, driverLatency);
     }
 
@@ -104,11 +105,12 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
     {
         var input = _inputs[trackIndex];
         var rate = (double)WaveFormat.SampleRate;
-        return new StemTrackTiming(input.TrimStart / rate, input.TrimEnd / rate, input.Offset / rate);
+        return new StemTrackTiming(input.TrimStart / rate, input.TrimEnd / rate, input.Offset / rate,
+            input.FadeIn / rate, input.FadeOut / rate);
     }
 
     // Timing edits are committed only while the producer is stopped.
-    internal void SetTiming(int trackIndex, double start, double end, double offset)
+    internal void SetTiming(int trackIndex, double start, double end, double offset, double fadeIn = 0, double fadeOut = 0)
     {
         var input = _inputs[trackIndex];
         var rate = WaveFormat.SampleRate;
@@ -117,9 +119,22 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             || end <= start || Math.Round(end * rate) <= Math.Round(start * rate))
             throw new ArgumentOutOfRangeException(nameof(start), "Confira os cortes e a posição da faixa.");
 
-        input.TrimStart = (long)Math.Round(start * rate);
-        input.TrimEnd = (long)Math.Round(end * rate);
+        var first = (long)Math.Round(start * rate);
+        var last = (long)Math.Round(end * rate);
+        var duration = (last - first) / (double)rate;
+        if (!double.IsFinite(fadeIn) || !double.IsFinite(fadeOut)
+            || fadeIn < 0 || fadeOut < 0 || fadeIn > duration || fadeOut > duration)
+            throw new ArgumentOutOfRangeException(nameof(fadeIn), "Informe fades dentro da duração do trecho ativo.");
+        var fadeInFrames = (long)Math.Round(fadeIn * rate);
+        var fadeOutFrames = (long)Math.Round(fadeOut * rate);
+        if (fadeInFrames + fadeOutFrames > last - first)
+            throw new ArgumentOutOfRangeException(nameof(fadeOut), "A soma dos fades deve caber no trecho ativo.");
+
+        input.TrimStart = first;
+        input.TrimEnd = last;
         input.Offset = (long)Math.Round(offset * rate);
+        input.FadeIn = fadeInFrames;
+        input.FadeOut = fadeOutFrames;
         TotalFrames = _inputs.Max(item => item.End);
         _position = Math.Min(_position, TotalFrames);
     }
@@ -184,10 +199,25 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             var leftGain = gain * (input.Channels == 1 ? MathF.Sqrt((1 - pan) / 2) : 1 - Math.Max(0, pan));
             var rightGain = gain * (input.Channels == 1 ? MathF.Sqrt((1 + pan) / 2) : 1 + Math.Min(0, pan));
             var peak = 0f;
+            var clipFrame = first - input.Offset;
+            var clipLength = input.End - input.Offset;
+            var applyFade = clipFrame < input.FadeIn || clipFrame + read > clipLength - input.FadeOut;
             for (var frame = 0; frame < read; frame++)
             {
                 var left = _scratch[frame * input.Channels] * leftGain;
                 var right = _scratch[frame * input.Channels + input.Channels - 1] * rightGain;
+                if (applyFade)
+                {
+                    var relative = clipFrame + frame;
+                    var envelope = 1f;
+                    if (relative < input.FadeIn)
+                        envelope = (float)relative / input.FadeIn;
+                    else if (relative >= clipLength - input.FadeOut)
+                        envelope = (float)(clipLength - 1 - relative) / input.FadeOut;
+                    left *= envelope;
+                    right *= envelope;
+                }
+
                 buffer[startIndex + frame * 2] += left;
                 buffer[startIndex + frame * 2 + 1] += right;
                 peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
@@ -235,6 +265,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
         internal long TrimStart { get; set; }
         internal long TrimEnd { get; set; }
         internal long Offset { get; set; }
+        internal long FadeIn { get; set; }
+        internal long FadeOut { get; set; }
         internal long End => Offset + TrimEnd - TrimStart;
         private int _mixRate;
         private long _nextFrame = -1;

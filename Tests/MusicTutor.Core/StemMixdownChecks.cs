@@ -81,6 +81,61 @@ internal static class StemMixdownChecks
             check(quiet.Duration == 0.1 && quiet.Peak is > 0.39f and < 0.41f && measured.Peak > 1,
                 "Peak measurement follows the selected excerpt and skips louder audio outside it");
 
+            var history = new StemTimingHistory(mixer);
+            var timing = mixer.GetTiming(0) with { FadeIn = 4d / rate, FadeOut = 4d / rate };
+            history.Apply(0, timing);
+            float[] envelopeSamples = new float[10];
+            mixer.Seek(0.15);
+            mixer.Read(envelopeSamples, 0, envelopeSamples.Length);
+            var reach = 0.2f * MathF.Pow(10, 6f / 20);
+            check(envelopeSamples[0] == 0 && Math.Abs(envelopeSamples[2] + 0.25f * reach) < 1e-6
+                && Math.Abs(envelopeSamples[8] - reach) < 1e-6,
+                "Fade-in applies at the start of the edited clip rather than at timeline zero");
+
+            mixer.SeekFrame(mixer.TotalFrames - 2);
+            mixer.Read(envelopeSamples, 0, 4);
+            check(envelopeSamples[0] is > 0.39f and < 0.41f && envelopeSamples[2] == 0,
+                "Fade-out is applied when seeking to the end and ends at silence");
+
+            history.Undo();
+            var reverted = mixer.GetTiming(0);
+            history.Redo();
+            check(reverted.FadeIn == 0 && reverted.FadeOut == 0 && mixer.GetTiming(0) == timing,
+                "Undo and redo restore both fades as part of the track edit");
+
+            var faded = mixer.CaptureSession(0, true, 200, "default");
+            await faded.SaveAsync(sessionPath);
+            var restoredFades = await StemMixerSession.LoadAsync(sessionPath);
+            var fadedPath = Path.Combine(folder.FullName, "faded.wav");
+            StemMixdown.Export(restoredFades, fadedPath, default);
+            using (var rendered = new WaveFileReader(fadedPath))
+            {
+                var expected = new float[mixer.TotalFrames * 2];
+                var actual = new float[expected.Length];
+                mixer.Seek(0);
+                mixer.Read(expected, 0, expected.Length);
+                check(restoredFades.Tracks[0].FadeIn == timing.FadeIn && restoredFades.Tracks[0].FadeOut == timing.FadeOut
+                    && rendered.ToSampleProvider().Read(actual, 0, actual.Length) == actual.Length
+                    && expected.SequenceEqual(actual), "Saved fades are reapplied exactly to the exported WAV");
+            }
+
+            var compatibility = JsonNode.Parse(await File.ReadAllTextAsync(sessionPath))!.AsObject();
+            compatibility["tracks"]![0]!.AsObject().Remove("fadeIn");
+            compatibility["tracks"]![0]!.AsObject().Remove("fadeOut");
+            await File.WriteAllTextAsync(sessionPath, compatibility.ToJsonString());
+            var legacy = await StemMixerSession.LoadAsync(sessionPath);
+            check(legacy.Tracks[0] is { FadeIn: 0, FadeOut: 0 }, "Older sessions load with both fades disabled");
+
+            try
+            {
+                history.Apply(0, timing with { FadeIn = 0.5, FadeOut = 0.5 });
+                throw new InvalidOperationException("Expected overlapping fades to be rejected.");
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                check(mixer.GetTiming(0) == timing, "Overlapping fades do not change the applied track edit");
+            }
+
             var before = await File.ReadAllBytesAsync(target);
             using var canceled = new CancellationTokenSource();
             try

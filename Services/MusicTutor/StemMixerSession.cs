@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace MaestriniDev.Services.MusicTutor;
 
 internal sealed record StemTrackState(string Name, string Path, bool Enabled, bool Muted, bool Solo,
-    float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset)
+    float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset, double FadeIn = 0, double FadeOut = 0)
 {
     internal StemMixTrack CreateTrack() => new(Name, Path, Enabled)
     {
@@ -44,7 +44,8 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
                 || !float.IsFinite(track.VolumeDb) || track.VolumeDb is < -60 or > 6
                 || !float.IsFinite(track.Pan) || track.Pan is < -1 or > 1
                 || !double.IsFinite(track.TrimStart) || !double.IsFinite(track.TrimEnd) || track.TrimStart < 0
-                || track.TrimEnd < track.TrimStart || !double.IsFinite(track.Offset) || track.Offset is < 0 or > 86400)
+                || track.TrimEnd < track.TrimStart || !double.IsFinite(track.FadeIn) || !double.IsFinite(track.FadeOut)
+                || track.FadeIn < 0 || track.FadeOut < 0 || !double.IsFinite(track.Offset) || track.Offset is < 0 or > 86400)
                 throw new InvalidDataException("A sessão contém uma faixa com ajustes inválidos.");
         }
     }
