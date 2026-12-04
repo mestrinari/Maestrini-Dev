@@ -69,6 +69,38 @@ internal static class RhythmAnalyzerChecks
         var legacy = new RhythmAnalysis(1, 2, [new(0, true, 1)],
             [new(0, 2, 120, 120, 1, 4, TempoTrend.Stable)], []);
         check(RhythmAnalysis.Parse(legacy.Serialize()).SchemaVersion == 1, "Version 1 rhythm JSON remains readable");
+
+        var fiveFourBeats = Enumerable.Range(0, 11).Select(index => index * (60d / 90)).ToArray();
+        var fiveFour = RhythmAnalyzer.Analyze(
+            new(1, "direct", fiveFourBeats[^1] + 0.5, fiveFourBeats, [fiveFourBeats[0], fiveFourBeats[5], fiveFourBeats[10]]),
+            fixedPulsesPerBar: 5);
+        var fiveFourTimeline = new ScoreTimeline(fiveFour);
+        check(fiveFour.Meter[0].Numerator == 5 && fiveFour.Meter[0].Denominator == 4
+            && fiveFour.Tempo[0].PulseNumerator == 1 && fiveFour.Tempo[0].PulseDenominator == 4
+            && Near(fiveFourTimeline.Tempos[0].QuarterBpm, 90, 0.1),
+            "Fixed 5/4 pulse keeps its 1/4 beat unit and 90 BPM tempo in ScoreTimeline");
+
+        var sixEightBeats = Enumerable.Range(0, 13).Select(index => index * (60d / 180)).ToArray();
+        var sixEightFixed = RhythmAnalyzer.Analyze(
+            new(1, "direct", sixEightBeats[^1] + 0.5, sixEightBeats, [sixEightBeats[0], sixEightBeats[6], sixEightBeats[12]]),
+            fixedPulsesPerBar: 6);
+        var sixEightTimeline = new ScoreTimeline(sixEightFixed);
+        check(sixEightFixed.Meter[0].Numerator == 6 && sixEightFixed.Meter[0].Denominator == 8
+            && sixEightFixed.Tempo[0].PulseNumerator == 1 && sixEightFixed.Tempo[0].PulseDenominator == 8
+            && Near(sixEightTimeline.Tempos[0].QuarterBpm, 90, 0.1),
+            "Fixed 6/8 pulse maps 6 subdivisions per bar to 1/8 pulse without tripling BPM");
+
+        double[] shortSegmentBpms = [90, 90, 90, 90, 94, 98, 102, 106];
+        var shortTimes = new List<double> { 0 };
+        foreach (var bpm in shortSegmentBpms)
+            shortTimes.Add(shortTimes[^1] + 60 / bpm);
+        var shortTracking = new BeatTrackingResult(1, "direct", shortTimes[^1] + 0.5, [.. shortTimes], []);
+        var shortIgnored = RhythmAnalyzer.Analyze(shortTracking, changePoints: [4]);
+        var shortApplied = RhythmAnalyzer.Analyze(shortTracking, changePoints: [4], minimumSegmentIntervals: 4);
+        check(shortIgnored.Tempo.Length == 1 && shortApplied.Tempo.Length == 2
+            && shortApplied.Tempo[0].Trend == TempoTrend.Stable
+            && shortApplied.Tempo[1].Trend == TempoTrend.Accelerando,
+            "MinimumSegmentIntervals is forwarded to RhythmAnalyzer to allow shorter tempo segments");
     }
 
     private static RhythmAnalysis FromBpms(IEnumerable<double> bpms)

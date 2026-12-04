@@ -160,5 +160,27 @@ internal static class PianoTranscriptionChecks
         {
             cacheDir.Delete(recursive: true);
         }
+
+        var octaveNotes = new TranscriptionResult("piano_transcription", 3, [
+            new(0.0, 0.5, 66, "F#4", 0.8),
+            new(0.5, 1.0, 78, "F#5", 0.8),
+            new(1.0, 1.5, 77, "F5", 0.8)
+        ], Quantization: 16);
+        var octavePdf = Encoding.Latin1.GetString(SheetMusicPdfExporter.ExportWithRhythm(octaveNotes, "Piano", null, null));
+        var sharpCount = octavePdf.Split("(#) Tj").Length - 1;
+        check(sharpCount == 2, $"Measure accidentals stay isolated per octave (expected 2 sharps, got {sharpCount})");
+
+        var twoVoicePedalNotes = new TranscriptionResult("piano_transcription", 4, [
+            new(0.0, 2.0, 60, "C4", 0.8, Notation: new NoteNotation(Voice: 1, Staff: 1)),
+            new(2.0, 4.0, 62, "D4", 0.8, Notation: new NoteNotation(Voice: 1, Staff: 1)),
+            new(0.0, 2.0, 64, "E4", 0.8, Notation: new NoteNotation(Voice: 2, Staff: 1)),
+            new(2.0, 4.0, 65, "F4", 0.8, Notation: new NoteNotation(Voice: 2, Staff: 1))
+        ], Pedals: [new(0.1, 1.5), new(2.1, 3.5)], Quantization: 16, VoiceCount: 2);
+        var pedalXml = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(twoVoicePedalNotes, "Piano", null, null));
+        var bars = pedalXml.Descendants("measure").ToArray();
+        var bar1Pedals = bars[0].Descendants("pedal").Select(p => (string?)p.Attribute("type")).ToArray();
+        var bar2Pedals = bars.Length > 1 ? bars[1].Descendants("pedal").Select(p => (string?)p.Attribute("type")).ToArray() : [];
+        check(bar1Pedals.SequenceEqual(["start", "stop"]) && bar2Pedals.SequenceEqual(["start", "stop"]),
+            "Sustain pedals keep chronological order and exact measure placement with multiple voices on staff 1");
     }
 }

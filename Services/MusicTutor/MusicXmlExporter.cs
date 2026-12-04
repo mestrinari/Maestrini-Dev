@@ -363,7 +363,9 @@ public static partial class MusicXmlExporter
                     offset == 0 ? null : new XElement("offset", offset),
                     staves > 1 ? new XElement("staff", 2) : null);
 
-                var anchor = measures[i].Elements().LastOrDefault(e => e.Name is { LocalName: "print" or "attributes" });
+                var anchor = measures[i].Elements().LastOrDefault(e =>
+                    e.Name.LocalName is "print" or "attributes"
+                    || (e.Name.LocalName == "direction" && e.Descendants("pedal").Any()));
                 if (anchor is not null)
                     anchor.AddAfterSelf(direction);
                 else

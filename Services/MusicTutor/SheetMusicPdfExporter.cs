@@ -464,6 +464,7 @@ public static class SheetMusicPdfExporter
             else
             {
                 var keyAccidentals = BuildKeyAccidentalMap(measure.Fifths);
+                var octaveAccidentals = new Dictionary<int, int>();
                 for (var index = 0; index < events.Count; index++)
                 {
                     var ev = events[index];
@@ -473,7 +474,7 @@ public static class SheetMusicPdfExporter
                         DrawText(sb, "F2", 9, x - 4.0, bottomLineY + 4 * LineSpacing + 16.0, ev.ChordSymbol);
                     }
                     if (ev.IsRest) DrawRest(sb, x, bottomLineY, ev);
-                    else DrawChordOrNote(sb, x, bottomLineY, ev, isBass, measure.Fifths, keyAccidentals);
+                    else DrawChordOrNote(sb, x, bottomLineY, ev, isBass, measure.Fifths, keyAccidentals, octaveAccidentals);
                     if (ev.TiesStarting is { } tiesStarting)
                     {
                         var tieEnd = index + 1 < events.Count ? Position(events[index + 1].TickInMeasure) - 3 : measureRight;
@@ -591,7 +592,8 @@ public static class SheetMusicPdfExporter
         PdfEvent note,
         bool isBass,
         int fifths = 0,
-        Dictionary<int, int>? measureAccidentals = null)
+        IReadOnlyDictionary<int, int>? keyAccidentals = null,
+        Dictionary<int, int>? octaveAccidentals = null)
     {
         // Referência diatônica da 1ª linha da pauta: E4 (28+2=30) em Sol; G2 (14+4=18) em Fá.
         var bottomStaffDiatonic = isBass ? 18 : 30;
@@ -635,13 +637,15 @@ public static class SheetMusicPdfExporter
                 }
             }
 
-            var expectedAlter = measureAccidentals is not null
-                && measureAccidentals.TryGetValue(diatonicInOctave, out var currentAlter)
-                ? currentAlter : 0;
+            var expectedAlter = octaveAccidentals is not null && octaveAccidentals.TryGetValue(absDiatonic, out var octaveAlter)
+                ? octaveAlter
+                : keyAccidentals is not null && keyAccidentals.TryGetValue(diatonicInOctave, out var keyAlter)
+                    ? keyAlter
+                    : 0;
             if (alter != expectedAlter)
             {
-                if (measureAccidentals is not null)
-                    measureAccidentals[diatonicInOctave] = alter;
+                if (octaveAccidentals is not null)
+                    octaveAccidentals[absDiatonic] = alter;
                 if (alter == 1)
                     DrawText(sb, "F1", 8, x - 9.5, y - 3.0, "#");
                 else if (alter == -1)

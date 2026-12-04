@@ -171,7 +171,10 @@ public static partial class MusicXmlExporter
 
         var durations = measures.Select(bar => bar.Elements("note")
             .Where(note => note.Element("chord") is null && (int?)note.Element("staff") is null or 1)
-            .Sum(note => (int)note.Element("duration")!)).ToArray();
+            .GroupBy(note => (string?)note.Element("voice") ?? "1")
+            .Select(group => group.Sum(note => (int)note.Element("duration")!))
+            .DefaultIfEmpty(0)
+            .Max()).ToArray();
         var maxTick = Math.Max(0, durations.Sum() - 1);
         foreach (var pedal in pedals)
         {
@@ -313,8 +316,9 @@ public static partial class MusicXmlExporter
             if (notes.All(note => note.Midi == -1))
             {
                 var rest = CreateRestElement(length);
-                rest.Element("type")!.Value = explicitRest.Notation?.Type ?? type;
-                if (dotted && explicitRest.Notation?.Type is null) rest.Add(new XElement("dot"));
+                var isWholeRest = explicitRest.Midi == -1 && explicitRest.Start == start && explicitRest.End == start + length;
+                rest.Element("type")!.Value = isWholeRest ? explicitRest.Notation?.Type ?? type : type;
+                if (dotted && (!isWholeRest || explicitRest.Notation?.Type is null)) rest.Add(new XElement("dot"));
                 if (explicitRest.Midi == -1) rest.AddAnnotation(new ExplicitRest());
                 measure.Add(rest);
             }
@@ -323,8 +327,9 @@ public static partial class MusicXmlExporter
             foreach (var active in notes.Where(note => note.Midi >= 0))
             {
                 var element = CreateNoteElement(active.Midi, length, chord, preferFlats);
-                element.Element("type")!.Value = active.Notation?.Type ?? type;
-                if (dotted && active.Notation?.Type is null) element.Add(new XElement("dot"));
+                var isWholeNote = active.Start == start && active.End == start + length;
+                element.Element("type")!.Value = isWholeNote ? active.Notation?.Type ?? type : type;
+                if (dotted && (!isWholeNote || active.Notation?.Type is null)) element.Add(new XElement("dot"));
                 if (active.Notation?.Stem is { } stem) element.Add(new XElement("stem", stem));
                 var ties = new List<string>();
                 if (active.Start < start) ties.Add("stop");

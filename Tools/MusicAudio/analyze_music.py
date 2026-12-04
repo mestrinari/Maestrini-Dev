@@ -973,10 +973,12 @@ def load_mono_audio(wav_path: str) -> tuple[Any, int, float]:
     return mono, int(sr), duration
 
 
-def highpass_filter(mono: Any, sr: int, cutoff_hz: float = FREQUENCIA_CORTE_PASSA_ALTAS_HZ) -> Any:
+def highpass_filter(mono: Any, sr: int, cutoff_hz: float | None = None) -> Any:
     import numpy as np
     from scipy.signal import butter, sosfiltfilt
 
+    if cutoff_hz is None:
+        cutoff_hz = FREQUENCIA_CORTE_PASSA_ALTAS_HZ
     if not ATIVAR_FILTRO_PASSA_ALTAS or len(mono) <= MINIMO_AMOSTRAS_PARA_FILTRAGEM or sr <= cutoff_hz * FATOR_MINIMO_TAXA_AMOSTRAGEM_PARA_FILTRO:
         return mono
     sos = butter(ORDEM_FILTRO_PASSA_ALTAS, cutoff_hz, btype="highpass", fs=sr, output="sos")
@@ -995,7 +997,9 @@ def resample_audio(mono: Any, src_sr: int, dst_sr: int) -> Any:
         return resample_poly(mono, dst_sr // divisor, src_sr // divisor).astype("float32")
 
 
-def downsample_frames(frames: list[dict[str, float]], limit: int = LIMITE_FRAMES_PITCH_JSON) -> list[dict[str, float]]:
+def downsample_frames(frames: list[dict[str, float]], limit: int | None = None) -> list[dict[str, float]]:
+    if limit is None:
+        limit = LIMITE_FRAMES_PITCH_JSON
     if limit == 0:
         return []
     if len(frames) <= limit:
