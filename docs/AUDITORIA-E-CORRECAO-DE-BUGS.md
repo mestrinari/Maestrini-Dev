@@ -44,20 +44,20 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 | [BUG-01](#bug-01) | Crítica | Infra WPF | `PetWindow.xaml.cs`, `WorkflowsWindow.xaml.cs`, `ConsoleWindow.xaml.cs` | `Application.Shutdown()` ignora `Closing` e deixa proxy do sistema, certificado CA e `pktmon` órfãos — **Corrigido (Etapa 1)** |
 | [BUG-02](#bug-02) | Alta | Stems / PetAi | `PetProcessRunner.cs`, `separate_stems.py` | Limite rígido de 64 KiB no `stderr` aborta Demucs (e workers com `includeErrorDetail = false`) — **Corrigido (Etapa 1)** |
 | [BUG-03](#bug-03) | Alta | Stems / DSP | `StereoGuitarSeparation.cs` | Cancelamento total de fase (notch de $-\infty\text{ dB}$) na frequência de corte no modo Timbre — **Corrigido (Etapa 2)** |
-| [BUG-04](#bug-04) | Alta | IA Musical | `analyze_music.py` | `highpass_cutoff_hz` via `--config-json` é ignorado por valor default capturado na definição |
+| [BUG-04](#bug-04) | Alta | IA Musical | `analyze_music.py` | `highpass_cutoff_hz` via `--config-json` é ignorado por valor default capturado na definição — **Corrigido (Etapa 3)** |
 | [BUG-05](#bug-05) | Alta | RAG / Storage | `MusicKnowledgeStore.cs`, `MusicKnowledgeBaseWindow.xaml.cs` | Race conditions de escrita e `.tmp` fixo sem lock nem cancelamento no modal |
-| [BUG-06](#bug-06) | Alta | Ritmo | `RhythmAnalyzer.cs`, `ScoreTimeline.cs` | `FixedPulsesPerBar` $\notin \{3,4,6\}$ descarta mapa de tempo (cai para 120 BPM) e `6` triplica BPM |
-| [BUG-07](#bug-07) | Alta | Partitura PDF | `SheetMusicPdfExporter.cs` | Acidentes ocorrentes vazam entre oitavas diferentes no mesmo compasso |
+| [BUG-06](#bug-06) | Alta | Ritmo | `RhythmAnalyzer.cs`, `ScoreTimeline.cs` | `FixedPulsesPerBar` $\notin \{3,4,6\}$ descarta mapa de tempo (cai para 120 BPM) e `6` triplica BPM — **Corrigido (Etapa 3)** |
+| [BUG-07](#bug-07) | Alta | Partitura PDF | `SheetMusicPdfExporter.cs` | Acidentes ocorrentes vazam entre oitavas diferentes no mesmo compasso — **Corrigido (Etapa 3)** |
 | [BUG-08](#bug-08) | Alta | Rede / API | `NativeApiService.cs` | `SendWithRedirectsAsync` reenvia `StreamContent` já consumido em redirects 307/308 — **Já coberto / Falso positivo (.NET 10)** |
 | [BUG-09](#bug-09) | Média | Stems / Cache | `WslStemSeparationService.cs`, `StageArtifactStore.cs` | Cache JSON corrompido ou inacessível derruba `SeparateCachedAsync` em vez de regerar — **Corrigido (Etapa 2)** |
 | [BUG-10](#bug-10) | Média | Mesa / DSP | `StemMixer.cs` | Amostras `NaN`/`Infinity` em WAV 32-bit float corrompem saída e burlam `ReportPeak` — **Corrigido (Etapa 2)** |
 | [BUG-11](#bug-11) | Média | Mesa / Playback | `BufferedStemPlayback.cs` | Race condition no EOF gera falso *underrun* e injeta bloco extra de silêncio — **Corrigido (Etapa 2)** |
 | [BUG-12](#bug-12) | Média | Stems / IO | `StemMixerSession.cs`, `StemMixdown.cs`, `StereoGuitarSeparation.cs`, `GuidedGuitarSeparation.cs` | Limpeza de temporários em `finally` sem `try/catch` mascara a exceção original — **Corrigido (Etapa 2)** |
 | [BUG-13](#bug-13) | Média | RAG / Busca | `MusicalChunkBuilder.cs`, `MusicBm25Index.cs`, `MusicRagRetriever.cs` | Colisão de `ChunkId` em anotações no mesmo minuto causa `ArgumentException` na busca RAG |
-| [BUG-14](#bug-14) | Média | MusicXML | `MusicXmlExporter.cs`, `MusicXmlExporter.Rhythm.cs` | `<pedal>` invertido no mesmo compasso e deslocado com múltiplas vozes na pauta 1 |
-| [BUG-15](#bug-15) | Média | Ritmo | `RhythmAnalyzer.cs`, `RhythmPipeline.cs`, `TempoChangeService.cs` | `MinimumSegmentIntervals` é ignorado em `RhythmAnalyzer` (constante fixa `8`) |
-| [BUG-16](#bug-16) | Média | MusicXML | `MusicXmlExporter.Rhythm.cs` | `WriteSlice` aplica `Notation.Type` da nota inteira em cada fatia ligada |
-| [BUG-17](#bug-17) | Média | UI / WebView2 | `GuitarTutorWindow.PdfPreview.cs`, `GuitarTutorWindow.xaml.cs` | Loop de re-agendamento de `PdfPreview` em erro/vazio e vazamento de `panda-partitura-*` em `%TEMP%` |
+| [BUG-14](#bug-14) | Média | MusicXML | `MusicXmlExporter.cs`, `MusicXmlExporter.Rhythm.cs` | `<pedal>` invertido no mesmo compasso e deslocado com múltiplas vozes na pauta 1 — **Corrigido (Etapa 3)** |
+| [BUG-15](#bug-15) | Média | Ritmo | `RhythmAnalyzer.cs`, `RhythmPipeline.cs`, `TempoChangeService.cs` | `MinimumSegmentIntervals` é ignorado em `RhythmAnalyzer` (constante fixa `8`) — **Corrigido (Etapa 3)** |
+| [BUG-16](#bug-16) | Média | MusicXML | `MusicXmlExporter.Rhythm.cs` | `WriteSlice` aplica `Notation.Type` da nota inteira em cada fatia ligada — **Corrigido (Etapa 3)** |
+| [BUG-17](#bug-17) | Média | UI / WebView2 | `GuitarTutorWindow.PdfPreview.cs`, `GuitarTutorWindow.xaml.cs` | Loop de re-agendamento de `PdfPreview` em erro/vazio e vazamento de `panda-partitura-*` em `%TEMP%` — **Corrigido (Etapa 3)** |
 | [BUG-18](#bug-18) | Média | Formatador | `NoteFormatter.cs` | `process.Kill()` desprotegido no `finally` e perda do erro real de `stderr` em `IOException` — **Corrigido (Etapa 1)** |
 | [BUG-19](#bug-19) | Média | Pet / UI | `PetWindow.xaml.cs` | `PetImage_LostMouseCapture` e `PetImage_MouseLeftButtonUp` são `async void` sem `try/catch` — **Corrigido (Etapa 1)** |
 | [BUG-20](#bug-20) | Média | Temas WPF | `App.xaml`, `ImageEditorTheme.xaml`, `NativeTheme.xaml` | Estilo global implícito de `ListBoxItem` sem `x:Key`, contraste quebrado no hover, caret escuro e seta deslocada |
@@ -172,7 +172,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ### Subsistema B — IA Musical, Partitura (MusicXML/PDF), Ritmo e Base de Conhecimento (RAG/LLM)
 
-#### <a id="bug-04"></a>`BUG-04` — `highpass_cutoff_hz` enviado via `--config-json` é completamente ignorado em `analyze_music.py`
+#### <a id="bug-04"></a>`BUG-04` — `highpass_cutoff_hz` enviado via `--config-json` é completamente ignorado em `analyze_music.py` — **[Corrigido na Etapa 3]**
 - **Severidade:** Alta
 - **Arquivos e linhas:**
   - `Tools/MusicAudio/analyze_music.py` (linhas 152, 850–851, 976, 1322)
@@ -199,7 +199,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-06"></a>`BUG-06` — `FixedPulsesPerBar` diferente de `3`, `4` ou `6` descarta o mapa de andamento em `ScoreTimeline` (e `6` triplica o BPM)
+#### <a id="bug-06"></a>`BUG-06` — `FixedPulsesPerBar` diferente de `3`, `4` ou `6` descarta o mapa de andamento em `ScoreTimeline` (e `6` triplica o BPM) — **[Corrigido na Etapa 3]**
 - **Severidade:** Alta
 - **Arquivos e linhas:**
   - `Services/MusicTutor/Rhythm/RhythmAnalyzer.cs` (linhas 32–38, 159–169 — `InferMeter` e `PulseAt`)
@@ -211,7 +211,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-07"></a>`BUG-07` — Acidentes ocorrentes em `SheetMusicPdfExporter` vazam entre oitavas diferentes no mesmo compasso
+#### <a id="bug-07"></a>`BUG-07` — Acidentes ocorrentes em `SheetMusicPdfExporter` vazam entre oitavas diferentes no mesmo compasso — **[Corrigido na Etapa 3]**
 - **Severidade:** Alta
 - **Arquivos e linhas:**
   - `Services/MusicTutor/SheetMusicPdfExporter.cs` (linhas 466, 521–529, 638–645)
@@ -235,7 +235,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-14"></a>`BUG-14` — Eventos de pedal (`<pedal>`) no MusicXML em ordem invertida no mesmo compasso e deslocados com múltiplas vozes na pauta 1
+#### <a id="bug-14"></a>`BUG-14` — Eventos de pedal (`<pedal>`) no MusicXML em ordem invertida no mesmo compasso e deslocados com múltiplas vozes na pauta 1 — **[Corrigido na Etapa 3]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `Services/MusicTutor/MusicXmlExporter.cs` (linhas 352–375 — `InsertPedalEvent`)
@@ -249,7 +249,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-15"></a>`BUG-15` — `TempoSegmentParameters.MinimumSegmentIntervals` é ignorado em `RhythmAnalyzer` (constante fixa `8`)
+#### <a id="bug-15"></a>`BUG-15` — `TempoSegmentParameters.MinimumSegmentIntervals` é ignorado em `RhythmAnalyzer` (constante fixa `8`) — **[Corrigido na Etapa 3]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `Services/MusicTutor/Rhythm/RhythmAnalyzer.cs` (linhas 87, 180–196)
@@ -262,7 +262,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-16"></a>`BUG-16` — `WriteSlice` gera `<type>` incompatível com `<duration>` quando uma nota com `Notation.Type` explícito é fatiada
+#### <a id="bug-16"></a>`BUG-16` — `WriteSlice` gera `<type>` incompatível com `<duration>` quando uma nota com `Notation.Type` explícito é fatiada — **[Corrigido na Etapa 3]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `Services/MusicTutor/MusicXmlExporter.Rhythm.cs` (linhas 305–338 — `WriteSlice`)
@@ -273,7 +273,7 @@ Como a base compila e os testes unitários atuais passam, os **25 bugs catalogad
 
 ---
 
-#### <a id="bug-17"></a>`BUG-17` — Re-agendamento contínuo de `PdfPreview` em estado de erro/vazio e vazamento de pastas `panda-partitura-*` em `%TEMP%`
+#### <a id="bug-17"></a>`BUG-17` — Re-agendamento contínuo de `PdfPreview` em estado de erro/vazio e vazamento de pastas `panda-partitura-*` em `%TEMP%` — **[Corrigido na Etapa 3]**
 - **Severidade:** Média
 - **Arquivos e linhas:**
   - `Windows/GuitarTutorWindow.PdfPreview.cs` (linhas 48–54, 69–72, 141–148)
@@ -406,8 +406,8 @@ Recomenda-se executar as correções em **5 etapas incrementais**, validando bui
    - `BUG-01`, `BUG-02`, `BUG-18` e `BUG-19` corrigidos e cobertos por build + testes; `BUG-08` validado como já coberto no .NET 10 (`Tests/HttpFlow.Core/Program.cs:436-441`).
 2. **Etapa 2 — Mesa de Som de Stems, DSP e Separação de Guitarras (`BUG-03`, `BUG-09`, `BUG-10`, `BUG-11`, `BUG-12`, `BUG-21`, `BUG-22`) — [Concluída]**
    - Corrigido cancelamento de fase no modo Timbre, sanitização de `NaN`/`Infinity`, EOF de `BufferedStemPlayback`, resiliência de cache/limpeza temporária, EOF do resampler e `--threads` do BANQUET.
-3. **Etapa 3 — IA Musical, Ritmo e Notação MusicXML/PDF (`BUG-04`, `BUG-06`, `BUG-07`, `BUG-14`, `BUG-15`, `BUG-16`, `BUG-17`)**
-   - Faz `highpass_cutoff_hz` e `MinimumSegmentIntervals` funcionarem ponta a ponta, corrige `PulseAt` em compassos fixos (`2/4`, `5/4`, `6/8`, `7/4`), isola acidentes por oitava no PDF, corrige `<pedal>` e `<type>` em fatias no MusicXML e limpa corretamente prévias/temporários no `GuitarTutorWindow`.
+3. **Etapa 3 — IA Musical, Ritmo e Notação MusicXML/PDF (`BUG-04`, `BUG-06`, `BUG-07`, `BUG-14`, `BUG-15`, `BUG-16`, `BUG-17`) — [Concluída]**
+   - `highpass_cutoff_hz`/`LIMITE_FRAMES_PITCH_JSON` resolvidos dinamicamente em `analyze_music.py`, `PulseAt` e `MinimumSegmentIntervals` corrigidos em `RhythmAnalyzer`, acidentes isolados por oitava no PDF, ordem/cálculo de `<pedal>` e tipo de fatias no MusicXML corrigidos, e estado/limpeza da prévia PDF estabilizados.
 4. **Etapa 4 — Concorrência e Resiliência do RAG/Base de Conhecimento (`BUG-05`, `BUG-13`, `BUG-23`)**
    - Adiciona locks e `.tmp` único em `MusicKnowledgeStore`, proteção de concorrência/cancelamento em `MusicKnowledgeBaseWindow`, inclusão de `NoteId` no hash de `ChunkId` e particionamento em lotes em `MusicEmbeddingClient`.
 5. **Etapa 5 — UI, Temas WPF e Polimento (`BUG-20`, `BUG-24`, `BUG-25`)**

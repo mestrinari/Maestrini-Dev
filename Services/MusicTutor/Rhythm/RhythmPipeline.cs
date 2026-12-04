@@ -46,6 +46,7 @@ internal sealed class RhythmPipeline(StageArtifactStore store)
 
         token.ThrowIfCancellationRequested();
         var warning = warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings);
-        return (RhythmAnalyzer.Analyze(beats, subdivisions, changePoints, parameters?.Tempo?.FixedPulsesPerBar), cacheHit, warning);
+        return (RhythmAnalyzer.Analyze(beats, subdivisions, changePoints, parameters?.Tempo?.FixedPulsesPerBar,
+            parameters?.Tempo?.MinimumSegmentIntervals), cacheHit, warning);
     }
 }

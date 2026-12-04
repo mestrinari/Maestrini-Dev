@@ -7,13 +7,13 @@ internal static class RhythmAnalyzer
 {
     internal static RhythmAnalysis Analyze(BeatTrackingResult tracking,
         IReadOnlyDictionary<double, PulseSubdivision>? subdivisions = null, int[]? changePoints = null,
-        int? fixedPulsesPerBar = null)
+        int? fixedPulsesPerBar = null, int? minimumSegmentIntervals = null)
     {
         tracking.Validate();
         var strong = tracking.Downbeats.ToHashSet();
         var beats = tracking.Beats.Select(time => new BeatEvent(time, strong.Contains(time), null)).ToArray();
         var meter = InferMeter(beats, tracking.DurationSeconds, subdivisions, fixedPulsesPerBar);
-        var tempo = DescribeTempo(tracking.Beats, meter, changePoints ?? []);
+        var tempo = DescribeTempo(tracking.Beats, meter, changePoints ?? [], fixedPulsesPerBar, minimumSegmentIntervals);
         return new RhythmAnalysis(RhythmAnalysis.CurrentVersion, tracking.DurationSeconds, beats, tempo, meter);
     }
 
@@ -130,7 +130,8 @@ internal static class RhythmAnalyzer
         return smooth;
     }
 
-    private static TempoSegment[] DescribeTempo(double[] beats, MeterSection[] meter, int[] changePoints)
+    private static TempoSegment[] DescribeTempo(double[] beats, MeterSection[] meter, int[] changePoints,
+        int? fixedPulsesPerBar, int? minimumSegmentIntervals)
     {
         var smooth = EstimateTempoCurve(beats);
         if (smooth.Length == 0) return [];
@@ -160,10 +161,12 @@ internal static class RhythmAnalyzer
         {
             while (sectionIndex + 1 < meter.Length && time >= meter[sectionIndex].End)
                 sectionIndex++;
-            return meter[sectionIndex].Numerator switch
+            var section = meter[sectionIndex];
+            return (section.Numerator, section.Denominator) switch
             {
-                6 => (3, 8),
-                3 or 4 => (1, 4),
+                (6, 8) when fixedPulsesPerBar == 6 => (1, 8),
+                (6, 8) => (3, 8),
+                (>= 1, 4) => (1, 4),
                 _ => (null, null)
             };
         }
@@ -179,7 +182,7 @@ internal static class RhythmAnalyzer
 
         void AddSegments(int end)
         {
-            const int minimumIntervals = MinimumTrendIntervals;
+            var minimumIntervals = Math.Clamp(minimumSegmentIntervals ?? MinimumTrendIntervals, 2, 64);
             var start = first;
             var jump = abrupt;
             while (candidateIndex < candidates.Length && candidates[candidateIndex] < end)

@@ -49,6 +49,7 @@ public partial class GuitarTutorWindow
             var render = CreatePdfRender(commit: false, error => status = error);
             if (render is null)
             {
+                _pdfPreviewReady = true;
                 ShowPdfPreviewStatus(status, clearPreview: true);
                 return;
             }
@@ -69,7 +70,10 @@ public partial class GuitarTutorWindow
         catch (Exception error)
         {
             if (!_isClosed && generation == _pdfPreviewGeneration)
+            {
+                _pdfPreviewReady = true;
                 ShowPdfPreviewStatus($"Prévia indisponível: {error.Message}", clearPreview: true);
+            }
         }
         finally
         {
@@ -86,7 +90,11 @@ public partial class GuitarTutorWindow
     {
         if (_pdfPreviewWebView is { CoreWebView2: not null } available) return available;
 
-        _pdfPreviewFolder ??= Directory.CreateTempSubdirectory("panda-partitura-").FullName;
+        if (_pdfPreviewFolder is null)
+        {
+            SweepStalePdfPreviewFolders();
+            _pdfPreviewFolder = Directory.CreateTempSubdirectory("panda-partitura-").FullName;
+        }
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "MaestriniDev", "MusicTutor", "PdfWebView");
         var view = _pdfPreviewWebView ??= new WebView2
@@ -141,9 +149,29 @@ public partial class GuitarTutorWindow
     private void CleanupPdfPreviews()
     {
         _pdfPreviewTimer?.Stop();
+        PdfPreviewHost.Content = null;
         _pdfPreviewWebView?.Dispose();
+        _pdfPreviewWebView = null;
         if (_pdfPreviewFolder is null) return;
         try { Directory.Delete(_pdfPreviewFolder, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void SweepStalePdfPreviewFolders()
+    {
+        var cutoffUtc = DateTime.UtcNow - TimeSpan.FromHours(1);
+        try
+        {
+            foreach (var folder in Directory.EnumerateDirectories(Path.GetTempPath(), "panda-partitura-*"))
+            {
+                try
+                {
+                    if (Directory.GetLastWriteTimeUtc(folder) < cutoffUtc)
+                        Directory.Delete(folder, recursive: true);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }

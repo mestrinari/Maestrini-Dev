@@ -111,6 +111,14 @@ internal static class ScoreEditingChecks
         rows[1].Staff = "3";
         Reject<FormatException>(() => TranscriptionNoteEdit.Apply(input, rows, 3));
         check(true, "Score editor rejects unsupported voices and staves");
+
+        var crossedQuarter = new TranscriptionResult("piano_transcription", 1, [
+            new(1.75, 2.25, 60, "C4", 0.8, Notation: new NoteNotation(Type: "quarter"))
+        ], Quantization: 16);
+        var crossedXml = XDocument.Parse(MusicXmlExporter.ExportWithRhythm(crossedQuarter, "Piano", null, null));
+        var tiedNotes = crossedXml.Descendants("note").Where(n => n.Element("pitch") is not null).ToArray();
+        check(tiedNotes.Length == 2 && tiedNotes.All(n => (string?)n.Element("type") == "eighth" && n.Element("tie") is not null),
+            "Sliced notes across a barline emit slice figure types rather than the unsliced NoteNotation type");
     }
 
     private static void CheckFigureDurations(Action<bool, string> check)
