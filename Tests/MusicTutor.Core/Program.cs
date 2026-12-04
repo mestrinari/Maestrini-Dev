@@ -31,6 +31,7 @@ static async Task RunTestsAsync()
     PianoTranscriptionChecks.Run(Assert);
     await StemPublicationChecks.RunAsync(Assert);
     StereoGuitarChecks.Run(Assert);
+    await GuidedGuitarChecks.RunAsync(Assert);
     StemMixerChecks.Run(Assert);
     await BufferedStemPlaybackChecks.RunAsync(Assert);
     TranscriptionEditingChecks.Run(Assert);

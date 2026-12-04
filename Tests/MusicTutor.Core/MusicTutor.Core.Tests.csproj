@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <Content Include="../../Tools/MusicAudio/separate_guitar_timbres.py" Link="Tools/MusicAudio/separate_guitar_timbres.py"
+      CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAiParameters.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAiParametersViewModel.cs" />
@@ -24,6 +26,7 @@
     <Compile Include="../../Services/MusicTutor/WslMusicAnalysisService.cs" />
     <Compile Include="../../Services/MusicTutor/WslStemSeparationService.cs" />
     <Compile Include="../../Services/MusicTutor/StereoGuitarSeparation.cs" />
+    <Compile Include="../../Services/MusicTutor/GuidedGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/StemMixer.cs" />
     <Compile Include="../../Services/MusicTutor/BufferedStemPlayback.cs" />
     <Compile Include="../../Services/MusicTutor/Rhythm/StageArtifactStore.cs" />
