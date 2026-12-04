@@ -1,0 +1,93 @@
+using System.IO;
+using System.Windows;
+using MaestriniDev.Services.MusicTutor;
+using Microsoft.Win32;
+
+namespace MaestriniDev.Windows;
+
+public partial class StemMixerWindow
+{
+    private StemLoopFrames? _activeLoop;
+    private CancellationTokenSource? _mixdownCancellation;
+
+    private StemLoopRegion? ReadLoop()
+    {
+        if (LoopEnabledBox.IsChecked != true) return null;
+        if (!TrySeconds(LoopStartBox.Text, out var start))
+            throw new ArgumentException("Informe o início do loop em segundos.");
+        var end = PositionSlider.Maximum;
+        if (!string.IsNullOrWhiteSpace(LoopEndBox.Text) && !TrySeconds(LoopEndBox.Text, out end))
+            throw new ArgumentException("Informe o fim do loop em segundos.");
+        return new StemLoopRegion(start, end);
+    }
+
+    private void UpdateMixdownButtons()
+    {
+        var idle = CanEditTiming && _mixdownCancellation is null;
+        LoopOptions.IsEnabled = idle;
+        ExportMixButton.IsEnabled = MeasureMixButton.IsEnabled = idle && _mixer.TotalFrames > 0;
+        CancelMixdownButton.Visibility = _mixdownCancellation is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void ExportMix_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditTiming || _mixdownCancellation is not null) return;
+        var dialog = new SaveFileDialog { Filter = "Mixagem WAV (*.wav)|*.wav", DefaultExt = ".wav", FileName = "mixagem.wav" };
+        if (dialog.ShowDialog(this) == true) await ProcessMixdownAsync(dialog.FileName);
+    }
+
+    private async void MeasureMix_Click(object sender, RoutedEventArgs e) => await ProcessMixdownAsync(null);
+
+    private void CancelMixdown_Click(object sender, RoutedEventArgs e) => _mixdownCancellation?.Cancel();
+
+    private async Task ProcessMixdownAsync(string? destination)
+    {
+        if (!CanEditTiming || _mixdownCancellation is not null) return;
+        CancelWaveformLoad();
+        using var cancellation = new CancellationTokenSource();
+        _mixdownCancellation = cancellation;
+        UpdateTimingButtons();
+        UpdateMixdownButtons();
+        PlayButton.IsEnabled = false;
+        var session = _mixer.CaptureSession(0, OutputMode.SelectedIndex == 0,
+            SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default");
+        MixdownText.Visibility = Visibility.Visible;
+        var action = destination is null ? "Medindo pico" : "Exportando WAV";
+        MixdownText.Text = $"{action} · 0%";
+        var progress = new Progress<int>(percent =>
+        {
+            if (ReferenceEquals(_mixdownCancellation, cancellation)) MixdownText.Text = $"{action} · {percent}%";
+        });
+
+        try
+        {
+            var token = cancellation.Token;
+            var result = await Task.Run(() => destination is null
+                ? StemMixdown.Measure(session, token, progress)
+                : StemMixdown.Export(session, destination, token, progress), token);
+            if (!ReferenceEquals(_mixdownCancellation, cancellation)) return;
+            var peak = result.Peak > 0 ? $"{20 * Math.Log10(result.Peak):+0.0;-0.0;0.0} dBFS" : "silêncio";
+            var message = destination is null ? "Medição concluída." : "WAV exportado.";
+            MixdownText.Text = $"{message} Duração {result.Duration:0.##} s · Pico {peak}"
+                + (result.Peak > 1 ? " · Saturação. Reduza o master e meça novamente." : "");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_mixdownCancellation, cancellation)) MixdownText.Text = "Processamento cancelado.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            if (ReferenceEquals(_mixdownCancellation, cancellation)) MixdownText.Text = error.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_mixdownCancellation, cancellation))
+            {
+                _mixdownCancellation = null;
+                UpdateTimingButtons();
+                UpdateMixdownButtons();
+                PlayButton.IsEnabled = _mixer.TotalFrames > 0;
+            }
+        }
+    }
+}

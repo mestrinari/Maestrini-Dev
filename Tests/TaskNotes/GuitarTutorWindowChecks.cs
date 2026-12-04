@@ -305,7 +305,7 @@ internal static class GuitarTutorWindowChecks
             }
 
             var saved = new StemMixerSession(1, [new StemTrackState(stem.Name, path, true, false, false,
-                -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable");
+                -3, 0.5f, 4, 40, 2)], -8, 12, false, 400, "stable", new StemLoopRegion(5, 10));
             var reopened = new StemMixerWindow(saved);
             try
             {
@@ -313,6 +313,10 @@ internal static class GuitarTutorWindowChecks
                 check(position.Value == 12 && position.Maximum == 38 && ((Slider)reopened.FindName("MasterVolume")).Value == -8
                     && Equals(((ComboBox)reopened.FindName("PlaybackBufferMode")).SelectedValue, "400"),
                     "The WPF mixer restores the saved playhead, edited duration and playback controls");
+                check(((CheckBox)reopened.FindName("LoopEnabledBox")).IsChecked == true
+                    && ((TextBox)reopened.FindName("LoopStartBox")).Text == "5"
+                    && ((Button)reopened.FindName("ExportMixButton")).IsEnabled,
+                    "The mixer restores loop markers and exposes WAV export when idle");
             }
             finally { reopened.Close(); }
 

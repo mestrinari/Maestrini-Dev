@@ -11,12 +11,15 @@ internal sealed class LoopSampleProvider : ISampleProvider
     private long _remaining;
     private bool _sourceEnded;
 
-    internal LoopSampleProvider(ISampleProvider source, long frames, Action rewind)
+    internal LoopSampleProvider(ISampleProvider source, long frames, Action rewind, long? initialFrames = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
         _source = source;
         _rewind = rewind;
-        _remaining = _samplesPerLoop = checked(frames * source.WaveFormat.Channels);
+        if (initialFrames is long initial && (initial < 1 || initial > frames))
+            throw new ArgumentOutOfRangeException(nameof(initialFrames));
+        _samplesPerLoop = checked(frames * source.WaveFormat.Channels);
+        _remaining = checked((initialFrames ?? frames) * source.WaveFormat.Channels);
     }
 
     public WaveFormat WaveFormat => _source.WaveFormat;

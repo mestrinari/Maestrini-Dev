@@ -50,6 +50,24 @@
                         VerticalAlignment="Center" ValueChanged="PositionSlider_Changed"
                         AutomationProperties.Name="Posição da mixagem em segundos" />
             </DockPanel>
+            <WrapPanel Margin="0,4,0,0">
+                <StackPanel x:Name="LoopOptions" Orientation="Horizontal" Margin="0,0,10,0">
+                    <CheckBox x:Name="LoopEnabledBox" Foreground="#FFFFFF" Content="Repetir trecho" VerticalAlignment="Center"
+                              ToolTip="Ative com a mixagem parada. O loop vale para a reprodução da mesa." />
+                    <TextBlock Text="Início (s)" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBox x:Name="LoopStartBox" Text="0" Width="50" Margin="4,0,6,0" AutomationProperties.Name="Início do loop" />
+                    <TextBlock Text="Fim (s)" VerticalAlignment="Center" />
+                    <TextBox x:Name="LoopEndBox" Width="50" Margin="4,0,0,0" AutomationProperties.Name="Fim do loop"
+                             ToolTip="Em branco usa o fim da mixagem. O intervalo precisa ter pelo menos 0,1 s." />
+                </StackPanel>
+                <Button x:Name="MeasureMixButton" Content="Medir pico" Click="MeasureMix_Click" Margin="0,0,6,0"
+                        ToolTip="Mede o pico da mixagem antes da limitação de saída." />
+                <Button x:Name="ExportMixButton" Content="Exportar WAV…" Click="ExportMix_Click" Margin="0,0,6,0"
+                        ToolTip="Renderiza a mixagem inteira em WAV estéreo com os ajustes aplicados." />
+                <Button x:Name="CancelMixdownButton" Content="Cancelar processamento" Click="CancelMixdown_Click"
+                        Visibility="Collapsed" />
+            </WrapPanel>
+            <TextBlock x:Name="MixdownText" TextWrapping="Wrap" Visibility="Collapsed" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" />
             <TextBlock x:Name="DiagnosticsText" TextWrapping="Wrap" />
             <Border x:Name="WaveformPanel" Visibility="Collapsed" Background="#152238" Padding="8" CornerRadius="4">

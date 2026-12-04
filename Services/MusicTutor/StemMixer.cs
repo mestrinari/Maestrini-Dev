@@ -130,9 +130,15 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
     internal double PeakReadMs => Stopwatch.GetElapsedTime(0, Interlocked.Read(ref _maxReadTicks)).TotalMilliseconds;
 
     // The caller stops the output before repositioning all the readers.
-    internal long Seek(double seconds)
+    internal long Seek(double seconds) => SeekFrame(FrameAt(seconds));
+
+    internal long FrameAt(double seconds) => (long)Math.Clamp(seconds * WaveFormat.SampleRate, 0, TotalFrames);
+
+    internal void RewindTo(long frame) => _position = frame;
+
+    internal long SeekFrame(long frame)
     {
-        _position = (long)Math.Clamp(seconds * WaveFormat.SampleRate, 0, TotalFrames);
+        RewindTo(frame);
         foreach (var input in _inputs)
             input.Track.TakePeak();
 
