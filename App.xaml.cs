@@ -1,7 +1,9 @@
 ﻿
 using System;
+using System.Linq;
 using System.Windows;
 using MaestriniDev.Services;
+using MaestriniDev.Windows;
 
 namespace Maestrini_Dev
 {
@@ -9,7 +11,13 @@ namespace Maestrini_Dev
     {
         private MousePrintGestureService? _mousePrintGesture;
         private SingleInstanceService? _singleInstance;
+        private ScreenshotCoordinatorService? _screenshotCoordinator;
         private AppActivationRouter? _activationRouter;
+        private SystemTrayService? _trayService;
+        private bool _startedInBackground;
+        private Action? _mouseGestureHandler;
+        internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
+        internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -55,6 +63,15 @@ namespace Maestrini_Dev
 
             base.OnStartup(e);
 
+            IntegrationSettings = WindowsIntegrationSettingsStore.Load();
+            _startedInBackground = AppActivationCommand.Parse(e.Args, Environment.CurrentDirectory).StartBackground;
+
+            try
+            {
+                _screenshotCoordinator = new ScreenshotCoordinatorService(Dispatcher, IntegrationSettings);
+            }
+            catch { }
+
             try
             {
                 _mousePrintGesture = new MousePrintGestureService(Dispatcher)
@@ -63,6 +80,7 @@ namespace Maestrini_Dev
                     MaxDurationMs = 3000,
                     CooldownMs = 2000
                 };
+                ConfigureMouseGestureBinding();
             }
             catch (Exception ex)
             {
@@ -72,9 +90,78 @@ namespace Maestrini_Dev
                 );
             }
 
-            _activationRouter = new AppActivationRouter(Dispatcher);
+            EnsureTrayAndShutdownMode();
+
+            _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator);
             _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
             _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
+        }
+
+        internal void ApplyWindowsIntegrationSettings(WindowsIntegrationSettings settings)
+        {
+            IntegrationSettings = settings ?? new WindowsIntegrationSettings();
+            _screenshotCoordinator?.ApplySettings(IntegrationSettings);
+            ConfigureMouseGestureBinding();
+            EnsureTrayAndShutdownMode();
+        }
+
+        private void ConfigureMouseGestureBinding()
+        {
+            if (_mousePrintGesture == null)
+                return;
+
+            if (_mouseGestureHandler != null)
+            {
+                _mousePrintGesture.GestureTriggered -= _mouseGestureHandler;
+                _mouseGestureHandler = null;
+            }
+
+            if (IntegrationSettings.CaptureMouseGestureInternally && _screenshotCoordinator != null)
+            {
+                _mouseGestureHandler = () => _screenshotCoordinator.CaptureRegion();
+                _mousePrintGesture.GestureTriggered += _mouseGestureHandler;
+            }
+        }
+
+        private void EnsureTrayAndShutdownMode()
+        {
+            var shouldKeepTray = _startedInBackground || IntegrationSettings.KeepRunningInTray;
+            if (shouldKeepTray)
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                _trayService ??= new SystemTrayService(
+                    onOpenTextEditor: () => ShowOrActivateWindow<ConsoleWindow>(),
+                    onOpenImageEditor: () => ShowOrActivateWindow<Page1Window>(),
+                    onCaptureRegion: () => _screenshotCoordinator?.CaptureRegion(),
+                    onShowPet: () => ShowOrActivateWindow<PetWindow>(),
+                    onOpenSettings: () => ShowOrActivateWindow<WindowsIntegrationWindow>(),
+                    onExit: () => Dispatcher.BeginInvoke(() => Shutdown()));
+            }
+            else
+            {
+                _trayService?.Dispose();
+                _trayService = null;
+                ShutdownMode = ShutdownMode.OnLastWindowClose;
+            }
+        }
+
+        private void ShowOrActivateWindow<TWindow>() where TWindow : Window, new()
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                var existing = Windows.OfType<TWindow>().FirstOrDefault();
+                var window = existing ?? new TWindow();
+                if (window.WindowState == WindowState.Minimized)
+                    window.WindowState = WindowState.Normal;
+                if (!window.IsVisible)
+                    window.Show();
+                window.Activate();
+                if (!window.Topmost)
+                {
+                    window.Topmost = true;
+                    window.Topmost = false;
+                }
+            });
         }
 
         protected override void OnExit(ExitEventArgs e)
@@ -87,18 +174,32 @@ namespace Maestrini_Dev
             {
                 try
                 {
-                    if (ClipboardCacheService.IsInstanceCreated)
-                        ClipboardCacheService.Instance.Dispose();
+                    _trayService?.Dispose();
                 }
                 finally
                 {
                     try
                     {
-                        _singleInstance?.Dispose();
+                        _screenshotCoordinator?.Dispose();
                     }
                     finally
                     {
-                        base.OnExit(e);
+                        try
+                        {
+                            if (ClipboardCacheService.IsInstanceCreated)
+                                ClipboardCacheService.Instance.Dispose();
+                        }
+                        finally
+                        {
+                            try
+                            {
+                                _singleInstance?.Dispose();
+                            }
+                            finally
+                            {
+                                base.OnExit(e);
+                            }
+                        }
                     }
                 }
             }

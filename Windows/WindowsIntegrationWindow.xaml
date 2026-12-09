@@ -1,0 +1,253 @@
+<Window x:Class="MaestriniDev.Windows.WindowsIntegrationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Integração com o Windows — Maestrini Dev"
+        Width="560"
+        Height="640"
+        MinWidth="500"
+        MinHeight="540"
+        WindowStartupLocation="CenterScreen"
+        Background="#141820"
+        Foreground="#EEF2F7">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Integração com o Windows"
+                       FontSize="20"
+                       FontWeight="SemiBold"
+                       Foreground="#F8FAFC"/>
+            <TextBlock Text="Configure como o Windows reconhece seus arquivos, menus de contexto, Print Screen e execução em segundo plano."
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"
+                       Foreground="#9AA4B2"
+                       FontSize="12.5"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,6,0">
+                <!-- Seção 1: Associações de Arquivos -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="1. Associações de Arquivos (Windows Explorer)"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F1F5F9"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock x:Name="StatusTextBlock"
+                                   Text="Verificando status..."
+                                   TextWrapping="Wrap"
+                                   Foreground="#93C5FD"
+                                   FontSize="12"
+                                   Margin="0,0,0,10"/>
+                        <CheckBox x:Name="RegisterAssociationsCheck"
+                                  Content="Registrar texto, código (.txt, .md, .cs, .json...), imagens (.png, .jpg...) e projetos (.manote, .maimage)"
+                                  Foreground="#E2E8F0"
+                                  IsChecked="True"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="RegisterContextMenuCheck"
+                                  Content="Adicionar 'Editar no Maestrini Dev' ao menu de contexto (botão direito)"
+                                  Foreground="#E2E8F0"
+                                  IsChecked="True"
+                                  Margin="0,0,0,12"/>
+                        <WrapPanel>
+                            <Button Content="Registrar no Windows (HKCU)"
+                                    Padding="12,7"
+                                    Margin="0,0,8,6"
+                                    Click="RegisterNow_Click"
+                                    Background="#3B82F6"
+                                    Foreground="White"
+                                    BorderThickness="0"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"/>
+                            <Button Content="Remover Registros"
+                                    Padding="12,7"
+                                    Margin="0,0,8,6"
+                                    Click="UnregisterNow_Click"
+                                    Background="#2A3241"
+                                    Foreground="#E2E8F0"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                            <Button Content="Abrir Aplicativos Padrão"
+                                    Padding="12,7"
+                                    Margin="0,0,0,6"
+                                    Click="OpenDefaultApps_Click"
+                                    Background="#2A3241"
+                                    Foreground="#E2E8F0"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Seção 2: Print Screen e Prévia -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="2. Print Screen e Prévia de Captura"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F1F5F9"
+                                   Margin="0,0,0,8"/>
+
+                        <Border x:Name="Win11HotkeyWarningPanel"
+                                Visibility="Collapsed"
+                                Background="#3B2A14"
+                                BorderBrush="#D97706"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10"
+                                Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="A tecla Print Screen está reservada pelo Windows (Ferramenta de Captura). Desative 'Usar a tecla Print Screen para abrir a captura de tela' nas configurações de Teclado ou use Ctrl + Shift + PrintScreen."
+                                           TextWrapping="Wrap"
+                                           Foreground="#FDE68A"
+                                           FontSize="12"
+                                           Margin="0,0,0,8"/>
+                                <Button Content="Configurações de Teclado do Windows"
+                                        HorizontalAlignment="Left"
+                                        Padding="10,5"
+                                        Click="OpenKeyboardSettings_Click"
+                                        Background="#B45309"
+                                        Foreground="White"
+                                        BorderThickness="0"
+                                        Cursor="Hand"/>
+                            </StackPanel>
+                        </Border>
+
+                        <CheckBox x:Name="GlobalPrintScreenCheck"
+                                  Content="Capturar com tecla PrintScreen (região) e Alt+PrintScreen (tela inteira)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="SecondaryHotkeyCheck"
+                                  Content="Atalho secundário garantido: Ctrl + Shift + PrintScreen (região)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="MouseGestureInternalCheck"
+                                  Content="Usar gesto de mouse nos 4 cantos para abrir a prévia interna"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="WatchClipboardCheck"
+                                  Content="Detectar capturas nativas do Windows (Win + Shift + S via área de transferência)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="WatchScreenshotsFolderCheck"
+                                  Content="Detectar capturas salvas pelo Windows (Win + PrintScreen na pasta Capturas de tela)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="CopyInternalCaptureCheck"
+                                  Content="Copiar captura própria automaticamente para a área de transferência"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,10"/>
+
+                        <Grid Margin="0,2,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Ao capturar imagem:"
+                                       VerticalAlignment="Center"
+                                       Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="CaptureActionCombo"
+                                      Grid.Column="1"
+                                      Padding="6,4">
+                                <ComboBoxItem Content="Mostrar prévia flutuante" Tag="ShowPreviewPopup"/>
+                                <ComboBoxItem Content="Abrir direto no Editor de Imagem" Tag="OpenDirectlyInEditor"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Duração da prévia (s):"
+                                       VerticalAlignment="Center"
+                                       Foreground="#CBD5E1"/>
+                            <TextBox x:Name="PreviewDurationBox"
+                                     Grid.Column="1"
+                                     Padding="6,4"
+                                     Text="6"
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                            <TextBlock Grid.Column="2"
+                                       Text="Entre 2 e 30 segundos"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0"
+                                       Foreground="#94A3B8"
+                                       FontSize="11.5"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Seção 3: Segundo Plano e Inicialização -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="3. Segundo Plano e Inicialização"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F1F5F9"
+                                   Margin="0,0,0,8"/>
+                        <CheckBox x:Name="KeepInTrayCheck"
+                                  Content="Manter ícone na bandeja do sistema ao fechar janelas"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="AutostartCheck"
+                                  Content="Iniciar minimizado na bandeja junto com o Windows (--background)"
+                                  Foreground="#E2E8F0"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="FeedbackText"
+                       VerticalAlignment="Center"
+                       Foreground="#86EFAC"
+                       FontSize="12"/>
+            <Button Grid.Column="1"
+                    Content="Salvar e Aplicar"
+                    Padding="16,8"
+                    Margin="0,0,8,0"
+                    Click="SaveAndApply_Click"
+                    Background="#3B82F6"
+                    Foreground="White"
+                    BorderThickness="0"
+                    FontWeight="SemiBold"
+                    Cursor="Hand"/>
+            <Button Grid.Column="2"
+                    Content="Fechar"
+                    Padding="14,8"
+                    Click="Close_Click"
+                    Background="#2A3241"
+                    Foreground="#E2E8F0"
+                    BorderThickness="0"
+                    Cursor="Hand"/>
+        </Grid>
+    </Grid>
+</Window>
+

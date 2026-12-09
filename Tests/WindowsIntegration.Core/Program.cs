@@ -8,6 +8,9 @@ TestRelativePathsWithSpacesAndQuotes();
 TestMultipleFiles();
 TestRegistrySpecDefaults();
 TestRegistrySpecOptions();
+TestScreenshotDeduplicator();
+TestWindowsIntegrationSettingsStore();
+TestPetBodyHitTest();
 
 Console.WriteLine("PASS: todos os testes de WindowsIntegration.Core concluídos com sucesso.");
 
@@ -156,5 +159,87 @@ static void TestRegistrySpecOptions()
         "Entrada de autostart deve passar --background.");
 
     Console.WriteLine("PASS: opções seletivas de registro no Windows.");
+}
+
+static void TestScreenshotDeduplicator()
+{
+    var dedup = new ScreenshotDeduplicator(TimeSpan.FromSeconds(4));
+    var t0 = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+    var hashA = ScreenshotDeduplicator.ComputeHash("imagem-a"u8);
+    var hashB = ScreenshotDeduplicator.ComputeHash("imagem-b"u8);
+
+    Check(dedup.ShouldProcess(hashA, t0), "Primeira ocorrência deve ser processada.");
+    Check(!dedup.ShouldProcess(hashA, t0.AddSeconds(1)), "Mesmo hash dentro da janela deve ser ignorado.");
+    Check(dedup.ShouldProcess(hashA, t0.AddSeconds(5)), "Mesmo hash após expirar a janela pode ser processado.");
+
+    dedup.MarkInternalHash(hashB, t0.AddSeconds(6));
+    Check(!dedup.ShouldProcess(hashB, t0.AddSeconds(7)), "Hash marcado como cópia interna deve ser suprimido.");
+    Console.WriteLine("PASS: deduplicação e supressão de cópia interna de screenshots.");
+}
+
+static void TestWindowsIntegrationSettingsStore()
+{
+    var tempDir = Directory.CreateTempSubdirectory("maestrini-winint-settings-");
+    try
+    {
+        var path = Path.Combine(tempDir.FullName, "windows-integration.json");
+        var settings = new WindowsIntegrationSettings
+        {
+            EnableGlobalPrintScreenHotkey = false,
+            OnCaptureAction = ScreenshotPreviewAction.OpenDirectlyInEditor,
+            PreviewDurationSeconds = 99,
+            KeepRunningInTray = true
+        };
+
+        WindowsIntegrationSettingsStore.Save(settings, path);
+        var loaded = WindowsIntegrationSettingsStore.Load(path);
+
+        Check(!loaded.EnableGlobalPrintScreenHotkey, "EnableGlobalPrintScreenHotkey persistido.");
+        Check(loaded.OnCaptureAction == ScreenshotPreviewAction.OpenDirectlyInEditor, "OnCaptureAction persistido.");
+        Check(loaded.PreviewDurationSeconds == 30, "PreviewDurationSeconds deve ser limitado a 30.");
+        Check(loaded.KeepRunningInTray, "KeepRunningInTray persistido.");
+        Console.WriteLine("PASS: persistência de WindowsIntegrationSettingsStore.");
+    }
+    finally
+    {
+        tempDir.Delete(recursive: true);
+    }
+}
+
+static void TestPetBodyHitTest()
+{
+    const double w = 192.0;
+    const double h = 208.0;
+
+    // Centros das 6 regiões (perspectiva invertida / anatômica do panda)
+    Check(PetBodyHitTest.ResolveZone(96, 40, w, h) == PetBodyZone.Head, "Cabeça no centro superior.");
+    Check(PetBodyHitTest.ResolveZone(30, 115, w, h) == PetBodyZone.RightHand, "Lado esquerdo da tela é mão direita do panda.");
+    Check(PetBodyHitTest.ResolveZone(160, 115, w, h) == PetBodyZone.LeftHand, "Lado direito da tela é mão esquerda do panda.");
+    Check(PetBodyHitTest.ResolveZone(96, 120, w, h) == PetBodyZone.Torso, "Centro é tronco.");
+    Check(PetBodyHitTest.ResolveZone(50, 180, w, h) == PetBodyZone.RightLeg, "Inferior esquerdo da tela é perna direita do panda.");
+    Check(PetBodyHitTest.ResolveZone(140, 180, w, h) == PetBodyZone.LeftLeg, "Inferior direito da tela é perna esquerda do panda.");
+
+    // Escala 150% (288 x 312)
+    Check(PetBodyHitTest.ResolveZone(144, 60, 288, 312) == PetBodyZone.Head, "Cabeça escalada.");
+    Check(PetBodyHitTest.ResolveZone(45, 172, 288, 312) == PetBodyZone.RightHand, "Mão direita escalada.");
+    Check(PetBodyHitTest.ResolveZone(240, 172, 288, 312) == PetBodyZone.LeftHand, "Mão esquerda escalada.");
+
+    // Bordas entre regiões (normalizadas 100 x 100)
+    Check(PetBodyHitTest.ResolveZone(50, 39.9, 100, 100) == PetBodyZone.Head, "Logo acima da borda da cabeça.");
+    Check(PetBodyHitTest.ResolveZone(50, 40.0, 100, 100) == PetBodyZone.Torso, "Na borda superior do tronco.");
+    Check(PetBodyHitTest.ResolveZone(50, 73.9, 100, 100) == PetBodyZone.Torso, "Logo acima da borda das pernas.");
+    Check(PetBodyHitTest.ResolveZone(49.9, 74.0, 100, 100) == PetBodyZone.RightLeg, "Na borda das pernas à esquerda.");
+    Check(PetBodyHitTest.ResolveZone(50.0, 74.0, 100, 100) == PetBodyZone.LeftLeg, "Na borda das pernas à direita.");
+    Check(PetBodyHitTest.ResolveZone(32.9, 55, 100, 100) == PetBodyZone.RightHand, "Logo antes da borda da mão direita.");
+    Check(PetBodyHitTest.ResolveZone(33.0, 55, 100, 100) == PetBodyZone.Torso, "Na borda esquerda do tronco.");
+    Check(PetBodyHitTest.ResolveZone(67.0, 55, 100, 100) == PetBodyZone.Torso, "Na borda direita do tronco.");
+    Check(PetBodyHitTest.ResolveZone(67.1, 55, 100, 100) == PetBodyZone.LeftHand, "Logo após a borda da mão esquerda.");
+
+    // Dimensões inválidas
+    Check(PetBodyHitTest.ResolveZone(10, 10, 0, 100) is null, "Largura zero deve retornar null.");
+    Check(PetBodyHitTest.ResolveZone(10, 10, 100, -5) is null, "Altura negativa deve retornar null.");
+    Check(PetBodyHitTest.ResolveZone(double.NaN, 10, 100, 100) is null, "NaN deve retornar null.");
+
+    Console.WriteLine("PASS: mapeamento de regiões do PetWindow (PetBodyHitTest).");
 }
 

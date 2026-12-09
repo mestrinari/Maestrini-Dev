@@ -33,6 +33,8 @@ public sealed class MousePrintGestureService : IDisposable
     public int MaxDurationMs { get; set; } = 3000;
     public int CooldownMs { get; set; } = 2000;
 
+    public event Action? GestureTriggered;
+
     public MousePrintGestureService(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
@@ -148,7 +150,13 @@ public sealed class MousePrintGestureService : IDisposable
             ResetGesture();
 
             _dispatcher.BeginInvoke(
-                new Action(TakeScreenshot),
+                new Action(() =>
+                {
+                    if (GestureTriggered != null)
+                        GestureTriggered.Invoke();
+                    else
+                        TakeScreenshot();
+                }),
                 DispatcherPriority.Background
             );
         }

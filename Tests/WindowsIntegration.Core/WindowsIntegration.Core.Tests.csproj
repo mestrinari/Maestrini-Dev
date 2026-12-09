@@ -8,6 +8,9 @@
   <ItemGroup>
     <Compile Include="../../Services/AppActivationCommand.cs" />
     <Compile Include="../../Services/WindowsIntegrationRegistrySpec.cs" />
+    <Compile Include="../../Services/WindowsIntegrationSettings.cs" />
+    <Compile Include="../../Services/ScreenshotDeduplicator.cs" />
+    <Compile Include="../../Services/PetBodyHitTest.cs" />
   </ItemGroup>
 </Project>
 

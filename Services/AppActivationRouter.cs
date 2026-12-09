@@ -11,10 +11,12 @@ namespace MaestriniDev.Services;
 public sealed class AppActivationRouter
 {
     private readonly Dispatcher _dispatcher;
+    private readonly ScreenshotCoordinatorService? _screenshotCoordinator;
 
-    public AppActivationRouter(Dispatcher dispatcher)
+    public AppActivationRouter(Dispatcher dispatcher, ScreenshotCoordinatorService? screenshotCoordinator = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _screenshotCoordinator = screenshotCoordinator;
     }
 
     public void HandleArgs(string[] args, string? workingDirectory = null)
@@ -23,7 +25,7 @@ public sealed class AppActivationRouter
         _dispatcher.BeginInvoke(() => ApplyPlan(plan));
     }
 
-    private static void ApplyPlan(AppActivationPlan plan)
+    private void ApplyPlan(AppActivationPlan plan)
     {
         foreach (var request in plan.Requests)
         {
@@ -50,8 +52,17 @@ public sealed class AppActivationRouter
                     break;
 
                 case AppActivationKind.CaptureRegion:
+                    if (_screenshotCoordinator != null)
+                        _screenshotCoordinator.CaptureRegion();
+                    else
+                        TriggerCapture();
+                    break;
+
                 case AppActivationKind.CaptureFullscreen:
-                    TriggerCapture();
+                    if (_screenshotCoordinator != null)
+                        _screenshotCoordinator.CaptureFullscreen();
+                    else
+                        TriggerCapture();
                     break;
             }
         }

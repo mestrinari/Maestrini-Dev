@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -72,6 +73,7 @@ public partial class PetWindow : Window
     private int _walkTicksRemaining;
     private bool _didDrag;
     private bool _speaking;
+    private bool _capturingRegion;
     private Point? _bellyPress;
     private PetVoiceWindow? _heldVoice;
     private BitmapImage[]? _transformationFrames;
@@ -257,7 +259,7 @@ public partial class PetWindow : Window
 
             _currentPet = pet;
             Title = $"{pet.DisplayName} — Maestrini Dev";
-            PetImage.ToolTip = $"{pet.DisplayName}\nClique direito: menu · Duplo clique: Cubo Principal";
+            PetImage.ToolTip = $"{pet.DisplayName}\nClique direito: menu\nDuplo clique: Cabeça = Violão · Mão dir. = Texto · Mão esq. = Imagem\nPerna dir. = Tarefas · Perna esq. = HTTP · Tronco = Print";
 
             foreach (var (id, item) in _petMenuItems)
                 item.IsChecked = id.Equals(pet.Id, StringComparison.OrdinalIgnoreCase);
@@ -421,7 +423,14 @@ public partial class PetWindow : Window
     {
         if (e.ClickCount == 2)
         {
-            AbrirCuboPrincipal();
+            ClearBellyPress();
+            var clickPoint = e.GetPosition(PetImage);
+            var zone = PetBodyHitTest.ResolveZone(
+                clickPoint.X,
+                clickPoint.Y,
+                PetImage.ActualWidth,
+                PetImage.ActualHeight);
+            ExecuteDoubleClickZone(zone);
             e.Handled = true;
             return;
         }
@@ -656,6 +665,7 @@ public partial class PetWindow : Window
         ferramentasMenu.Items.Add(CreateMenuItem("💾 Gerenciar Cache & Saves", AbrirClipboardCacheGerenciador));
         ferramentasMenu.Items.Add(CreateMenuItem("📝 Abrir Editor de Texto", () => AbrirOuFocarJanela<ConsoleWindow>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🖼️ Abrir Editor de Imagem", () => AbrirOuFocarJanela<Page1Window>()));
+        ferramentasMenu.Items.Add(CreateMenuItem("🪟 Integração com o Windows…", () => AbrirOuFocarJanela<WindowsIntegrationWindow>()));
         menu.Items.Add(ferramentasMenu);
         menu.Items.Add(new Separator());
 
@@ -884,6 +894,67 @@ public partial class PetWindow : Window
 
         var candidatos = _pets.Where(p => !p.Id.Equals(_currentPet?.Id, StringComparison.OrdinalIgnoreCase)).ToList();
         LoadPet(candidatos[_random.Next(candidatos.Count)]);
+    }
+
+    private void ExecuteDoubleClickZone(PetBodyZone? zone)
+    {
+        switch (zone)
+        {
+            case PetBodyZone.Head:
+                AbrirOuFocarJanela<GuitarTutorWindow>();
+                break;
+            case PetBodyZone.RightHand:
+                AbrirOuFocarJanela<ConsoleWindow>();
+                break;
+            case PetBodyZone.LeftHand:
+                AbrirOuFocarJanela<Page1Window>();
+                break;
+            case PetBodyZone.RightLeg:
+                AbrirOuFocarJanela<TaskNotesListWindow>();
+                break;
+            case PetBodyZone.LeftLeg:
+                AbrirOuFocarJanela<ApiWindow>();
+                break;
+            case PetBodyZone.Torso:
+                CapturarRegiaoSemPet();
+                break;
+            default:
+                AbrirCuboPrincipal();
+                break;
+        }
+    }
+
+    private async void CapturarRegiaoSemPet()
+    {
+        if (_capturingRegion)
+            return;
+
+        var coordinator = (Application.Current as App)?.ScreenshotCoordinator;
+        if (coordinator is null)
+            return;
+
+        _capturingRegion = true;
+        var wasVisible = Visibility == Visibility.Visible;
+        try
+        {
+            if (wasVisible)
+            {
+                Visibility = Visibility.Hidden;
+                await Task.Delay(120);
+            }
+
+            coordinator.CaptureRegion();
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"Falha ao capturar região pelo Pet: {error}");
+        }
+        finally
+        {
+            if (wasVisible && IsLoaded)
+                Visibility = Visibility.Visible;
+            _capturingRegion = false;
+        }
     }
 
     private static void AbrirCuboPrincipal() => AbrirOuFocarJanela<MainWindow>();
