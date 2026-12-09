@@ -17,7 +17,7 @@ public static class NoteFormatter
             using var json = System.Text.Json.JsonDocument.Parse(text);
         }
         if (language == "TXT")
-            return string.Join(Environment.NewLine, text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(line => line.TrimEnd().Replace("\t", new string(' ', indent))));
+            return FormatTxtTables(text);
         if (language == "CS")
             return await Task.Run(() =>
             {
@@ -81,5 +81,103 @@ public static class NoteFormatter
             {
             }
         }
+    }
+
+    public static string FormatTxtTables(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var result = new List<string>(lines.Length);
+        int i = 0;
+        while (i < lines.Length)
+        {
+            if (!lines[i].Contains('\t'))
+            {
+                result.Add(lines[i]);
+                i++;
+                continue;
+            }
+
+            int start = i;
+            while (i < lines.Length && lines[i].Contains('\t'))
+                i++;
+
+            var rows = new List<string[]>(i - start);
+            int maxCols = 0;
+            for (int r = start; r < i; r++)
+            {
+                var cols = lines[r].Split('\t');
+                for (int c = 0; c < cols.Length; c++)
+                    cols[c] = cols[c].TrimEnd();
+                if (cols.Length > maxCols) maxCols = cols.Length;
+                rows.Add(cols);
+            }
+
+            var widths = new int[maxCols];
+            foreach (var row in rows)
+            {
+                for (int c = 0; c < row.Length - 1; c++)
+                {
+                    if (row[c].Length > widths[c])
+                        widths[c] = row[c].Length;
+                }
+            }
+
+            var sb = new StringBuilder();
+            foreach (var row in rows)
+            {
+                sb.Clear();
+                for (int c = 0; c < row.Length; c++)
+                {
+                    if (c < row.Length - 1)
+                        sb.Append(row[c].PadRight(widths[c] + 2));
+                    else
+                        sb.Append(row[c]);
+                }
+                result.Add(sb.ToString().TrimEnd());
+            }
+        }
+
+        return string.Join(Environment.NewLine, result);
+    }
+
+    public static string CleanTxt(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+        var tableFormatted = FormatTxtTables(text);
+        var lines = tableFormatted.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var result = new List<string>(lines.Length);
+        bool previousBlank = false;
+
+        foreach (var raw in lines)
+        {
+            var trimmedEnd = raw.TrimEnd();
+            if (trimmedEnd.Length == 0)
+            {
+                if (!previousBlank)
+                {
+                    result.Add(string.Empty);
+                    previousBlank = true;
+                }
+                continue;
+            }
+
+            previousBlank = false;
+            var indentLen = 0;
+            while (indentLen < trimmedEnd.Length && (trimmedEnd[indentLen] == ' ' || trimmedEnd[indentLen] == '\t'))
+                indentLen++;
+
+            var body = trimmedEnd[indentLen..];
+            if (body.StartsWith("• ", StringComparison.Ordinal) ||
+                body.StartsWith("– ", StringComparison.Ordinal) ||
+                body.StartsWith("— ", StringComparison.Ordinal))
+            {
+                trimmedEnd = string.Concat(trimmedEnd.AsSpan(0, indentLen), "- ", body.AsSpan(2));
+            }
+
+            result.Add(trimmedEnd);
+        }
+
+        return string.Join(Environment.NewLine, result);
     }
 }

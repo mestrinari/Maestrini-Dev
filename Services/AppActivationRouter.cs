@@ -1,0 +1,178 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using MaestriniDev.Windows;
+using MaestriniDev.Windows.TaskNotes;
+
+namespace MaestriniDev.Services;
+
+public sealed class AppActivationRouter
+{
+    private readonly Dispatcher _dispatcher;
+
+    public AppActivationRouter(Dispatcher dispatcher)
+    {
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+    }
+
+    public void HandleArgs(string[] args, string? workingDirectory = null)
+    {
+        var plan = AppActivationCommand.Parse(args, workingDirectory);
+        _dispatcher.BeginInvoke(() => ApplyPlan(plan));
+    }
+
+    private static void ApplyPlan(AppActivationPlan plan)
+    {
+        foreach (var request in plan.Requests)
+        {
+            switch (request.Kind)
+            {
+                case AppActivationKind.Default:
+                    OpenOrActivatePet();
+                    break;
+
+                case AppActivationKind.OpenText when !string.IsNullOrEmpty(request.FilePath):
+                    OpenTextFile(request.FilePath);
+                    break;
+
+                case AppActivationKind.OpenTaskNote when !string.IsNullOrEmpty(request.FilePath):
+                    OpenTaskNote(request.FilePath);
+                    break;
+
+                case AppActivationKind.OpenImage when !string.IsNullOrEmpty(request.FilePath):
+                    OpenImageFile(request.FilePath);
+                    break;
+
+                case AppActivationKind.OpenImageProject when !string.IsNullOrEmpty(request.FilePath):
+                    OpenImageProject(request.FilePath);
+                    break;
+
+                case AppActivationKind.CaptureRegion:
+                case AppActivationKind.CaptureFullscreen:
+                    TriggerCapture();
+                    break;
+            }
+        }
+    }
+
+    private static void OpenOrActivatePet()
+    {
+        var existing = Application.Current?.Windows.OfType<PetWindow>().FirstOrDefault();
+        if (existing != null)
+        {
+            BringToFront(existing);
+            return;
+        }
+
+        var pet = new PetWindow();
+        pet.Show();
+        BringToFront(pet);
+    }
+
+    private static void OpenTextFile(string path)
+    {
+        var normalized = SafeFullPath(path);
+        var existing = ConsoleWindow.AvailableEditors.FirstOrDefault(editor =>
+            !string.IsNullOrEmpty(editor.CurrentFilePath) &&
+            string.Equals(SafeFullPath(editor.CurrentFilePath), normalized, StringComparison.OrdinalIgnoreCase));
+
+        if (existing != null)
+        {
+            BringToFront(existing);
+            return;
+        }
+
+        var reusable = ConsoleWindow.AvailableEditors.FirstOrDefault(editor => editor.IsEmptyUntitled);
+        var window = reusable ?? new ConsoleWindow();
+        if (!window.IsVisible)
+            window.Show();
+
+        window.OpenFileFromPath(normalized, confirmDiscard: false);
+        BringToFront(window);
+    }
+
+    private static void OpenTaskNote(string path)
+    {
+        var window = TaskNoteWindow.OpenFromFile(SafeFullPath(path));
+        BringToFront(window);
+    }
+
+    private static void OpenImageFile(string path)
+    {
+        var window = GetOrCreateImageEditor();
+        if (!window.IsVisible)
+            window.Show();
+
+        window.OpenImageFromPath(SafeFullPath(path));
+        BringToFront(window);
+    }
+
+    private static void OpenImageProject(string path)
+    {
+        var normalized = SafeFullPath(path);
+        var existing = Application.Current?.Windows.OfType<Page1Window>().FirstOrDefault(win =>
+            !string.IsNullOrEmpty(win.CurrentProjectPath) &&
+            string.Equals(SafeFullPath(win.CurrentProjectPath), normalized, StringComparison.OrdinalIgnoreCase));
+
+        if (existing != null)
+        {
+            BringToFront(existing);
+            return;
+        }
+
+        var window = GetOrCreateImageEditor();
+        if (!window.IsVisible)
+            window.Show();
+
+        window.OpenProjectFromPath(normalized);
+        BringToFront(window);
+    }
+
+    private static void TriggerCapture()
+    {
+        var window = GetOrCreateImageEditor();
+        if (!window.IsVisible)
+            window.Show();
+
+        BringToFront(window);
+        _ = window.TriggerCapture();
+    }
+
+    private static Page1Window GetOrCreateImageEditor()
+    {
+        var empty = Application.Current?.Windows.OfType<Page1Window>().FirstOrDefault(win => win.IsEmptySession);
+        return empty ?? new Page1Window();
+    }
+
+    private static string SafeFullPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch
+        {
+            return path;
+        }
+    }
+
+    private static void BringToFront(Window window)
+    {
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+
+        if (!window.IsVisible)
+            window.Show();
+
+        window.Activate();
+
+        if (!window.Topmost)
+        {
+            window.Topmost = true;
+            window.Topmost = false;
+        }
+    }
+}
+

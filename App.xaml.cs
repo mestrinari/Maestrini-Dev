@@ -8,9 +8,21 @@ namespace Maestrini_Dev
     public partial class App : Application
     {
         private MousePrintGestureService? _mousePrintGesture;
+        private SingleInstanceService? _singleInstance;
+        private AppActivationRouter? _activationRouter;
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            _singleInstance = new SingleInstanceService();
+            if (!_singleInstance.IsPrimary)
+            {
+                _singleInstance.TryForwardToPrimary(e.Args, Environment.CurrentDirectory);
+                _singleInstance.Dispose();
+                _singleInstance = null;
+                Shutdown(0);
+                return;
+            }
+
             try
             {
                 SystemProxyLease.RecoverOrphaned();
@@ -59,6 +71,10 @@ namespace Maestrini_Dev
                     "Maestrini Dev — Mouse"
                 );
             }
+
+            _activationRouter = new AppActivationRouter(Dispatcher);
+            _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
+            _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
         }
 
         protected override void OnExit(ExitEventArgs e)
@@ -76,7 +92,14 @@ namespace Maestrini_Dev
                 }
                 finally
                 {
-                    base.OnExit(e);
+                    try
+                    {
+                        _singleInstance?.Dispose();
+                    }
+                    finally
+                    {
+                        base.OnExit(e);
+                    }
                 }
             }
         }

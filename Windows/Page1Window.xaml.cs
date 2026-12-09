@@ -315,6 +315,43 @@ public partial class Page1Window : Window, IImageEditorHost
         var bytes = ImageFiles.Png(image); var key = Convert.ToHexString(SHA256.HashData(bytes));
         _document.Assets.TryAdd(key, bytes); return key;
     }
+    internal string? CurrentProjectPath => _path;
+    internal bool IsEmptySession => !Dirty && _document.Items.Count == 0 && _document.BaseAsset == null && string.IsNullOrEmpty(_path);
+
+    public bool OpenImageFromPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            Error(new FileNotFoundException("Imagem não encontrada.", path));
+            return false;
+        }
+        var opened = false;
+        Guard(() =>
+        {
+            ImportFile(path);
+            opened = true;
+        });
+        return opened;
+    }
+
+    public bool OpenProjectFromPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            Error(new FileNotFoundException("Projeto não encontrado.", path));
+            return false;
+        }
+        var opened = false;
+        Guard(() =>
+        {
+            LoadProject(path, false);
+            opened = true;
+        });
+        return opened;
+    }
+
+    public void OpenCapturedBitmap(BitmapSource image, string label) => Guard(() => AddImage(image, label));
+
     private void ImportFiles()
     {
         var dialog = new OpenFileDialog { Title = "Adicionar imagens como camadas", Filter = "Imagens|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff", Multiselect = true };

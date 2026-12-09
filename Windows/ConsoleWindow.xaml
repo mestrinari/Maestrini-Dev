@@ -12,54 +12,134 @@
     <Border x:Name="EditorSurfaceBorder" Background="#80123729" BorderBrush="#6476A3CC" BorderThickness="1" CornerRadius="5">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="56"/>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <DockPanel Grid.Row="0" Background="Transparent" MouseLeftButtonDown="EditorTitle_MouseLeftButtonDown" ToolTip="Escreve logo antes que esqueça!">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,8,16,0">
-                    <Button x:Name="SaveDraftButton"
-                            Content="Salvar"
-                            Click="SaveDraft_Click"
-                            Padding="7,2" Margin="0,0,16,0"
-                            FontSize="10.5" FontWeight="SemiBold"
-                            Background="#1E4B38" Foreground="#D4FCE6"
-                            BorderBrush="#4EC9B0" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Salvar"/>
-                    <Button x:Name="FormatTxtToMarkdownButton"
-                            Content="📝 Formatar TXT em Markdown"
-                            Click="FormatTxtToMarkdown_Click"
-                            Padding="7,0" Margin="0,0,16,0"
-                            FontSize="10.5" FontWeight="SemiBold"
-                            Background="#3B2754" Foreground="#F3E5FF"
-                            BorderBrush="#B388FF" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Converter relatório técnico em TXT para Markdown (.md) com títulos, tabelas, código, indentação e seções recolhíveis"/>
-                    <Button x:Name="MarkdownReadingButton" Content="Ler Markdown"
-                            Click="MarkdownReading_Click" Visibility="Collapsed"
-                            Padding="6,2" Margin="0,0,10,0" FontSize="10.5"/>
-                    <Button x:Name="FoldAllButton"
-                            Content="▾ Recolher"
-                            Click="Fold_Click"
-                            Padding="6,2" Margin="0,0,16,0"
-                            FontSize="10"
-                            Background="#1A2C42" Foreground="#B9D7F2"
-                            BorderBrush="#436B90" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Recolher seções, tabelas e blocos de código"/>
-                    <Button x:Name="UnfoldAllButton"
-                            Content="▸ Expandir"
-                            Click="Unfold_Click"
-                            Padding="6,2"
-                            FontSize="10"
-                            Background="#1A2C42" Foreground="#B9D7F2"
-                            BorderBrush="#436B90" BorderThickness="1"
-                            Cursor="Hand"
-                            ToolTip="Expandir todas as seções e blocos"/>
-                </StackPanel>
                 <TextBlock x:Name="CompactTitle" Text="Editor de texto · clique direito para ferramentas" Foreground="#C3E2FF" FontSize="10" Margin="10,4" VerticalAlignment="Center" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
-            <Grid Grid.Row="1" Margin="5,0,5,5">
+            <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,2,10,4">
+                <ComboBox x:Name="LanguageBox"
+                          SelectionChanged="Language_Changed"
+                          MinWidth="115" Height="24"
+                          Margin="0,0,8,4"
+                          FontSize="10.5"
+                          VerticalAlignment="Center"
+                          ToolTip="Linguagem"/>
+                <Button x:Name="NewButton"
+                        Content="Novo"
+                        Click="New_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Novo documento (Ctrl+N)"/>
+                <Button x:Name="SaveButton"
+                        Content="Salvar"
+                        Click="Save_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5" FontWeight="SemiBold"
+                        Background="#1E4B38" Foreground="#D4FCE6"
+                        BorderBrush="#4EC9B0" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Salvar (Ctrl+S)"/>
+                <Button x:Name="SaveDraftButton"
+                        Content="Rascunho"
+                        Click="SaveDraft_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Salvar rascunho local (Ctrl+Shift+S)"/>
+                <Button x:Name="UndoButton"
+                        Content="↶ Desfazer"
+                        Click="Undo_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Desfazer (Ctrl+Z)"/>
+                <Button x:Name="RedoButton"
+                        Content="↷ Refazer"
+                        Click="Redo_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Refazer (Ctrl+Y)"/>
+                <Button x:Name="SelectAllButton"
+                        Content="Selecionar tudo"
+                        Click="SelectAll_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Selecionar tudo (Ctrl+A)"/>
+                <Button x:Name="AlignTablesButton"
+                        Content="Alinhar tabelas"
+                        Click="AlignTables_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Alinhar colunas de tabelas tabuladas (TSV)"/>
+                <Button x:Name="CleanTxtButton"
+                        Content="Limpar TXT"
+                        Click="CleanTxt_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Normalizar quebras, listas e alinhar tabelas"/>
+                <Button x:Name="FormatTxtToMarkdownButton"
+                        Content="TXT → Markdown"
+                        Click="FormatTxtToMarkdown_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5" FontWeight="SemiBold"
+                        Background="#3B2754" Foreground="#F3E5FF"
+                        BorderBrush="#B388FF" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Converter texto/relatório para Markdown (.md)"/>
+                <Button x:Name="PasteHtmlRichButton"
+                        Content="Colar HTML"
+                        Click="PasteHtmlRich_Click"
+                        Padding="7,2" Margin="0,0,6,4"
+                        FontSize="10.5"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Colar da área de transferência preservando visual rico (HTML/RTF)"/>
+                <Button x:Name="MarkdownReadingButton" Content="Ler Markdown"
+                        Click="MarkdownReading_Click" Visibility="Collapsed"
+                        Padding="6,2" Margin="0,0,6,4" FontSize="10.5"/>
+                <Button x:Name="FoldAllButton"
+                        Content="▾ Recolher"
+                        Click="Fold_Click"
+                        Padding="6,2" Margin="0,0,6,4"
+                        FontSize="10"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Recolher seções, tabelas e blocos de código"/>
+                <Button x:Name="UnfoldAllButton"
+                        Content="▸ Expandir"
+                        Click="Unfold_Click"
+                        Padding="6,2" Margin="0,0,0,4"
+                        FontSize="10"
+                        Background="#1A2C42" Foreground="#B9D7F2"
+                        BorderBrush="#436B90" BorderThickness="1"
+                        Cursor="Hand"
+                        ToolTip="Expandir todas as seções e blocos"/>
+            </WrapPanel>
+            <Grid Grid.Row="2" Margin="5,0,5,5">
                 <avalon:TextEditor x:Name="EditorTextBox"
                     Background="Transparent" Foreground="#F2F6FF"
                     FontFamily="Consolas" FontSize="15"
@@ -95,7 +175,6 @@
                 </DockPanel>
             </Grid>
             <Grid x:Name="HiddenLegacyControls" Visibility="Collapsed" IsHitTestVisible="False">
-                <ComboBox x:Name="LanguageBox" SelectionChanged="Language_Changed"/>
                 <ComboBox x:Name="IndentBox" SelectedIndex="0" SelectionChanged="Indent_Changed">
                     <ComboBoxItem>2 espaços</ComboBoxItem><ComboBoxItem>4 espaços</ComboBoxItem>
                 </ComboBox>
@@ -106,7 +185,7 @@
                 <TextBlock x:Name="StatusPositionText"/>
                 <TextBlock x:Name="StatusLengthText"/>
             </Grid>
-            <Thumb Grid.Row="1" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            <Thumb Grid.Row="2" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                    Cursor="SizeNWSE" DragDelta="ResizeThumb_DragDelta" ToolTip="Redimensionar janela"/>
         </Grid>
     </Border>

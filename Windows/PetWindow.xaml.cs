@@ -395,7 +395,7 @@ public partial class PetWindow : Window
             _walkTicksRemaining = _random.Next(22, 55);
             SetState(_random.Next(2) == 0 ? PetState.WalkLeft : PetState.WalkRight);
         }
-        else if (roll < 55)
+        else if (roll < 10)
         {
             SetState(PetState.Wait);
         }
