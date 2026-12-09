@@ -117,6 +117,16 @@ static void TestJsonlProgressReader()
         Check(JsonlProgressReader.ComputePercent(-5, 100) == 0.0, "Negativo vira 0%.");
         Check(JsonlProgressReader.ComputePercent(10, 0) is null, "Máximo <= 0 vira indeterminado (null).");
 
+        // Simula lock exclusivo temporário do motor Inno durante escrita
+        using (var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Check(reader.ReadNewEvents().Count == 0, "Lock exclusivo não deve lançar exceção.");
+        }
+
+        File.AppendAllText(path, "{\"schemaVersion\":1,\"sequence\":3,\"type\":\"engineCompleted\",\"phase\":\"done\",\"current\":100,\"maximum\":100}\n");
+        var afterUnlock = reader.ReadNewEvents();
+        Check(afterUnlock.Count == 1 && afterUnlock[0].Sequence == 3, "Após liberar o lock, novos eventos devem ser lidos.");
+
         Console.WriteLine("PASS: leitura incremental JSONL de progresso (UT-05).");
     }
     finally

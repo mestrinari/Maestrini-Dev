@@ -31,15 +31,33 @@ public sealed class JsonlProgressReader
             return Array.Empty<ProgressEvent>();
 
         var events = new List<ProgressEvent>();
+        byte[] buffer;
+        int read;
 
-        using var stream = new FileStream(_progressFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        if (stream.Length <= _offset)
-            return events;
+        try
+        {
+            using var stream = new FileStream(
+                _progressFilePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length <= _offset)
+                return events;
 
-        stream.Seek(_offset, SeekOrigin.Begin);
-        var remaining = (int)(stream.Length - _offset);
-        var buffer = new byte[remaining];
-        var read = stream.Read(buffer, 0, remaining);
+            stream.Seek(_offset, SeekOrigin.Begin);
+            var remaining = (int)(stream.Length - _offset);
+            buffer = new byte[remaining];
+            read = stream.Read(buffer, 0, remaining);
+        }
+        catch (IOException)
+        {
+            return Array.Empty<ProgressEvent>();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Array.Empty<ProgressEvent>();
+        }
+
         if (read <= 0)
             return events;
 

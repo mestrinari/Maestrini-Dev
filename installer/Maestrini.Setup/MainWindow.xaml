@@ -129,11 +129,11 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="E aí! O Panda Metaleiro chegou no seu PC 🤘🐼"
+                        <TextBlock Text="Como é que eu vim parar aqui? Agora me aguenta que O Panda Metaleiro chegou no seu PC 🤘🐼"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
-                        <TextBlock Text="Ele já derrubou café no pedal de distorção, enrolou três cabos P10 no pescoço e perdeu a palheta dentro do gabinete — mas jura de pé junto que vai instalar o Maestrini Dev direitinho no seu Windows."
+                        <TextBlock Text="Ele já derrubou café no pedal de distorção, enrolou três cabos P10 no pescoço e perdeu a um back dentro do gabinete — mas jura de pé junto que vai instalar o essa porra direitinho na merda seu Windows."
                                    TextWrapping="Wrap"
                                    FontSize="14.5"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
@@ -141,7 +141,7 @@
 
                         <Border Style="{StaticResource OptionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="O que o Panda enfiou no case da guitarra (tudo offline):"
+                                <TextBlock Text="O que o Panda enfiou você sabe aonde... (tudo offline):"
                                            FontSize="15"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource Brush.Accent.Highlight}"
@@ -189,7 +189,7 @@
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding RefreshPreflightCommand}"
                                     Margin="0,0,10,0"/>
-                            <Button Content="Desligar o Panda que Tá Rodando"
+                            <Button Content="Dar um pé na bunda do Panda que Tá Enchendo o saco"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding CloseRunningAppCommand}"
                                     Visibility="{Binding IsAppRunning, Converter={StaticResource BoolToVis}}"/>
@@ -209,7 +209,7 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Onde o Panda Vai Montar o Amplificador"
+                        <TextBlock Text="Onde o Panda Vai Montar as tralhas"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
@@ -244,19 +244,19 @@
                         <Border Style="{StaticResource OptionCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Ligando os pedais no Windows" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                                <CheckBox Content="Colocar o Panda na Área de Trabalho (atalho pra não perder ele de vista)"
+                                <CheckBox Content="Você é mais perdido que eu! Me deixa logo na área de trabalho!"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding DesktopIcon}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Deixar o Panda abrir textos, códigos e imagens (.txt, .md, .png, .manote, .maimage)"
+                                <CheckBox Content="Posso abrir textos, códigos e imagens? (.txt, .md, .png, .manote, .maimage)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding RegisterAssoc}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Botão direito → 'Editar no Maestrini Dev' (o Panda já chega entrando no solo)"
+                                <CheckBox Content="Botão direito → 'Editar a cabeça do Panda' (o Panda já chega fritando)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding ContextMenu}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Acordar o Panda junto com o Windows (bandeja e Print Screen no gatilho)"
+                                <CheckBox Content="Acordar o Panda junto com o Windows (Panda fotógrafo em ação)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding Autostart}"/>
                             </StackPanel>

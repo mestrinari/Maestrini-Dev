@@ -77,14 +77,11 @@ public sealed class SetupOrchestrator
             var reader = new JsonlProgressReader(progressPath);
             while (!process.HasExited)
             {
-                foreach (var ev in reader.ReadNewEvents())
-                    onProgress(ev);
-
+                DrainProgressEvents(reader, onProgress);
                 await Task.Delay(120).ConfigureAwait(false);
             }
 
-            foreach (var ev in reader.ReadNewEvents())
-                onProgress(ev);
+            DrainProgressEvents(reader, onProgress);
 
             var exitCode = process.ExitCode;
             var mapped = EngineExitCodeMapper.Map(exitCode);
@@ -169,6 +166,18 @@ public sealed class SetupOrchestrator
 
         // explorer.exe inicia o processo no token de shell do usuário (não elevado)
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{exePath}\"") { UseShellExecute = true });
+    }
+
+    private static void DrainProgressEvents(JsonlProgressReader reader, Action<ProgressEvent> onProgress)
+    {
+        try
+        {
+            foreach (var ev in reader.ReadNewEvents())
+                onProgress(ev);
+        }
+        catch
+        {
+        }
     }
 
     private static void SaveResult(string resultPath, SetupResult result)
