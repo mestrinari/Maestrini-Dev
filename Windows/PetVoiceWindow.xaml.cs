@@ -31,6 +31,8 @@ public partial class PetVoiceWindow : Window
     private int _windowsSpeechFrame;
     private string? _audioPath;
     private string? _modelPath;
+    private string? _lastRawTranscript;
+    private PetAiPipelineConfig _pipelineConfig = new();
     private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
@@ -61,6 +63,9 @@ public partial class PetVoiceWindow : Window
         VoiceRegion.SelectedIndex = 0;
         if (PiperModel.Items.Count > 0)
             VoiceEngine.SelectedIndex = 1;
+        _pipelineConfig = PetAiPipelineConfigStore.Load();
+        if (AutoProofreadCheck != null)
+            AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
         RefreshMicrophones();
     }
 
@@ -144,6 +149,18 @@ public partial class PetVoiceWindow : Window
         UbuntuModel.IsEnabled = idle && useUbuntu;
         ModelButton.IsEnabled = idle && !useUbuntu;
         TranscribeButton.IsEnabled = idle && _audioPath is not null && (useUbuntu || WhisperLocalModel.IsAvailable(_modelPath));
+        if (ProofreadButton != null)
+            ProofreadButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
+        if (RestoreRawButton != null)
+        {
+            RestoreRawButton.Visibility = !string.IsNullOrEmpty(_lastRawTranscript) &&
+                                          !string.Equals(Transcript.Text, _lastRawTranscript, StringComparison.Ordinal)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            RestoreRawButton.IsEnabled = idle;
+        }
+        if (ConfigAiButton != null)
+            ConfigAiButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         AskButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         RetryOpenTaskButton.Visibility = _taskToOpen is null ? Visibility.Collapsed : Visibility.Visible;
@@ -275,6 +292,79 @@ public partial class PetVoiceWindow : Window
 
     private async void Transcribe_Click(object sender, RoutedEventArgs e) => await TranscribeAsync();
 
+    private async void Proofread_Click(object sender, RoutedEventArgs e) => await ProofreadCurrentTranscriptAsync();
+
+    private void RestoreRaw_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_lastRawTranscript))
+            return;
+
+        Transcript.Text = _lastRawTranscript;
+        Status.Text = "Transcrição bruta original restaurada.";
+        UpdateButtons();
+    }
+
+    private void AutoProofread_Changed(object sender, RoutedEventArgs e)
+    {
+        if (AutoProofreadCheck == null || !IsLoaded)
+            return;
+
+        _pipelineConfig.Proofreader.AutoRunAfterTranscription = AutoProofreadCheck.IsChecked == true;
+        try { PetAiPipelineConfigStore.Save(_pipelineConfig); }
+        catch { }
+    }
+
+    private void ConfigAi_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new PetAiConfigWindow { Owner = this };
+        dialog.ShowDialog();
+        if (dialog.Saved)
+        {
+            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            if (AutoProofreadCheck != null)
+                AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
+            Status.Text = "Configurações de IAs atualizadas.";
+            UpdateButtons();
+        }
+    }
+
+    private async Task ProofreadCurrentTranscriptAsync()
+    {
+        var raw = Transcript.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(raw) || !CanStartRecording)
+            return;
+
+        _lastRawTranscript ??= Transcript.Text;
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+        Status.Text = "Revisando português, sintaxe e sentido…";
+
+        try
+        {
+            var result = await TranscriptProofreaderService.ProofreadAsync(raw, _pipelineConfig, cancellation.Token);
+            Transcript.Text = result.CorrectedText;
+            var details = result.ChangesSummary.Length > 0
+                ? $" ({string.Join("; ", result.ChangesSummary)})"
+                : string.Empty;
+            Status.Text = $"Revisão PT-BR concluída via {result.ModelUsed}{details}.";
+        }
+        catch (OperationCanceledException)
+        {
+            Status.Text = "Revisão PT-BR cancelada.";
+        }
+        catch (Exception ex)
+        {
+            Status.Text = $"Não foi possível revisar o texto: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
     private async Task TranscribeAsync()
     {
         if (_audioPath is not { } audioPath || !CanStartRecording)
@@ -313,8 +403,38 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
+            _lastRawTranscript = transcript;
             Transcript.Text = transcript;
-            Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revise o texto acima.";
+
+            var shouldAutoProofread = AutoProofreadCheck?.IsChecked == true && _pipelineConfig.Proofreader.Enabled;
+            if (shouldAutoProofread)
+            {
+                Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revisando português e sintaxe…";
+                try
+                {
+                    var proof = await TranscriptProofreaderService.ProofreadAsync(transcript, _pipelineConfig, cancellation.Token);
+                    if (!cancellation.Token.IsCancellationRequested)
+                    {
+                        Transcript.Text = proof.CorrectedText;
+                        var changes = proof.ChangesSummary.Length > 0
+                            ? $" ({string.Join("; ", proof.ChangesSummary)})"
+                            : string.Empty;
+                        Status.Text = $"Transcrição e revisão PT-BR concluídas em {started.Elapsed.TotalSeconds:F1} s{changes}.";
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception proofEx)
+                {
+                    Status.Text = $"Transcrição concluída ({started.Elapsed.TotalSeconds:F1} s); revisão PT-BR indisponível: {proofEx.Message}";
+                }
+            }
+            else
+            {
+                Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revise o texto acima.";
+            }
         }
         catch (OperationCanceledException)
         {

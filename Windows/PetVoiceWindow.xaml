@@ -30,6 +30,12 @@
             <TextBlock x:Name="ModelLabel" Margin="0,3,0,10" TextWrapping="Wrap" />
             <WrapPanel Margin="0,0,0,12">
                 <Button x:Name="TranscribeButton" Content="Transcrever" Padding="8,3" Click="Transcribe_Click" />
+                <Button x:Name="ProofreadButton" Content="Revisar PT-BR" Margin="6,0,0,0" Padding="8,3" Click="Proofread_Click" />
+                <Button x:Name="RestoreRawButton" Content="Restaurar bruto" Margin="6,0,0,0" Padding="8,3"
+                        Visibility="Collapsed" Click="RestoreRaw_Click" />
+                <CheckBox x:Name="AutoProofreadCheck" Content="Revisar PT-BR após transcrever"
+                          Margin="10,0,0,0" VerticalAlignment="Center" Checked="AutoProofread_Changed" Unchecked="AutoProofread_Changed" />
+                <Button x:Name="ConfigAiButton" Content="Configurar IAs…" Margin="8,0,0,0" Padding="8,3" Click="ConfigAi_Click" />
                 <Button x:Name="CancelButton" Content="Cancelar operação" Margin="6,0,0,0" Padding="8,3" Click="Cancel_Click" />
             </WrapPanel>
             <TextBlock Text="Transcrição editável" Margin="0,0,0,4" />

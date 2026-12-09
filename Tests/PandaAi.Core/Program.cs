@@ -160,6 +160,76 @@ using (var client = new HttpClient(new FakeHandler(request =>
     Check(reply.Action == "chat" && reply.Reply == "Resposta sintética", "uma resposta válida chega ao Panda");
 }
 
+// Testes da Etapa 1 Multi-Agente: PetAiPipelineConfig e TranscriptProofreaderService
+var tempConfigDir = Directory.CreateTempSubdirectory("maestrini-petai-cfg-");
+try
+{
+    var cfgPath = Path.Combine(tempConfigDir.FullName, "pipeline-config.json");
+    var customCfg = new PetAiPipelineConfig
+    {
+        PrimaryModel = "qwen3:8b",
+        KeepAlive = "15m",
+        Proofreader = new ProofreaderStageConfig
+        {
+            Enabled = true,
+            AutoRunAfterTranscription = false,
+            Temperature = 3.5,
+            Style = ProofreadStyle.Conservative,
+            GlossaryHints = ["C#", "c#", "WPF", " "]
+        }
+    };
+    PetAiPipelineConfigStore.Save(customCfg, cfgPath);
+    var loadedCfg = PetAiPipelineConfigStore.Load(cfgPath);
+    Check(loadedCfg.PrimaryModel == "qwen3:8b" &&
+          loadedCfg.KeepAlive == "15m" &&
+          !loadedCfg.Proofreader.AutoRunAfterTranscription &&
+          loadedCfg.Proofreader.Temperature == 1.0 &&
+          loadedCfg.Proofreader.Style == ProofreadStyle.Conservative &&
+          loadedCfg.Proofreader.GlossaryHints.SequenceEqual(["C#", "WPF"]),
+        "a configuração do pipeline Pet AI é persistida, normalizada e deduplicada");
+}
+finally
+{
+    tempConfigDir.Delete(recursive: true);
+}
+
+var conservativePrompt = TranscriptProofreaderService.BuildDefaultSystemPrompt(ProofreadStyle.Conservative, ["Maestrini Dev"]);
+var fluentPrompt = TranscriptProofreaderService.BuildDefaultSystemPrompt(ProofreadStyle.Fluent, ["Maestrini Dev"]);
+Check(conservativePrompt.Contains("conservador", StringComparison.OrdinalIgnoreCase) &&
+      conservativePrompt.Contains("Maestrini Dev", StringComparison.Ordinal) &&
+      fluentPrompt.Contains("sintaxe", StringComparison.OrdinalIgnoreCase),
+    "os prompts padrão de revisão PT-BR distinguem modo conservador e fluente e injetam o glossário");
+
+var proofJson = JsonSerializer.Serialize(new
+{
+    message = new
+    {
+        content = """{"corrected_text":"Olá, pessoal, o sistema em C# já está funcionando.","changes_summary":["pontuação","termo técnico"],"ambiguous_terms":[]}"""
+    }
+});
+var pipelineCfg = new PetAiPipelineConfig
+{
+    PrimaryModel = "qwen3:8b",
+    KeepAlive = "10m",
+    Proofreader = new ProofreaderStageConfig { Style = ProofreadStyle.Fluent }
+};
+using (var client = new HttpClient(new FakeHandler(request =>
+{
+    using var payload = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+    Check(payload.RootElement.GetProperty("model").GetString() == "qwen3:8b" &&
+          payload.RootElement.GetProperty("keep_alive").GetString() == "10m",
+        "a IA revisora compartilha o modelo principal e keep_alive configurados");
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(proofJson) };
+})))
+{
+    var proofResult = await TranscriptProofreaderService.ProofreadAsync(
+        client, "ola pessoal o sistema em se charp ja ta funcionando", defaultOllama, pipelineCfg, default);
+    Check(proofResult.CorrectedText == "Olá, pessoal, o sistema em C# já está funcionando." &&
+          proofResult.ChangesSummary.Length == 2 &&
+          proofResult.ModelUsed == "qwen3:8b",
+        "a IA revisora devolve o texto corrigido em PT-BR com resumo das alterações");
+}
+
 const int transcriptByteLimit = 8 * 1024;
 var maximumText = new string('é', (transcriptByteLimit - 4) / 2) + "🎧";
 var sent = 0;

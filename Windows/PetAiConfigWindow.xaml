@@ -1,0 +1,204 @@
+<Window x:Class="MaestriniDev.Windows.PetAiConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Configurar IAs — Pet AI"
+        Width="560"
+        Height="640"
+        MinWidth="480"
+        MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Background="#141820"
+        Foreground="#EEF2F7">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Pipeline de IAs — Pet AI"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       Foreground="#F8FAFC"/>
+            <TextBlock Text="Ajuste modelos Ollama, keep_alive na VRAM, estilo de revisão PT-BR, system prompt e glossário técnico."
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"
+                       Foreground="#9AA4B2"
+                       FontSize="12"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,6,0">
+                <!-- Carga e Modelo Principal -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="1. Carga de Modelos (Ollama)"
+                                   FontWeight="SemiBold"
+                                   FontSize="13.5"
+                                   Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Modelo principal:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="PrimaryModelCombo"
+                                      Grid.Column="1"
+                                      IsEditable="True"
+                                      ToolTip="Deixe vazio para usar o padrão (qwen3:4b ou MAESTRINI_OLLAMA_MODEL)."/>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155"/>
+                                <ColumnDefinition Width="120"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Manter na VRAM (keep_alive):" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="KeepAliveCombo" Grid.Column="1" IsEditable="True">
+                                <ComboBoxItem Content="2m"/>
+                                <ComboBoxItem Content="5m"/>
+                                <ComboBoxItem Content="10m"/>
+                                <ComboBoxItem Content="30m"/>
+                                <ComboBoxItem Content="0"/>
+                            </ComboBox>
+                            <TextBlock x:Name="ModelsStatusText"
+                                       Grid.Column="2"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0"
+                                       FontSize="11.5"
+                                       Foreground="#94A3B8"
+                                       Text="Consultando modelos Ollama..."/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- IA 2: Revisora PT-BR -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12">
+                    <StackPanel>
+                        <TextBlock Text="2. IA Revisora PT-BR, Sintaxe e Sentido (Pós-STT)"
+                                   FontWeight="SemiBold"
+                                   FontSize="13.5"
+                                   Margin="0,0,0,8"/>
+
+                        <CheckBox x:Name="EnabledCheck"
+                                  Content="Habilitar IA Revisora de texto"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+                        <CheckBox x:Name="AutoRunCheck"
+                                  Content="Revisar automaticamente logo após transcrever o áudio"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,10"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Modelo da Revisora:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="ProofreaderModelCombo"
+                                      Grid.Column="1"
+                                      IsEditable="True"
+                                      ToolTip="Vazio = compartilha o mesmo modelo principal para evitar troca na VRAM."/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155"/>
+                                <ColumnDefinition Width="160"/>
+                                <ColumnDefinition Width="95"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Estilo de revisão:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="StyleCombo" Grid.Column="1">
+                                <ComboBoxItem Content="Fluente (sintaxe + clareza)" Tag="Fluent"/>
+                                <ComboBoxItem Content="Conservador (pontuação/ortografia)" Tag="Conservative"/>
+                            </ComboBox>
+                            <TextBlock Grid.Column="2" Text="Temperatura:" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="TemperatureBox"
+                                     Grid.Column="3"
+                                     Padding="6,4"
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                        </Grid>
+
+                        <DockPanel Margin="0,4,0,4">
+                            <Button DockPanel.Dock="Right"
+                                    Content="Restaurar padrão"
+                                    Padding="8,3"
+                                    Click="ResetPrompt_Click"
+                                    Background="#2A3241"
+                                    Foreground="#E2E8F0"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                            <TextBlock Text="System Prompt customizado (deixe vazio para usar o padrão):"
+                                       VerticalAlignment="Center"
+                                       Foreground="#CBD5E1"/>
+                        </DockPanel>
+                        <TextBox x:Name="PromptBox"
+                                 Height="96"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Background="#0F131A"
+                                 Foreground="#F8FAFC"
+                                 BorderBrush="#334155"
+                                 Padding="6"
+                                 Margin="0,0,0,10"/>
+
+                        <TextBlock Text="Glossário / Termos técnicos preferenciais (1 por linha, ex.: se charp -> C#):"
+                                   Foreground="#CBD5E1"
+                                   Margin="0,0,0,4"/>
+                        <TextBox x:Name="GlossaryBox"
+                                 Height="96"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Background="#0F131A"
+                                 Foreground="#F8FAFC"
+                                 BorderBrush="#334155"
+                                 Padding="6"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="FeedbackText" VerticalAlignment="Center" Foreground="#86EFAC" FontSize="12"/>
+            <Button Grid.Column="1"
+                    Content="Salvar"
+                    Padding="16,7"
+                    Margin="0,0,8,0"
+                    Click="Save_Click"
+                    Background="#3B82F6"
+                    Foreground="White"
+                    BorderThickness="0"
+                    FontWeight="SemiBold"
+                    Cursor="Hand"/>
+            <Button Grid.Column="2"
+                    Content="Fechar"
+                    Padding="14,7"
+                    Click="Close_Click"
+                    Background="#2A3241"
+                    Foreground="#E2E8F0"
+                    BorderThickness="0"
+                    Cursor="Hand"/>
+        </Grid>
+    </Grid>
+</Window>
+

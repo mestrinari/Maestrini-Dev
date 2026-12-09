@@ -11,6 +11,9 @@
     <Compile Include="../../Services/TaskNoteStore.cs" />
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />
+    <Compile Include="../../Services/PetAi/PetAiPipelineConfig.cs" />
+    <Compile Include="../../Services/PetAi/TranscriptProofreaderService.cs" />
+    <Compile Include="../../Services/PetAi/OllamaRuntimeService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
     <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />

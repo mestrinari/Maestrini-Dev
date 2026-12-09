@@ -128,11 +128,26 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
+						<StackPanel>
 
-                        <TextBlock Text="Como é que eu vim parar aqui? Agora me aguenta que O Panda Metaleiro chegou no seu PC 🤘🐼"
+						<TextBlock Text="Como é que eu vim parar aqui?"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
+						<TextBlock Text="Agora me aguenta!"
+								FontSize="22"
+								FontWeight="Bold"
+								Margin="0,0,0,10"/>
+						</StackPanel>
+						<TextBlock Text="Panda Metaleiro chegou no seu PC 🤘🐼"
+							FontSize="24"
+							FontWeight="Bold"
+							Margin="10,0,0,10"/>
+						<TextBlock Text="SE FUDEU! KKKKKKKKKKKKK"
+								FontSize="4"
+								Foreground="#BBB"
+								FontWeight="Thin"
+								Margin="10,0,0,10"/>
                         <TextBlock Text="Ele já derrubou café no pedal de distorção, enrolou três cabos P10 no pescoço e perdeu a um back dentro do gabinete — mas jura de pé junto que vai instalar o essa porra direitinho na merda seu Windows."
                                    TextWrapping="Wrap"
                                    FontSize="14.5"
