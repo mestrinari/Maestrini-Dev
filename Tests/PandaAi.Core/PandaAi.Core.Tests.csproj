@@ -13,6 +13,9 @@
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />
     <Compile Include="../../Services/PetAi/PetAiPipelineConfig.cs" />
     <Compile Include="../../Services/PetAi/TranscriptProofreaderService.cs" />
+    <Compile Include="../../Services/PetAi/CommandTriggerDetector.cs" />
+    <Compile Include="../../Services/PetAi/LiveDraftDocument.cs" />
+    <Compile Include="../../Services/PetAi/LiveDraftAgentService.cs" />
     <Compile Include="../../Services/PetAi/OllamaRuntimeService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />

@@ -33,6 +33,7 @@ public partial class PetVoiceWindow : Window
     private string? _modelPath;
     private string? _lastRawTranscript;
     private PetAiPipelineConfig _pipelineConfig = new();
+    private readonly LiveDraftSession _liveDraft = new();
     private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
@@ -66,6 +67,7 @@ public partial class PetVoiceWindow : Window
         _pipelineConfig = PetAiPipelineConfigStore.Load();
         if (AutoProofreadCheck != null)
             AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
+        RefreshLiveDraftUi();
         RefreshMicrophones();
     }
 
@@ -170,6 +172,11 @@ public partial class PetVoiceWindow : Window
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
              _piperPlayback is { StopRequested: false });
+        if (UndoDraftButton != null) UndoDraftButton.IsEnabled = idle && _liveDraft.CanUndo;
+        if (RedoDraftButton != null) RedoDraftButton.IsEnabled = idle && _liveDraft.CanRedo;
+        if (CopyDraftButton != null) CopyDraftButton.IsEnabled = _liveDraft.IsActive;
+        if (OpenDraftEditorButton != null) OpenDraftEditorButton.IsEnabled = _liveDraft.IsActive;
+        if (ClearDraftButton != null) ClearDraftButton.IsEnabled = idle && _liveDraft.IsActive;
     }
 
     internal bool CanStartRecording =>
@@ -288,6 +295,77 @@ public partial class PetVoiceWindow : Window
         }
 
         UpdateButtons();
+    }
+
+    private void RefreshLiveDraftUi()
+    {
+        if (LiveDraftBox == null || LiveDraftStatus == null)
+            return;
+
+        LiveDraftBox.Text = _liveDraft.RenderMarkdown();
+        if (!_liveDraft.IsActive)
+        {
+            LiveDraftStatus.Text = "Inativo — diga \"Panda, anota isso...\" ou clique em Iniciar Chamado.";
+        }
+        else
+        {
+            var missing = _liveDraft.GetMissingRequiredSlots();
+            LiveDraftStatus.Text = missing.Count == 0
+                ? (_liveDraft.IsFinalized ? "Finalizado — pronto para copiar/abrir." : "Completo — pode complementar ou dizer \"finaliza\".")
+                : $"Ativo — faltam {missing.Count} campo(s): {string.Join(", ", missing.Select(m => m.Label))}";
+        }
+
+        UpdateButtons();
+    }
+
+    private void StartTicket_Click(object sender, RoutedEventArgs e)
+    {
+        _liveDraft.StartTicketTemplate();
+        RefreshLiveDraftUi();
+        var missing = _liveDraft.GetMissingRequiredSlots();
+        if (missing.Count > 0)
+            Reply.Text = $"Chamado iniciado! {missing[0].QuestionPrompt}";
+        Status.Text = "Template de chamado iniciado no Campo Vivo.";
+    }
+
+    private void UndoDraft_Click(object sender, RoutedEventArgs e)
+    {
+        if (_liveDraft.Undo())
+        {
+            RefreshLiveDraftUi();
+            Status.Text = "Alteração desfeita no Campo Vivo.";
+        }
+    }
+
+    private void RedoDraft_Click(object sender, RoutedEventArgs e)
+    {
+        if (_liveDraft.Redo())
+        {
+            RefreshLiveDraftUi();
+            Status.Text = "Alteração refeita no Campo Vivo.";
+        }
+    }
+
+    private void CopyDraft_Click(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(_liveDraft.RenderMarkdown());
+        Status.Text = "Chamado copiado para a área de transferência.";
+    }
+
+    private void OpenDraftInEditor_Click(object sender, RoutedEventArgs e)
+    {
+        var editor = new ConsoleWindow();
+        editor.Show();
+        editor.DocumentText = _liveDraft.RenderMarkdown();
+        editor.Activate();
+        Status.Text = "Chamado enviado para o Editor de Texto.";
+    }
+
+    private void ClearDraft_Click(object sender, RoutedEventArgs e)
+    {
+        _liveDraft.Reset();
+        RefreshLiveDraftUi();
+        Status.Text = "Campo Vivo limpo.";
     }
 
     private async void Transcribe_Click(object sender, RoutedEventArgs e) => await TranscribeAsync();
@@ -493,6 +571,35 @@ public partial class PetVoiceWindow : Window
         }
 
         var revision = TranscriptRequestRevision;
+        var trigger = CommandTriggerDetector.Detect(text);
+
+        if (trigger.Kind == TriggerKind.ClearDraft)
+        {
+            _liveDraft.Reset();
+            RefreshLiveDraftUi();
+            Reply.Text = "Campo Vivo limpo e encerrado.";
+            Status.Text = Reply.Text;
+            return;
+        }
+
+        if (trigger.Kind == TriggerKind.UndoDraft)
+        {
+            var undone = _liveDraft.Undo();
+            RefreshLiveDraftUi();
+            Reply.Text = undone ? "Última alteração desfeita no Campo Vivo." : "Não há alterações para desfazer.";
+            Status.Text = Reply.Text;
+            return;
+        }
+
+        if (trigger.Kind == TriggerKind.FinalizeDraft && _liveDraft.IsActive)
+        {
+            _liveDraft.FinalizeDraft();
+            RefreshLiveDraftUi();
+            Reply.Text = "Chamado finalizado no Campo Vivo! Você já pode copiar ou abrir no Editor.";
+            Status.Text = Reply.Text;
+            return;
+        }
+
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         _awaitingOllama = true;
@@ -500,6 +607,32 @@ public partial class PetVoiceWindow : Window
         Status.Text = "Consultando o Ollama…";
         try
         {
+            if (trigger.Kind == TriggerKind.StartTicketTemplate || _liveDraft.IsActive)
+            {
+                if (trigger.Kind == TriggerKind.StartTicketTemplate)
+                    _liveDraft.StartTicketTemplate();
+
+                var turn = await LiveDraftAgentService.ProcessTurnAsync(
+                    _liveDraft, trigger.Kind == TriggerKind.StartTicketTemplate ? trigger.RemainderText : text,
+                    _pipelineConfig, cancellation.Token);
+
+                if (_operation != cancellation)
+                    return;
+
+                _awaitingOllama = false;
+                cancellation.Token.ThrowIfCancellationRequested();
+
+                RefreshLiveDraftUi();
+                Reply.Text = turn.AssistantReply;
+                Status.Text = turn.MissingRequiredSlots.Count == 0
+                    ? "Campo Vivo completo! Diga 'finaliza' ou adicione mais detalhes."
+                    : $"Campo Vivo atualizado (faltam {turn.MissingRequiredSlots.Count} campo(s) obrigatório(s)).";
+
+                if (!cancellation.IsCancellationRequested && SpeakAutomatically.IsChecked == true)
+                    await SpeakTextAsync(Reply.Text, cancellation.Token);
+                return;
+            }
+
             var reply = await _askOllama(text, cancellation.Token);
             if (_operation != cancellation)
                 return;

@@ -230,6 +230,75 @@ using (var client = new HttpClient(new FakeHandler(request =>
         "a IA revisora devolve o texto corrigido em PT-BR com resumo das alterações");
 }
 
+// Testes da Etapa 2 e 3: CommandTriggerDetector, LiveDraftSession e LiveDraftAgentService
+var trig1 = CommandTriggerDetector.Detect("Panda, anota isso: o editor de notas trava ao colar imagem.");
+Check(trig1.Kind == TriggerKind.StartTicketTemplate &&
+      trig1.RemainderText == "o editor de notas trava ao colar imagem.",
+    "detecta 'Panda, anota isso' e extrai o restante da fala");
+
+var trigFuzzy = CommandTriggerDetector.Detect("Panta anote isso erro no certificado");
+Check(trigFuzzy.Kind == TriggerKind.StartTicketTemplate &&
+      trigFuzzy.RemainderText == "erro no certificado",
+    "tolera erro pequeno de transcrição em 'Panda'");
+
+Check(CommandTriggerDetector.Detect("finaliza").Kind == TriggerKind.FinalizeDraft, "detecta finaliza");
+Check(CommandTriggerDetector.Detect("desfaz").Kind == TriggerKind.UndoDraft, "detecta desfaz");
+Check(CommandTriggerDetector.Detect("limpa tudo").Kind == TriggerKind.ClearDraft, "detecta limpa tudo");
+
+var draftSession = new LiveDraftSession();
+draftSession.StartTicketTemplate();
+draftSession.ApplyPatches([
+    new DraftPatchOp("set_field", "titulo", "Travamento ao colar print"),
+    new DraftPatchOp("set_field", "sistema_modulo", "Editor de Notas"),
+    new DraftPatchOp("add_item", null, "Testar imagem PNG 4K")
+]);
+draftSession.ApplyPatches([
+    new DraftPatchOp("add_item", null, "Verificar consumo de RAM")
+]);
+Check(draftSession.Items.Count == 2 && draftSession.CanUndo, "aplica patches incrementais preservando itens anteriores");
+Check(draftSession.Undo() && draftSession.Items.Count == 1 && draftSession.CanRedo, "desfaz apenas o último patch");
+Check(draftSession.Redo() && draftSession.Items.Count == 2, "refaz o último patch");
+Check(draftSession.GetMissingRequiredSlots().Count == 2, "identifica os 2 campos obrigatórios ainda faltantes");
+
+var agentTurn = 0;
+var agentJson1 = JsonSerializer.Serialize(new
+{
+    message = new
+    {
+        content = """{"patches":[{"op":"set_field","field":"titulo","value":"Bug no Print"},{"op":"set_field","field":"sistema_modulo","value":"Editor de Imagem"},{"op":"set_field","field":"problema_objetivo","value":"Não abre a prévia"}],"assistant_reply":"Anotei título, módulo e problema."}"""
+    }
+});
+var agentJson2 = JsonSerializer.Serialize(new
+{
+    message = new
+    {
+        content = """{"patches":[{"op":"set_field","field":"comportamento_esperado","value":"Abrir prévia flutuante no canto inferior direito"}],"assistant_reply":"Atualizei o comportamento esperado!"}"""
+    }
+});
+var agentSession = new LiveDraftSession();
+agentSession.StartTicketTemplate();
+using (var client = new HttpClient(new FakeHandler(_ =>
+{
+    agentTurn++;
+    return new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(agentTurn == 1 ? agentJson1 : agentJson2)
+    };
+})))
+{
+    var r1 = await LiveDraftAgentService.ProcessTurnAsync(client, agentSession, "tá dando bug no print do editor de imagem", defaultOllama, pipelineCfg, default);
+    Check(r1.MissingRequiredSlots.Count == 1 &&
+          r1.MissingRequiredSlots[0].Key == "comportamento_esperado" &&
+          r1.AssistantReply.Contains("comportamento esperado", StringComparison.OrdinalIgnoreCase),
+        "no turno 1 preenche o que foi falado e pergunta automaticamente o campo obrigatório faltante");
+
+    var r2 = await LiveDraftAgentService.ProcessTurnAsync(client, agentSession, "era pra abrir a prévia flutuante", defaultOllama, pipelineCfg, default);
+    Check(r2.MissingRequiredSlots.Count == 0 &&
+          agentSession.Fields["titulo"] == "Bug no Print" &&
+          agentSession.Fields["comportamento_esperado"] == "Abrir prévia flutuante no canto inferior direito",
+        "no turno 2 atualiza somente o campo faltante sem perder os anteriores");
+}
+
 const int transcriptByteLimit = 8 * 1024;
 var maximumText = new string('é', (transcriptByteLimit - 4) / 2) + "🎧";
 var sent = 0;
