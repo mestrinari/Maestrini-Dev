@@ -45,8 +45,8 @@ public partial class MainWindow : Window
             e.Cancel = true;
             MessageBox.Show(
                 this,
-                "A instalação está em andamento e não pode ser interrompida durante a gravação dos arquivos.",
-                "Maestrini Dev — Instalador",
+                "Calma lá! O Panda tá no meio do solo gravando os arquivos no disco — fechar agora vai derrubar o amplificador!",
+                "Maestrini Dev — Segura esse Cabo!",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }

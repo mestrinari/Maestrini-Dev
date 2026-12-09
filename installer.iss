@@ -30,10 +30,10 @@ ChangesAssociations=yes
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
-Name: "registerassoc"; Description: "Registrar arquivos de texto, código e imagens (Abrir com / Aplicativos Padrão)"; GroupDescription: "Integração com o Windows:"
-Name: "contextmenu"; Description: "Adicionar 'Editar no Maestrini Dev' ao menu de contexto"; GroupDescription: "Integração com o Windows:"
-Name: "autostart"; Description: "Iniciar em segundo plano com o Windows"; GroupDescription: "Integração com o Windows:"; Flags: unchecked
+Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho (o Panda vive perdendo o caminho)"; GroupDescription: "Atalhos para o camarim:"; Flags: unchecked
+Name: "registerassoc"; Description: "Registrar arquivos de texto, código e imagens (Abrir com o Panda)"; GroupDescription: "Ensaio com o Windows:"
+Name: "contextmenu"; Description: "Adicionar 'Editar no Maestrini Dev' ao menu de contexto (riff com botão direito)"; GroupDescription: "Ensaio com o Windows:"
+Name: "autostart"; Description: "Iniciar em segundo plano com o Windows (Panda de plantão)"; GroupDescription: "Ensaio com o Windows:"; Flags: unchecked
 
 [Files]
 ; Copia todos os arquivos da pasta gerada no dotnet publish
@@ -165,7 +165,7 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\image\shell\Maestrin
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Maestrini Dev"; ValueData: """{app}\Maestrini Dev.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora (solta o riff!)"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -184,6 +184,7 @@ end;
 procedure WriteProgressEvent(const EventType, Phase: string; const CurrentVal, MaxVal: Integer; const Msg: string);
 var
   Line: string;
+  Lines: TArrayOfString;
 begin
   if ProgressFilePath = '' then
     Exit;
@@ -198,7 +199,10 @@ begin
     ',"maximum":' + IntToStr(MaxVal) +
     ',"message":"' + EscapeJsonString(Msg) + '"}';
 
-  SaveStringToFile(ProgressFilePath, Line + #13#10, True);
+  SetArrayLength(Lines, 1);
+  Lines[0] := Line;
+  if not SaveStringsToUTF8FileWithoutBOM(ProgressFilePath, Lines, True) then
+    Log('Falha ao gravar evento de progresso.');
 end;
 
 function InitializeSetup(): Boolean;
@@ -208,7 +212,7 @@ begin
   if ProgressFilePath <> '' then
   begin
     ForceDirectories(ExtractFileDir(ProgressFilePath));
-    WriteProgressEvent('phaseChanged', 'initializing', 0, 100, 'Motor Inno inicializado');
+    WriteProgressEvent('phaseChanged', 'initializing', 0, 100, 'Acordei! Ligando o motor Inno e afinando a guitarra.');
   end;
   Result := True;
 end;
@@ -223,7 +227,7 @@ begin
 
   if not WizardIsTaskSelected('autostart') then
   begin
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Maestrini Dev');
+    RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Maestrini Dev');
   end;
 
   if not WizardIsTaskSelected('desktopicon') then
@@ -236,25 +240,56 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
   begin
-    WriteProgressEvent('phaseChanged', 'install', 0, 100, 'Copiando arquivos do aplicativo');
+    WriteProgressEvent('phaseChanged', 'install', 0, 100, 'Montando minha toca digital. O amplificador fica longe do servidor.');
   end
   else if CurStep = ssPostInstall then
   begin
     CleanupUnselectedTasks();
-    WriteProgressEvent('phaseChanged', 'postinstall', 100, 100, 'Aplicando configurações e registros');
+    WriteProgressEvent('phaseChanged', 'postinstall', 100, 100, 'Configurando atalhos e registros. Quem deixou os cabos embolados?');
   end
   else if CurStep = ssDone then
   begin
-    WriteProgressEvent('engineCompleted', 'done', 100, 100, 'Motor finalizado');
+    WriteProgressEvent('engineCompleted', 'done', 100, 100, 'Motor concluiu o show! Nenhum solo de guitarra foi necessário.');
   end;
+end;
+
+function PandaProgressMessage(CurProgress, MaxProgress: Integer): string;
+var
+  Percent: Integer;
+begin
+  if MaxProgress <= 0 then
+  begin
+    Result := 'Preparando os arquivos. Cadê minha palheta?';
+    Exit;
+  end;
+
+  Percent := Trunc((CurProgress / MaxProgress) * 100);
+  if Percent < 15 then
+    Result := 'Descarregando os arquivos. Tropecei no cabo, mas estou de pé.'
+  else if Percent < 30 then
+    Result := 'Copiando arquivos em ritmo de heavy metal. Bumbo duplo ativado!'
+  else if Percent < 45 then
+    Result := 'Organizando as DLLs. Cada uma no seu pedal, por favor.'
+  else if Percent < 60 then
+    Result := 'Metade do riff! O Panda está trabalhando, não dormindo.'
+  else if Percent < 75 then
+    Result := 'Mais arquivos chegando. Nem meu backlog tem tanta coisa.'
+  else if Percent < 90 then
+    Result := 'Reta final da cópia. Segura esse solo de guitarra!'
+  else if Percent < 100 then
+    Result := 'Quase lá! Procurando a última palheta no meio dos arquivos.'
+  else
+    Result := 'Etapa de arquivos concluída. Ainda falta conferir o palco.';
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
-  WriteProgressEvent('progress', 'install', CurProgress, MaxProgress, 'Instalando arquivos');
+  WriteProgressEvent('progress', 'install', CurProgress, MaxProgress,
+    PandaProgressMessage(CurProgress, MaxProgress));
 end;
 
 procedure DeinitializeSetup();
 begin
-  WriteProgressEvent('deinitialized', 'cleanup', 0, 0, 'Sessão do motor encerrada');
-end; runasoriginaluser
+  WriteProgressEvent('deinitialized', 'cleanup', 0, 0,
+    'Encerrando o motor. Panda guardando a guitarra e procurando o café.');
+end;

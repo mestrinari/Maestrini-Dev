@@ -1,7 +1,7 @@
 <Window x:Class="Maestrini.Setup.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Instalador — Maestrini Dev"
+        Title="Maestrini Dev — O Panda Metaleiro Chegou!"
         Width="1020"
         Height="660"
         MinWidth="800"
@@ -46,7 +46,7 @@
                                        FontSize="17"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.Text.Primary}"/>
-                            <TextBlock Text="Instalador Oficial"
+                            <TextBlock Text="Setup do Panda Metaleiro"
                                        FontSize="12"
                                        Foreground="{DynamicResource Brush.Accent.Highlight}"/>
                         </StackPanel>
@@ -102,7 +102,7 @@
                            Height="28"
                            Margin="0,0,12,0"
                            Stretch="Uniform"/>
-                    <TextBlock Text="Assistente de Instalação — Maestrini Dev"
+                    <TextBlock Text="Backstage do Show — Instalador Maestrini Dev"
                                FontSize="20"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.Text.Primary}"/>
@@ -129,11 +129,11 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Bem-vindo ao Maestrini Dev"
-                                   FontSize="28"
+                        <TextBlock Text="E aí! O Panda Metaleiro chegou no seu PC 🤘🐼"
+                                   FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
-                        <TextBlock Text="Este assistente instalará o Maestrini Dev com todas as ferramentas nativas de notas, código, editor de imagem, captura de tela e integração com o Windows."
+                        <TextBlock Text="Ele já derrubou café no pedal de distorção, enrolou três cabos P10 no pescoço e perdeu a palheta dentro do gabinete — mas jura de pé junto que vai instalar o Maestrini Dev direitinho no seu Windows."
                                    TextWrapping="Wrap"
                                    FontSize="14.5"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
@@ -141,12 +141,12 @@
 
                         <Border Style="{StaticResource OptionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="O que está incluído neste pacote offline"
+                                <TextBlock Text="O que o Panda enfiou no case da guitarra (tudo offline):"
                                            FontSize="15"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource Brush.Accent.Highlight}"
                                            Margin="0,0,0,8"/>
-                                <TextBlock Text="• Editor de texto/código (AvalonEdit + Prettier) e Notas de Tarefa (.manote)&#x0a;• Editor de imagens por camadas (.maimage) com prévia de Print Screen&#x0a;• Pet AI (Whisper local + Ollama sob demanda) e Tutor Musical (WSL/Python)"
+                                <TextBlock Text="• Editor de texto/código (AvalonEdit + Prettier) pra refatorar em 180 BPM e Notas (.manote)&#x0a;• Editor de imagens por camadas (.maimage) com prévia marota do seu Print Screen&#x0a;• Pet AI (Whisper + Ollama) e Tutor Musical — porque dev que toca mal precisa de IA"
                                            TextWrapping="Wrap"
                                            LineHeight="22"
                                            Foreground="{DynamicResource Brush.Text.Secondary}"/>
@@ -167,12 +167,13 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Verificação de Requisitos"
+                        <TextBlock Text="Passagem de Som (Requisitos)"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
-                        <TextBlock Text="Conferindo arquitetura, espaço em disco, processos abertos e serviços locais de IA."
+                        <TextBlock Text="Conferindo se o amplificador tá ligado na tomada certa e se não tem nenhum processo brigando pelo microfone."
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   TextWrapping="Wrap"
                                    Margin="0,0,0,18"/>
 
                         <Border Style="{StaticResource OptionCardStyle}">
@@ -184,11 +185,11 @@
                         </Border>
 
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <Button Content="Reverificar Ambiente"
+                            <Button Content="Conferir os Cabos de Novo"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding RefreshPreflightCommand}"
                                     Margin="0,0,10,0"/>
-                            <Button Content="Fechar Maestrini Dev em Execução"
+                            <Button Content="Desligar o Panda que Tá Rodando"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding CloseRunningAppCommand}"
                                     Visibility="{Binding IsAppRunning, Converter={StaticResource BoolToVis}}"/>
@@ -208,17 +209,17 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Destino e Integrações"
+                        <TextBlock Text="Onde o Panda Vai Montar o Amplificador"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
-                        <TextBlock Text="Instalação administrativa padrão para todos os usuários do Windows."
+                        <TextBlock Text="Instalação administrativa geral pra todo mundo da máquina curtir o som (sem privilégio torto)."
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
                                    Margin="0,0,0,18"/>
 
                         <Border Style="{StaticResource OptionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="Pasta de destino" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                <TextBlock Text="Pasta do palco (destino)" FontWeight="SemiBold" Margin="0,0,0,8"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -228,7 +229,7 @@
                                              Style="{StaticResource DarkTextBoxStyle}"
                                              Margin="0,0,10,0"/>
                                     <Button Grid.Column="1"
-                                            Content="Procurar…"
+                                            Content="Escolher Pasta…"
                                             Style="{StaticResource SecondaryButtonStyle}"
                                             Command="{Binding BrowseDestinationCommand}"/>
                                 </Grid>
@@ -242,20 +243,20 @@
 
                         <Border Style="{StaticResource OptionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="Integrações com o Windows" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                                <CheckBox Content="Criar atalho na Área de Trabalho"
+                                <TextBlock Text="Ligando os pedais no Windows" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <CheckBox Content="Colocar o Panda na Área de Trabalho (atalho pra não perder ele de vista)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding DesktopIcon}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Registrar tipos de arquivo (.txt, .md, .png, .manote, .maimage)"
+                                <CheckBox Content="Deixar o Panda abrir textos, códigos e imagens (.txt, .md, .png, .manote, .maimage)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding RegisterAssoc}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Adicionar 'Editar no Maestrini Dev' ao menu de contexto"
+                                <CheckBox Content="Botão direito → 'Editar no Maestrini Dev' (o Panda já chega entrando no solo)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding ContextMenu}"
                                           Margin="0,0,0,8"/>
-                                <CheckBox Content="Iniciar em segundo plano com o Windows (bandeja e Print Screen rápido)"
+                                <CheckBox Content="Acordar o Panda junto com o Windows (bandeja e Print Screen no gatilho)"
                                           Style="{StaticResource DarkCheckBoxStyle}"
                                           IsChecked="{Binding Autostart}"/>
                             </StackPanel>
@@ -275,11 +276,11 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Revisar Plano de Instalação"
+                        <TextBlock Text="Última Checagem Antes do Solo"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
-                        <TextBlock Text="Confirme os parâmetros abaixo antes de iniciar a gravação em disco."
+                        <TextBlock Text="Dá uma olhada no setlist abaixo antes do Panda apertar o botão errado e gravar tudo no disco."
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
                                    Margin="0,0,0,18"/>
 
@@ -304,7 +305,7 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <TextBlock Text="Instalando o Maestrini Dev…"
+                        <TextBlock Text="O Panda Tá Montando o Palco… 🎸"
                                    FontSize="26"
                                    FontWeight="Bold"
                                    Margin="0,0,0,10"/>
@@ -356,14 +357,14 @@
                                        Foreground="{DynamicResource Brush.Text.Secondary}"/>
                         </Border>
 
-                        <CheckBox Content="Iniciar o Maestrini Dev ao concluir"
+                        <CheckBox Content="Acordar o Panda assim que fechar a cortina"
                                   Style="{StaticResource DarkCheckBoxStyle}"
                                   IsChecked="{Binding LaunchAfterInstall}"
                                   Visibility="{Binding IsSucceeded, Converter={StaticResource BoolToVis}}"
                                   Margin="0,0,0,14"/>
 
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Abrir Pasta de Logs"
+                            <Button Content="Abrir Pasta de Logs (provas do crime)"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding OpenLogsCommand}"
                                     Margin="0,0,10,0"/>
@@ -389,7 +390,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock Text="Maestrini Dev · Pacote Offline Assinado"
+                    <TextBlock Text="Maestrini Dev · Pacote Offline Assinado · Nenhum bambu foi ferido"
                                VerticalAlignment="Center"
                                FontSize="12"
                                Foreground="{DynamicResource Brush.Text.Secondary}"/>

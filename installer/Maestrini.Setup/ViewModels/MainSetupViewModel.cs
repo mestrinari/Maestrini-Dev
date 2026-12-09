@@ -50,14 +50,14 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
     private bool _autostart = false;
     private bool _launchAfterInstall = true;
 
-    private string _preflightSummary = "Verificando ambiente...";
+    private string _preflightSummary = "O Panda tá testando os cabos e procurando onde deixou a palheta...";
     private bool _hasBlockingIssue;
     private bool _isAppRunning;
     private string _validationError = string.Empty;
 
     private double _progressPercent;
     private bool _isProgressIndeterminate = true;
-    private string _currentPhaseText = "Preparando instalação...";
+    private string _currentPhaseText = "Afinando a guitarra e abrindo a mochila de código...";
     private bool _isInstalling;
     private bool _isCompleted;
     private bool _isSucceeded;
@@ -70,12 +70,12 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
 
     public ObservableCollection<string> StepTitles { get; } =
     [
-        "1. Boas-vindas",
-        "2. Requisitos",
-        "3. Destino e Integrações",
-        "4. Revisão",
-        "5. Instalação",
-        "6. Conclusão"
+        "1. Abertura do Show",
+        "2. Passagem de Som",
+        "3. Palco e Cabos",
+        "4. Setlist Final",
+        "5. Montando o Palco",
+        "6. Bis!"
     ];
 
     public ObservableCollection<string> ProgressLogLines { get; } = new();
@@ -133,10 +133,10 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
 
     public string NextButtonLabel => CurrentStep switch
     {
-        0 => "Iniciar",
-        3 => "Instalar Agora",
-        5 => "Concluir",
-        _ => "Avançar"
+        0 => "Bora pro Show!",
+        3 => "Solta o Play (Instalar)!",
+        5 => "Fechar o Palco",
+        _ => "Próximo Acorde →"
     };
 
     public bool CanGoBack => CurrentStep is > 0 and < 4 && !IsInstalling;
@@ -150,10 +150,10 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
     public bool ShowFooterButtons => CurrentStep != 4;
 
     public string ReviewSummaryText =>
-        $"Versão: {ProductVersion}\n" +
-        $"Escopo: Geral para todos os usuários (Administrador)\n" +
-        $"Destino: {DestinationPath}\n" +
-        $"Integrações: {string.Join(", ", BuildSelectedTasks())}";
+        $"Versão do Show: {ProductVersion}\n" +
+        $"Volume no talo: Geral para todos os usuários (Administrador)\n" +
+        $"Palco (destino): {DestinationPath}\n" +
+        $"Pedais ligados: {(BuildSelectedTasks().Count == 0 ? "nenhum (modo minimalista)" : string.Join(", ", BuildSelectedTasks()))}";
 
     public RelayCommand NextCommand { get; }
     public RelayCommand BackCommand { get; }
@@ -203,12 +203,12 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
             DestinationPath = report.ExistingLocation.TrimEnd('\\');
 
         PreflightSummary =
-            $"• Sistema operacional 64-bit: {(report.Is64BitOs ? "OK" : "Não suportado")}\n" +
-            $"• Pacote offline embutido: {(report.HasEmbeddedPackage ? "Verificado" : "Ausente (modo desenvolvimento)")}\n" +
-            $"• Maestrini Dev em execução: {(report.IsAppRunning ? "Sim — feche antes de instalar" : "Não")}\n" +
-            $"• Instalação existente: {(string.IsNullOrEmpty(report.ExistingVersion) ? "Nenhuma (instalação limpa)" : $"v{report.ExistingVersion}")}\n" +
-            $"• Espaço livre no volume: {report.FreeSpaceMb:N0} MB\n" +
-            $"• IAs locais detectadas: Ollama ({(report.OllamaDetected ? "ativo" : "inativo/sob demanda")}) | WSL ({(report.WslDetected ? "disponível" : "não encontrado")})";
+            $"• Sistema operacional 64-bit: {(report.Is64BitOs ? "Show! Aguenta o riff" : "Ops, não rola aqui")}\n" +
+            $"• Mochila offline do Panda: {(report.HasEmbeddedPackage ? "Tudo no case e conferido" : "Vazia (modo dev)")}\n" +
+            $"• Panda já acordado no PC: {(report.IsAppRunning ? "Sim — fecha ele ali embaixo antes de trocar o cabo!" : "Não, tá dormindo")}\n" +
+            $"• Instalação anterior: {(string.IsNullOrEmpty(report.ExistingVersion) ? "Palco zerado (instalação nova)" : $"v{report.ExistingVersion} (hora do upgrade!)")}\n" +
+            $"• Espaço livre no disco: {report.FreeSpaceMb:N0} MB\n" +
+            $"• Banda de IA local: Ollama ({(report.OllamaDetected ? "aquecido" : "tira um cochilo até abrir")}) | WSL ({(report.WslDetected ? "pronto no palco" : "sem WSL por aqui")})";
 
         OnPropertyChanged(nameof(CanGoNext));
         RefreshCommandStates();
@@ -307,7 +307,7 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
         ProgressLogLines.Clear();
         ProgressPercent = 0;
         IsProgressIndeterminate = true;
-        CurrentPhaseText = "Validando pacote e preparando staging...";
+        CurrentPhaseText = "Conferindo o hash do motor sem tropeçar nos cabos...";
 
         var plan = BuildPlan();
         var result = await _orchestrator.ExecuteAsync(plan, _stateMachine, ev =>
@@ -342,17 +342,17 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
 
         if (IsSucceeded)
         {
-            ResultHeadline = "Maestrini Dev instalado com sucesso!";
-            ResultDetails = $"Instalado em: {DestinationPath}\nSessão: {_sessionId}";
+            ResultHeadline = "Show encerrado com sucesso! O Panda já tá instalado 🤘";
+            ResultDetails = $"Palco montado em: {DestinationPath}\n(E milagrosamente nenhum copo de café caiu no teclado.)\nSessão: {_sessionId}";
         }
         else if (IsRestartRequired)
         {
-            ResultHeadline = "Reinício necessário para concluir";
-            ResultDetails = result.ErrorMessage ?? "Reinicie o Windows para finalizar a instalação.";
+            ResultHeadline = "Quase lá — falta só reiniciar o amplificador (Windows)!";
+            ResultDetails = result.ErrorMessage ?? "Dá um reboot no Windows pro Panda terminar de plugar tudo.";
         }
         else
         {
-            ResultHeadline = "A instalação não pôde ser concluída";
+            ResultHeadline = "Ops! O Panda tropeçou no cabo P10 e caiu do palco 💥";
             ResultDetails = $"{result.ErrorCode}: {result.ErrorMessage}";
         }
 
