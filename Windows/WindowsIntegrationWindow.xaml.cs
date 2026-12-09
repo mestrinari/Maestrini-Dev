@@ -114,6 +114,18 @@ public partial class WindowsIntegrationWindow : Window
         }
     }
 
+    private void TestCapture_Click(object sender, RoutedEventArgs e)
+    {
+        var coordinator = (Application.Current as App)?.ScreenshotCoordinator;
+        if (coordinator == null)
+        {
+            MessageBox.Show(this, "O coordenador de captura não está ativo.", "Integração com o Windows");
+            return;
+        }
+
+        coordinator.CaptureRegion();
+    }
+
     private void SaveAndApply_Click(object sender, RoutedEventArgs e)
     {
         try

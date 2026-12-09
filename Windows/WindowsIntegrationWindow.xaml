@@ -192,6 +192,16 @@
                                        Foreground="#94A3B8"
                                        FontSize="11.5"/>
                         </Grid>
+
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="Testar Captura Agora"
+                                    Padding="12,7"
+                                    Click="TestCapture_Click"
+                                    Background="#2A3241"
+                                    Foreground="#E2E8F0"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 

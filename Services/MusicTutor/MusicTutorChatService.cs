@@ -40,7 +40,7 @@ public static class MusicTutorChatService
         UseProxy = false
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public static Task<MusicTutorFeedback> AskAsync(
+    public static async Task<MusicTutorFeedback> AskAsync(
         MusicTutorSessionPayload session,
         CancellationToken cancellationToken = default)
     {
@@ -48,7 +48,8 @@ public static class MusicTutorChatService
         if (Environment.GetEnvironmentVariable("MAESTRINI_OLLAMA_TIMEOUT_SECONDS") is null)
             cfg = cfg with { Timeout = TimeSpan.FromSeconds(300) };
 
-        return AskAsync(Client, session, cfg, cancellationToken);
+        await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port, cancellationToken).ConfigureAwait(false);
+        return await AskAsync(Client, session, cfg, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<MusicTutorFeedback> AskAsync(

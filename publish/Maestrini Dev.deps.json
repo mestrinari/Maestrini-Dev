@@ -11,10 +11,15 @@
         "dependencies": {
           "AvalonEdit": "6.3.1.120",
           "HtmlAgilityPack": "1.13.1",
+          "Markdig": "1.6.0",
           "Microsoft.CodeAnalysis.CSharp": "5.9.0",
+          "Microsoft.Web.WebView2": "1.0.4314.35",
           "NAudio": "2.2.1",
           "Titanium.Web.Proxy": "7.0.27",
           "Whisper.net": "1.7.4",
+          "Microsoft.Web.WebView2.Core": "1.0.4314.35",
+          "Microsoft.Web.WebView2.WinForms": "1.0.4314.35",
+          "Microsoft.Web.WebView2.Wpf": "1.0.4314.35",
           "runtimepack.Microsoft.NETCore.App.Runtime.win-x64": "10.0.15",
           "runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64": "10.0.15"
         },
@@ -1029,6 +1034,15 @@
           }
         }
       },
+      "Markdig/1.6.0": {
+        "runtime": {
+          "lib/net10.0/Markdig.dll": {
+            "assemblyVersion": "1.6.0.0",
+            "fileVersion": "1.6.0.0",
+            "localPath": "Markdig.dll"
+          }
+        }
+      },
       "Microsoft.CodeAnalysis.Common/5.9.0": {
         "runtime": {
           "lib/net10.0/Microsoft.CodeAnalysis.dll": {
@@ -1179,6 +1193,14 @@
           }
         }
       },
+      "Microsoft.Web.WebView2/1.0.4314.35": {
+        "native": {
+          "runtimes/win-x64/native/WebView2Loader.dll": {
+            "fileVersion": "1.0.4314.35",
+            "localPath": "WebView2Loader.dll"
+          }
+        }
+      },
       "NAudio/2.2.1": {
         "dependencies": {
           "NAudio.Asio": "2.2.1",
@@ -1299,6 +1321,30 @@
             "localPath": "Whisper.net.dll"
           }
         }
+      },
+      "Microsoft.Web.WebView2.Core/1.0.4314.35": {
+        "runtime": {
+          "Microsoft.Web.WebView2.Core.dll": {
+            "assemblyVersion": "1.0.4314.35",
+            "fileVersion": "1.0.4314.35"
+          }
+        }
+      },
+      "Microsoft.Web.WebView2.WinForms/1.0.4314.35": {
+        "runtime": {
+          "Microsoft.Web.WebView2.WinForms.dll": {
+            "assemblyVersion": "1.0.4314.35",
+            "fileVersion": "1.0.4314.35"
+          }
+        }
+      },
+      "Microsoft.Web.WebView2.Wpf/1.0.4314.35": {
+        "runtime": {
+          "Microsoft.Web.WebView2.Wpf.dll": {
+            "assemblyVersion": "1.0.4314.35",
+            "fileVersion": "1.0.4314.35"
+          }
+        }
       }
     }
   },
@@ -1339,6 +1385,13 @@
       "path": "htmlagilitypack/1.13.1",
       "hashPath": "htmlagilitypack.1.13.1.nupkg.sha512"
     },
+    "Markdig/1.6.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g==",
+      "path": "markdig/1.6.0",
+      "hashPath": "markdig.1.6.0.nupkg.sha512"
+    },
     "Microsoft.CodeAnalysis.Common/5.9.0": {
       "type": "package",
       "serviceable": true,
@@ -1366,6 +1419,13 @@
       "sha512": "sha512-FU/IfjDfwaMuKr414SSQNTIti/69bHEMb+QKrskRb26oVqpx3lNFXMjs/RC9ZUuhBhcwDM2BwOgoMw+PZ+beqQ==",
       "path": "microsoft.extensions.logging.abstractions/10.0.0",
       "hashPath": "microsoft.extensions.logging.abstractions.10.0.0.nupkg.sha512"
+    },
+    "Microsoft.Web.WebView2/1.0.4314.35": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-x5MFf2W03xueU1mMNvivXfHSsQ+ODo7vJ36qw/dLtU5Gs+8d7+7N7zzmNNDoT3ffosmcvZNBtUnlzyiDUuBkSQ==",
+      "path": "microsoft.web.webview2/1.0.4314.35",
+      "hashPath": "microsoft.web.webview2.1.0.4314.35.nupkg.sha512"
     },
     "NAudio/2.2.1": {
       "type": "package",
@@ -1436,6 +1496,21 @@
       "sha512": "sha512-n7xwgp2xgERW7T2kE1dfXJDQm6SyXamNW50hcZOdtagnb0ZH8X95VHeVjawC1cRiJfPYqkgeVkBQAoplMCXmOw==",
       "path": "whisper.net/1.7.4",
       "hashPath": "whisper.net.1.7.4.nupkg.sha512"
+    },
+    "Microsoft.Web.WebView2.Core/1.0.4314.35": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Microsoft.Web.WebView2.WinForms/1.0.4314.35": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Microsoft.Web.WebView2.Wpf/1.0.4314.35": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
     }
   },
   "runtimes": {

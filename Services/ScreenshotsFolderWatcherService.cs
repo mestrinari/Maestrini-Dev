@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -9,7 +10,7 @@ namespace MaestriniDev.Services;
 public sealed class ScreenshotsFolderWatcherService : IDisposable
 {
     private static readonly Guid FolderIdScreenshots = new("B7BEDE81-DF94-4682-A7D8-57A52620B8F6");
-    private readonly FileSystemWatcher? _watcher;
+    private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _cts = new();
     private bool _disposed;
 
@@ -19,18 +20,28 @@ public sealed class ScreenshotsFolderWatcherService : IDisposable
     public ScreenshotsFolderWatcherService()
     {
         WatchedFolderPath = ResolveScreenshotsFolder();
-        if (string.IsNullOrWhiteSpace(WatchedFolderPath) || !Directory.Exists(WatchedFolderPath))
-            return;
-
-        _watcher = new FileSystemWatcher(WatchedFolderPath, "*.png")
+        foreach (var folder in EnumerateCandidateFolders(WatchedFolderPath))
         {
-            IncludeSubdirectories = false,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.CreationTime | NotifyFilters.Size,
-            EnableRaisingEvents = true
-        };
+            if (!Directory.Exists(folder))
+                continue;
 
-        _watcher.Created += OnFileChanged;
-        _watcher.Renamed += OnFileChanged;
+            try
+            {
+                var watcher = new FileSystemWatcher(folder, "*.png")
+                {
+                    IncludeSubdirectories = false,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.CreationTime | NotifyFilters.Size,
+                    EnableRaisingEvents = true
+                };
+
+                watcher.Created += OnFileChanged;
+                watcher.Renamed += OnFileChanged;
+                _watchers.Add(watcher);
+            }
+            catch
+            {
+            }
+        }
     }
 
     public static string ResolveScreenshotsFolder()
@@ -52,6 +63,46 @@ public sealed class ScreenshotsFolderWatcherService : IDisposable
         return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
             "Screenshots");
+    }
+
+    private static IReadOnlyList<string> EnumerateCandidateFolders(string primaryFolder)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+
+        void Add(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+                return;
+            try
+            {
+                var full = Path.GetFullPath(candidate);
+                if (seen.Add(full))
+                    list.Add(full);
+            }
+            catch
+            {
+            }
+        }
+
+        Add(primaryFolder);
+
+        var myPictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (!string.IsNullOrWhiteSpace(myPictures))
+        {
+            Add(Path.Combine(myPictures, "Screenshots"));
+            Add(Path.Combine(myPictures, "Capturas de tela"));
+        }
+
+        var oneDrive = Environment.GetEnvironmentVariable("OneDrive");
+        if (!string.IsNullOrWhiteSpace(oneDrive))
+        {
+            Add(Path.Combine(oneDrive, "Pictures", "Screenshots"));
+            Add(Path.Combine(oneDrive, "Imagens", "Capturas de tela"));
+            Add(Path.Combine(oneDrive, "Imagens", "Screenshots"));
+        }
+
+        return list;
     }
 
     private void OnFileChanged(object sender, FileSystemEventArgs e)
@@ -111,13 +162,20 @@ public sealed class ScreenshotsFolderWatcherService : IDisposable
         _disposed = true;
 
         _cts.Cancel();
-        if (_watcher != null)
+        foreach (var watcher in _watchers)
         {
-            _watcher.EnableRaisingEvents = false;
-            _watcher.Created -= OnFileChanged;
-            _watcher.Renamed -= OnFileChanged;
-            _watcher.Dispose();
+            try
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Created -= OnFileChanged;
+                watcher.Renamed -= OnFileChanged;
+                watcher.Dispose();
+            }
+            catch
+            {
+            }
         }
+        _watchers.Clear();
         _cts.Dispose();
     }
 
@@ -128,4 +186,3 @@ public sealed class ScreenshotsFolderWatcherService : IDisposable
         IntPtr hToken,
         out IntPtr ppszPath);
 }
-

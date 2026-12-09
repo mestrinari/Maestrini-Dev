@@ -1,16 +1,24 @@
 [Setup]
+AppId={{7D3E6B4F-9C8A-4E21-B5F0-1A4D8E2C6B91}
 AppName=Maestrini Dev
 AppVersion=1.0.0
+PrivilegesRequired=admin
 DefaultDirName={autopf}\Maestrini Dev
 DefaultGroupName=Maestrini Dev
 OutputDir=installer_output
 OutputBaseFilename=MaestriniDevSetup
 Compression=lzma
 SolidCompression=yes
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+AppMutex=Local\MaestriniDev.SingleInstance
+CloseApplications=yes
 UninstallDisplayIcon={app}\Maestrini Dev.exe
 SetupIconFile=assets\icon2.ico
 ChangesAssociations=yes
+
+[Languages]
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
@@ -20,7 +28,7 @@ Name: "autostart"; Description: "Iniciar em segundo plano com o Windows"; GroupD
 
 [Files]
 ; Copia todos os arquivos da pasta gerada no dotnet publish
-Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,createdump.exe"
 
 [Icons]
 Name: "{group}\Maestrini Dev"; Filename: "{app}\Maestrini Dev.exe"
@@ -145,7 +153,7 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\image\shell\Maestrin
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\image\shell\MaestriniDevEdit\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"" --open-image ""%1"""; Tasks: contextmenu
 
 ; Inicialização automática em segundo plano
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Maestrini Dev"; ValueData: """{app}\Maestrini Dev.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Maestrini Dev"; ValueData: """{app}\Maestrini Dev.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora"; Flags: nowait postinstall skipifsilent runasoriginaluser

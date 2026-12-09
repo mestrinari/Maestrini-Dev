@@ -32,8 +32,12 @@ internal static class PetChatService
         UseProxy = false
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public static Task<PetReply> AskAsync(string text, CancellationToken cancellationToken) =>
-        AskAsync(Client, text, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), cancellationToken);
+    public static async Task<PetReply> AskAsync(string text, CancellationToken cancellationToken)
+    {
+        var configuration = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        await OllamaRuntimeService.EnsureRunningAsync(configuration.Endpoint.Port, cancellationToken).ConfigureAwait(false);
+        return await AskAsync(Client, text, configuration, cancellationToken).ConfigureAwait(false);
+    }
 
     internal static async Task<PetReply> AskAsync(
         HttpClient client, string text, PetChatConfiguration configuration, CancellationToken cancellationToken)

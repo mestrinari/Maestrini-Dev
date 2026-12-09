@@ -1,8 +1,10 @@
 ﻿
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using MaestriniDev.Services;
+using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows;
 
 namespace Maestrini_Dev
@@ -95,6 +97,18 @@ namespace Maestrini_Dev
             _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator);
             _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
             _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var cfg = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+                    await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            });
         }
 
         internal void ApplyWindowsIntegrationSettings(WindowsIntegrationSettings settings)
