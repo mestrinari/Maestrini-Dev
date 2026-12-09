@@ -1,3 +1,7 @@
+#ifndef EngineOutputName
+  #define EngineOutputName "MaestriniDevSetup"
+#endif
+
 [Setup]
 AppId={{7D3E6B4F-9C8A-4E21-B5F0-1A4D8E2C6B91}
 AppName=Maestrini Dev
@@ -6,13 +10,18 @@ PrivilegesRequired=admin
 DefaultDirName={autopf}\Maestrini Dev
 DefaultGroupName=Maestrini Dev
 OutputDir=installer_output
-OutputBaseFilename=MaestriniDevSetup
+OutputBaseFilename={#EngineOutputName}
 Compression=lzma
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=Local\MaestriniDev.SingleInstance
-CloseApplications=yes
+UsePreviousTasks=no
+AllowCancelDuringInstall=no
+CloseApplications=no
+RestartApplications=no
+Uninstallable=yes
+SetupLogging=yes
 UninstallDisplayIcon={app}\Maestrini Dev.exe
 SetupIconFile=assets\icon2.ico
 ChangesAssociations=yes
@@ -156,4 +165,96 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\image\shell\Maestrin
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Maestrini Dev"; ValueData: """{app}\Maestrini Dev.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\Maestrini Dev.exe"; Description: "Iniciar Maestrini Dev agora"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  ProgressFilePath: string;
+  ProgressSequence: Integer;
+
+function EscapeJsonString(const S: string): string;
+begin
+  Result := S;
+  StringChangeEx(Result, '\', '\\', True);
+  StringChangeEx(Result, '"', '\"', True);
+  StringChangeEx(Result, #13, ' ', True);
+  StringChangeEx(Result, #10, ' ', True);
+end;
+
+procedure WriteProgressEvent(const EventType, Phase: string; const CurrentVal, MaxVal: Integer; const Msg: string);
+var
+  Line: string;
+begin
+  if ProgressFilePath = '' then
+    Exit;
+
+  ProgressSequence := ProgressSequence + 1;
+  Line :=
+    '{"schemaVersion":1' +
+    ',"sequence":' + IntToStr(ProgressSequence) +
+    ',"type":"' + EscapeJsonString(EventType) + '"' +
+    ',"phase":"' + EscapeJsonString(Phase) + '"' +
+    ',"current":' + IntToStr(CurrentVal) +
+    ',"maximum":' + IntToStr(MaxVal) +
+    ',"message":"' + EscapeJsonString(Msg) + '"}';
+
+  SaveStringToFile(ProgressFilePath, Line + #13#10, True);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  ProgressFilePath := ExpandConstant('{param:PROGRESSFILE|}');
+  ProgressSequence := 0;
+  if ProgressFilePath <> '' then
+  begin
+    ForceDirectories(ExtractFileDir(ProgressFilePath));
+    WriteProgressEvent('phaseChanged', 'initializing', 0, 100, 'Motor Inno inicializado');
+  end;
+  Result := True;
+end;
+
+procedure CleanupUnselectedTasks();
+begin
+  if not WizardIsTaskSelected('contextmenu') then
+  begin
+    RegDeleteKeyIncludingSubkeys(HKA, 'Software\Classes\SystemFileAssociations\text\shell\MaestriniDevEdit');
+    RegDeleteKeyIncludingSubkeys(HKA, 'Software\Classes\SystemFileAssociations\image\shell\MaestriniDevEdit');
+  end;
+
+  if not WizardIsTaskSelected('autostart') then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Maestrini Dev');
+  end;
+
+  if not WizardIsTaskSelected('desktopicon') then
+  begin
+    DeleteFile(ExpandConstant('{autodesktop}\Maestrini Dev.lnk'));
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+  begin
+    WriteProgressEvent('phaseChanged', 'install', 0, 100, 'Copiando arquivos do aplicativo');
+  end
+  else if CurStep = ssPostInstall then
+  begin
+    CleanupUnselectedTasks();
+    WriteProgressEvent('phaseChanged', 'postinstall', 100, 100, 'Aplicando configurações e registros');
+  end
+  else if CurStep = ssDone then
+  begin
+    WriteProgressEvent('engineCompleted', 'done', 100, 100, 'Motor finalizado');
+  end;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  WriteProgressEvent('progress', 'install', CurProgress, MaxProgress, 'Instalando arquivos');
+end;
+
+procedure DeinitializeSetup();
+begin
+  WriteProgressEvent('deinitialized', 'cleanup', 0, 0, 'Sessão do motor encerrada');
+end; runasoriginaluser

@@ -11,6 +11,9 @@
   <!-- Legacy integration retained as source only for the experimental branch. -->
   <ItemGroup>
     <Compile Remove="Tests\**\*.cs" />
+    <Compile Remove="installer\**\*.cs" />
+    <Page Remove="installer\**\*.xaml" />
+    <None Remove="installer\**\*" />
     <Compile Remove="ReactWindow.cs;NativeHttpBridge.cs;Contracts\DesktopContracts.cs" />
     <!-- Preserve the alternate cube prototype without generating a second MainWindow. -->
     <Page Remove="Windows\MainWindow.Cubo3D.xaml" />

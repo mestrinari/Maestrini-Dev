@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MaestriniDevSetup</AssemblyName>
+    <RootNamespace>Maestrini.Setup</RootNamespace>
+    <ApplicationIcon>..\..\assets\icon2.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>Maestrini Dev Instalador</Product>
+    <Company>Maestrini Dev</Company>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Maestrini.Setup.Core\Maestrini.Setup.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\assets\icon2.png" Link="Assets\logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Embedded\Maestrini.Engine.exe" Condition="Exists('Embedded\Maestrini.Engine.exe')">
+      <LogicalName>Maestrini.Setup.Embedded.Maestrini.Engine.exe</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Embedded\engine-manifest.json" Condition="Exists('Embedded\engine-manifest.json')">
+      <LogicalName>Maestrini.Setup.Embedded.engine-manifest.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>
+

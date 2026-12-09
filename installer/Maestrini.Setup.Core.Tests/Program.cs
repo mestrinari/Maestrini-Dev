@@ -1,0 +1,155 @@
+using Maestrini.Setup.Core.Contracts;
+using Maestrini.Setup.Core.Engine;
+using Maestrini.Setup.Core.Progress;
+using Maestrini.Setup.Core.Security;
+using Maestrini.Setup.Core.StateMachine;
+using Maestrini.Setup.Core.Validation;
+
+TestStateMachine();
+TestTasksAndArguments();
+TestDestinationPolicies();
+TestExitCodeMapper();
+TestJsonlProgressReader();
+TestPackageIntegrityVerifier();
+
+Console.WriteLine("PASS: todos os testes de Maestrini.Setup.Core concluídos com sucesso.");
+
+static void TestStateMachine()
+{
+    var sm = new SetupStateMachine();
+    sm.TransitionTo(SetupState.Preflight);
+    sm.TransitionTo(SetupState.Configuring);
+    sm.TransitionTo(SetupState.Ready);
+    sm.TransitionTo(SetupState.Configuring); // voltar permitido
+    sm.TransitionTo(SetupState.Ready);
+    sm.TransitionTo(SetupState.Staging);
+    sm.TransitionTo(SetupState.Installing);
+    sm.TransitionTo(SetupState.Verifying);
+    sm.TransitionTo(SetupState.Succeeded);
+    Check(sm.IsTerminal, "Succeeded deve ser estado terminal.");
+
+    var threwTerminal = false;
+    try { sm.TransitionTo(SetupState.Configuring); }
+    catch (InvalidOperationException) { threwTerminal = true; }
+    Check(threwTerminal, "Não pode sair de estado terminal.");
+
+    var sm2 = new SetupStateMachine();
+    var threwInvalid = false;
+    try { sm2.TransitionTo(SetupState.Installing); }
+    catch (InvalidOperationException) { threwInvalid = true; }
+    Check(threwInvalid, "Não pode pular direto de Initializing para Installing.");
+
+    Console.WriteLine("PASS: máquina de estados (UT-01).");
+}
+
+static void TestTasksAndArguments()
+{
+    var emptyPlan = new InstallPlan(1, "s1", SetupOperation.Install, "1.0.0", @"C:\Program Files\Maestrini Dev", Array.Empty<string>(), false);
+    var argsEmpty = InstallPlanValidator.BuildInnoArguments(emptyPlan, @"C:\Temp\engine.log", @"C:\Temp\progress.jsonl");
+    Check(argsEmpty.Contains("/TASKS="), "Seleção vazia deve emitir /TASKS= explícito.");
+    Check(argsEmpty.Contains("/ALLUSERS"), "Escopo admin deve emitir /ALLUSERS.");
+
+    var dupPlan = new InstallPlan(1, "s2", SetupOperation.Upgrade, "1.0.0", @"C:\Program Files\Maestrini Dev",
+        ["desktopicon", "DESKTOPICON", "registerassoc", "contextmenu"], true);
+    var argsDup = InstallPlanValidator.BuildInnoArguments(dupPlan, @"C:\Temp\engine.log", @"C:\Temp\progress.jsonl");
+    Check(argsDup.Contains("/TASKS=desktopicon,registerassoc,contextmenu"), "Tarefas devem ser normalizadas e deduplicadas.");
+
+    var invalidPlan = emptyPlan with { Tasks = ["unknown_task"] };
+    Check(InstallPlanValidator.Validate(invalidPlan).Count > 0, "Tarefa desconhecida deve ser bloqueada.");
+
+    Console.WriteLine("PASS: tarefas e argumentos Inno (UT-02).");
+}
+
+static void TestDestinationPolicies()
+{
+    string[] invalidPaths =
+    [
+        "",
+        "relativo\\pasta",
+        @"\\servidor\compartilhamento\pasta",
+        @"C:\",
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows)
+    ];
+
+    foreach (var bad in invalidPaths)
+    {
+        var plan = new InstallPlan(1, "s3", SetupOperation.Install, "1.0.0", bad, Array.Empty<string>(), false);
+        Check(InstallPlanValidator.Validate(plan).Count > 0, $"Destino proibido deveria falhar: '{bad}'.");
+    }
+
+    var unicodePlan = new InstallPlan(1, "s4", SetupOperation.Install, "1.0.0", @"C:\Programas\Maestrini Dev — Versão 1", ["desktopicon"], false);
+    Check(InstallPlanValidator.Validate(unicodePlan).Count == 0, "Caminho válido com espaço e Unicode deve passar.");
+
+    Console.WriteLine("PASS: validação de caminhos de destino (UT-03).");
+}
+
+static void TestExitCodeMapper()
+{
+    Check(EngineExitCodeMapper.Map(0).Classification == EngineExitClassification.SucceededPendingVerification, "0");
+    Check(EngineExitCodeMapper.Map(3010).Classification == EngineExitClassification.RestartRequired, "3010");
+    Check(EngineExitCodeMapper.Map(1223).Classification == EngineExitClassification.UacDenied, "1223");
+    Check(EngineExitCodeMapper.Map(4).Classification == EngineExitClassification.FatalInstallError, "4");
+    Check(EngineExitCodeMapper.Map(999).Classification == EngineExitClassification.Unknown, "999");
+    Console.WriteLine("PASS: mapeamento de códigos de saída (UT-04).");
+}
+
+static void TestJsonlProgressReader()
+{
+    var tempDir = Directory.CreateTempSubdirectory("maestrini-setup-progress-");
+    try
+    {
+        var path = Path.Combine(tempDir.FullName, "progress.jsonl");
+        var reader = new JsonlProgressReader(path);
+
+        // Escrita fragmentada sem \n
+        File.WriteAllText(path, "{\"schemaVersion\":1,\"sequence\":1,\"type\":\"progress\"");
+        Check(reader.ReadNewEvents().Count == 0, "Linha incompleta sem newline não deve ser emitida.");
+
+        // Completa linha 1 + linha 2 duplicada + linha 3 válida
+        File.AppendAllText(path, ",\"phase\":\"install\",\"current\":250,\"maximum\":1000,\"message\":\"ok\"}\n");
+        File.AppendAllText(path, "{\"schemaVersion\":1,\"sequence\":1,\"type\":\"progress\",\"phase\":\"install\",\"current\":100,\"maximum\":1000}\n");
+        File.AppendAllText(path, "{\"schemaVersion\":1,\"sequence\":2,\"type\":\"progress\",\"phase\":\"install\",\"current\":1200,\"maximum\":1000}\n");
+
+        var events = reader.ReadNewEvents();
+        Check(events.Count == 2, "Deve retornar apenas sequências crescentes (1 e 2).");
+        Check(JsonlProgressReader.ComputePercent(events[0].Current, events[0].Maximum) == 25.0, "25% esperado.");
+        Check(JsonlProgressReader.ComputePercent(events[1].Current, events[1].Maximum) == 100.0, "Clamp máximo 100%.");
+        Check(JsonlProgressReader.ComputePercent(-5, 100) == 0.0, "Negativo vira 0%.");
+        Check(JsonlProgressReader.ComputePercent(10, 0) is null, "Máximo <= 0 vira indeterminado (null).");
+
+        Console.WriteLine("PASS: leitura incremental JSONL de progresso (UT-05).");
+    }
+    finally
+    {
+        tempDir.Delete(recursive: true);
+    }
+}
+
+static void TestPackageIntegrityVerifier()
+{
+    var tempDir = Directory.CreateTempSubdirectory("maestrini-setup-hash-");
+    try
+    {
+        var file = Path.Combine(tempDir.FullName, "engine.bin");
+        File.WriteAllBytes(file, "conteudo-do-motor-v1"u8.ToArray());
+        var hash = PackageIntegrityVerifier.ComputeSha256Hex(file);
+
+        Check(PackageIntegrityVerifier.VerifySha256(file, hash), "Hash válido deve confirmar.");
+        File.WriteAllBytes(file, "conteudo-adulterado"u8.ToArray());
+        Check(!PackageIntegrityVerifier.VerifySha256(file, hash), "Arquivo adulterado deve ser rejeitado.");
+        Check(PackageIntegrityVerifier.ExpectedThumbprint == "FEA0BA91240C642FD1372E295B28B9D52884CED7", "Thumbprint configurado.");
+
+        Console.WriteLine("PASS: integridade SHA-256 e metadados de certificado (UT-06).");
+    }
+    finally
+    {
+        tempDir.Delete(recursive: true);
+    }
+}
+
+static void Check(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException("FALHA: " + message);
+}
+
