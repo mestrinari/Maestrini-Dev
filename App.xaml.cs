@@ -22,6 +22,7 @@ namespace Maestrini_Dev
         private Action? _mouseGestureHandler;
         internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
         internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
+        internal Task PacketRecovery { get; private set; } = Task.CompletedTask;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -96,6 +97,7 @@ namespace Maestrini_Dev
 
             EnsureTrayAndShutdownMode();
 
+            PacketRecovery = RecoverPacketCaptureAsync();
             _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator);
             _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
             _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
@@ -111,6 +113,16 @@ namespace Maestrini_Dev
                 {
                 }
             });
+        }
+
+        private static async Task RecoverPacketCaptureAsync()
+        {
+            try { await new PacketCaptureService().RecoverPendingAsync(loadConversion: false); }
+            catch (Exception error)
+            {
+                MessageBox.Show("A recuperação do Pktmon continua pendente. " + error.Message,
+                    "Maestrini Dev — Rede", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         internal void ApplyWindowsIntegrationSettings(WindowsIntegrationSettings settings)
@@ -188,14 +200,14 @@ namespace Maestrini_Dev
             while (application.Windows.OfType<Window>()
                 // Closing an owner can bypass the Closing event of its owned windows.
                 .Where(window => window.OwnedWindows.Count == 0)
-                .OrderBy(window => window is PetWindow)
+                .OrderBy(window => window is PetWindow ? 2 : window is WorkflowsWindow ? 1 : 0)
                 .FirstOrDefault() is { } window)
             {
                 var closed = window switch
                 {
                     TaskNoteWindow note => await note.RequestCloseAsync(),
                     GuitarTutorWindow guitar => await guitar.RequestCloseAsync(),
-                    WorkflowsWindow workflows => await workflows.RequestCloseAsync(),
+                    WorkflowsWindow workflows => await workflows.RequestCloseAsync(applicationExit: true),
                     ConsoleWindow console => await console.RequestCloseAsync(),
                     PetVoiceWindow voice => await voice.RequestCloseAsync(),
                     _ => CloseWindow(application, window)

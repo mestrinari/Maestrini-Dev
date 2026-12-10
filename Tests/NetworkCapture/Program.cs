@@ -175,6 +175,77 @@ static void TestCertificateJournal(X509Certificate2 certificate)
 
         TemporaryRootTrust.RecoverOrphaned(directory.FullName, (_, _) => false, Remove);
         Check(!installed && removals == 2 && !File.Exists(path), "Orphan recovery completes deferred certificate cleanup");
+
+        var shutdownTrust = new TemporaryRootTrust(certificate, directory.FullName, () => installed,
+            () => installed = true, (_, _) => throw new IOException("simulated shutdown cleanup failure"));
+        try { shutdownTrust.Dispose(); }
+        catch (IOException error) when (error.Message == "simulated shutdown cleanup failure") { }
+        TemporaryRootTrust.RecoverOrphaned(directory.FullName, (_, _) => true, Remove);
+        Check(installed && File.Exists(path) && removals == 2,
+            "Failed shutdown retains certificate recovery and recovery leaves a live owner alone");
+
+        var otherCertificate = new string('F', 40);
+        var trusted = new HashSet<string> { certificate.Thumbprint, otherCertificate };
+        TemporaryRootTrust.RecoverOrphaned(directory.FullName, (_, _) => false, (thumbprint, digest) =>
+        {
+            trusted.Remove(thumbprint);
+            Remove(thumbprint, digest);
+        });
+        Check(!installed && !File.Exists(path) && removals == 3 && trusted.SetEquals([otherCertificate]),
+            "The next opening removes only the certificate recorded by the failed session");
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
+static void TestProxyRecoveryAfterFailedExit()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var path = Path.Combine(directory.FullName, "proxy.json");
+        var server = ProxySettingsBackup.ServerForPort(8123);
+        var settings = ProxySettingsRollback.InstalledValues(server);
+        var saved = new Dictionary<string, object?>
+        {
+            ["ProxyServer"] = "original.example:8080", ["ProxyEnable"] = 0,
+            ["ProxyOverride"] = "original-only", ["AutoConfigURL"] = "https://example.net/original.pac"
+        };
+        var backup = new ProxySettingsBackup(123, 456, server,
+            saved.Select(item => ProxySavedValue.Capture(item.Key, item.Value)).ToArray()) { SessionId = Guid.NewGuid() };
+        backup.Publish(path);
+        var failRefresh = true;
+        var writes = 0;
+        var refreshes = 0;
+        void Restore(ProxySettingsBackup record) => ProxySettingsRollback.Restore(record.Server,
+            record.Values.ToDictionary(value => value.Name, value => value.ToRegistryValue()),
+            name => settings[name], (name, value) => { writes++; settings[name] = value; }, () =>
+            {
+                refreshes++;
+                if (failRefresh) throw new IOException("simulated refresh failure");
+            });
+
+        settings["ProxyOverride"] = "third-party-override";
+        SystemProxyLease.RecoverOrphaned(path, _ => true, Restore);
+        Check(writes == 0 && File.Exists(path), "Proxy recovery leaves a live owner's journal and settings alone");
+        try { SystemProxyLease.RecoverOrphaned(path, _ => false, Restore); }
+        catch (IOException error) when (error.Message == "simulated refresh failure") { }
+        Check(writes > 0 && refreshes == 1 && File.Exists(path) && Equals(settings["ProxyServer"], saved["ProxyServer"]),
+            "A failed proxy refresh after restoring registry values retains the recovery journal");
+
+        var completedWrites = writes;
+        failRefresh = false;
+        SystemProxyLease.RecoverOrphaned(path, _ => false, Restore);
+        Check(writes == completedWrites && refreshes == 2 && !File.Exists(path)
+            && Equals(settings["ProxyOverride"], "third-party-override"),
+            "The next proxy recovery finishes the refresh and preserves a third-party override");
+
+        backup.Publish(path);
+        settings["ProxyServer"] = "third-party.example:8080";
+        settings["ProxyEnable"] = 1;
+        SystemProxyLease.RecoverOrphaned(path, _ => false, Restore);
+        Check(writes == completedWrites && refreshes == 2 && !File.Exists(path)
+            && Equals(settings["ProxyServer"], "third-party.example:8080") && Equals(settings["ProxyEnable"], 1),
+            "A full third-party proxy replacement survives orphan recovery");
     }
     finally { directory.Delete(recursive: true); }
 }
@@ -499,6 +570,18 @@ static void TestPcapngValidation()
     finally { directory.Delete(recursive: true); }
 }
 
+static PacketCaptureService CreatePacketCapture(Func<string[], CancellationToken, Task> run,
+    Func<bool> isAdministrator, string lockPath)
+{
+    string? activePath = null;
+    return new PacketCaptureService(async (args, cancellation) =>
+    {
+        await run(args, cancellation);
+        if (args[0] == "start") activePath = args[^1];
+        if (args[0] == "stop") activePath = null;
+    }, isAdministrator, () => activePath, lockPath);
+}
+
 static async Task TestPacketCaptureRecoveryAsync()
 {
     var directory = Directory.CreateTempSubdirectory();
@@ -512,7 +595,7 @@ static async Task TestPacketCaptureRecoveryAsync()
         var convertAttempts = 0;
         var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var service = new PacketCaptureService(async (args, _) =>
+        var service = CreatePacketCapture(async (args, _) =>
         {
             commands.Add(args[0]);
             switch (args[0])
@@ -538,7 +621,7 @@ static async Task TestPacketCaptureRecoveryAsync()
             }
         }, () => true, Path.Combine(directory.FullName, "capture"));
 
-        var denied = new PacketCaptureService((_, _) => throw new Exception("Command must not run without privilege."), () => false, Path.Combine(directory.FullName, "capture"));
+        var denied = CreatePacketCapture((_, _) => throw new Exception("Command must not run without privilege."), () => false, Path.Combine(directory.FullName, "capture"));
         try
         {
             await denied.StartAsync(etl);
@@ -615,6 +698,105 @@ static async Task TestPacketCaptureRecoveryAsync()
     }
 }
 
+static async Task TestPacketRecoveryAcrossOpeningsAsync()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    var lockPath = Path.Combine(directory.FullName, "capture");
+    var recovery = lockPath + "-recovery";
+    var activeRecord = Path.Combine(recovery, "active.json");
+    var etl = Path.Combine(directory.FullName, "capture.etl");
+    var thirdPartyEtl = Path.Combine(directory.FullName, "third-party.etl");
+    var previousExport = Path.ChangeExtension(etl, ".pcapng");
+    string? activePath = null;
+    var stopCalls = 0;
+    var failStart = true;
+    var failStop = true;
+    Task Run(string[] command, CancellationToken cancellation)
+    {
+        switch (command[0])
+        {
+            case "start":
+                Check(File.Exists(activeRecord), "Pktmon start has a durable recovery record before changing capture state");
+                activePath = command[^1];
+                File.WriteAllText(activePath, "synthetic ETL");
+                if (failStart) throw new TimeoutException("start confirmation lost");
+                break;
+            case "stop":
+                Check(activePath == etl, "Recovery only sends stop for the recorded ETL");
+                stopCalls++;
+                if (failStop) throw new TimeoutException("stop confirmation lost");
+                activePath = null;
+                break;
+            case "etl2pcap":
+                File.WriteAllBytes(command[^1], PcapngSection());
+                break;
+        }
+        return Task.CompletedTask;
+    }
+
+    PacketCaptureService Open(Func<bool> administrator) => new(Run, administrator, () => activePath, lockPath);
+    var first = Open(() => true);
+    try
+    {
+        File.WriteAllText(previousExport, "previous export");
+        try { await first.StartAsync(etl); }
+        catch (TimeoutException error) when (error.Message == "start confirmation lost") { }
+        Check(first.Running && File.Exists(activeRecord), "An uncertain start keeps the recovery record and capture ownership");
+        try { await first.StopForExitAsync(); }
+        catch (TimeoutException error) when (error.Message == "stop confirmation lost") { }
+        Check(stopCalls == 1 && File.Exists(activeRecord), "Failed stop on exit leaves a durable pending capture");
+        first.LeavePendingForExit();
+
+        try { await Open(() => false).RecoverPendingAsync(); }
+        catch (IOException error) when (error.Message.Contains("administrador", StringComparison.Ordinal)) { }
+        Check(stopCalls == 1 && File.Exists(activeRecord), "Recovery without elevation keeps the record and never runs stop");
+
+        var reopened = Open(() => true);
+        failStop = false;
+        await reopened.RecoverPendingAsync(loadConversion: false);
+        Check(stopCalls == 2 && activePath is null && !File.Exists(activeRecord),
+            "Startup retries stopping the owned trace and records that only conversion is pending");
+
+        var pending = Directory.GetFiles(recovery, "conversion-*.json").Single();
+        var id = Path.GetFileNameWithoutExtension(pending)["conversion-".Length..];
+        var partial = Path.Combine(directory.FullName, $".pktmon-{id}.pcapng");
+        File.WriteAllText(partial, "interrupted conversion");
+        await reopened.RecoverPendingAsync();
+        Check(reopened.ConversionPending && reopened.FilePath == etl,
+            "Reopening the panel restores the ETL queued for conversion");
+        var converted = await reopened.StopAsync();
+        Check(stopCalls == 2 && !File.Exists(pending) && !File.Exists(partial)
+            && File.ReadAllText(etl) == "synthetic ETL" && File.ReadAllText(previousExport) == "previous export"
+            && File.ReadAllBytes(converted).SequenceEqual(PcapngSection()),
+            "Resumed conversion removes its partial output and preserves the previous export and source ETL");
+
+        var secondEtl = Path.Combine(directory.FullName, "second.etl");
+        failStart = false;
+        await first.StartAsync(secondEtl);
+        first.LeavePendingForExit();
+        activePath = string.Empty;
+        try { await reopened.RecoverPendingAsync(); }
+        catch (IOException error) when (error.Message.Contains("propriedade", StringComparison.Ordinal)) { }
+        Check(stopCalls == 2 && File.Exists(activeRecord), "An unidentified trace is left alone with the journal pending");
+
+        activePath = thirdPartyEtl;
+        File.WriteAllText(thirdPartyEtl, "third-party capture");
+        var corruptRecord = Path.Combine(recovery, "conversion-00000000000000000000000000000001.json");
+        File.WriteAllText(corruptRecord, "{invalid journal");
+        await reopened.RecoverPendingAsync();
+        Check(stopCalls == 2 && activePath == thirdPartyEtl && File.ReadAllText(thirdPartyEtl) == "third-party capture"
+            && reopened.ConversionPending && reopened.FilePath == secondEtl,
+            "Recovery leaves a replacement capture from a third party untouched and resumes the old ETL");
+        Check(File.ReadAllText(corruptRecord) == "{invalid journal",
+            "An unreadable conversion record survives without blocking a valid pending capture");
+    }
+    finally
+    {
+        first.LeavePendingForExit();
+        directory.Delete(recursive: true);
+    }
+}
+
 static async Task TestConvertExistingEtlAsync()
 {
     var directory = Directory.CreateTempSubdirectory();
@@ -625,7 +807,7 @@ static async Task TestConvertExistingEtlAsync()
         File.WriteAllText(etl, "synthetic ETL");
         File.WriteAllText(other, "other capture");
         var calls = new List<string[]>();
-        var service = new PacketCaptureService((args, _) =>
+        var service = CreatePacketCapture((args, _) =>
         {
             calls.Add(args);
             if (args[0] != "etl2pcap") throw new Exception("Offline conversion must never change capture state.");
@@ -692,7 +874,7 @@ static async Task TestPacketConversionCancellationAsync()
         var stopped = 0;
         var conversions = 0;
         var converting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var service = new PacketCaptureService(async (args, token) =>
+        var service = CreatePacketCapture(async (args, token) =>
         {
             if (args[0] == "start") File.WriteAllText(etl, "synthetic ETL");
             else if (args[0] == "stop")
@@ -761,14 +943,14 @@ static async Task TestPacketCaptureOwnershipAsync()
         var failStop = true;
         var firstCommands = 0;
         var secondCommands = 0;
-        var first = new PacketCaptureService((args, _) =>
+        var first = CreatePacketCapture((args, _) =>
         {
             firstCommands++;
             if (args[0] == "start" && failStart) throw new IOException("simulated start failure");
             if (args[0] == "stop" && failStop) throw new IOException("simulated stop failure");
             return Task.CompletedTask;
         }, () => true, lockPath);
-        var second = new PacketCaptureService((args, _) =>
+        var second = CreatePacketCapture((args, _) =>
         {
             secondCommands++;
             if (args[0] == "etl2pcap") File.WriteAllBytes(args[^1], PcapngSection());
@@ -1159,12 +1341,14 @@ if (validateLocal || args.Contains("--shutdown-retry"))
         "Trust removal can be retried after the private key and port are released");
 
     TestCertificateRecovery();
+    TestProxyRecoveryAfterFailedExit();
     await TestCaptureTransitionsAsync();
     await TestCaptureSessionCompletionAsync();
     await TestFlowExportAsync();
     await TestConnectionHistoryAsync();
     TestFlowFilters();
     await TestPacketCaptureRecoveryAsync();
+    await TestPacketRecoveryAcrossOpeningsAsync();
     await TestPacketCommandDeadlineAsync();
     await TestPacketConversionCancellationAsync();
     await TestConvertExistingEtlAsync();

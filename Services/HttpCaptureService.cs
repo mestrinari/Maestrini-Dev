@@ -191,19 +191,24 @@ public sealed class HttpCaptureService : IDisposable
         try { if (server?.ProxyRunning == true) server.Stop(); }
         finally
         {
-            server?.Dispose();
             _server = null;
-            try
-            {
-                _trust?.Dispose();
-                _trust = null;
-            }
-            finally
-            {
-                // The trust lease can retry by certificate identity after the private key is released.
-                _root?.Dispose();
-                _root = null;
-            }
+            try { server?.Dispose(); }
+            finally { ReleaseTrust(); }
+        }
+    }
+
+    private void ReleaseTrust()
+    {
+        try
+        {
+            _trust?.Dispose();
+            _trust = null;
+        }
+        finally
+        {
+            // The trust lease can retry by certificate identity after the private key is released.
+            _root?.Dispose();
+            _root = null;
         }
     }
 }

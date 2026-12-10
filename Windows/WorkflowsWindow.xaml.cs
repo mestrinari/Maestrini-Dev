@@ -17,7 +17,9 @@ public partial class WorkflowsWindow : Window
  private readonly DispatcherTimer _networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
  private readonly ConnectionViewState _connectionView = new();
  private bool _sampling, _closing, _canClose, _busy, _isClosed;
+ private bool _applicationExit;
  private TaskCompletionSource<bool>? _closeCompletion;
+ private Task? _httpShutdown;
  private CancellationTokenSource? _packetConversion;
  public WorkflowsWindow() : this(new SystemNetworkMonitor()) { }
  internal WorkflowsWindow(SystemNetworkMonitor network)
@@ -26,19 +28,43 @@ public partial class WorkflowsWindow : Window
   InitializeComponent();
   _timer.Tick += (_, _) => Refresh();
   _networkTimer.Tick += async (_, _) => await SampleConnections();
-  Loaded += async (_, _) => { Refresh(); _timer.Start(); _networkTimer.Start(); await SampleConnections(); };
-  Closing += Window_Closing;
+  Loaded += async (_, _) =>
+  {
+   Refresh(); _timer.Start(); _networkTimer.Start();
+   await RecoverPacketsAsync();
+   await SampleConnections();
+  };
   Closed += (_, _) => { _isClosed = true; _timer.Stop(); _networkTimer.Stop(); _closeCompletion?.TrySetResult(true); };
  }
 
- internal Task<bool> RequestCloseAsync()
+ internal Task<bool> RequestCloseAsync(bool applicationExit = false)
  {
   if (_isClosed) return Task.FromResult(true);
   if (_closeCompletion is not null) return _closeCompletion.Task;
-  if (_busy) return Task.FromResult(false);
-  _closeCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  if (_busy)
+  {
+   if (applicationExit) _packetConversion?.Cancel();
+   return Task.FromResult(false);
+  }
+  _applicationExit = applicationExit;
+  var completion = _closeCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
   Close();
-  return _closeCompletion.Task;
+  if (!_closing && !_isClosed) CancelClose();
+  return completion.Task;
+ }
+
+ private async Task RecoverPacketsAsync()
+ {
+  _busy = true;
+  RefreshPacketControls();
+  try
+  {
+   if (Application.Current is Maestrini_Dev.App app) await app.PacketRecovery;
+   await _packets.RecoverPendingAsync();
+   if (_packets.ConversionPending) PacketStatus.Text = $"Conversão pendente. ETL preservado em {_packets.FilePath}.";
+  }
+  catch (Exception error) { ShowPacketError(error); }
+  finally { _busy = false; RefreshPacketControls(); }
  }
  private void Refresh()
  {
@@ -240,36 +266,83 @@ public partial class WorkflowsWindow : Window
   catch (Exception ex) { MessageBox.Show(this, ex.Message, "Falha ao exportar"); }
   finally { _busy = false; ExportButton.IsEnabled = true; }
  }
- private async void Window_Closing(object? sender, CancelEventArgs e)
+ protected override async void OnClosing(CancelEventArgs e)
  {
-  if (_canClose) return;
+  base.OnClosing(e);
+  if (e.Cancel || _canClose) return;
   e.Cancel = true;
   if (_closing) return;
   if (_busy)
   {
-   _closeCompletion?.TrySetResult(false);
-   _closeCompletion = null;
+   CancelClose();
    return;
   }
   _closing = true; IsEnabled = false;
   // Leave the current WPF Closing event before issuing the final Close.
   await Task.Yield();
+  var failures = new List<string>();
+  var httpShutdown = _httpShutdown is { IsCompleted: false } pending ? pending : _httpShutdown = Task.Run(_capture.Dispose);
+  try { await httpShutdown.WaitAsync(TimeSpan.FromSeconds(5)); }
+  catch (Exception error)
+  {
+   failures.Add("Proxy ou certificado: " + error.Message);
+   ShowCaptureError(error);
+   if (!httpShutdown.IsCompleted) _ = ObserveHttpShutdownAsync(httpShutdown);
+  }
+  try { await _packets.StopForExitAsync(); }
+  catch (Exception error)
+  {
+   failures.Add("Pktmon: " + error.Message);
+   ShowPacketError(error);
+  }
+
+  if (failures.Count > 0)
+  {
+   var detail = string.Join("\n", failures);
+   var proxyWarning = _capture.Running
+       ? " Se o Windows ainda estiver usando o proxy da captura, a navegação pode ficar indisponível até a restauração."
+       : string.Empty;
+   if (!_applicationExit || MessageBox.Show(this,
+        "A recuperação de rede ficou pendente e será tentada na próxima abertura." + proxyWarning + "\n\nSair agora?\n\n" + detail,
+        "Flow · Network", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+   {
+    if (!_applicationExit)
+     MessageBox.Show(this, "Não foi possível encerrar a captura. Tente novamente antes de fechar.\n" + detail, "Flow · Network");
+    CancelClose();
+    return;
+   }
+  }
+
+  _packets.LeavePendingForExit();
+  _canClose = true;
+  Close();
+  if (!_isClosed) CancelClose();
+ }
+
+ private async Task ObserveHttpShutdownAsync(Task shutdown)
+ {
   try
   {
-   await Task.Run(_capture.Dispose);
-   if (_packets.Running) PacketStatus.Text = "Captura salva: " + await _packets.StopAsync();
-   _canClose = true; Close();
+   await shutdown;
+   if (!_isClosed) CaptureStatus.Text = "Captura HTTP encerrada.";
   }
-  catch (Exception ex)
+  catch (Exception error)
   {
-   _closing = false; IsEnabled = true;
-   if (_capture.CleanupPending) ShowCaptureError(ex);
-   RefreshCaptureControls();
-   if (_capture.State == HttpCaptureState.Stopped && _packets.ConversionPending) ShowPacketError(ex);
-   RefreshPacketControls();
-   MessageBox.Show(this, "Não foi possível encerrar a captura. Tente parar novamente antes de fechar.\n" + ex.Message, "Flow · Network");
-   _closeCompletion?.TrySetResult(false);
-   _closeCompletion = null;
+   if (!_isClosed) ShowCaptureError(error);
   }
+  finally
+  {
+   if (!_isClosed) RefreshCaptureControls();
+  }
+ }
+
+ private void CancelClose()
+ {
+  _canClose = _closing = _applicationExit = false;
+  IsEnabled = true;
+  RefreshCaptureControls();
+  RefreshPacketControls();
+  _closeCompletion?.TrySetResult(false);
+  _closeCompletion = null;
  }
 }

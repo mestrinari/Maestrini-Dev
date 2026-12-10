@@ -20,7 +20,7 @@ public sealed class SystemProxyLease : ISystemProxyLease
     public void Enable(int port)
     {
         using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
-        RecoverOrphanedLocked();
+        RecoverOrphanedLocked(BackupPath, backup => backup.IsOwnerRunning(), Restore);
         if (File.Exists(BackupPath)) throw new InvalidOperationException("Outro monitor está usando o proxy do Windows.");
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Configurações de proxy indisponíveis.");
         var server = ProxySettingsBackup.ServerForPort(port);
@@ -51,25 +51,29 @@ public sealed class SystemProxyLease : ISystemProxyLease
         }
     }
 
-    public static void RecoverOrphaned()
+    public static void RecoverOrphaned() => RecoverOrphaned(BackupPath, backup => backup.IsOwnerRunning(), Restore);
+
+    internal static void RecoverOrphaned(string path, Func<ProxySettingsBackup, bool> isOwnerRunning,
+        Action<ProxySettingsBackup> restore)
     {
-        if (!File.Exists(BackupPath)) return;
-        using var lease = ProxySettingsBackup.AcquireLock(BackupPath);
-        RecoverOrphanedLocked();
+        if (!File.Exists(path)) return;
+        using var lease = ProxySettingsBackup.AcquireLock(path);
+        RecoverOrphanedLocked(path, isOwnerRunning, restore);
     }
 
-    private static void RecoverOrphanedLocked()
+    private static void RecoverOrphanedLocked(string path, Func<ProxySettingsBackup, bool> isOwnerRunning,
+        Action<ProxySettingsBackup> restore)
     {
-        var backup = ProxySettingsBackup.Load(BackupPath);
-        if (backup is null || backup.IsOwnerRunning()) return;
-        Restore(backup);
+        var backup = ProxySettingsBackup.Load(path);
+        if (backup is null || isOwnerRunning(backup)) return;
+        restore(backup);
+        File.Delete(path);
     }
 
     private static void Restore(ProxySettingsBackup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(KeyPath, true) ?? throw new IOException("Não foi possível restaurar o proxy do Windows.");
         RestoreSettings(key, backup, Refresh);
-        File.Delete(BackupPath);
     }
 
     internal static ProxySavedValue[] ReadSettings(RegistryKey key, IEnumerable<string> names) =>
@@ -109,6 +113,7 @@ public sealed class SystemProxyLease : ISystemProxyLease
     private void RestoreActive(ProxySettingsBackup backup)
     {
         Restore(ProxySettingsBackup.LoadOwned(BackupPath, backup));
+        File.Delete(BackupPath);
         _activeBackup = null;
     }
 

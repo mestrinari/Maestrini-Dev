@@ -10,6 +10,7 @@ public sealed class AudioRecorderService : IDisposable
     private readonly object _sync = new();
     private readonly Func<int, IWaveIn> _createInput;
     private readonly TimeSpan _firstBufferTimeout;
+    private readonly TimeSpan _stopConfirmationTimeout;
     private IWaveIn? _waveIn;
     private RecordingWaveFile? _recordingFile;
     private TaskCompletionSource<string>? _recordingStoppedTcs;
@@ -26,14 +27,16 @@ public sealed class AudioRecorderService : IDisposable
     public event Action<double>? AudioLevelChanged;
 
     public AudioRecorderService() : this(deviceIndex => new WaveInEvent { DeviceNumber = deviceIndex },
-        TimeSpan.FromSeconds(3))
+        firstBufferTimeout: TimeSpan.FromSeconds(3), stopConfirmationTimeout: TimeSpan.FromSeconds(3))
     {
     }
 
-    internal AudioRecorderService(Func<int, IWaveIn> createInput, TimeSpan firstBufferTimeout)
+    internal AudioRecorderService(Func<int, IWaveIn> createInput, TimeSpan firstBufferTimeout,
+        TimeSpan stopConfirmationTimeout)
     {
         _createInput = createInput;
         _firstBufferTimeout = firstBufferTimeout;
+        _stopConfirmationTimeout = stopConfirmationTimeout;
     }
 
     public static IReadOnlyList<string> GetInputDevices()
@@ -114,28 +117,35 @@ public sealed class AudioRecorderService : IDisposable
             // WaveInEvent 2.2.1 can overwrite an early stop when its worker enters Capturing.
             if (!_receivedFirstBuffer)
             {
-                _ = WatchFirstBufferAsync(waveIn, completion);
+                _ = WatchStopAsync(waveIn, completion, waitingForFirstBuffer: true);
                 return completion;
             }
         }
 
-        IssueStop(waveIn);
+        IssueStop(waveIn, completion);
         return completion;
     }
 
-    private void IssueStop(IWaveIn waveIn)
+    private void IssueStop(IWaveIn waveIn, Task<string> completion)
     {
-        try { waveIn.StopRecording(); }
+        try
+        {
+            waveIn.StopRecording();
+            _ = WatchStopAsync(waveIn, completion, waitingForFirstBuffer: false);
+        }
         catch (Exception error) { CompleteRecording(waveIn, error); }
     }
 
-    private async Task WatchFirstBufferAsync(IWaveIn waveIn, Task<string> completion)
+    private async Task WatchStopAsync(IWaveIn waveIn, Task<string> completion, bool waitingForFirstBuffer)
     {
-        try { await completion.WaitAsync(_firstBufferTimeout).ConfigureAwait(false); }
-        catch (TimeoutException)
+        var timeout = waitingForFirstBuffer ? _firstBufferTimeout : _stopConfirmationTimeout;
+        try { await completion.WaitAsync(timeout).ConfigureAwait(false); }
+        catch (TimeoutException) when (!completion.IsCompleted)
         {
-            CompleteRecording(waveIn, new TimeoutException("O microfone não enviou áudio a tempo. Tente gravar novamente."),
-                onlyBeforeFirstBuffer: true);
+            var message = waitingForFirstBuffer
+                ? "O microfone não enviou áudio a tempo. Tente gravar novamente."
+                : "O microfone não confirmou a parada a tempo. Tente gravar novamente.";
+            CompleteRecording(waveIn, new TimeoutException(message), onlyBeforeFirstBuffer: waitingForFirstBuffer);
         }
         catch (Exception) { /* The completion task already carries the result of stopping. */ }
     }
@@ -144,7 +154,7 @@ public sealed class AudioRecorderService : IDisposable
     {
         double level;
         bool limitReached;
-        bool deferredStop;
+        Task<string>? deferredStop;
         lock (_sync)
         {
             if (!ReferenceEquals(sender, _waveIn) || _recordingFile is null || _lengthLimit is null || e.BytesRecorded <= 0)
@@ -157,12 +167,12 @@ public sealed class AudioRecorderService : IDisposable
             _recordingFile.Write(e.Buffer, bytes);
             level = ComputePeakLevel(e.Buffer, bytes);
             limitReached = _lengthLimit.Reached;
-            deferredStop = !_receivedFirstBuffer && _stopRequested;
+            deferredStop = !_receivedFirstBuffer && _stopRequested ? _recordingStoppedTcs?.Task : null;
             _receivedFirstBuffer = true;
         }
 
-        if (deferredStop && sender is IWaveIn input)
-            IssueStop(input);
+        if (deferredStop is not null && sender is IWaveIn input)
+            IssueStop(input, deferredStop);
         else if (limitReached && sender is IWaveIn recorder)
             _ = StopRecordingAsync(recorder);
         AudioLevelChanged?.Invoke(level);

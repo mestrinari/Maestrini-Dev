@@ -15,6 +15,7 @@
     <Compile Include="../../Services/SystemNetworkMonitor.cs" Link="SystemNetworkMonitor.cs" />
     <Compile Include="../../Services/HttpCaptureSession.cs" Link="HttpCaptureSession.cs" />
     <Compile Include="../../Services/PacketCaptureService.cs" Link="PacketCaptureService.cs" />
+    <Compile Include="../../Services/PacketMonitorTrace.cs" Link="PacketMonitorTrace.cs" />
     <Compile Include="../../Services/HttpCaptureService.cs" Link="HttpCaptureService.cs" />
     <Compile Include="../../Services/SystemProxyLease.cs" Link="SystemProxyLease.cs" />
     <Compile Include="../../Services/TemporaryRootTrust.cs" Link="TemporaryRootTrust.cs" />

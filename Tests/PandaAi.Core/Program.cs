@@ -1172,7 +1172,7 @@ try
 
     var quickStopPath = Path.Combine(waveDirectory.FullName, "parada-imediata.wav");
     var quickInput = new FakeWaveInput();
-    using (var recorder = new AudioRecorderService(_ => quickInput, TimeSpan.FromSeconds(5)))
+    using (var recorder = new AudioRecorderService(_ => quickInput, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)))
     {
         recorder.StartRecording(quickStopPath);
         var stopping = recorder.StopRecordingAsync();
@@ -1191,7 +1191,7 @@ try
 
     var quickStopBytes = File.ReadAllBytes(quickStopPath);
     var silentInput = new FakeWaveInput();
-    using (var recorder = new AudioRecorderService(_ => silentInput, TimeSpan.FromMilliseconds(50)))
+    using (var recorder = new AudioRecorderService(_ => silentInput, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(5)))
     {
         recorder.StartRecording(quickStopPath);
         await CheckFailure<TimeoutException>(
@@ -1203,6 +1203,45 @@ try
               File.ReadAllBytes(quickStopPath).SequenceEqual(quickStopBytes) &&
               !waveDirectory.EnumerateFiles("*.wav.tmp").Any(),
             "a captura sem áudio libera o dispositivo, descarta o temporário e preserva o WAV anterior");
+    }
+
+    foreach (var stopBeforeFirstBuffer in new[] { false, true })
+    {
+        var scenario = stopBeforeFirstBuffer ? "parada antes do primeiro bloco" : "parada após o primeiro bloco";
+        var unconfirmedInput = new FakeWaveInput();
+        var currentInput = unconfirmedInput;
+        using var recorder = new AudioRecorderService(_ => currentInput,
+            firstBufferTimeout: TimeSpan.FromSeconds(5), stopConfirmationTimeout: TimeSpan.FromMilliseconds(150));
+        recorder.StartRecording(quickStopPath);
+        if (!stopBeforeFirstBuffer)
+            unconfirmedInput.Emit(new byte[64]);
+        var stopping = recorder.StopRecordingAsync();
+        if (stopBeforeFirstBuffer)
+            unconfirmedInput.Emit(new byte[64]);
+        Check(unconfirmedInput.StopCount == 1 && ReferenceEquals(stopping, recorder.StopRecordingAsync()),
+            $"{scenario}: o dispositivo recebe um só pedido de parada");
+
+        await CheckFailure<TimeoutException>(() => stopping.WaitAsync(TimeSpan.FromSeconds(5)),
+            "não confirmou a parada", $"{scenario}: a ausência de RecordingStopped termina com timeout do serviço");
+        Check(!recorder.IsRecording && unconfirmedInput.DisposeCount == 1,
+            $"{scenario}: o timeout encerra a sessão e libera o dispositivo");
+        Check(File.ReadAllBytes(quickStopPath).SequenceEqual(quickStopBytes) &&
+              !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
+            $"{scenario}: o timeout preserva o WAV anterior e remove o temporário");
+
+        var retryPath = Path.Combine(waveDirectory.FullName, $"nova-gravacao-{stopBeforeFirstBuffer}.wav");
+        currentInput = new FakeWaveInput();
+        recorder.StartRecording(retryPath);
+        unconfirmedInput.Emit(new byte[64]);
+        unconfirmedInput.SignalStopped();
+        Check(recorder.IsRecording && !File.Exists(retryPath) &&
+              File.ReadAllBytes(quickStopPath).SequenceEqual(quickStopBytes),
+            $"{scenario}: eventos atrasados da sessão expirada não interferem na nova gravação");
+        currentInput.Emit(new byte[32]);
+        var retry = recorder.StopRecordingAsync();
+        currentInput.SignalStopped();
+        Check(await retry.WaitAsync(TimeSpan.FromSeconds(5)) == retryPath && !recorder.IsRecording,
+            $"{scenario}: uma nova gravação confirmada é publicada normalmente");
     }
 
     var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
