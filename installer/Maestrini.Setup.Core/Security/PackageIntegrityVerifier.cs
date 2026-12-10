@@ -1,15 +1,11 @@
 using System;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Maestrini.Setup.Core.Security;
 
 public static class PackageIntegrityVerifier
 {
-    public const string ExpectedThumbprint = "FEA0BA91240C642FD1372E295B28B9D52884CED7";
-    public const string ExpectedSubject = "CN=Maestrini Dev";
-
     public static string ComputeSha256Hex(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
@@ -22,13 +18,24 @@ public static class PackageIntegrityVerifier
 
     public static bool VerifySha256(string filePath, string expectedSha256Hex)
     {
-        if (string.IsNullOrWhiteSpace(expectedSha256Hex) || expectedSha256Hex.Trim().Length != 64)
-            return false;
+        using var file = File.OpenRead(filePath);
+        return VerifySha256(file, expectedSha256Hex);
+    }
 
-        var actual = ComputeSha256Hex(filePath);
-        var actualBytes = Encoding.ASCII.GetBytes(actual.ToUpperInvariant());
-        var expectedBytes = Encoding.ASCII.GetBytes(expectedSha256Hex.Trim().ToUpperInvariant());
-        return CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes);
+    public static void VerifySignedPackage(FileStream file, string expectedSha256Hex, string? expectedSignerSha256,
+        bool laboratoryOffline)
+    {
+        if (!VerifySha256(file, expectedSha256Hex))
+            throw new InvalidOperationException("SETUP-SECURITY-HASH: A integridade SHA-256 do pacote falhou.");
+        AuthenticodeSignatureVerifier.Verify(file, expectedSignerSha256, laboratoryOffline);
+    }
+
+    private static bool VerifySha256(FileStream file, string expectedSha256Hex)
+    {
+        var expected = expectedSha256Hex?.Trim();
+        if (expected is not { Length: 64 } || !expected.All(Uri.IsHexDigit)) return false;
+        file.Position = 0;
+        return CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), Convert.FromHexString(expected));
     }
 }
 

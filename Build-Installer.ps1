@@ -6,6 +6,7 @@ param(
     [switch]$SkipTests,
     [switch]$SkipInstaller,
     [switch]$SkipSign,
+    [switch]$Laboratory,
     [string]$CertThumbprint = "FEA0BA91240C642FD1372E295B28B9D52884CED7"
 )
 
@@ -33,21 +34,19 @@ function Invoke-CodeSign {
         return
     }
 
-    $signtool = Find-SignTool
-    if (-not $signtool) {
-        Write-Warning "signtool.exe não encontrado; pulando assinatura de $TargetPath."
-        return
+    $signArgs = @('sign', '/sha1', $CertThumbprint, '/fd', 'SHA256')
+    if (-not $Laboratory) {
+        $signArgs += @('/tr', 'http://timestamp.digicert.com', '/td', 'SHA256')
+    }
+    & $signtool @signArgs $TargetPath | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao assinar '$TargetPath' no modo $verificationMode."
     }
 
-    & $signtool sign /sha1 $CertThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $TargetPath 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Timestamp online indisponível; assinando offline sem timestamp: $TargetPath"
-        & $signtool sign /sha1 $CertThumbprint /fd SHA256 $TargetPath
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao assinar '$TargetPath' com certificado $CertThumbprint."
-        }
-    }
-    Write-Host "  Assinado: $(Split-Path -Leaf $TargetPath)" -ForegroundColor Green
+    $hash = (Get-FileHash -LiteralPath $TargetPath -Algorithm SHA256).Hash
+    & dotnet $verifier $TargetPath $hash $expectedSignerSha256 $verificationMode | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Falha na verificação Authenticode de '$TargetPath'." }
+    return $hash
 }
 
 function Find-Iscc {
@@ -58,6 +57,41 @@ function Find-Iscc {
         (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
     ) | Where-Object { $_ -and (Test-Path $_) }
     return ($candidates | Select-Object -First 1)
+}
+
+if ($SkipSign -and -not $SkipInstaller) {
+    throw "-SkipSign só pode ser usado com -SkipInstaller. O instalador e o motor exigem assinatura verificável."
+}
+
+if (-not $SkipSign) {
+    if ($Laboratory -and -not $PSBoundParameters.ContainsKey('CertThumbprint')) {
+        throw "Use -Laboratory com -CertThumbprint para selecionar explicitamente o certificado de teste."
+    }
+    if ($CertThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+        throw "-CertThumbprint deve identificar um certificado de assinatura em Cert:\CurrentUser\My."
+    }
+    $signtool = Find-SignTool
+    if (-not $signtool) { throw "signtool.exe do Windows SDK é necessário para assinar o pacote." }
+
+    $certificatePath = "Cert:\CurrentUser\My\$CertThumbprint"
+    $certificate = Get-Item -LiteralPath $certificatePath -ErrorAction SilentlyContinue
+    if (-not $certificate -or -not $certificate.HasPrivateKey) {
+        throw "Certificado de assinatura com chave privada não encontrado em $certificatePath."
+    }
+    $digest = [System.Security.Cryptography.SHA256]::Create()
+    try { $expectedSignerSha256 = [BitConverter]::ToString($digest.ComputeHash($certificate.RawData)).Replace('-', '') }
+    finally { $digest.Dispose() }
+
+    $verificationMode = if ($Laboratory) { 'laboratory' } else { 'release' }
+    $verifierDirectory = Join-Path $root 'artifacts\setup-verification'
+    dotnet build 'installer\Maestrini.Setup.Verify\Maestrini.Setup.Verify.csproj' -c Release -o $verifierDirectory
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o verificador Authenticode." }
+    $verifier = Join-Path $verifierDirectory 'Maestrini.Setup.Verify.dll'
+}
+
+$iscc = if (-not $SkipInstaller) { Find-Iscc }
+if (-not $SkipInstaller -and -not $iscc) {
+    throw "Inno Setup não encontrado. O compilador ISCC.exe é necessário para gerar o instalador."
 }
 
 Write-Host "=== Maestrini Dev — Pipeline Oficial de Build e Instalador ===" -ForegroundColor Cyan
@@ -155,7 +189,7 @@ if ($missing.Count -gt 0) {
     throw ("Artefatos obrigatórios ausentes em publish\:`n - " + ($missing -join "`n - "))
 }
 
-Invoke-CodeSign -TargetPath (Join-Path $publishDir "Maestrini Dev.exe")
+$null = Invoke-CodeSign -TargetPath (Join-Path $publishDir "Maestrini Dev.exe")
 
 # 5. Diagnóstico não-bloqueante de serviços externos (Ollama / WSL)
 Write-Host "[5/7] Verificando serviços externos de IA (Ollama / WSL)..." -ForegroundColor Cyan
@@ -177,49 +211,36 @@ if ($SkipInstaller) {
     exit 0
 }
 
-$iscc = Find-Iscc
-if (-not $iscc) {
-    Write-Warning "Inno Setup 6 (ISCC.exe) não encontrado. Instale com: winget install JRSoftware.InnoSetup"
-    exit 1
-}
-
 $outDir = Join-Path $root "installer_output"
-New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+$stage = Join-Path $outDir ('.build-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+$finalExePath = Join-Path $outDir 'MaestriniDevSetup.exe'
+$innoScript = Join-Path $root 'installer.iss'
+try {
+    if ($ClassicInno) {
+        Write-Host "[6/7] Compilando instalador clássico Inno (installer.iss)..." -ForegroundColor Cyan
+        & $iscc "-o$stage" $innoScript
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar installer.iss." }
+        $candidate = Join-Path $stage 'MaestriniDevSetup.exe'
+    } else {
+        Write-Host "[6/7] Compilando motor Inno silencioso (Maestrini.Engine.exe)..." -ForegroundColor Cyan
+        & $iscc "-o$stage" '/DEngineOutputName=Maestrini.Engine' $innoScript
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Maestrini.Engine.exe." }
 
-if ($ClassicInno) {
-    Write-Host "[6/7] Compilando instalador clássico Inno (installer.iss)..." -ForegroundColor Cyan
-    & $iscc (Join-Path $root "installer.iss")
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar installer.iss." }
-
-    $finalExe = Join-Path $outDir "MaestriniDevSetup.exe"
-    Invoke-CodeSign -TargetPath $finalExe
-} else {
-    Write-Host "[6/7] Compilando motor Inno silencioso (Maestrini.Engine.exe)..." -ForegroundColor Cyan
-    & $iscc "/DEngineOutputName=Maestrini.Engine" (Join-Path $root "installer.iss")
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Maestrini.Engine.exe." }
-
-    $engineExe = Join-Path $outDir "Maestrini.Engine.exe"
-    Invoke-CodeSign -TargetPath $engineExe
-
-    $engineSha256 = (Get-FileHash $engineExe -Algorithm SHA256).Hash
-    $embeddedDir = Join-Path $root "installer\Maestrini.Setup\Embedded"
-    New-Item -ItemType Directory -Path $embeddedDir -Force | Out-Null
-
-    try {
-        Copy-Item $engineExe (Join-Path $embeddedDir "Maestrini.Engine.exe") -Force
+        $engineExe = Join-Path $stage 'Maestrini.Engine.exe'
+        $engineSha256 = Invoke-CodeSign -TargetPath $engineExe
         $manifest = [ordered]@{
             productVersion = "1.0.0"
             engineSha256 = $engineSha256
-            expectedThumbprint = $CertThumbprint
-            expectedSubject = "CN=Maestrini Dev"
+            expectedSignerSha256 = $expectedSignerSha256
+            laboratoryOffline = $Laboratory.IsPresent
             builtUtc = (Get-Date).ToUniversalTime().ToString("o")
         }
-        $manifest | ConvertTo-Json | Set-Content (Join-Path $embeddedDir "engine-manifest.json") -Encoding UTF8
+        $json = $manifest | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $stage 'engine-manifest.json'), $json, [Text.UTF8Encoding]::new($false))
 
         Write-Host "[7/7] Publicando Bootstrapper WPF Universal (MaestriniDevSetup.exe)..." -ForegroundColor Cyan
-        $bootstrapperPublish = Join-Path $root "artifacts\bootstrapper\win-x64"
-        if (Test-Path $bootstrapperPublish) { Remove-Item $bootstrapperPublish -Recurse -Force }
-
+        $bootstrapperPublish = Join-Path $stage 'bootstrapper'
         dotnet publish "installer\Maestrini.Setup\Maestrini.Setup.csproj" `
             -c Release `
             -r win-x64 `
@@ -227,24 +248,29 @@ if ($ClassicInno) {
             -p:PublishSingleFile=true `
             -p:PublishTrimmed=false `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:RequireEmbeddedEngine=true `
+            "-p:SetupEmbeddedDirectory=$stage" `
             -o $bootstrapperPublish
 
         if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar Maestrini.Setup.csproj." }
-
-        $finalExe = Join-Path $outDir "MaestriniDevSetup.exe"
-        Copy-Item (Join-Path $bootstrapperPublish "MaestriniDevSetup.exe") $finalExe -Force
-        Invoke-CodeSign -TargetPath $finalExe
+        $candidate = Join-Path $bootstrapperPublish 'MaestriniDevSetup.exe'
     }
-    finally {
-        if (Test-Path $embeddedDir) { Remove-Item $embeddedDir -Recurse -Force }
+
+    $finalHash = Invoke-CodeSign -TargetPath $candidate
+    Move-Item -LiteralPath $candidate -Destination $finalExePath -Force
+    if (-not $ClassicInno) {
+        Move-Item -LiteralPath $engineExe -Destination (Join-Path $outDir 'Maestrini.Engine.exe') -Force
+    }
+} finally {
+    $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
+    if ((Split-Path -Parent $resolvedStage) -eq (Resolve-Path -LiteralPath $outDir).Path) {
+        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
     }
 }
 
-$finalExePath = Join-Path $outDir "MaestriniDevSetup.exe"
 $sizeMb = [Math]::Round((Get-Item $finalExePath).Length / 1MB, 2)
-$finalHash = (Get-FileHash $finalExePath -Algorithm SHA256).Hash
 
-Write-Host "=== Concluído! Instalador gerado e assinado ===" -ForegroundColor Green
+Write-Host "=== Instalador assinado e verificado ($verificationMode) ===" -ForegroundColor Green
 Write-Host "Arquivo : $finalExePath" -ForegroundColor White
 Write-Host "Tamanho : $sizeMb MB" -ForegroundColor White
 Write-Host "SHA-256 : $finalHash" -ForegroundColor White

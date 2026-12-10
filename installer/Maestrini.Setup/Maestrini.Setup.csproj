@@ -12,6 +12,7 @@
     <Version>1.0.0</Version>
     <Product>Maestrini Dev Instalador</Product>
     <Company>Maestrini Dev</Company>
+    <SetupEmbeddedDirectory Condition="'$(SetupEmbeddedDirectory)' == ''">$(MSBuildProjectDirectory)\Embedded</SetupEmbeddedDirectory>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,12 +24,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Embedded\Maestrini.Engine.exe" Condition="Exists('Embedded\Maestrini.Engine.exe')">
+    <EmbeddedResource Include="$(SetupEmbeddedDirectory)\Maestrini.Engine.exe" Condition="Exists('$(SetupEmbeddedDirectory)\Maestrini.Engine.exe')">
       <LogicalName>Maestrini.Setup.Embedded.Maestrini.Engine.exe</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Embedded\engine-manifest.json" Condition="Exists('Embedded\engine-manifest.json')">
+    <EmbeddedResource Include="$(SetupEmbeddedDirectory)\engine-manifest.json" Condition="Exists('$(SetupEmbeddedDirectory)\engine-manifest.json')">
       <LogicalName>Maestrini.Setup.Embedded.engine-manifest.json</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+
+  <Target Name="CheckEmbeddedEngine" BeforeTargets="PrepareForBuild" Condition="'$(RequireEmbeddedEngine)' == 'true'">
+    <Error Condition="!Exists('$(SetupEmbeddedDirectory)\Maestrini.Engine.exe') Or !Exists('$(SetupEmbeddedDirectory)\engine-manifest.json')"
+           Text="A publicação do instalador exige o motor verificado e seu manifesto." />
+  </Target>
 </Project>
 

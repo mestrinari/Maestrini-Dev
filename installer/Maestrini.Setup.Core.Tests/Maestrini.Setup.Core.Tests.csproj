@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Maestrini.Setup.Core\Maestrini.Setup.Core.csproj" />
+    <Compile Include="..\Maestrini.Setup\Infrastructure\EnginePackageExtractor.cs" Link="EnginePackageExtractor.cs" />
   </ItemGroup>
 </Project>
 

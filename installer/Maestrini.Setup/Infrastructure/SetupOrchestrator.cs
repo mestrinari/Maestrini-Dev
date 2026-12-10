@@ -55,7 +55,8 @@ public sealed class SetupOrchestrator
         try
         {
             stateMachine.TransitionTo(SetupState.Staging);
-            var engineExe = EnginePackageExtractor.ExtractAndVerify(plan.SessionId, out _);
+            using var verifiedEngine = EnginePackageExtractor.ExtractAndVerify(plan.SessionId, out _);
+            var engineExe = verifiedEngine.Name;
             stagingDir = Path.GetDirectoryName(engineExe);
 
             var args = InstallPlanValidator.BuildInnoArguments(plan, logPath, progressPath);
@@ -73,6 +74,7 @@ public sealed class SetupOrchestrator
 
             using var process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("SETUP-ENGINE-LAUNCH: Não foi possível iniciar o motor Inno.");
+            verifiedEngine.Dispose();
 
             var reader = new JsonlProgressReader(progressPath);
             while (!process.HasExited)

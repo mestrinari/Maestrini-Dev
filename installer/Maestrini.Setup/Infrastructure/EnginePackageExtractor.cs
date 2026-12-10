@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Reflection;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Maestrini.Setup.Core.Security;
 
@@ -10,8 +9,8 @@ namespace Maestrini.Setup.Infrastructure;
 public sealed record EngineManifest(
     string ProductVersion,
     string EngineSha256,
-    string? ExpectedThumbprint,
-    string? ExpectedSubject,
+    string? ExpectedSignerSha256,
+    bool LaboratoryOffline,
     string? BuiltUtc);
 
 public static class EnginePackageExtractor
@@ -39,7 +38,7 @@ public static class EnginePackageExtractor
         });
     }
 
-    public static string ExtractAndVerify(string sessionId, out EngineManifest manifest)
+    public static FileStream ExtractAndVerify(string sessionId, out EngineManifest manifest)
     {
         var assembly = Assembly.GetExecutingAssembly();
         manifest = LoadManifest() ?? throw new InvalidOperationException(
@@ -57,40 +56,36 @@ public static class EnginePackageExtractor
         Directory.CreateDirectory(stagingDir);
 
         var enginePath = Path.Combine(stagingDir, "Maestrini.Engine.exe");
-        using (var fileStream = new FileStream(enginePath, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            engineStream.CopyTo(fileStream);
-        }
-
-        if (!PackageIntegrityVerifier.VerifySha256(enginePath, manifest.EngineSha256))
-            throw new InvalidOperationException("SETUP-SECURITY-HASH: A integridade SHA-256 do motor falhou.");
-
-        if (!string.IsNullOrWhiteSpace(manifest.ExpectedThumbprint))
-        {
-            VerifyAuthenticodeIfSigned(enginePath, manifest.ExpectedThumbprint);
-        }
-
-        return enginePath;
+        return StageVerifiedEngine(engineStream, manifest, enginePath);
     }
 
-    private static void VerifyAuthenticodeIfSigned(string exePath, string expectedThumbprint)
+    internal static FileStream StageVerifiedEngine(Stream payload, EngineManifest manifest, string enginePath)
     {
+        var created = false;
+        FileStream? engine = null;
         try
         {
-            using var cert = X509CertificateLoader.LoadCertificateFromFile(exePath);
-            if (!string.Equals(cert.Thumbprint, expectedThumbprint, StringComparison.OrdinalIgnoreCase))
+            using (var destination = new FileStream(enginePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                throw new InvalidOperationException(
-                    $"SETUP-SECURITY-CERT: Thumbprint do motor divergente ({cert.Thumbprint}).");
+                created = true;
+                payload.CopyTo(destination);
             }
-        }
-        catch (InvalidOperationException)
-        {
-            throw;
+
+            engine = File.OpenRead(enginePath);
+            PackageIntegrityVerifier.VerifySignedPackage(engine, manifest.EngineSha256,
+                manifest.ExpectedSignerSha256, manifest.LaboratoryOffline);
+            return engine; // Keep the verified file open without write/delete sharing until launch.
         }
         catch
         {
-            // Se não houver assinatura Authenticode no binário extraído, o SHA-256 validado acima continua garantindo integridade.
+            engine?.Dispose();
+            if (created)
+            {
+                try { File.Delete(enginePath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            throw;
         }
     }
 }

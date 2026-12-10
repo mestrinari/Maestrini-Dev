@@ -1,10 +1,14 @@
 using System.Diagnostics;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Maestrini.Setup.Core.Contracts;
 using Maestrini.Setup.Core.Engine;
 using Maestrini.Setup.Core.Progress;
 using Maestrini.Setup.Core.Security;
 using Maestrini.Setup.Core.StateMachine;
 using Maestrini.Setup.Core.Validation;
+using Maestrini.Setup.Infrastructure;
 
 if (args is ["--close-probe"])
 {
@@ -20,6 +24,7 @@ TestDestinationPolicies();
 TestExitCodeMapper();
 TestJsonlProgressReader();
 TestPackageIntegrityVerifier();
+await TestAuthenticodePackageAsync();
 
 Console.WriteLine("PASS: todos os testes de Maestrini.Setup.Core concluídos com sucesso.");
 
@@ -204,13 +209,159 @@ static void TestPackageIntegrityVerifier()
         Check(PackageIntegrityVerifier.VerifySha256(file, hash), "Hash válido deve confirmar.");
         File.WriteAllBytes(file, "conteudo-adulterado"u8.ToArray());
         Check(!PackageIntegrityVerifier.VerifySha256(file, hash), "Arquivo adulterado deve ser rejeitado.");
-        Check(PackageIntegrityVerifier.ExpectedThumbprint == "FEA0BA91240C642FD1372E295B28B9D52884CED7", "Thumbprint configurado.");
-
-        Console.WriteLine("PASS: integridade SHA-256 e metadados de certificado (UT-06).");
+        Console.WriteLine("PASS: integridade SHA-256 do pacote (UT-06).");
     }
     finally
     {
         tempDir.Delete(recursive: true);
+    }
+}
+
+static async Task TestAuthenticodePackageAsync()
+{
+    var directory = Directory.CreateTempSubdirectory("maestrini-setup-authenticode-");
+    try
+    {
+        var unsigned = Path.Combine(directory.FullName, "unsigned.exe");
+        var signed = Path.Combine(directory.FullName, "signed.exe");
+        var otherSignature = Path.Combine(directory.FullName, "other-signer.exe");
+        var altered = Path.Combine(directory.FullName, "altered.exe");
+        File.Copy(typeof(Program).Assembly.Location, unsigned);
+        File.Copy(unsigned, signed);
+        File.Copy(unsigned, otherSignature);
+
+        // Identical subjects must not make certificates with different keys interchangeable.
+        using var expected = CreateTestSigner();
+        using var other = CreateTestSigner();
+        var pin = expected.GetCertHashString(HashAlgorithmName.SHA256);
+        ExpectPackageRejection(() => VerifyPackage(unsigned, PackageIntegrityVerifier.ComputeSha256Hex(unsigned), pin),
+            "SETUP-SECURITY-SIGNATURE", "assinatura ausente apesar de SHA-256 correto");
+
+        var signTool = FindSignTool();
+        if (signTool is null)
+        {
+            Console.WriteLine("SKIP: fixtures assinadas requerem signtool.exe do Windows SDK.");
+            return;
+        }
+        await SignTestFileAsync(signTool, signed, expected);
+        await SignTestFileAsync(signTool, otherSignature, other);
+
+        var signedHash = PackageIntegrityVerifier.ComputeSha256Hex(signed);
+        VerifyPackage(signed, signedHash, pin);
+        Console.WriteLine("PASS: assinatura real com certificado de laboratório fixado funciona offline sem timestamp.");
+
+        ExpectPackageRejection(() => VerifyPackage(otherSignature, PackageIntegrityVerifier.ComputeSha256Hex(otherSignature), pin),
+            "SETUP-SECURITY-SIGNER", "signatário divergente com o mesmo nome e SHA-256 correto");
+        ExpectPackageRejection(() => VerifyPackage(signed, signedHash, null),
+            "SETUP-SECURITY-SIGNER", "identidade esperada ausente no manifesto");
+        ExpectPackageRejection(() => VerifyPackage(signed, signedHash, pin, laboratoryOffline: false),
+            "SETUP-SECURITY-SIGNATURE", "certificado autoassinado de teste em modo de distribuição");
+
+        File.Copy(signed, altered);
+        using (var file = File.Open(altered, FileMode.Open, FileAccess.ReadWrite))
+        using (var pe = new PEReader(file, PEStreamOptions.LeaveOpen))
+        {
+            var code = pe.PEHeaders.SectionHeaders.First(section => section.Name == ".text");
+            file.Position = code.PointerToRawData;
+            var value = file.ReadByte();
+            file.Position = code.PointerToRawData;
+            file.WriteByte((byte)(value ^ 1));
+        }
+        ExpectPackageRejection(() => VerifyPackage(altered, signedHash, pin),
+            "SETUP-SECURITY-HASH", "conteúdo alterado depois de calcular SHA-256");
+        ExpectPackageRejection(() => VerifyPackage(altered, PackageIntegrityVerifier.ComputeSha256Hex(altered), pin),
+            "SETUP-SECURITY-SIGNATURE", "conteúdo alterado com hash recalculado e certificado original ainda presente");
+    }
+    finally { directory.Delete(recursive: true); }
+
+    static X509Certificate2 CreateTestSigner()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Maestrini Setup Fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.3") }, critical: true));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(2));
+    }
+
+    static string? FindSignTool()
+    {
+        var configured = Environment.GetEnvironmentVariable("MAESTRINI_SIGNTOOL_PATH");
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
+        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var executable = Path.Combine(entry.Trim('"'), "signtool.exe");
+            if (File.Exists(executable)) return executable;
+        }
+        var kits = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits", "10", "bin");
+        if (Directory.Exists(kits))
+        {
+            var found = Directory.EnumerateFiles(kits, "signtool.exe", SearchOption.AllDirectories)
+                .Where(path => string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "x64", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    static async Task SignTestFileAsync(string signTool, string file, X509Certificate2 certificate)
+    {
+        const string fixturePassword = "maestrini-test-fixture";
+        var pfxPath = Path.ChangeExtension(file, ".pfx");
+        var pfx = certificate.Export(X509ContentType.Pfx, fixturePassword);
+        try
+        {
+            File.WriteAllBytes(pfxPath, pfx);
+            var start = new ProcessStartInfo(signTool) { UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var arg in new[] { "sign", "/f", pfxPath, "/p", fixturePassword, "/fd", "SHA256", file })
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível iniciar SignTool.");
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            Check(process.ExitCode == 0, "SignTool não assinou a fixture: " + await output + await error);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pfx);
+            File.Delete(pfxPath);
+        }
+    }
+
+    static void VerifyPackage(string path, string hash, string? signer, bool laboratoryOffline = true)
+    {
+        using var payload = File.OpenRead(path);
+        var extracted = Path.Combine(Path.GetDirectoryName(path)!, $"extracted-{Guid.NewGuid():N}.exe");
+        var manifest = new EngineManifest("1.0.0", hash, signer, laboratoryOffline, null);
+        var verified = false;
+        try
+        {
+            using var engine = EnginePackageExtractor.StageVerifiedEngine(payload, manifest, extracted);
+            verified = true;
+            Check(File.Exists(engine.Name) && engine.Length == payload.Length, "Extração deve devolver o motor verificado.");
+            try
+            {
+                using var writer = File.OpenWrite(extracted);
+                throw new InvalidOperationException("O motor verificado não deve aceitar gravação enquanto aguarda execução.");
+            }
+            catch (IOException) { }
+        }
+        finally
+        {
+            if (verified) File.Delete(extracted);
+            else Check(!File.Exists(extracted), "Um motor rejeitado não deve permanecer na pasta de execução.");
+        }
+    }
+
+    static void ExpectPackageRejection(Action verification, string expected, string description)
+    {
+        try { verification(); }
+        catch (InvalidOperationException error) when (error.Message.StartsWith(expected, StringComparison.Ordinal))
+        {
+            Console.WriteLine($"PASS: rejeita {description}.");
+            return;
+        }
+        throw new InvalidOperationException("O verificador aceitou " + description + ".");
     }
 }
 
