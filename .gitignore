@@ -373,6 +373,8 @@ installer_output/
 # Ambientes Python, Node e caches locais
 .venv/
 venv/
+publish/
+Models/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

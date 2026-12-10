@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param([ValidateSet('default', 'success', 'failure', 'suite-failure')][string]$Scenario)
+param([ValidateSet('default', 'success', 'failure', 'suite-failure', 'empty-suite', 'zero-summary')][string]$Scenario)
 
 $ErrorActionPreference = 'Stop'
 $scriptPath = Join-Path $PSScriptRoot 'Run-Validation.ps1'
@@ -20,8 +20,19 @@ if ($Scenario) {
             }
         } elseif ($Scenario -eq 'suite-failure') {
             $global:LASTEXITCODE = 2
+        } elseif ($Scenario -eq 'empty-suite') {
+            'Suite process finished.'
+        } elseif ($Scenario -eq 'zero-summary') {
+            'PASS: 0 checks completed successfully.'
+        } elseif ((Split-Path -Leaf $args[2]) -eq 'Clipboard.Core.Tests.csproj') {
+            'PASS: suite check'
+            'PASS: 3 checks completed successfully.'
+        } elseif ((Split-Path -Leaf $args[2]) -eq 'TaskNotes.Core.Tests.csproj') {
+            'OK: suite check'
+            'PASS: 4 checks. Artifacts: simulated'
         } else {
             'PASS: suite check'
+            'OK: another suite check'
         }
     }
     $validationArgs = @{}
@@ -53,6 +64,13 @@ if ($default.ExitCode -ne 0 -or $default.Total -lt 1 -or $default.Lines -match '
 }
 Write-Host 'PASS: default run skips environment probes'
 
+if (-not ($default.Lines -match '^  Clipboard\.Core/Clipboard\.Core\.Tests\.csproj  3$') -or
+    -not ($default.Lines -match '^  TaskNotes\.Core/TaskNotes\.Core\.Tests\.csproj  4$') -or
+    -not ($default.Lines -match '^  ImageEditor\.Core/ImageEditor\.Core\.Tests\.csproj  2$')) {
+    throw 'The runner should use both supported summaries and count individual PASS and OK lines.'
+}
+Write-Host 'PASS: both summary formats and individual PASS and OK lines are counted'
+
 $success = Invoke-Scenario 'success'
 if ($success.ExitCode -ne 0 -or $success.Total -ne ($default.Total + 2) -or
     -not ($success.Lines -match '^  Ambiente de ritmo  2$')) {
@@ -72,4 +90,14 @@ if ($early.ExitCode -ne 2 -or $early.Total -ne 0 -or $early.Lines -match '^==> A
     throw 'A failed suite should skip optional probes and preserve its error.'
 }
 Write-Host 'PASS: a failed suite skips optional probes'
-Write-Host 'Total de testes aprovados  4'
+
+foreach ($name in @('empty-suite', 'zero-summary')) {
+    $empty = Invoke-Scenario $name
+    if ($empty.ExitCode -ne 1 -or $empty.Total -ne 0 -or
+        -not ($empty.Lines -match '^FAIL: Clipboard\.Core/Clipboard\.Core\.Tests\.csproj \(zero testes executados\)$') -or
+        $empty.Lines -match '^(==> Ambiente de ritmo|PASS: [0-9]+ projetos verificados\.)') {
+        throw "A successful process with zero checks should fail and identify the project ($name)."
+    }
+    Write-Host "PASS: zero checks fail validation and identify the project ($name)"
+}
+Write-Host 'Total de testes aprovados  7'
