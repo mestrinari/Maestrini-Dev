@@ -6,6 +6,7 @@ using System.Windows;
 using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows;
+using MaestriniDev.Windows.TaskNotes;
 
 namespace Maestrini_Dev
 {
@@ -17,6 +18,7 @@ namespace Maestrini_Dev
         private AppActivationRouter? _activationRouter;
         private SystemTrayService? _trayService;
         private bool _startedInBackground;
+        private bool _exitInProgress;
         private Action? _mouseGestureHandler;
         internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
         internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
@@ -149,7 +151,7 @@ namespace Maestrini_Dev
                     onCaptureRegion: () => _screenshotCoordinator?.CaptureRegion(),
                     onShowPet: () => ShowOrActivateWindow<PetWindow>(),
                     onOpenSettings: () => ShowOrActivateWindow<WindowsIntegrationWindow>(),
-                    onExit: () => Dispatcher.BeginInvoke(() => Shutdown()));
+                    onExit: () => Dispatcher.BeginInvoke(RequestExit));
             }
             else
             {
@@ -157,6 +159,58 @@ namespace Maestrini_Dev
                 _trayService = null;
                 ShutdownMode = ShutdownMode.OnLastWindowClose;
             }
+        }
+
+        internal async void RequestExit()
+        {
+            if (_exitInProgress)
+                return;
+
+            _exitInProgress = true;
+            try
+            {
+                if (await TryCloseWindowsAsync(this) && !Dispatcher.HasShutdownStarted)
+                    Shutdown();
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show("Não foi possível encerrar o aplicativo. " + error.Message,
+                    "Falha ao encerrar", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                _exitInProgress = false;
+            }
+        }
+
+        internal static async Task<bool> TryCloseWindowsAsync(Application application)
+        {
+            while (application.Windows.OfType<Window>()
+                // Closing an owner can bypass the Closing event of its owned windows.
+                .Where(window => window.OwnedWindows.Count == 0)
+                .OrderBy(window => window is PetWindow)
+                .FirstOrDefault() is { } window)
+            {
+                var closed = window switch
+                {
+                    TaskNoteWindow note => await note.RequestCloseAsync(),
+                    GuitarTutorWindow guitar => await guitar.RequestCloseAsync(),
+                    WorkflowsWindow workflows => await workflows.RequestCloseAsync(),
+                    ConsoleWindow console => await console.RequestCloseAsync(),
+                    PetVoiceWindow voice => await voice.RequestCloseAsync(),
+                    _ => CloseWindow(application, window)
+                };
+                if (!closed)
+                    return false;
+            }
+
+            return application.Windows.Count == 0;
+        }
+
+        private static bool CloseWindow(Application application, Window window)
+        {
+            window.Close();
+            return !application.Windows.OfType<Window>().Contains(window);
         }
 
         private void ShowOrActivateWindow<TWindow>() where TWindow : Window, new()

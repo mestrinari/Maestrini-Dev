@@ -66,11 +66,23 @@ Write-Host "=== Maestrini Dev — Pipeline Oficial de Build e Instalador ===" -F
 $running = Get-Process -Name "Maestrini Dev" -ErrorAction SilentlyContinue
 if ($running) {
     if ($CloseRunning) {
-        Write-Host "[1/7] Encerrando instâncias em execução de 'Maestrini Dev'..." -ForegroundColor Yellow
-        $running | Stop-Process -Force
-        Start-Sleep -Milliseconds 600
+        Write-Host "[1/7] Solicitando o fechamento do Maestrini Dev..." -ForegroundColor Yellow
+        $shutdownWait = [System.Diagnostics.Stopwatch]::StartNew()
+        foreach ($process in $running) {
+            try {
+                if ($process.CloseMainWindow()) {
+                    $remainingMs = [Math]::Max(0, 3000 - [int]$shutdownWait.ElapsedMilliseconds)
+                    [void]$process.WaitForExit($remainingMs)
+                }
+            } catch [System.InvalidOperationException], [System.ComponentModel.Win32Exception] {
+                # The process may already have exited or declined the request.
+            }
+        }
+        if (Get-Process -Name "Maestrini Dev" -ErrorAction SilentlyContinue) {
+            throw "O Maestrini Dev continua aberto. Conclua o trabalho pendente, feche o aplicativo e execute o build novamente."
+        }
     } else {
-        Write-Warning "O processo 'Maestrini Dev' está em execução. Use -CloseRunning se houver bloqueio."
+        Write-Warning "O Maestrini Dev está em execução. Se houver bloqueio, feche o aplicativo ou use -CloseRunning para solicitar o fechamento."
     }
 }
 

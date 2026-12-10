@@ -2,7 +2,9 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
+using Maestrini.Setup.Core.Engine;
 using Microsoft.Win32;
 
 namespace Maestrini.Setup.Infrastructure;
@@ -22,13 +24,13 @@ public sealed record SetupPreflightReport(
 
 public static class SetupEnvironmentInspector
 {
+    private const string AppProcessName = "Maestrini Dev";
     private const string UninstallSubKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7D3E6B4F-9C8A-4E21-B5F0-1A4D8E2C6B91}_is1";
 
     public static async Task<SetupPreflightReport> InspectAsync(string destinationPath)
     {
         var is64Bit = Environment.Is64BitOperatingSystem;
         var hasEmbedded = EnginePackageExtractor.HasEmbeddedEngine();
-        var isAppRunning = Process.GetProcessesByName("Maestrini Dev").Length > 0;
         var (existingVersion, existingLocation) = ReadExistingInstall();
         var freeMb = GetFreeSpaceMb(destinationPath);
         var ollamaOk = await CheckOllamaAsync().ConfigureAwait(false);
@@ -37,7 +39,7 @@ public static class SetupEnvironmentInspector
         return new SetupPreflightReport(
             is64Bit,
             hasEmbedded,
-            isAppRunning,
+            IsApplicationRunning(),
             existingVersion,
             existingLocation,
             freeMb,
@@ -79,30 +81,28 @@ public static class SetupEnvironmentInspector
         }
     }
 
-    public static bool CloseRunningApp()
+    public static bool IsApplicationRunning()
     {
-        var processes = Process.GetProcessesByName("Maestrini Dev");
-        if (processes.Length == 0)
-            return true;
+        var processes = Process.GetProcessesByName(AppProcessName);
+        foreach (var process in processes)
+            process.Dispose();
+        return processes.Length > 0;
+    }
 
-        foreach (var proc in processes)
+    public static async Task RequestRunningAppCloseAsync()
+    {
+        var processes = Process.GetProcessesByName(AppProcessName);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
         {
-            try
-            {
-                if (!proc.CloseMainWindow())
-                    proc.Kill(entireProcessTree: true);
-                proc.WaitForExit(3000);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                proc.Dispose();
-            }
+            await Task.WhenAll(processes.Select(process => GracefulAppClose.RequestAsync(process, deadline.Token)))
+                .ConfigureAwait(false);
         }
-
-        return Process.GetProcessesByName("Maestrini Dev").Length == 0;
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 
     private static async Task<bool> CheckOllamaAsync()

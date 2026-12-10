@@ -204,7 +204,7 @@
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding RefreshPreflightCommand}"
                                     Margin="0,0,10,0"/>
-                            <Button Content="Dar um pé na bunda do Panda que Tá Enchendo o saco"
+                            <Button Content="Solicitar fechamento do Maestrini Dev"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding CloseRunningAppCommand}"
                                     Visibility="{Binding IsAppRunning, Converter={StaticResource BoolToVis}}"/>

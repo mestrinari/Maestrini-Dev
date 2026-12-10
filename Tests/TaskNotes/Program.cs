@@ -25,6 +25,7 @@ internal static class Program
 
         try
         {
+            TestApplicationExitHonorsCloseCancellation(app);
             Test1_CreateAndSaveNote();
             Test2_CloseAndReopenWithoutDataLoss();
             Test3_CheckAndUncheckItems();
@@ -475,6 +476,38 @@ internal static class Program
         Check(session.Document.Status == TaskNoteStatus.InProgress && session.Document.CompletedAt == null, "CRITICAL: completing all checklist items does NOT auto-complete the note");
     }
 
+    private static void TestApplicationExitHonorsCloseCancellation(Application app)
+    {
+        var owner = new Window { ShowActivated = false };
+        owner.Show();
+        var child = new Window { Owner = owner, ShowActivated = false };
+        var allowClose = false;
+        var closeRequests = 0;
+        child.Closing += (_, e) =>
+        {
+            closeRequests++;
+            e.Cancel = !allowClose;
+        };
+        child.Show();
+        try
+        {
+            var declined = Maestrini_Dev.App.TryCloseWindowsAsync(app).GetAwaiter().GetResult();
+            Check(!declined && closeRequests == 1 && owner.IsVisible && child.IsVisible,
+                "Application exit honors an owned window's refusal without closing its owner");
+
+            allowClose = true;
+            var accepted = Maestrini_Dev.App.TryCloseWindowsAsync(app).GetAwaiter().GetResult();
+            Check(accepted && closeRequests == 2 && app.Windows.Count == 0,
+                "A later exit request closes both windows after consent");
+        }
+        finally
+        {
+            allowClose = true;
+            if (app.Windows.OfType<Window>().Contains(child)) child.Close();
+            if (app.Windows.OfType<Window>().Contains(owner)) owner.Close();
+        }
+    }
+
     private static void Test9_CloseWindowDuringWrite()
     {
         var dir = NewTestDir("t9");
@@ -500,14 +533,18 @@ internal static class Program
 
         var dispatcherResponded = false;
         var requestsShareFlush = false;
-        window.Dispatcher.BeginInvoke(() =>
+        var closing = window.Dispatcher.InvokeAsync(() =>
         {
+            var exit = Maestrini_Dev.App.TryCloseWindowsAsync(Application.Current);
+            Check(!exit.IsCompleted, "Application exit waits for the note's pending write");
             dispatcherResponded = true;
             requestsShareFlush = ReferenceEquals(window.RequestCloseAsync(), window.RequestCloseAsync());
             allowFinishWrite.Set();
-        });
+            return exit;
+        }).Task.Unwrap();
 
-        CloseTaskNoteAndWait(window);
+        WaitForDispatcherTask(closing);
+        Check(closing.GetAwaiter().GetResult(), "Application exit can proceed after the note has closed");
         Check(dispatcherResponded, "dispatcher remains responsive while the close is waiting on disk");
         Check(requestsShareFlush, "repeated close requests share a single in-flight flush");
         var completedOk = saveTask.GetAwaiter().GetResult();

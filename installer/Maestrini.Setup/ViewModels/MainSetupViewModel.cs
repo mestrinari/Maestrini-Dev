@@ -53,6 +53,7 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
     private string _preflightSummary = "O Panda tá testando os cabos e procurando onde deixou a palheta...";
     private bool _hasBlockingIssue;
     private bool _isAppRunning;
+    private bool _isRequestingAppClose;
     private string _validationError = string.Empty;
 
     private double _progressPercent;
@@ -142,7 +143,7 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
     public bool CanGoBack => CurrentStep is > 0 and < 4 && !IsInstalling;
     public bool CanGoNext => CurrentStep switch
     {
-        1 => !HasBlockingIssue,
+        1 => !HasBlockingIssue && !_isRequestingAppClose,
         2 => string.IsNullOrEmpty(ValidationError),
         4 => false,
         _ => !IsInstalling
@@ -170,8 +171,9 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
         BackCommand = new RelayCommand(ExecuteBack, () => CanGoBack);
         CancelCommand = new RelayCommand(ExecuteCancel, () => !IsInstalling);
         BrowseDestinationCommand = new RelayCommand(BrowseDestination);
-        RefreshPreflightCommand = new RelayCommand(() => _ = RunPreflightAsync());
-        CloseRunningAppCommand = new RelayCommand(CloseRunningApp);
+        RefreshPreflightCommand = new RelayCommand(() => _ = RunPreflightAsync(), () => !_isRequestingAppClose);
+        CloseRunningAppCommand = new RelayCommand(() => _ = CloseRunningAppAsync(),
+            () => IsAppRunning && !_isRequestingAppClose);
         OpenLogsCommand = new RelayCommand(OpenLogs);
         CopyDiagnosticsCommand = new RelayCommand(CopyDiagnostics);
 
@@ -193,7 +195,7 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
             _stateMachine.TransitionTo(SetupState.Configuring);
     }
 
-    private async Task RunPreflightAsync()
+    private async Task RunPreflightAsync(string? runningAppMessage = null)
     {
         var report = await SetupEnvironmentInspector.InspectAsync(DestinationPath).ConfigureAwait(true);
         IsAppRunning = report.IsAppRunning;
@@ -208,16 +210,33 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
             $"• Panda já acordado no PC: {(report.IsAppRunning ? "Sim — fecha ele ali embaixo antes de trocar o cabo!" : "Não, tá dormindo")}\n" +
             $"• Instalação anterior: {(string.IsNullOrEmpty(report.ExistingVersion) ? "Palco zerado (instalação nova)" : $"v{report.ExistingVersion} (hora do upgrade!)")}\n" +
             $"• Espaço livre no disco: {report.FreeSpaceMb:N0} MB\n" +
-            $"• Banda de IA local: Ollama ({(report.OllamaDetected ? "aquecido" : "tira um cochilo até abrir")}) | WSL ({(report.WslDetected ? "pronto no palco" : "sem WSL por aqui")})";
+            $"• Banda de IA local: Ollama ({(report.OllamaDetected ? "aquecido" : "tira um cochilo até abrir")}) | WSL ({(report.WslDetected ? "pronto no palco" : "sem WSL por aqui")})" +
+            (report.IsAppRunning && runningAppMessage is not null ? "\n\n" + runningAppMessage : string.Empty);
 
         OnPropertyChanged(nameof(CanGoNext));
         RefreshCommandStates();
     }
 
-    private void CloseRunningApp()
+    private async Task CloseRunningAppAsync()
     {
-        SetupEnvironmentInspector.CloseRunningApp();
-        _ = RunPreflightAsync();
+        if (_isRequestingAppClose)
+            return;
+
+        _isRequestingAppClose = true;
+        OnPropertyChanged(nameof(CanGoNext));
+        RefreshCommandStates();
+        try
+        {
+            await SetupEnvironmentInspector.RequestRunningAppCloseAsync();
+            await RunPreflightAsync("O Maestrini Dev continua aberto. Conclua o trabalho pendente ou use Sair " +
+                "na bandeja. Aguarde o fechamento e confira novamente para continuar a instalação.");
+        }
+        finally
+        {
+            _isRequestingAppClose = false;
+            OnPropertyChanged(nameof(CanGoNext));
+            RefreshCommandStates();
+        }
     }
 
     private void BrowseDestination()
@@ -302,6 +321,13 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
 
     private async Task StartInstallationAsync()
     {
+        if (SetupEnvironmentInspector.IsApplicationRunning())
+        {
+            CurrentStep = 1;
+            await RunPreflightAsync("Feche o Maestrini Dev antes de iniciar a instalação.");
+            return;
+        }
+
         IsInstalling = true;
         CurrentStep = 4;
         ProgressLogLines.Clear();
@@ -389,6 +415,8 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
         NextCommand.RaiseCanExecuteChanged();
         BackCommand.RaiseCanExecuteChanged();
         CancelCommand.RaiseCanExecuteChanged();
+        RefreshPreflightCommand.RaiseCanExecuteChanged();
+        CloseRunningAppCommand.RaiseCanExecuteChanged();
     }
 
     private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

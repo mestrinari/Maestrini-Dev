@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Maestrini.Setup.Core.Contracts;
 using Maestrini.Setup.Core.Engine;
 using Maestrini.Setup.Core.Progress;
@@ -5,8 +6,16 @@ using Maestrini.Setup.Core.Security;
 using Maestrini.Setup.Core.StateMachine;
 using Maestrini.Setup.Core.Validation;
 
+if (args is ["--close-probe"])
+{
+    Console.WriteLine("ready");
+    Console.ReadLine();
+    return;
+}
+
 TestStateMachine();
 TestTasksAndArguments();
+await TestGracefulAppCloseAsync();
 TestDestinationPolicies();
 TestExitCodeMapper();
 TestJsonlProgressReader();
@@ -53,11 +62,59 @@ static void TestTasksAndArguments()
         ["desktopicon", "DESKTOPICON", "registerassoc", "contextmenu"], true);
     var argsDup = InstallPlanValidator.BuildInnoArguments(dupPlan, @"C:\Temp\engine.log", @"C:\Temp\progress.jsonl");
     Check(argsDup.Contains("/TASKS=desktopicon,registerassoc,contextmenu"), "Tarefas devem ser normalizadas e deduplicadas.");
+    Check(argsDup.Contains("/NOCLOSEAPPLICATIONS") && argsDup.Contains("/NORESTARTAPPLICATIONS"),
+        "O motor de upgrade deve respeitar o fechamento solicitado pelo aplicativo.");
 
     var invalidPlan = emptyPlan with { Tasks = ["unknown_task"] };
     Check(InstallPlanValidator.Validate(invalidPlan).Count > 0, "Tarefa desconhecida deve ser bloqueada.");
 
     Console.WriteLine("PASS: tarefas e argumentos Inno (UT-02).");
+}
+
+static async Task TestGracefulAppCloseAsync()
+{
+    var requests = 0;
+    await GracefulAppClose.RequestAsync(() => { requests++; return false; },
+        _ => throw new InvalidOperationException("Uma janela indisponível não deve iniciar espera ou encerramento."),
+        CancellationToken.None);
+    Check(requests == 1, "Sem janela disponível, o instalador deve enviar apenas um pedido.");
+
+    var processExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var deadline = new CancellationTokenSource();
+    var closing = GracefulAppClose.RequestAsync(() => { requests++; return true; },
+        processExit.Task.WaitAsync, deadline.Token);
+    Check(!closing.IsCompleted, "Um pedido entregue não significa que o aplicativo fechou.");
+    deadline.Cancel();
+    await closing.WaitAsync(TimeSpan.FromSeconds(5));
+    Check(requests == 2 && !processExit.Task.IsCompleted,
+        "Vencido o prazo com o aplicativo aberto, o instalador deve parar de esperar sem forçar o fechamento.");
+
+    var retry = GracefulAppClose.RequestAsync(() => true, processExit.Task.WaitAsync, CancellationToken.None);
+    processExit.SetResult();
+    await retry.WaitAsync(TimeSpan.FromSeconds(5));
+    Console.WriteLine("PASS: upgrade aguarda fechamento normal e respeita aplicação ainda aberta.");
+
+    var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Executável de teste indisponível.");
+    var start = new ProcessStartInfo(executable)
+    {
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true
+    };
+    if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(typeof(Program).Assembly.Location);
+    start.ArgumentList.Add("--close-probe");
+    using var headless = Process.Start(start) ?? throw new InvalidOperationException("Processo de teste indisponível.");
+    using var input = headless.StandardInput;
+    Check(await headless.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) == "ready",
+        "O processo sem janela deve estar pronto antes do pedido de fechamento.");
+    using var headlessDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    await GracefulAppClose.RequestAsync(headless, headlessDeadline.Token);
+    Check(!headless.HasExited, "O instalador deve deixar o processo sem janela em execução.");
+    input.Close();
+    await headless.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    Console.WriteLine("PASS: processo sem janela permanece aberto até sua saída normal.");
 }
 
 static void TestDestinationPolicies()

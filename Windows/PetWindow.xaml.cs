@@ -17,7 +17,6 @@ namespace MaestriniDev.Windows;
 
 public partial class PetWindow : Window
 {
-    private bool _applicationExitInProgress;
 
     private const int SheetColumns = 8;
     private const int SheetRows = 11;
@@ -803,63 +802,12 @@ public partial class PetWindow : Window
         PetImage.ContextMenu = menu;
     }
 
-    private async void CloseApplication()
+    private void CloseApplication()
     {
-        if (_applicationExitInProgress)
-            return;
-
-        _applicationExitInProgress = true;
-        try
+        if (Application.Current is App app)
         {
-            var application = Application.Current;
-            while (true)
-            {
-                if (application.Windows.OfType<TaskNoteWindow>().FirstOrDefault() is { } note)
-                {
-                    if (!await note.RequestCloseAsync())
-                        return;
-                    continue;
-                }
-
-                ClearBellyPress();
-                if (application.Windows.OfType<GuitarTutorWindow>().FirstOrDefault() is { } guitar)
-                {
-                    if (!await guitar.RequestCloseAsync())
-                        return;
-                    continue;
-                }
-
-                if (application.Windows.OfType<WorkflowsWindow>().FirstOrDefault() is { } workflows)
-                {
-                    if (!await workflows.RequestCloseAsync())
-                        return;
-                    continue;
-                }
-
-                if (application.Windows.OfType<ConsoleWindow>().FirstOrDefault() is { } console)
-                {
-                    if (!await console.RequestCloseAsync())
-                        return;
-                    continue;
-                }
-
-                if (application.Windows.OfType<PetVoiceWindow>().FirstOrDefault() is not { } voice)
-                    break;
-
-                if (!await voice.RequestCloseAsync())
-                    return;
-            }
-
-            application.Shutdown();
-        }
-        catch (Exception error)
-        {
-            MessageBox.Show(this, "Não foi possível encerrar o aplicativo. " + error.Message,
-                "Falha ao encerrar", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            _applicationExitInProgress = false;
+            ClearBellyPress();
+            app.RequestExit();
         }
     }
 
