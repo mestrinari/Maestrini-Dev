@@ -1,8 +1,8 @@
 <Window x:Class="MaestriniDev.Windows.PetVoiceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Pet AI · Voz e transcrição" Width="980" Height="660"
-        MinWidth="760" MinHeight="580" WindowStartupLocation="CenterScreen">
+        Title="Pet AI · Voz e transcrição" Width="1080" Height="700"
+        MinWidth="820" MinHeight="600" WindowStartupLocation="CenterScreen">
     <DockPanel Margin="18" LastChildFill="True">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="Microfone" />
@@ -44,7 +44,7 @@
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="420" />
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0" Margin="0,0,12,0">
@@ -90,32 +90,102 @@
                          VerticalScrollBarVisibility="Auto" />
             </Grid>
 
-            <!-- Coluna direita: Campo Vivo Incremental & Template de Chamado -->
+            <!-- Coluna direita: Campos Individuais + Consolidação Final -->
             <Border Grid.Column="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
                 <DockPanel LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock Text="Campo Vivo · Chamado / Prompt" FontWeight="SemiBold" />
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock Text="Campo Vivo · Chamado / Tarefa / Texto" FontWeight="SemiBold" />
                         <TextBlock x:Name="LiveDraftStatus"
-                                   Text="Inativo — diga &quot;Panda, anota isso...&quot; ou clique abaixo."
+                                   Text="Responda cada campo abaixo falando ou digitando, sem apagar os outros."
                                    FontSize="11.5" Opacity="0.8" TextWrapping="Wrap" Margin="0,2,0,6" />
+                        <WrapPanel Margin="0,0,0,4">
+                            <Button x:Name="StartTicketButton" Content="Chamado" Padding="7,3" Click="StartTicket_Click"
+                                    ToolTip="Gatilho: 'Panda, chamado' ou 'Panda, anota isso'" />
+                            <Button x:Name="StartTaskButton" Content="Tarefa" Margin="4,0,0,0" Padding="7,3" Click="StartTask_Click"
+                                    ToolTip="Gatilho: 'Panda, tarefa'" />
+                            <Button x:Name="StartTextButton" Content="Texto" Margin="4,0,0,0" Padding="7,3" Click="StartText_Click"
+                                    ToolTip="Gatilho: 'Panda, texto'" />
+                            <Button x:Name="AddSlotButton" Content="+ Campo" Margin="4,0,0,0" Padding="7,3"
+                                    Visibility="Collapsed" Click="AddDynamicSlot_Click"
+                                    ToolTip="Adiciona novo passo ou parágrafo em branco." />
+                        </WrapPanel>
                         <WrapPanel>
-                            <Button x:Name="StartTicketButton" Content="Iniciar Chamado" Padding="7,3" Click="StartTicket_Click" />
-                            <Button x:Name="UndoDraftButton" Content="Desfazer" Margin="4,0,0,0" Padding="7,3" Click="UndoDraft_Click" />
+                            <Button x:Name="UndoDraftButton" Content="Desfazer" Padding="7,3" Click="UndoDraft_Click" />
                             <Button x:Name="RedoDraftButton" Content="Refazer" Margin="4,0,0,0" Padding="7,3" Click="RedoDraft_Click" />
+                            <Button x:Name="AssembleDraftButton" Content="Juntar Tudo" Margin="6,0,0,0" Padding="9,3"
+                                    FontWeight="SemiBold" Click="AssembleDraft_Click" />
                         </WrapPanel>
                     </StackPanel>
+
                     <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                        <Button x:Name="CopyDraftButton" Content="Copiar" Padding="8,3" Click="CopyDraft_Click" />
-                        <Button x:Name="OpenDraftEditorButton" Content="Abrir no Editor" Margin="6,0,0,0" Padding="8,3" Click="OpenDraftInEditor_Click" />
-                        <Button x:Name="ClearDraftButton" Content="Limpar" Margin="6,0,0,0" Padding="8,3" Click="ClearDraft_Click" />
+                        <Button x:Name="CopyDraftButton" Content="Copiar" Padding="7,3" Click="CopyDraft_Click" />
+                        <Button x:Name="OpenDraftEditorButton" Content="Abrir no Editor" Margin="4,0,0,0" Padding="7,3" Click="OpenDraftInEditor_Click" />
+                        <Button x:Name="OpenDraftTaskButton" Content="Abrir na Lista de Tarefas" Margin="4,0,0,0" Padding="7,3" Click="OpenDraftAsTask_Click" />
+                        <Button x:Name="ClearDraftButton" Content="Limpar" Margin="4,0,0,0" Padding="7,3" Click="ClearDraft_Click" />
                     </WrapPanel>
-                    <TextBox x:Name="LiveDraftBox"
-                             IsReadOnly="True"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             FontFamily="Consolas"
-                             FontSize="12" />
+
+                    <Expander x:Name="PipelineXrayExpander"
+                              DockPanel.Dock="Bottom"
+                              Header="Raio-X do Pipeline"
+                              IsExpanded="False"
+                              Margin="0,6,0,0">
+                        <TextBox x:Name="PipelineXrayBox"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Height="95"
+                                 FontFamily="Consolas"
+                                 FontSize="11" />
+                    </Expander>
+
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="140" />
+                        </Grid.RowDefinitions>
+
+                        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6">
+                            <ItemsControl x:Name="DraftFieldsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,3">
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="{Binding RecordButtonText}"
+                                                            Tag="{Binding Key}"
+                                                            Padding="7,2"
+                                                            FontSize="11"
+                                                            Click="SlotRecordToggle_Click"
+                                                            ToolTip="Gravar e transcrever resposta direta apenas para este campo." />
+                                                    <TextBlock Text="{Binding DisplayHeader}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding QuestionPrompt}" FontSize="10.5" Opacity="0.72" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True"
+                                                         TextWrapping="Wrap"
+                                                         MinHeight="28"
+                                                         MaxHeight="70"
+                                                         VerticalScrollBarVisibility="Auto" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <DockPanel Grid.Row="1">
+                            <TextBlock DockPanel.Dock="Top" Text="Resultado Consolidado (Juntar Tudo)" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,0,3" />
+                            <TextBox x:Name="LiveDraftBox"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas"
+                                     FontSize="11.5" />
+                        </DockPanel>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Grid>

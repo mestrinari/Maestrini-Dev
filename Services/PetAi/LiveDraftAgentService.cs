@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MaestriniDev.Services.PetAi.Knowledge;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -18,7 +19,8 @@ public sealed record LiveDraftTurnResult(
     string AssistantReply,
     IReadOnlyList<DraftPatchOp> AppliedPatches,
     IReadOnlyList<TemplateSlotDefinition> MissingRequiredSlots,
-    string RenderedMarkdown);
+    string RenderedMarkdown,
+    IReadOnlyList<PetKnowledgeHit>? RagHits = null);
 
 internal static class LiveDraftAgentService
 {
@@ -48,8 +50,25 @@ internal static class LiveDraftAgentService
         var baseConfig = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
         var pipeline = pipelineConfig ?? PetAiPipelineConfigStore.Load();
 
+        IReadOnlyList<PetKnowledgeHit> ragHits = Array.Empty<PetKnowledgeHit>();
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(userText))
+            {
+                var db = PetKnowledgeStore.Load();
+                ragHits = PetKnowledgeStore.Search(
+                    db,
+                    userText,
+                    [PetKnowledgeCollections.Templates, PetKnowledgeCollections.WorkspaceDocs],
+                    topK: 4);
+            }
+        }
+        catch
+        {
+        }
+
         await OllamaRuntimeService.EnsureRunningAsync(baseConfig.Port, cancellationToken).ConfigureAwait(false);
-        return await ProcessTurnAsync(Client, session, userText, baseConfig, pipeline, cancellationToken).ConfigureAwait(false);
+        return await ProcessTurnAsync(Client, session, userText, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
     }
 
     internal static async Task<LiveDraftTurnResult> ProcessTurnAsync(
@@ -58,7 +77,8 @@ internal static class LiveDraftAgentService
         string userText,
         PetChatConfiguration configuration,
         PetAiPipelineConfig pipelineConfig,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<PetKnowledgeHit>? ragHits = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(session);
@@ -70,9 +90,19 @@ internal static class LiveDraftAgentService
         {
             var missingInitial = session.GetMissingRequiredSlots();
             var prompt = missingInitial.Count > 0
-                ? $"Beleza! Comecei o chamado. {missingInitial[0].QuestionPrompt}"
-                : "Chamado pronto! Diga mais algum detalhe ou 'finaliza' para concluir.";
+                ? $"Beleza! Modo {session.Mode} iniciado. {missingInitial[0].QuestionPrompt}"
+                : "Rascunho pronto! Diga mais algum detalhe ou 'finaliza' para concluir.";
             return new LiveDraftTurnResult(prompt, Array.Empty<DraftPatchOp>(), missingInitial, session.RenderMarkdown());
+        }
+
+        var extractedCount = session.TryExtractStructuredFields(trimmed);
+        if (extractedCount > 0)
+        {
+            var missingAfter = session.GetMissingRequiredSlots();
+            var replyMsg = missingAfter.Count > 0
+                ? $"Preenchi {extractedCount} campo(s) diretamente do texto! {missingAfter[0].QuestionPrompt}"
+                : $"Show! Preenchi todos os {extractedCount} campos automaticamente. Clique em 'Juntar Tudo', 'Abrir na Lista de Tarefas' ou 'Abrir no Editor'.";
+            return new LiveDraftTurnResult(replyMsg, Array.Empty<DraftPatchOp>(), missingAfter, session.RenderMarkdown(), ragHits);
         }
 
         var model = !string.IsNullOrWhiteSpace(pipelineConfig.PrimaryModel)
@@ -81,19 +111,25 @@ internal static class LiveDraftAgentService
 
         var keepAlive = string.IsNullOrWhiteSpace(pipelineConfig.KeepAlive) ? "10m" : pipelineConfig.KeepAlive.Trim();
 
-        var systemPrompt = """
-            Você é o assistente Panda Metaleiro preenchendo e atualizando um Campo Vivo de chamado técnico / prompt em português brasileiro.
+        var allowedFieldsList = string.Join(", ", session.ActiveSlots.Select(s => s.Key));
+        var systemPrompt = $"""
+            Você é o assistente Panda Metaleiro preenchendo e atualizando um Campo Vivo ({session.Mode}) em português brasileiro.
             Regras obrigatórias:
             1. NÃO reescreva campos já preenchidos a menos que o usuário peça explicitamente para mudar ou corrigir.
             2. Gere apenas operações incrementais ("patches") para atualizar o estado atual:
                - op: "set_field" | "append_field" | "add_item" | "replace_item" | "remove_item" | "add_note"
-               - Chaves permitidas em "field": titulo, sistema_modulo, problema_objetivo, comportamento_esperado, passos_reproducao, urgencia.
+               - Chaves permitidas em "field": {allowedFieldsList}.
                - Para "add_item", "replace_item", "remove_item", "add_note", preencha "value" (e "index" base-0 quando aplicável) e deixe "field" vazio "".
-            3. Em "assistant_reply", responda de forma curta e objetiva confirmando o que foi atualizado; se ainda faltar algum campo obrigatório listado em missingRequiredSlots, faça a pergunta do próximo campo faltante.
+            3. Em "assistant_reply", responda de forma curta confirmando o que foi atualizado; NUNCA pergunte um campo que já esteja preenchido em "fields".
             4. Retorne JSON estrito no formato especificado.
             """;
 
-        var userPayload = $"Estado atual do Campo Vivo:\n{session.ToStateJson()}\n\nNova fala do usuário:\n{trimmed}";
+        var ragSection = ragHits is { Count: > 0 }
+            ? "\n\nContexto recuperado (RAG):\n" + string.Join("\n", ragHits.Select(h =>
+                $"- [{h.Chunk.Collection} | {h.Chunk.SourceName} | {h.Chunk.SectionTitle}]: {h.Chunk.Text}"))
+            : string.Empty;
+
+        var userPayload = $"Estado atual do Campo Vivo:\n{session.ToStateJson()}{ragSection}\n\nNova fala do usuário:\n{trimmed}";
 
         var payload = new
         {
@@ -142,7 +178,7 @@ internal static class LiveDraftAgentService
         };
 
         return await PetOperationDeadline.RunAsync(
-            token => SendAsync(client, request, session, token),
+            token => SendAsync(client, request, session, ragHits ?? Array.Empty<PetKnowledgeHit>(), token),
             configuration.Timeout,
             "A atualização do Campo Vivo no Ollama excedeu o tempo limite.",
             cancellationToken).ConfigureAwait(false);
@@ -152,6 +188,7 @@ internal static class LiveDraftAgentService
         HttpClient client,
         HttpRequestMessage request,
         LiveDraftSession session,
+        IReadOnlyList<PetKnowledgeHit> ragHits,
         CancellationToken cancellationToken)
     {
         try
@@ -200,17 +237,18 @@ internal static class LiveDraftAgentService
 
             var missing = session.GetMissingRequiredSlots();
             var reply = dto.AssistantReply?.Trim() ?? string.Empty;
-            if (missing.Count > 0 && !reply.Contains('?', StringComparison.Ordinal))
+            if (missing.Count > 0)
             {
-                var question = missing[0].QuestionPrompt;
-                reply = string.IsNullOrEmpty(reply) ? question : $"{reply} {question}";
+                var nextQuestion = missing[0].QuestionPrompt;
+                if (!reply.Contains(nextQuestion, StringComparison.OrdinalIgnoreCase))
+                    reply = string.IsNullOrEmpty(reply) ? nextQuestion : $"{reply} {nextQuestion}";
             }
-            else if (missing.Count == 0 && string.IsNullOrEmpty(reply))
+            else if (string.IsNullOrEmpty(reply))
             {
-                reply = "Todos os campos obrigatórios foram preenchidos! Diga mais algum detalhe ou 'finaliza' para concluir.";
+                reply = "Todos os campos obrigatórios foram preenchidos! Clique em 'Juntar Tudo' ou diga 'finaliza'.";
             }
 
-            return new LiveDraftTurnResult(reply, patches, missing, session.RenderMarkdown());
+            return new LiveDraftTurnResult(reply, patches, missing, session.RenderMarkdown(), ragHits);
         }
         catch (HttpRequestException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {

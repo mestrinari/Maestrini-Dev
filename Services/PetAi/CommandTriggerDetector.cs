@@ -9,12 +9,18 @@ public enum TriggerKind
 {
     None,
     StartTicketTemplate,
+    StartTaskTemplate,
+    StartTextTemplate,
     FinalizeDraft,
     ClearDraft,
     UndoDraft
 }
 
-public sealed record TriggerMatch(TriggerKind Kind, string MatchedPhrase, string RemainderText);
+public sealed record TriggerMatch(
+    TriggerKind Kind,
+    string MatchedPhrase,
+    string RemainderText,
+    TriggerFormatRule? MatchedRule = null);
 
 public static class CommandTriggerDetector
 {
@@ -23,9 +29,11 @@ public static class CommandTriggerDetector
         "ei panda anota isso",
         "ei panda anote isso",
         "ei panda anota ai",
+        "ei panda chamado",
         "panda anota isso",
         "panda anote isso",
         "panda anota ai",
+        "panda chamado",
         "panda abre chamado",
         "panda abrir chamado",
         "panda monta um chamado",
@@ -35,6 +43,29 @@ public static class CommandTriggerDetector
         "panda cria um chamado",
         "anota isso panda",
         "anota ai panda"
+    ];
+
+    private static readonly string[] StartTaskPhrases =
+    [
+        "ei panda tarefa",
+        "panda tarefa",
+        "panda tarefas",
+        "panda lista de tarefas",
+        "panda nova tarefa",
+        "panda cria tarefa",
+        "panda cria uma tarefa",
+        "panda monta uma tarefa"
+    ];
+
+    private static readonly string[] StartTextPhrases =
+    [
+        "ei panda texto",
+        "panda texto",
+        "panda novo texto",
+        "panda paragrafo",
+        "panda paragrafos",
+        "panda redacao",
+        "panda escreve texto"
     ];
 
     private static readonly string[] FinalizePhrases =
@@ -64,7 +95,7 @@ public static class CommandTriggerDetector
         "voltar ultima alteracao"
     ];
 
-    public static TriggerMatch Detect(string? input)
+    public static TriggerMatch Detect(string? input, IEnumerable<TriggerFormatRule>? customRules = null)
     {
         if (string.IsNullOrWhiteSpace(input))
             return new TriggerMatch(TriggerKind.None, string.Empty, string.Empty);
@@ -81,20 +112,54 @@ public static class CommandTriggerDetector
         if (MatchesExactOrPrefix(normalized, FinalizePhrases, out var finPhrase))
             return new TriggerMatch(TriggerKind.FinalizeDraft, finPhrase, string.Empty);
 
-        if (TryMatchStartTrigger(trimmed, normalized, out var matchedStart, out var remainder))
+        if (customRules != null)
+        {
+            foreach (var rule in customRules)
+            {
+                if (rule is null || string.IsNullOrWhiteSpace(rule.TriggerPhrase))
+                    continue;
+
+                var variants = rule.TriggerPhrase
+                    .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(NormalizeForMatch)
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .OrderByDescending(v => v.Length)
+                    .ToArray();
+
+                if (variants.Length > 0 && TryMatchPhraseGroup(trimmed, normalized, variants, out var matchedCustom, out var customRemainder))
+                {
+                    var kind = rule.TargetMode switch
+                    {
+                        "Task" => TriggerKind.StartTaskTemplate,
+                        "FreeText" => TriggerKind.StartTextTemplate,
+                        _ => TriggerKind.StartTicketTemplate
+                    };
+                    return new TriggerMatch(kind, matchedCustom, customRemainder, rule);
+                }
+            }
+        }
+
+        if (TryMatchPhraseGroup(trimmed, normalized, StartTaskPhrases, out var matchedTask, out var taskRemainder))
+            return new TriggerMatch(TriggerKind.StartTaskTemplate, matchedTask, taskRemainder);
+
+        if (TryMatchPhraseGroup(trimmed, normalized, StartTextPhrases, out var matchedText, out var textRemainder))
+            return new TriggerMatch(TriggerKind.StartTextTemplate, matchedText, textRemainder);
+
+        if (TryMatchPhraseGroup(trimmed, normalized, StartPhrases, out var matchedStart, out var remainder))
             return new TriggerMatch(TriggerKind.StartTicketTemplate, matchedStart, remainder);
 
         return new TriggerMatch(TriggerKind.None, string.Empty, trimmed);
     }
 
-    private static bool TryMatchStartTrigger(
+    private static bool TryMatchPhraseGroup(
         string original,
         string normalized,
+        string[] phrases,
         out string matchedPhrase,
         out string remainder)
     {
         var normWords = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var phrase in StartPhrases)
+        foreach (var phrase in phrases)
         {
             var phraseWords = phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (normWords.Length < phraseWords.Length)
@@ -177,7 +242,8 @@ public static class CommandTriggerDetector
         if (skipped < wordsToSkip)
             return string.Empty;
 
-        while (i < original.Length && (char.IsWhiteSpace(original[i]) || char.IsPunctuation(original[i])))
+        while (i < original.Length &&
+               (char.IsWhiteSpace(original[i]) || original[i] is ',' or '.' or ':' or ';' or '-' or '!' or '?'))
             i++;
 
         return i < original.Length ? original[i..].Trim() : string.Empty;

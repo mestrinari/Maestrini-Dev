@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
+using MaestriniDev.Services.PetAi.Knowledge;
 using NAudio.Wave;
 
 if (args is ["--child", var mode])
@@ -298,6 +299,196 @@ using (var client = new HttpClient(new FakeHandler(_ =>
           agentSession.Fields["comportamento_esperado"] == "Abrir prévia flutuante no canto inferior direito",
         "no turno 2 atualiza somente o campo faltante sem perder os anteriores");
 }
+
+// Testes da Etapa 4 e 5: RAG Híbrido do Pet AI (Chunking, BM25, Vetor/RRF e Upsert)
+var ragTempDir = Directory.CreateTempSubdirectory("maestrini-petai-rag-");
+try
+{
+    var dbPath = Path.Combine(ragTempDir.FullName, "knowledge-index.json");
+    var db = new PetKnowledgeDatabase { EmbeddingModel = "nomic-embed-text" };
+
+    var glossaryChunks = PetKnowledgeChunker.ChunkGlossaryLines(["se charp -> C#", "dablio pe efe -> WPF"]);
+    Check(glossaryChunks.Count == 2 && glossaryChunks.All(c => c.Collection == PetKnowledgeCollections.Glossary),
+        "chunker de glossário cria 1 chunk atômico por termo");
+
+    var docMarkdown = "# Módulo de Notas\nQuando cola imagem grande no RichEditorBox pode ocorrer lentidão.\n\n# Editor de Imagem\nO Print Screen abre na prévia flutuante.";
+    var docChunks = PetKnowledgeChunker.ChunkDocument(docMarkdown, "manual.md", PetKnowledgeCollections.WorkspaceDocs, maxChars: 200, overlapChars: 40);
+    Check(docChunks.Count == 2 && docChunks[0].SectionTitle == "Módulo de Notas" && docChunks[1].SectionTitle == "Editor de Imagem",
+        "chunker de documento preserva seções por heading");
+
+    var docChunksWithEmb = new List<PetKnowledgeChunk>
+    {
+        docChunks[0] with { Embedding = [1f, 0f] },
+        docChunks[1] with { Embedding = [0f, 1f] }
+    };
+
+    PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.Glossary, "Glossário", glossaryChunks);
+    PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.WorkspaceDocs, "manual.md", docChunksWithEmb);
+    PetKnowledgeStore.Save(db, dbPath);
+
+    var reloadedDb = PetKnowledgeStore.Load(dbPath);
+    var hits = PetKnowledgeStore.Search(reloadedDb, "imagem grande no editor", [PetKnowledgeCollections.WorkspaceDocs], queryEmbedding: [0.95f, 0.05f], topK: 2);
+    Check(hits.Count > 0 &&
+          hits[0].Chunk.SectionTitle == "Módulo de Notas" &&
+          hits[0].MatchSource.Contains("Híbrido", StringComparison.Ordinal),
+        "busca híbrida BM25 + Vetor (RRF) prioriza o chunk mais relevante");
+
+    // Re-upsert com mesmo ContentHash preserva o embedding em cache
+    PetKnowledgeStore.UpsertSourceChunks(reloadedDb, PetKnowledgeCollections.WorkspaceDocs, "manual.md", docChunks);
+    Check(reloadedDb.Chunks.First(c => c.SectionTitle == "Módulo de Notas").Embedding is { Length: 2 },
+        "upsert incremental preserva embedding quando o hash do conteúdo não mudou");
+}
+finally
+{
+    ragTempDir.Delete(recursive: true);
+}
+
+// Testes de preenchimento individual sem apagar outros campos + template + FormatRules
+var directSession = new LiveDraftSession();
+directSession.StartTicketTemplate();
+directSession.SetFieldDirect("titulo", "Erro ao salvar nota");
+directSession.SetFieldDirect("sistema_modulo", "ConsoleWindow");
+directSession.SetFieldDirect("titulo", "Erro ao salvar nota RTF");
+Check(directSession.Fields["titulo"] == "Erro ao salvar nota RTF" &&
+      directSession.Fields["sistema_modulo"] == "ConsoleWindow",
+    "SetFieldDirect atualiza apenas o campo selecionado sem apagar os demais");
+
+var renderedCustom = directSession.RenderWithTemplate("# {titulo}\nMódulo: {sistema_modulo}\nUrgência: {urgencia}");
+Check(renderedCustom.Contains("# Erro ao salvar nota RTF", StringComparison.Ordinal) &&
+      renderedCustom.Contains("Módulo: ConsoleWindow", StringComparison.Ordinal) &&
+      renderedCustom.Contains("Urgência: Média", StringComparison.Ordinal),
+    "RenderWithTemplate substitui todos os placeholders preservando os campos");
+
+// Testes dos 3 modos (Chamado, Tarefa, Texto) + parser estruturado do screenshot
+Check(CommandTriggerDetector.Detect("Panda, chamado").Kind == TriggerKind.StartTicketTemplate, "detecta Panda, chamado");
+Check(CommandTriggerDetector.Detect("Panda, tarefa").Kind == TriggerKind.StartTaskTemplate, "detecta Panda, tarefa");
+Check(CommandTriggerDetector.Detect("Panda, texto").Kind == TriggerKind.StartTextTemplate, "detecta Panda, texto");
+
+var screenshotInput = """
+    Panda, anota isso
+    # Cubos 3D
+
+    **Sistema / Módulo:** Cubos flutuantes
+    **Urgência:** Baixa!
+
+    ## Problema / Objetivo
+    Melhorar a acessibilidade e a navegação.
+
+    ## Comportamento Esperado
+    Fundo transparente e elemento discreto.
+
+    ## Passos / Detalhes
+    Adicione um fundo transparente e remova as informações adjacentes do cubo.
+    """;
+var trigScreenshot = CommandTriggerDetector.Detect(screenshotInput);
+var structuredSession = new LiveDraftSession();
+structuredSession.StartTicketTemplate();
+var extractedFields = structuredSession.TryExtractStructuredFields(trigScreenshot.RemainderText);
+Check(extractedFields == 6 &&
+      structuredSession.Fields["titulo"] == "Cubos 3D" &&
+      structuredSession.Fields["sistema_modulo"] == "Cubos flutuantes" &&
+      structuredSession.Fields["urgencia"] == "Baixa!" &&
+      structuredSession.GetMissingRequiredSlots().Count == 0,
+    "parser estruturado extrai todos os 6 campos do Markdown sem repetir pergunta de título");
+
+var taskModeSession = new LiveDraftSession();
+taskModeSession.StartTaskTemplate();
+taskModeSession.SetFieldDirect("titulo", "Checklist de Deploy");
+taskModeSession.SetFieldDirect("passo_1", "Rodar testes unitários");
+taskModeSession.SetFieldDirect("passo_2", "Gerar instalador assinado");
+var (taskTitle, taskSteps) = taskModeSession.BuildTaskProposalData();
+Check(taskTitle == "Checklist de Deploy" && taskSteps.Length == 2,
+    "modo Tarefa monta título e lista de passos para o modal de tarefas");
+
+var textModeSession = new LiveDraftSession();
+textModeSession.StartTextTemplate();
+var extraPara = textModeSession.AddDynamicSlot();
+Check(extraPara != null && extraPara.Key == "paragrafo_4",
+    "modo Texto permite adicionar parágrafos em branco dinamicamente");
+
+// Testes de formatação determinística por gatilho de voz (VoiceFormattingRuleEngine)
+var defaultInlineRules = PetAiPipelineConfig.CreateDefaultInlineRules();
+Check(VoiceFormattingRuleEngine.Apply("passo 3 validar o login", defaultInlineRules) == "3. [ ] Validar o login",
+    "formata 'passo 3' como checklist numerada");
+Check(VoiceFormattingRuleEngine.Apply("passo três validar o login", defaultInlineRules) == "3. [ ] Validar o login",
+    "formata 'passo três' por extenso");
+Check(VoiceFormattingRuleEngine.Apply("terceiro passo: validar o login", defaultInlineRules) == "3. [ ] Validar o login",
+    "formata 'terceiro passo' com ordinal e pontuação");
+
+var multiSteps = VoiceFormattingRuleEngine.Apply(
+    "primeiro passo abrir a tela segundo passo clicar em salvar terceiro passo validar o arquivo",
+    defaultInlineRules);
+var expectedMulti = "1. [ ] Abrir a tela\r\n2. [ ] Clicar em salvar\r\n3. [ ] Validar o arquivo";
+Check(multiSteps.Replace("\r\n", "\n") == expectedMulti.Replace("\r\n", "\n"),
+    $"quebra múltiplos passos seguidos na mesma fala em linhas separadas (obtido: '{multiSteps}')");
+
+Check(VoiceFormattingRuleEngine.Apply("observação não esquecer do backup", defaultInlineRules) == "> **Observação:** Não esquecer do backup",
+    "formata gatilho de observação");
+
+var serializedRules = VoiceFormattingRuleEngine.FormatRulesToLines(defaultInlineRules);
+var parsedBack = VoiceFormattingRuleEngine.ParseRulesFromLines(serializedRules);
+Check(parsedBack.Count == defaultInlineRules.Count, "serializa e faz parse de volta das regras configuradas");
+
+// Testes do array dinâmico de regras personalizadas (FormatRules) + campos customizados
+var customRules = new List<TriggerFormatRule>(PetAiPipelineConfig.CreateDefaultFormatRules())
+{
+    new TriggerFormatRule
+    {
+        Name = "Daily Pessoal",
+        TargetMode = "FreeText",
+        TriggerPhrase = "Panda, daily | Panda, resumo do dia",
+        OutputTemplate = "# Daily — {titulo}\n\n**Feito:** {feito}\n**Bloqueios:** {bloqueios}"
+    }
+};
+
+var matchAnota = CommandTriggerDetector.Detect("Panda, anota aí: lembrar de testar o certificado", customRules);
+Check(matchAnota.Kind == TriggerKind.StartTextTemplate &&
+      matchAnota.MatchedRule?.Name == "Anotação Rápida" &&
+      matchAnota.RemainderText == "lembrar de testar o certificado",
+    "array de gatilhos resolve múltiplas variantes separadas por |");
+
+var matchDaily = CommandTriggerDetector.Detect("Panda, daily hoje finalizei o instalador", customRules);
+Check(matchDaily.MatchedRule?.Name == "Daily Pessoal" &&
+      matchDaily.RemainderText == "hoje finalizei o instalador",
+    "regra pessoal adicionada no array é detectada");
+
+var customRuleSession = new LiveDraftSession();
+customRuleSession.StartFromRule(matchDaily.MatchedRule!);
+Check(customRuleSession.ActiveSlots.Any(s => s.Key == "feito") &&
+      customRuleSession.ActiveSlots.Any(s => s.Key == "bloqueios"),
+    "StartFromRule cria cards individuais para placeholders personalizados");
+customRuleSession.SetFieldDirect("titulo", "09/12");
+customRuleSession.SetFieldDirect("feito", "Build do instalador");
+customRuleSession.SetFieldDirect("bloqueios", "Nenhum");
+var customRendered = customRuleSession.RenderWithTemplate(matchDaily.MatchedRule!.OutputTemplate);
+Check(customRendered.Contains("**Feito:** Build do instalador", StringComparison.Ordinal) &&
+      customRendered.Contains("**Bloqueios:** Nenhum", StringComparison.Ordinal),
+    "RenderWithTemplate preenche todos os placeholders da regra pessoal selecionada");
+
+// Regressão: tarefa estruturada completa com título, 3 passos em checklist e observações
+var fullTaskMarkdown = """
+    Panda, tarefa
+    # Ajustar Modal de Configurações
+
+    1. [ ] Corrigir o alinhamento dos botões no rodapé
+    2. [ ] Aplicar transparência discreta no fundo do modal
+    3. [ ] Validar o fechamento com a tecla Esc
+
+    **Observações:** Testar também com zoom de 125% e 150% no Windows.
+    """;
+var taskTrigger = CommandTriggerDetector.Detect(fullTaskMarkdown, PetAiPipelineConfig.CreateDefaultFormatRules());
+Check(taskTrigger.Kind == TriggerKind.StartTaskTemplate, "detecta gatilho de tarefa antes do bloco estruturado");
+var fullTaskSession = new LiveDraftSession();
+fullTaskSession.StartFromRule(taskTrigger.MatchedRule!);
+var taskExtracted = fullTaskSession.TryExtractStructuredFields(taskTrigger.RemainderText);
+Check(taskExtracted == 5 &&
+      fullTaskSession.Fields["titulo"] == "Ajustar Modal de Configurações" &&
+      fullTaskSession.Fields["passo_1"] == "Corrigir o alinhamento dos botões no rodapé" &&
+      fullTaskSession.Fields["passo_2"] == "Aplicar transparência discreta no fundo do modal" &&
+      fullTaskSession.Fields["passo_3"] == "Validar o fechamento com a tecla Esc" &&
+      fullTaskSession.Fields["observacoes"] == "Testar também com zoom de 125% e 150% no Windows." &&
+      fullTaskSession.GetMissingRequiredSlots().Count == 0,
+    "parser estruturado extrai título, os 3 passos e observações de uma só vez");
 
 const int transcriptByteLimit = 8 * 1024;
 var maximumText = new string('é', (transcriptByteLimit - 4) / 2) + "🎧";

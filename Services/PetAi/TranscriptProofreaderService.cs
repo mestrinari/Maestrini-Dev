@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MaestriniDev.Services.PetAi.Knowledge;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -19,7 +20,8 @@ public sealed record ProofreadResult(
     string CorrectedText,
     string[] ChangesSummary,
     string[] AmbiguousTerms,
-    string ModelUsed);
+    string ModelUsed,
+    IReadOnlyList<PetKnowledgeHit>? RagHits = null);
 
 internal static class TranscriptProofreaderService
 {
@@ -81,8 +83,18 @@ internal static class TranscriptProofreaderService
         var baseConfig = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
         var pipeline = pipelineConfig ?? PetAiPipelineConfigStore.Load();
 
+        IReadOnlyList<PetKnowledgeHit> ragHits = Array.Empty<PetKnowledgeHit>();
+        try
+        {
+            var db = PetKnowledgeStore.Load();
+            ragHits = PetKnowledgeStore.Search(db, rawTranscript, [PetKnowledgeCollections.Glossary], topK: 4);
+        }
+        catch
+        {
+        }
+
         await OllamaRuntimeService.EnsureRunningAsync(baseConfig.Port, cancellationToken).ConfigureAwait(false);
-        return await ProofreadAsync(Client, rawTranscript, baseConfig, pipeline, cancellationToken).ConfigureAwait(false);
+        return await ProofreadAsync(Client, rawTranscript, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
     }
 
     internal static async Task<ProofreadResult> ProofreadAsync(
@@ -90,7 +102,8 @@ internal static class TranscriptProofreaderService
         string rawTranscript,
         PetChatConfiguration configuration,
         PetAiPipelineConfig pipelineConfig,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<PetKnowledgeHit>? ragHits = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(rawTranscript);
@@ -115,7 +128,13 @@ internal static class TranscriptProofreaderService
             ? stage.KeepAlive.Trim()
             : string.IsNullOrWhiteSpace(pipelineConfig.KeepAlive) ? "10m" : pipelineConfig.KeepAlive.Trim();
 
-        var systemPrompt = ResolveSystemPrompt(stage);
+        var combinedHints = stage.GlossaryHints
+            .Concat((ragHits ?? Array.Empty<PetKnowledgeHit>()).Select(h => h.Chunk.Text))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        var systemPrompt = !string.IsNullOrWhiteSpace(stage.CustomSystemPrompt)
+            ? AppendGlossary(stage.CustomSystemPrompt.Trim(), combinedHints)
+            : BuildDefaultSystemPrompt(stage.Style, combinedHints);
 
         var payload = new
         {
@@ -149,7 +168,7 @@ internal static class TranscriptProofreaderService
         };
 
         return await PetOperationDeadline.RunAsync(
-            token => SendAsync(client, request, trimmed, model, token),
+            token => SendAsync(client, request, trimmed, model, ragHits ?? Array.Empty<PetKnowledgeHit>(), token),
             configuration.Timeout,
             "A revisão de texto no Ollama excedeu o tempo limite.",
             cancellationToken).ConfigureAwait(false);
@@ -160,6 +179,7 @@ internal static class TranscriptProofreaderService
         HttpRequestMessage request,
         string originalText,
         string model,
+        IReadOnlyList<PetKnowledgeHit> ragHits,
         CancellationToken cancellationToken)
     {
         try
@@ -211,7 +231,7 @@ internal static class TranscriptProofreaderService
             var changes = dto.ChangesSummary?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
             var ambiguous = dto.AmbiguousTerms?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
 
-            return new ProofreadResult(originalText, corrected, changes, ambiguous, model);
+            return new ProofreadResult(originalText, corrected, changes, ambiguous, model, ragHits);
         }
         catch (HttpRequestException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {

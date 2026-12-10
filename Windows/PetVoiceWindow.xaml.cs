@@ -1,5 +1,7 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,8 +34,11 @@ public partial class PetVoiceWindow : Window
     private string? _audioPath;
     private string? _modelPath;
     private string? _lastRawTranscript;
+    private string? _recordingSlotKey;
+    private bool _syncingDraftFields;
     private PetAiPipelineConfig _pipelineConfig = new();
     private readonly LiveDraftSession _liveDraft = new();
+    private readonly ObservableCollection<DraftFieldItem> _draftFields = new();
     private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
     private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
@@ -67,6 +72,7 @@ public partial class PetVoiceWindow : Window
         _pipelineConfig = PetAiPipelineConfigStore.Load();
         if (AutoProofreadCheck != null)
             AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
+        InitializeDraftFields();
         RefreshLiveDraftUi();
         RefreshMicrophones();
     }
@@ -174,8 +180,16 @@ public partial class PetVoiceWindow : Window
              _piperPlayback is { StopRequested: false });
         if (UndoDraftButton != null) UndoDraftButton.IsEnabled = idle && _liveDraft.CanUndo;
         if (RedoDraftButton != null) RedoDraftButton.IsEnabled = idle && _liveDraft.CanRedo;
-        if (CopyDraftButton != null) CopyDraftButton.IsEnabled = _liveDraft.IsActive;
-        if (OpenDraftEditorButton != null) OpenDraftEditorButton.IsEnabled = _liveDraft.IsActive;
+        if (AddSlotButton != null)
+        {
+            AddSlotButton.Visibility = _liveDraft.Mode is LiveDraftMode.Task or LiveDraftMode.FreeText
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            AddSlotButton.IsEnabled = idle;
+        }
+        if (CopyDraftButton != null) CopyDraftButton.IsEnabled = _liveDraft.IsActive || _draftFields.Any(f => !string.IsNullOrWhiteSpace(f.Value));
+        if (OpenDraftEditorButton != null) OpenDraftEditorButton.IsEnabled = _liveDraft.IsActive || _draftFields.Any(f => !string.IsNullOrWhiteSpace(f.Value));
+        if (OpenDraftTaskButton != null) OpenDraftTaskButton.IsEnabled = idle && (_liveDraft.IsActive || _draftFields.Any(f => !string.IsNullOrWhiteSpace(f.Value)));
         if (ClearDraftButton != null) ClearDraftButton.IsEnabled = idle && _liveDraft.IsActive;
     }
 
@@ -247,6 +261,12 @@ public partial class PetVoiceWindow : Window
         {
             _recording = false;
             _finalizing = false;
+            if (!transcribe)
+            {
+                _recordingSlotKey = null;
+                foreach (var item in _draftFields)
+                    item.IsRecording = false;
+            }
             UpdateButtons();
             RecordingFinished?.Invoke(this, EventArgs.Empty);
         }
@@ -297,25 +317,202 @@ public partial class PetVoiceWindow : Window
         UpdateButtons();
     }
 
-    private void RefreshLiveDraftUi()
+    private void UpdateXray(
+        string? rawText,
+        string? revisedText,
+        string triggerLabel,
+        IReadOnlyList<MaestriniDev.Services.PetAi.Knowledge.PetKnowledgeHit>? ragHits,
+        IReadOnlyList<DraftPatchOp>? patches)
     {
-        if (LiveDraftBox == null || LiveDraftStatus == null)
+        if (PipelineXrayBox == null)
             return;
 
-        LiveDraftBox.Text = _liveDraft.RenderMarkdown();
+        var ragSummary = ragHits is { Count: > 0 }
+            ? string.Join("\n  ", ragHits.Select(h => $"[{h.Chunk.Collection}] {h.Chunk.SourceName} ({h.Score:0.000})"))
+            : "(nenhum chunk usado)";
+
+        var patchSummary = patches is { Count: > 0 }
+            ? string.Join("\n  ", patches.Select(p => $"{p.Op} {p.Field} = {p.Value}"))
+            : "(nenhum patch)";
+
+        PipelineXrayBox.Text =
+            $"Bruto   : {rawText}\n" +
+            $"Revisado: {revisedText}\n" +
+            $"Gatilho : {triggerLabel}\n" +
+            $"RAG     :\n  {ragSummary}\n" +
+            $"Patches :\n  {patchSummary}";
+    }
+
+    private void InitializeDraftFields()
+    {
+        _draftFields.Clear();
+        foreach (var slot in _liveDraft.ActiveSlots)
+        {
+            var initial = _liveDraft.Fields.TryGetValue(slot.Key, out var val) ? val : slot.DefaultValue;
+            var item = new DraftFieldItem(slot.Key, slot.Label, slot.Required, slot.QuestionPrompt, initial);
+            item.PropertyChanged += (_, e) =>
+            {
+                if (_syncingDraftFields || e.PropertyName != nameof(DraftFieldItem.Value))
+                    return;
+
+                _liveDraft.SetFieldDirect(item.Key, item.Value);
+                RenderConsolidatedDraft();
+                UpdateDraftStatusOnly();
+            };
+            _draftFields.Add(item);
+        }
+
+        if (DraftFieldsList != null)
+            DraftFieldsList.ItemsSource = _draftFields;
+    }
+
+    private void SyncDraftFieldsFromSession()
+    {
+        _syncingDraftFields = true;
+        try
+        {
+            var activeSlots = _liveDraft.ActiveSlots;
+            var structureChanged = _draftFields.Count != activeSlots.Count ||
+                                   !_draftFields.Select(f => f.Key).SequenceEqual(activeSlots.Select(s => s.Key));
+            if (structureChanged)
+            {
+                InitializeDraftFields();
+                return;
+            }
+
+            foreach (var item in _draftFields)
+            {
+                item.Value = _liveDraft.Fields.TryGetValue(item.Key, out var val)
+                    ? val
+                    : string.Empty;
+            }
+        }
+        finally
+        {
+            _syncingDraftFields = false;
+        }
+    }
+
+    private string RenderConsolidatedDraft()
+    {
+        var template = _liveDraft.ActiveRule?.OutputTemplate;
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            var modeTag = _liveDraft.Mode switch
+            {
+                LiveDraftMode.Task => "Task",
+                LiveDraftMode.FreeText => "FreeText",
+                _ => "Ticket"
+            };
+            template = _pipelineConfig.FormatRules
+                .FirstOrDefault(r => string.Equals(r.TargetMode, modeTag, StringComparison.OrdinalIgnoreCase))
+                ?.OutputTemplate;
+        }
+        var text = _liveDraft.RenderWithTemplate(template);
+        if (LiveDraftBox != null)
+            LiveDraftBox.Text = text;
+        return text;
+    }
+
+    private void UpdateDraftStatusOnly()
+    {
+        if (LiveDraftStatus == null)
+            return;
+
         if (!_liveDraft.IsActive)
         {
-            LiveDraftStatus.Text = "Inativo — diga \"Panda, anota isso...\" ou clique em Iniciar Chamado.";
+            LiveDraftStatus.Text = "Responda cada campo abaixo falando ou digitando, sem apagar os outros.";
         }
         else
         {
             var missing = _liveDraft.GetMissingRequiredSlots();
             LiveDraftStatus.Text = missing.Count == 0
-                ? (_liveDraft.IsFinalized ? "Finalizado — pronto para copiar/abrir." : "Completo — pode complementar ou dizer \"finaliza\".")
+                ? (_liveDraft.IsFinalized ? "Finalizado — pronto para copiar/abrir." : "Todos obrigatórios preenchidos! Clique em 'Juntar Tudo' ou edite qualquer campo.")
                 : $"Ativo — faltam {missing.Count} campo(s): {string.Join(", ", missing.Select(m => m.Label))}";
         }
 
         UpdateButtons();
+    }
+
+    private async void SlotRecordToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string slotKey })
+            return;
+
+        if (_recording)
+        {
+            if (string.Equals(_recordingSlotKey, slotKey, StringComparison.Ordinal))
+            {
+                await FinishRecordingAsync(transcribe: true);
+            }
+            else
+            {
+                Status.Text = "Já há uma gravação em andamento em outro campo. Pare a gravação atual primeiro.";
+            }
+            return;
+        }
+
+        if (!CanStartRecording)
+            return;
+
+        if (Microphones.SelectedIndex < 0)
+        {
+            Status.Text = "Selecione um microfone para gravar a resposta deste campo.";
+            return;
+        }
+
+        try
+        {
+            StopSpeaking();
+            var recordingPath = PetDataPath("Recordings", $"slot-{slotKey}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.wav");
+            _recorder.StartRecording(recordingPath, Microphones.SelectedIndex);
+            _recording = true;
+            _recordingSlotKey = slotKey;
+
+            foreach (var item in _draftFields)
+                item.IsRecording = string.Equals(item.Key, slotKey, StringComparison.Ordinal);
+
+            var targetLabel = _draftFields.FirstOrDefault(f => f.Key == slotKey)?.Label ?? slotKey;
+            Status.Text = $"Gravando resposta direta para '{targetLabel}'… Clique em Parar quando terminar.";
+            if (_recorder.RecordingCompletion is { } completion)
+                _ = ObserveRecordingCompletionAsync(completion);
+        }
+        catch (Exception ex)
+        {
+            _recordingSlotKey = null;
+            foreach (var item in _draftFields)
+                item.IsRecording = false;
+            Status.Text = $"Não foi possível gravar o campo: {ex.Message}";
+        }
+
+        UpdateButtons();
+    }
+
+    private void AssembleDraft_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_liveDraft.IsActive)
+            _liveDraft.StartTicketTemplate();
+
+        foreach (var item in _draftFields)
+        {
+            if (!string.IsNullOrWhiteSpace(item.Value))
+                _liveDraft.SetFieldDirect(item.Key, item.Value);
+        }
+
+        var consolidated = RenderConsolidatedDraft();
+        Reply.Text = consolidated;
+        UpdateDraftStatusOnly();
+        Status.Text = "Todos os campos foram consolidados no resultado final (Juntar Tudo).";
+    }
+
+    private void RefreshLiveDraftUi()
+    {
+        if (LiveDraftBox == null || LiveDraftStatus == null)
+            return;
+
+        SyncDraftFieldsFromSession();
+        RenderConsolidatedDraft();
+        UpdateDraftStatusOnly();
     }
 
     private void StartTicket_Click(object sender, RoutedEventArgs e)
@@ -324,8 +521,55 @@ public partial class PetVoiceWindow : Window
         RefreshLiveDraftUi();
         var missing = _liveDraft.GetMissingRequiredSlots();
         if (missing.Count > 0)
-            Reply.Text = $"Chamado iniciado! {missing[0].QuestionPrompt}";
-        Status.Text = "Template de chamado iniciado no Campo Vivo.";
+            Reply.Text = $"Modo Chamado iniciado! {missing[0].QuestionPrompt}";
+        Status.Text = "Modo Chamado iniciado no Campo Vivo.";
+    }
+
+    private void StartTask_Click(object sender, RoutedEventArgs e)
+    {
+        _liveDraft.StartTaskTemplate();
+        RefreshLiveDraftUi();
+        var missing = _liveDraft.GetMissingRequiredSlots();
+        if (missing.Count > 0)
+            Reply.Text = $"Modo Lista de Tarefas iniciado! {missing[0].QuestionPrompt}";
+        Status.Text = "Modo Lista de Tarefas iniciado no Campo Vivo.";
+    }
+
+    private void StartText_Click(object sender, RoutedEventArgs e)
+    {
+        _liveDraft.StartTextTemplate();
+        RefreshLiveDraftUi();
+        Reply.Text = "Modo Texto (parágrafos) iniciado! Dite ou grave um parágrafo por bloco e clique em '+ Campo' se precisar de mais.";
+        Status.Text = "Modo Texto em parágrafos iniciado no Campo Vivo.";
+    }
+
+    private void AddDynamicSlot_Click(object sender, RoutedEventArgs e)
+    {
+        var added = _liveDraft.AddDynamicSlot();
+        RefreshLiveDraftUi();
+        if (added != null)
+            Status.Text = $"Campo '{added.Label}' adicionado.";
+    }
+
+    private async void OpenDraftAsTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanStartRecording)
+            return;
+
+        foreach (var item in _draftFields)
+        {
+            if (!string.IsNullOrWhiteSpace(item.Value))
+                _liveDraft.SetFieldDirect(item.Key, item.Value);
+        }
+
+        var (title, steps) = _liveDraft.BuildTaskProposalData();
+        var proposal = PetTaskProposal.Create(
+            new PetReply("create_task", string.Empty, title, steps),
+            RenderConsolidatedDraft(),
+            TranscriptRequestRevision);
+
+        Reply.Text = await ConfirmAndCreateTaskAsync(proposal, CancellationToken.None);
+        Status.Text = "Fluxo de Lista de Tarefas concluído.";
     }
 
     private void UndoDraft_Click(object sender, RoutedEventArgs e)
@@ -348,7 +592,7 @@ public partial class PetVoiceWindow : Window
 
     private void CopyDraft_Click(object sender, RoutedEventArgs e)
     {
-        Clipboard.SetText(_liveDraft.RenderMarkdown());
+        Clipboard.SetText(RenderConsolidatedDraft());
         Status.Text = "Chamado copiado para a área de transferência.";
     }
 
@@ -356,7 +600,7 @@ public partial class PetVoiceWindow : Window
     {
         var editor = new ConsoleWindow();
         editor.Show();
-        editor.DocumentText = _liveDraft.RenderMarkdown();
+        editor.DocumentText = RenderConsolidatedDraft();
         editor.Activate();
         Status.Text = "Chamado enviado para o Editor de Texto.";
     }
@@ -421,7 +665,10 @@ public partial class PetVoiceWindow : Window
         try
         {
             var result = await TranscriptProofreaderService.ProofreadAsync(raw, _pipelineConfig, cancellation.Token);
-            Transcript.Text = result.CorrectedText;
+            var finalText = _pipelineConfig.EnableInlineFormattingRules
+                ? VoiceFormattingRuleEngine.Apply(result.CorrectedText, _pipelineConfig.InlineFormatRules)
+                : result.CorrectedText;
+            Transcript.Text = finalText;
             var details = result.ChangesSummary.Length > 0
                 ? $" ({string.Join("; ", result.ChangesSummary)})"
                 : string.Empty;
@@ -498,6 +745,12 @@ public partial class PetVoiceWindow : Window
                             ? $" ({string.Join("; ", proof.ChangesSummary)})"
                             : string.Empty;
                         Status.Text = $"Transcrição e revisão PT-BR concluídas em {started.Elapsed.TotalSeconds:F1} s{changes}.";
+                        UpdateXray(
+                            rawText: transcript,
+                            revisedText: proof.CorrectedText,
+                            triggerLabel: "Pós-STT Automático",
+                            ragHits: proof.RagHits,
+                            patches: null);
                     }
                 }
                 catch (OperationCanceledException)
@@ -513,9 +766,36 @@ public partial class PetVoiceWindow : Window
             {
                 Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revise o texto acima.";
             }
+
+            if (_pipelineConfig.EnableInlineFormattingRules && !string.IsNullOrWhiteSpace(Transcript.Text))
+            {
+                var formatted = VoiceFormattingRuleEngine.Apply(Transcript.Text, _pipelineConfig.InlineFormatRules);
+                if (!string.Equals(formatted, Transcript.Text, StringComparison.Ordinal))
+                    Transcript.Text = formatted;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_recordingSlotKey))
+            {
+                var targetKey = _recordingSlotKey;
+                _recordingSlotKey = null;
+                foreach (var item in _draftFields)
+                    item.IsRecording = false;
+
+                var finalSlotText = Transcript.Text?.Trim() ?? string.Empty;
+                if (!string.IsNullOrEmpty(finalSlotText))
+                {
+                    _liveDraft.SetFieldDirect(targetKey, finalSlotText);
+                    RefreshLiveDraftUi();
+                    var slotLabel = _draftFields.FirstOrDefault(f => f.Key == targetKey)?.Label ?? targetKey;
+                    Status.Text = $"Campo '{slotLabel}' preenchido sem alterar os demais!";
+                }
+            }
         }
         catch (OperationCanceledException)
         {
+            _recordingSlotKey = null;
+            foreach (var item in _draftFields)
+                item.IsRecording = false;
             Status.Text = "Transcrição cancelada.";
         }
         catch (TimeoutException error)
@@ -571,7 +851,7 @@ public partial class PetVoiceWindow : Window
         }
 
         var revision = TranscriptRequestRevision;
-        var trigger = CommandTriggerDetector.Detect(text);
+        var trigger = CommandTriggerDetector.Detect(text, _pipelineConfig.FormatRules);
 
         if (trigger.Kind == TriggerKind.ClearDraft)
         {
@@ -607,13 +887,23 @@ public partial class PetVoiceWindow : Window
         Status.Text = "Consultando o Ollama…";
         try
         {
-            if (trigger.Kind == TriggerKind.StartTicketTemplate || _liveDraft.IsActive)
+            var isStartTrigger = trigger.Kind is TriggerKind.StartTicketTemplate
+                or TriggerKind.StartTaskTemplate
+                or TriggerKind.StartTextTemplate;
+
+            if (isStartTrigger || _liveDraft.IsActive)
             {
-                if (trigger.Kind == TriggerKind.StartTicketTemplate)
+                if (trigger.MatchedRule != null)
+                    _liveDraft.StartFromRule(trigger.MatchedRule);
+                else if (trigger.Kind == TriggerKind.StartTicketTemplate)
                     _liveDraft.StartTicketTemplate();
+                else if (trigger.Kind == TriggerKind.StartTaskTemplate)
+                    _liveDraft.StartTaskTemplate();
+                else if (trigger.Kind == TriggerKind.StartTextTemplate)
+                    _liveDraft.StartTextTemplate();
 
                 var turn = await LiveDraftAgentService.ProcessTurnAsync(
-                    _liveDraft, trigger.Kind == TriggerKind.StartTicketTemplate ? trigger.RemainderText : text,
+                    _liveDraft, isStartTrigger ? trigger.RemainderText : text,
                     _pipelineConfig, cancellation.Token);
 
                 if (_operation != cancellation)
@@ -622,11 +912,37 @@ public partial class PetVoiceWindow : Window
                 _awaitingOllama = false;
                 cancellation.Token.ThrowIfCancellationRequested();
 
+                // Fallback determinístico: se o usuário respondeu objetivamente após uma pergunta e a IA não emitiu patch,
+                // preenche diretamente o primeiro campo obrigatório pendente para não repetir a pergunta em loop.
+                if (turn.AppliedPatches.Count == 0 && !string.IsNullOrWhiteSpace(text) && !isStartTrigger &&
+                    _liveDraft.TryExtractStructuredFields(text) == 0)
+                {
+                    var nextMissing = _liveDraft.GetMissingRequiredSlots().FirstOrDefault();
+                    if (nextMissing != null)
+                    {
+                        _liveDraft.SetFieldDirect(nextMissing.Key, text);
+                        var afterMissing = _liveDraft.GetMissingRequiredSlots();
+                        turn = turn with
+                        {
+                            MissingRequiredSlots = afterMissing,
+                            AssistantReply = afterMissing.Count > 0
+                                ? $"Anotado em '{nextMissing.Label}'. {afterMissing[0].QuestionPrompt}"
+                                : $"Anotado em '{nextMissing.Label}'. Todos os campos obrigatórios estão preenchidos! Clique em 'Juntar Tudo' ou complemente os opcionais."
+                        };
+                    }
+                }
+
                 RefreshLiveDraftUi();
                 Reply.Text = turn.AssistantReply;
                 Status.Text = turn.MissingRequiredSlots.Count == 0
                     ? "Campo Vivo completo! Diga 'finaliza' ou adicione mais detalhes."
                     : $"Campo Vivo atualizado (faltam {turn.MissingRequiredSlots.Count} campo(s) obrigatório(s)).";
+                UpdateXray(
+                    rawText: _lastRawTranscript ?? text,
+                    revisedText: text,
+                    triggerLabel: trigger.Kind == TriggerKind.None ? "Campo Vivo Ativo" : trigger.Kind.ToString(),
+                    ragHits: turn.RagHits,
+                    patches: turn.AppliedPatches);
 
                 if (!cancellation.IsCancellationRequested && SpeakAutomatically.IsChecked == true)
                     await SpeakTextAsync(Reply.Text, cancellation.Token);
@@ -1086,5 +1402,57 @@ public partial class PetVoiceWindow : Window
         _deferredClose = null;
         UpdateButtons();
         deferredClose.TrySetResult(false);
+    }
+
+    internal sealed class DraftFieldItem : INotifyPropertyChanged
+    {
+        private string _value;
+        private bool _isRecording;
+
+        public DraftFieldItem(string key, string label, bool required, string questionPrompt, string? defaultValue = null)
+        {
+            Key = key;
+            Label = label;
+            Required = required;
+            QuestionPrompt = questionPrompt;
+            _value = defaultValue ?? string.Empty;
+        }
+
+        public string Key { get; }
+        public string Label { get; }
+        public bool Required { get; }
+        public string QuestionPrompt { get; }
+        public string DisplayHeader => Required ? $"{Label} *" : $"{Label} (opcional)";
+        public string RecordButtonText => _isRecording ? "⏹ Parar" : "🎤 Gravar";
+
+        public string Value
+        {
+            get => _value;
+            set
+            {
+                if (_value == value)
+                    return;
+                _value = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool IsRecording
+        {
+            get => _isRecording;
+            set
+            {
+                if (_isRecording == value)
+                    return;
+                _isRecording = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(RecordButtonText));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

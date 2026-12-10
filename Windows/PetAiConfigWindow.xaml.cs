@@ -1,15 +1,22 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor.Knowledge;
 using MaestriniDev.Services.PetAi;
+using MaestriniDev.Services.PetAi.Knowledge;
+using Microsoft.Win32;
 
 namespace MaestriniDev.Windows;
 
 public partial class PetAiConfigWindow : Window
 {
+    private readonly ObservableCollection<TriggerFormatRule> _formatRules = new();
+    private bool _loadingRule;
+
     public bool Saved { get; private set; }
 
     public PetAiConfigWindow()
@@ -32,6 +39,85 @@ public partial class PetAiConfigWindow : Window
         TemperatureBox.Text = cfg.Proofreader.Temperature.ToString("0.0#", CultureInfo.InvariantCulture);
         PromptBox.Text = cfg.Proofreader.CustomSystemPrompt;
         GlossaryBox.Text = string.Join(Environment.NewLine, cfg.Proofreader.GlossaryHints);
+
+        _formatRules.Clear();
+        foreach (var rule in cfg.FormatRules)
+        {
+            _formatRules.Add(new TriggerFormatRule
+            {
+                Name = rule.Name,
+                TargetMode = rule.TargetMode,
+                TriggerPhrase = rule.TriggerPhrase,
+                OutputTemplate = rule.OutputTemplate
+            });
+        }
+        FormatRulesList.ItemsSource = _formatRules;
+        if (_formatRules.Count > 0)
+            FormatRulesList.SelectedIndex = 0;
+
+        EnableInlineRulesCheck.IsChecked = cfg.EnableInlineFormattingRules;
+        InlineRulesBox.Text = VoiceFormattingRuleEngine.FormatRulesToLines(cfg.InlineFormatRules);
+        RefreshRagStats();
+    }
+
+    private void RefreshRagStats()
+    {
+        try
+        {
+            var db = PetKnowledgeStore.Load();
+            var glossaryCount = db.Chunks.Count(c => c.Collection == PetKnowledgeCollections.Glossary);
+            var templatesCount = db.Chunks.Count(c => c.Collection == PetKnowledgeCollections.Templates);
+            var docsCount = db.Chunks.Count(c => c.Collection == PetKnowledgeCollections.WorkspaceDocs);
+            RagStatsText.Text = $"Chunks indexados — Glossário: {glossaryCount} | Templates: {templatesCount} | Documentos: {docsCount}";
+        }
+        catch
+        {
+            RagStatsText.Text = "Não foi possível ler o índice RAG.";
+        }
+    }
+
+    private void ImportRagDoc_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Importar documento para o RAG do Pet AI",
+            Filter = "Documentos e notas|*.md;*.txt;*.manote;*.json|Todos os arquivos (*.*)|*.*",
+            Multiselect = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var db = PetKnowledgeStore.Load();
+        var added = 0;
+        foreach (var path in dialog.FileNames)
+        {
+            var text = File.ReadAllText(path);
+            var name = Path.GetFileName(path);
+            var chunks = PetKnowledgeChunker.ChunkDocument(text, name, PetKnowledgeCollections.WorkspaceDocs);
+            PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.WorkspaceDocs, name, chunks);
+            added += chunks.Count;
+        }
+        PetKnowledgeStore.Save(db);
+        RefreshRagStats();
+        FeedbackText.Text = $"{added} chunk(s) importado(s) para o RAG.";
+    }
+
+    private void SyncGlossaryRag_Click(object sender, RoutedEventArgs e)
+    {
+        var lines = GlossaryBox.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var chunks = PetKnowledgeChunker.ChunkGlossaryLines(lines);
+        var db = PetKnowledgeStore.Load();
+        PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.Glossary, "Glossário", chunks);
+        PetKnowledgeStore.Save(db);
+        RefreshRagStats();
+        FeedbackText.Text = $"{chunks.Count} termo(s) sincronizado(s) no RAG.";
+    }
+
+    private void ClearRag_Click(object sender, RoutedEventArgs e)
+    {
+        PetKnowledgeStore.Save(new PetKnowledgeDatabase());
+        RefreshRagStats();
+        FeedbackText.Text = "Base RAG limpa.";
     }
 
     private async System.Threading.Tasks.Task LoadOllamaModelsAsync()
@@ -56,6 +142,93 @@ public partial class PetAiConfigWindow : Window
     {
         PromptBox.Text = string.Empty;
         FeedbackText.Text = "Prompt customizado limpo (usará o padrão do estilo selecionado).";
+    }
+
+    private void ResetInlineRules_Click(object sender, RoutedEventArgs e)
+    {
+        InlineRulesBox.Text = VoiceFormattingRuleEngine.FormatRulesToLines(PetAiPipelineConfig.CreateDefaultInlineRules());
+        FeedbackText.Text = "Exemplos padrão de gatilhos restaurados.";
+    }
+
+    private void FormatRulesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _loadingRule = true;
+        try
+        {
+            if (FormatRulesList.SelectedItem is not TriggerFormatRule rule)
+            {
+                RuleNameBox.Text = string.Empty;
+                TriggerPhraseBox.Text = string.Empty;
+                OutputTemplateBox.Text = string.Empty;
+                RuleModeCombo.SelectedIndex = 0;
+                return;
+            }
+
+            RuleNameBox.Text = rule.Name;
+            TriggerPhraseBox.Text = rule.TriggerPhrase;
+            OutputTemplateBox.Text = rule.OutputTemplate;
+            RuleModeCombo.SelectedIndex = rule.TargetMode switch
+            {
+                "Task" => 1,
+                "FreeText" => 2,
+                _ => 0
+            };
+        }
+        finally
+        {
+            _loadingRule = false;
+        }
+    }
+
+    private void FormatRuleField_Changed(object sender, TextChangedEventArgs e) => SyncSelectedFormatRule();
+
+    private void FormatRuleMode_Changed(object sender, SelectionChangedEventArgs e) => SyncSelectedFormatRule();
+
+    private void SyncSelectedFormatRule()
+    {
+        if (_loadingRule || FormatRulesList.SelectedItem is not TriggerFormatRule rule)
+            return;
+
+        rule.Name = RuleNameBox.Text?.Trim() ?? string.Empty;
+        rule.TriggerPhrase = TriggerPhraseBox.Text?.Trim() ?? string.Empty;
+        rule.OutputTemplate = OutputTemplateBox.Text ?? string.Empty;
+        rule.TargetMode = (RuleModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Ticket";
+        FormatRulesList.Items.Refresh();
+    }
+
+    private void AddFormatRule_Click(object sender, RoutedEventArgs e)
+    {
+        var novo = new TriggerFormatRule
+        {
+            Name = $"Novo Gatilho {_formatRules.Count + 1}",
+            TargetMode = "FreeText",
+            TriggerPhrase = "Panda, novo comando",
+            OutputTemplate = "# {titulo}\n\n{paragrafo_1}"
+        };
+        _formatRules.Add(novo);
+        FormatRulesList.SelectedItem = novo;
+        FeedbackText.Text = "Novo gatilho adicionado à lista. Edite e clique em Salvar.";
+    }
+
+    private void RemoveFormatRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (FormatRulesList.SelectedItem is not TriggerFormatRule rule)
+            return;
+
+        _formatRules.Remove(rule);
+        if (_formatRules.Count > 0)
+            FormatRulesList.SelectedIndex = 0;
+        FeedbackText.Text = "Gatilho removido.";
+    }
+
+    private void ResetFormatRules_Click(object sender, RoutedEventArgs e)
+    {
+        _formatRules.Clear();
+        foreach (var rule in PetAiPipelineConfig.CreateDefaultFormatRules())
+            _formatRules.Add(rule);
+        if (_formatRules.Count > 0)
+            FormatRulesList.SelectedIndex = 0;
+        FeedbackText.Text = "Array de gatilhos padrão restaurado.";
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -87,7 +260,19 @@ public partial class PetAiConfigWindow : Window
                 Style = style,
                 CustomSystemPrompt = PromptBox.Text?.Trim() ?? string.Empty,
                 GlossaryHints = glossary
-            }
+            },
+            EnableInlineFormattingRules = EnableInlineRulesCheck.IsChecked == true,
+            InlineFormatRules = VoiceFormattingRuleEngine.ParseRulesFromLines(InlineRulesBox.Text),
+            FormatRules = _formatRules
+                .Where(r => !string.IsNullOrWhiteSpace(r.TriggerPhrase))
+                .Select(r => new TriggerFormatRule
+                {
+                    Name = string.IsNullOrWhiteSpace(r.Name) ? "Regra personalizada" : r.Name.Trim(),
+                    TargetMode = r.TargetMode,
+                    TriggerPhrase = r.TriggerPhrase.Trim(),
+                    OutputTemplate = r.OutputTemplate?.Trim() ?? string.Empty
+                })
+                .ToList()
         };
 
         PetAiPipelineConfigStore.Save(config);

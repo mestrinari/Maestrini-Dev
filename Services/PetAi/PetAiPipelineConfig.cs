@@ -31,11 +31,92 @@ public sealed class ProofreaderStageConfig
     ];
 }
 
+public sealed class TriggerFormatRule
+{
+    public string Name { get; set; } = string.Empty;
+    public string TargetMode { get; set; } = "Ticket";
+    public string TriggerPhrase { get; set; } = string.Empty;
+    public string OutputTemplate { get; set; } = string.Empty;
+    public override string ToString() => $"{Name}  [{TriggerPhrase}]";
+}
+
+public sealed class VoiceInlineFormatRule
+{
+    public string Triggers { get; set; } = string.Empty;
+    public string OutputFormat { get; set; } = string.Empty;
+}
+
 public sealed class PetAiPipelineConfig
 {
     public string PrimaryModel { get; set; } = string.Empty;
     public string KeepAlive { get; set; } = "10m";
     public ProofreaderStageConfig Proofreader { get; set; } = new();
+    public bool EnableInlineFormattingRules { get; set; } = true;
+    public List<VoiceInlineFormatRule> InlineFormatRules { get; set; } = CreateDefaultInlineRules();
+    public List<TriggerFormatRule> FormatRules { get; set; } = CreateDefaultFormatRules();
+
+    public static List<TriggerFormatRule> CreateDefaultFormatRules() =>
+    [
+        new TriggerFormatRule
+        {
+            Name = "Lista de Tarefas",
+            TargetMode = "Task",
+            TriggerPhrase = "Panda, tarefa | Panda, nova tarefa | Panda, lista de tarefas",
+            OutputTemplate = """
+                # {titulo}
+
+                1. [ ] {passo_1}
+                2. [ ] {passo_2}
+                3. [ ] {passo_3}
+
+                **Observações:** {observacoes}
+                """
+        },
+        new TriggerFormatRule
+        {
+            Name = "Chamado / Prompt",
+            TargetMode = "Ticket",
+            TriggerPhrase = "Panda, chamado | Panda, abre chamado | Panda, monta chamado",
+            OutputTemplate = """
+                # {titulo}
+
+                **Sistema / Módulo:** {sistema_modulo}
+                **Urgência:** {urgencia}
+
+                ## Problema / Objetivo
+                {problema_objetivo}
+
+                ## Comportamento Esperado
+                {comportamento_esperado}
+
+                ## Passos / Detalhes
+                {passos_reproducao}
+                """
+        },
+        new TriggerFormatRule
+        {
+            Name = "Anotação Rápida",
+            TargetMode = "FreeText",
+            TriggerPhrase = "Panda, anota aí | Panda, anota isso | Panda, anota | Panda, anotar | Panda, texto",
+            OutputTemplate = """
+                # {titulo}
+
+                {paragrafo_1}
+
+                {paragrafo_2}
+
+                {paragrafo_3}
+                """
+        }
+    ];
+
+    public static List<VoiceInlineFormatRule> CreateDefaultInlineRules() =>
+    [
+        new VoiceInlineFormatRule { Triggers = "passo {n} | {n} passo", OutputFormat = "{n}. [ ] {texto}" },
+        new VoiceInlineFormatRule { Triggers = "item | tópico | topico", OutputFormat = "- {texto}" },
+        new VoiceInlineFormatRule { Triggers = "título | titulo | seção | secao", OutputFormat = "## {texto}" },
+        new VoiceInlineFormatRule { Triggers = "observação | observacao | nota | atenção | atencao", OutputFormat = "> **Observação:** {texto}" }
+    ];
 }
 
 public static class PetAiPipelineConfigStore
@@ -100,6 +181,34 @@ public static class PetAiPipelineConfigStore
             .Select(h => h!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        config.FormatRules ??= new List<TriggerFormatRule>();
+        config.FormatRules = config.FormatRules
+            .Where(r => r != null && !string.IsNullOrWhiteSpace(r.TriggerPhrase))
+            .Select(r => new TriggerFormatRule
+            {
+                Name = string.IsNullOrWhiteSpace(r.Name) ? "Regra personalizada" : r.Name.Trim(),
+                TargetMode = r.TargetMode is "Task" or "FreeText" or "Ticket" ? r.TargetMode : "Ticket",
+                TriggerPhrase = r.TriggerPhrase.Trim(),
+                OutputTemplate = r.OutputTemplate?.Trim() ?? string.Empty
+            })
+            .ToList();
+
+        if (config.FormatRules.Count == 0)
+            config.FormatRules = PetAiPipelineConfig.CreateDefaultFormatRules();
+
+        config.InlineFormatRules ??= new List<VoiceInlineFormatRule>();
+        config.InlineFormatRules = config.InlineFormatRules
+            .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Triggers) && !string.IsNullOrWhiteSpace(r.OutputFormat))
+            .Select(r => new VoiceInlineFormatRule
+            {
+                Triggers = r.Triggers.Trim(),
+                OutputFormat = r.OutputFormat.Trim()
+            })
+            .ToList();
+
+        if (config.InlineFormatRules.Count == 0)
+            config.InlineFormatRules = PetAiPipelineConfig.CreateDefaultInlineRules();
 
         return config;
     }
