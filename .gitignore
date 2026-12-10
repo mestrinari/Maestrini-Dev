@@ -363,3 +363,29 @@ MigrationBackup/
 FodyWeavers.xsd
 /installer_output/MaestriniDevSetup.exe
 /installer_output/MaestriniDevSetup_1.0.1.exe
+# Artefatos locais de auditoria, build e instalador
+arvore_projeto.txt
+arvore_visual_projeto.txt
+*.patch
+installer_output/
+!installer_output/.gitkeep
+
+# Ambientes Python, Node e caches locais
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+**/node_modules/
+
+# Arquivos pesados de áudio, mídia e pacotes compactados locais
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.mid
+*.midi
+*.xlm
+*.zip
+*.7z
