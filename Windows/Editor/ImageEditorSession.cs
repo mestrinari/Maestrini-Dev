@@ -21,7 +21,8 @@ internal sealed class ImageEditorSession
     public double EraserWidth { get; set; } = 20;
     public double EraserDensity { get; set; } = 1;
     public string Tool { get; set; } = "Select";
-    public string? Path { get; set; }
+    public string? Path { get; private set; }
+    private string? _fileRevision;
     public string? SavedRevision { get; set; }
     public string? LinkedSyncWarning { get; set; }
     public bool Dirty => Document.Revision != SavedRevision;
@@ -56,6 +57,24 @@ internal sealed class ImageEditorSession
     public ImageEditorSession()
     {
         History.Reset(Document);
+        SavedRevision = Document.Revision;
+    }
+
+    public void SetProjectFile(string? path, string? fileRevision)
+    {
+        Path = path is null ? null : System.IO.Path.GetFullPath(path);
+        _fileRevision = fileRevision;
+    }
+
+    public void SaveProject(string path, bool replaceSelectedDestination = false)
+    {
+        var fullPath = System.IO.Path.GetFullPath(path);
+        var expectedRevision = string.Equals(Path, fullPath, StringComparison.OrdinalIgnoreCase)
+            ? _fileRevision
+            : replaceSelectedDestination ? ImageProjectArchive.GetFileRevision(fullPath) : null;
+        Drafts.FinishBeforeProjectSave(fullPath);
+        var publishedRevision = ImageFiles.Save(fullPath, Document, expectedRevision);
+        SetProjectFile(fullPath, publishedRevision);
         SavedRevision = Document.Revision;
     }
 

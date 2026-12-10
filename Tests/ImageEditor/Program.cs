@@ -1,4 +1,5 @@
 using MaestriniDev.Windows;
+using MaestriniDev.Services;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -442,6 +443,8 @@ internal static class Program
     private static void TestWindow()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var window = new Page1Window();
+        TestProjectSaveConflicts();
+        TestLinkedProjectSaveConflict();
         TestGesturePreviewQueue(window.Dispatcher);
         TestGestureCancellation(window);
         TestGestureCompletion(window);
@@ -476,6 +479,86 @@ internal static class Program
         Check(Current().Width == 1000 && Current().Items[0].Width == 500 && Current().Items[0].X == 80, "canvas enlargement does not scale layers");
         window.Session.SavedRevision = Current().Revision;
         window.Close(); app.Shutdown();
+    }
+
+    private static void TestProjectSaveConflicts()
+    {
+        using var directory = new TemporaryImageFiles();
+        var path = Path.Combine(directory.Path, "project.maimage");
+        ImageFiles.Save(path, new ImageDocument { Width = 220, Height = 140 });
+        var editor = new Page1Window();
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var load = typeof(Page1Window).GetMethod("LoadProject", members)!;
+        var save = typeof(Page1Window).GetMethod("SaveProject", members)!;
+
+        try
+        {
+            load.Invoke(editor, [path, false]);
+            editor.Session.Document.Width = 240;
+            editor.Session.Commit();
+            Check(save.Invoke(editor, [false]) is true && !editor.Session.Dirty && ImageFiles.Load(path).Width == 240,
+                "normal project save publishes the edit and marks it saved");
+
+            editor.Session.Document.Width = 260;
+            editor.Session.Commit();
+            Check(save.Invoke(editor, [false]) is true && ImageFiles.Load(path).Width == 260,
+                "a second save uses the project version published by the first save");
+
+            var external = ImageFiles.Load(path);
+            external.Width = 280;
+            ImageFiles.Save(path, external);
+            var externalBytes = File.ReadAllBytes(path);
+            editor.Session.Document.Width = 300;
+            editor.Session.Commit();
+
+            var conflict = false;
+            try { save.Invoke(editor, [false]); }
+            catch (TargetInvocationException error) when (error.InnerException is IOException io &&
+                io.Message.Contains("Salvar como", StringComparison.Ordinal)) { conflict = true; }
+            Check(conflict && File.ReadAllBytes(path).SequenceEqual(externalBytes)
+                  && editor.Session.Dirty && editor.Session.Document.Width == 300,
+                "an external change with the same embedded revision preserves the file and keeps the local edit unsaved");
+
+            var copy = Path.Combine(directory.Path, "copy.maimage");
+            editor.Session.SaveProject(copy, replaceSelectedDestination: true);
+            Check(ImageFiles.Load(copy).Width == 300 && File.ReadAllBytes(path).SequenceEqual(externalBytes) && !editor.Session.Dirty,
+                "saving a copy after a conflict preserves both the local edit and the external original");
+        }
+        finally
+        {
+            editor.Session.SavedRevision = editor.Session.Document.Revision;
+            editor.Close();
+        }
+    }
+
+    private static void TestLinkedProjectSaveConflict()
+    {
+        using var directory = new TemporaryImageFiles();
+        using var note = TaskNoteSession.CreateNew(new TaskNoteStore(directory.Path), "Projeto vinculado");
+        var path = Path.Combine(directory.Path, "linked.maimage");
+        ImageFiles.Save(path, new ImageDocument { Width = 220, Height = 140 });
+        var link = TaskNoteImageBridge.LinkExistingImageFile(note, path);
+        var (document, fileRevision) = ImageFiles.LoadWithRevision(path);
+        var session = new ImageEditorSession { Document = document, SavedRevision = document.Revision };
+        session.SetProjectFile(path, fileRevision);
+        using var binding = new TaskNoteImageBridge.TaskNoteImageBinding(note, session, link.Id, path);
+
+        session.Document.Width = 240;
+        session.Commit();
+        session.NotifyChanged(session);
+        Check(ImageFiles.Load(path).Width == 240 && note.Document.Images.Single().Width == 240 && !session.Dirty,
+            "linked synchronization publishes the project before updating the note");
+
+        var external = ImageFiles.Load(path);
+        external.Width = 260;
+        ImageFiles.Save(path, external);
+        var externalBytes = File.ReadAllBytes(path);
+        session.Document.Width = 280;
+        session.Commit();
+        session.NotifyChanged(session);
+        Check(File.ReadAllBytes(path).SequenceEqual(externalBytes) && note.Document.Images.Single().Width == 240
+              && session.Dirty && session.Document.Width == 280 && session.LinkedSyncWarning?.Contains("Salvar como") == true,
+            "linked synchronization respects a revision conflict without publishing the image or note changes");
     }
 
     private static void TestGesturePreviewQueue(Dispatcher dispatcher)

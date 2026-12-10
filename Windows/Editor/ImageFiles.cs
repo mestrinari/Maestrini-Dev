@@ -83,12 +83,16 @@ internal static class ImageFiles
         }
     }
     public static void Save(string path, ImageDocument document, bool notifyProjectSaved = true)
+        => Save(path, document, ImageProjectArchive.GetFileRevision(path), notifyProjectSaved);
+
+    public static string Save(string path, ImageDocument document, string? expectedFileRevision, bool notifyProjectSaved = true)
     {
         Validate(document);
         var fullPath = Path.GetFullPath(path);
-        AtomicWrite(fullPath, output => WriteProject(output, document));
+        var revision = ImageProjectArchive.Save(fullPath, expectedFileRevision, output => WriteProject(output, document));
         if (notifyProjectSaved)
             ProjectSaved?.Invoke(fullPath);
+        return revision;
     }
     public static byte[] ProjectBytes(ImageDocument document)
     {
@@ -120,6 +124,20 @@ internal static class ImageFiles
     public static ImageDocument Load(string path)
     {
         using var archive = ZipFile.OpenRead(path);
+        return ReadProject(archive);
+    }
+
+    public static (ImageDocument Document, string FileRevision) LoadWithRevision(string path)
+    {
+        using var input = File.OpenRead(path);
+        var revision = Convert.ToHexString(SHA256.HashData(input));
+        input.Position = 0;
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+        return (ReadProject(archive), revision);
+    }
+
+    private static ImageDocument ReadProject(ZipArchive archive)
+    {
         var entries = ImageProjectArchive.Index(archive);
         ImageDocument document;
         using (var manifest = new MemoryStream(ImageProjectArchive.ReadEntry(entries[ImageProjectArchive.ManifestName]), writable: false))

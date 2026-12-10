@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace MaestriniDev.Services.PetAi.Knowledge;
 
@@ -27,6 +28,8 @@ public sealed class PetKnowledgeDatabase
 {
     public int SchemaVersion { get; set; } = 1;
     public string? EmbeddingModel { get; set; }
+    [JsonRequired]
     public List<PetKnowledgeChunk> Chunks { get; set; } = new();
+    internal (string Path, string? Version)? FileSnapshot { get; set; }
 }
 

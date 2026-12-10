@@ -293,10 +293,14 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         try
         {
             var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
-            var runPath = Path.Combine(RunsDir(songId), ValidateIdToken(runId) + ".json");
+            var validatedRunId = ValidateIdToken(runId);
+            var runPath = Path.Combine(RunsDir(songId), validatedRunId + ".json");
             if (File.Exists(runPath))
                 File.Delete(runPath);
-            return ReindexSongUnlocked(song);
+            return ReindexSongUnlocked(song with
+            {
+                DeletedRunIds = [.. (song.DeletedRunIds ?? []).Append(validatedRunId).Distinct(StringComparer.OrdinalIgnoreCase)]
+            });
         }
         finally
         {
@@ -429,7 +433,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
 
                 var finalDir = SongDir(song.SongId);
                 if (Directory.Exists(finalDir))
-                    Directory.Delete(finalDir, recursive: true);
+                    return MergeSongPackage(song, staging);
                 Directory.CreateDirectory(Path.GetDirectoryName(finalDir)!);
                 Directory.Move(staging, finalDir);
                 return ReindexSongUnlocked(song.SongId);
@@ -445,6 +449,60 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         {
             Gate.Release();
         }
+    }
+
+    private KnowledgeSongEntry MergeSongPackage(KnowledgeSongEntry incoming, string staging)
+    {
+        var local = LoadSong(incoming.SongId);
+        if (local is not null &&
+            !string.Equals(local.PrimaryAudioSha256, incoming.PrimaryAudioSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("O pacote tem o mesmo identificador de uma música local, mas outro áudio principal.");
+
+        var song = local ?? incoming;
+        var notes = new List<SongUserNote>(song.UserNotes ?? []);
+        var knownNotes = notes.Select(note => note.NoteId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var note in incoming.UserNotes ?? [])
+            if (knownNotes.Add(note.NoteId))
+                notes.Add(note);
+
+        var linkedHashes = (song.LinkedAudioHashes ?? []).Concat(incoming.LinkedAudioHashes ?? [])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var knownRuns = new HashSet<string>(song.DeletedRunIds ?? [], StringComparer.OrdinalIgnoreCase);
+        knownRuns.UnionWith(LoadRuns(song.SongId).Select(run => run.RunId));
+        var localRunsDir = RunsDir(song.SongId);
+        var packageRunsDir = Path.Combine(staging, "runs");
+        var additions = new List<(string Source, string Destination)>();
+
+        // Validate the package's run identities before adding any files to the local song.
+        if (Directory.Exists(packageRunsDir))
+        {
+            var packageRunIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var source in Directory.EnumerateFiles(packageRunsDir, "*.json"))
+            {
+                var run = JsonSerializer.Deserialize<AnalysisRunRecord>(File.ReadAllText(source, Encoding.UTF8));
+                if (run is null || !string.Equals(run.SongId, incoming.SongId, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(Path.GetFileNameWithoutExtension(source), ValidateIdToken(run.RunId), StringComparison.OrdinalIgnoreCase)
+                    || !packageRunIds.Add(run.RunId))
+                    throw new InvalidDataException("Pacote contém uma análise inválida ou repetida.");
+
+                var destination = Path.Combine(localRunsDir, run.RunId + ".json");
+                if (!knownRuns.Contains(run.RunId) && !File.Exists(destination))
+                {
+                    if (Directory.Exists(destination))
+                        throw new IOException($"O destino da análise '{run.RunId}' está ocupado por uma pasta.");
+                    additions.Add((source, destination));
+                }
+            }
+        }
+
+        if (additions.Count > 0)
+        {
+            Directory.CreateDirectory(localRunsDir);
+            foreach (var (source, destination) in additions)
+                File.Move(source, destination, overwrite: false);
+        }
+
+        return ReindexSongUnlocked(song with { UserNotes = [.. notes], LinkedAudioHashes = linkedHashes });
     }
 
     private KnowledgeSongEntry RebuildAndPersistSong(

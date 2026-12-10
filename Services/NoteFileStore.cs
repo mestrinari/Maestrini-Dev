@@ -6,10 +6,10 @@ namespace MaestriniDev.Services;
 internal sealed class NoteFileConflictException()
     : IOException("O arquivo mudou ou foi removido desde a abertura. Use Salvar como para preservar a edição em outro arquivo.");
 
-internal sealed class NoteFileStore(string? lockDirectory = null)
+internal sealed class NoteFileStore(string? lockDirectory = null, string lockName = "editor-file-write")
 {
     private readonly string _lockPath = Path.Combine(lockDirectory ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev"), "editor-file-write");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev"), lockName);
 
     public static (byte[] Bytes, string Version) Read(string path)
     {

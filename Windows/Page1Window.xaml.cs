@@ -66,7 +66,7 @@ public partial class Page1Window : Window, IImageEditorHost
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
-    private string? _path { get => Session.Path; set => Session.Path = value; }
+    private string? _path => Session.Path;
     private string? _selected { get => Session.SelectedId; set => Session.SelectedId = value; }
     private string? _savedRevision { get => Session.SavedRevision; set => Session.SavedRevision = value; }
     private string? _activeStep { get => Session.ActiveStepId; set => Session.ActiveStepId = value; }
@@ -204,7 +204,7 @@ public partial class Page1Window : Window, IImageEditorHost
             if (action.StartsWith("rotate:")) { Rotate(double.Parse(action[7..], CultureInfo.InvariantCulture)); return; }
             switch (action)
             {
-                case "new": if (CanReplace()) { _document = new(); _path = null; ResetSession(); } break;
+                case "new": if (CanReplace()) { _document = new(); Session.SetProjectFile(null, null); ResetSession(); } break;
                 case "open": OpenProject(); break;
                 case "import": ImportFiles(); break;
                 case "paste": Paste(); break;
@@ -808,16 +808,19 @@ public partial class Page1Window : Window, IImageEditorHost
     private void OpenProject() { var dialog = new OpenFileDialog { Filter = "Projeto de imagem Maestrini|*.maimage" }; if (dialog.ShowDialog(this) == true) LoadProject(dialog.FileName, false); }
     private void LoadProject(string path, bool draft)
     {
-        var loaded = ImageFiles.Load(path); // Validate before replacing a valid editing session.
-        if (!CanReplace()) return; _document = loaded; _path = draft ? null : path; ResetSession();
+        var (loaded, fileRevision) = ImageFiles.LoadWithRevision(path);
+        if (!CanReplace()) return;
+        _document = loaded;
+        Session.SetProjectFile(draft ? null : path, draft ? null : fileRevision);
+        ResetSession();
         if (draft) { _savedRevision = null; Refresh(); }
     }
     private bool SaveProject(bool saveAs)
     {
         string? path = saveAs ? null : _path;
         if (path == null) { var dialog = new SaveFileDialog { Filter = "Projeto editável Maestrini|*.maimage", DefaultExt = ".maimage", FileName = "imagem.maimage" }; if (dialog.ShowDialog(this) != true) return false; path = dialog.FileName; }
-        Session.Drafts.FinishBeforeProjectSave(path);
-        ImageFiles.Save(path, _document); _path = path; _savedRevision = _document.Revision; Refresh(); return true;
+        Session.SaveProject(path, replaceSelectedDestination: true);
+        Refresh(); return true;
     }
     private async Task Export()
     {

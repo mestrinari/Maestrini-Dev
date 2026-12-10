@@ -14,6 +14,7 @@ internal static class MusicKnowledgeAndLabChecks
     {
         CheckParametersAndProfiles(check);
         await CheckStoreChunkingAndRagAsync(check);
+        await CheckRepeatedPackageImportAsync(check);
     }
 
     private static void CheckParametersAndProfiles(Action<bool, string> check)
@@ -308,6 +309,70 @@ internal static class MusicKnowledgeAndLabChecks
                 && store.LoadRuns(songA.SongId).Count == runBeforeCount + 1
                 && store.LoadCatalog().Any(s => s.SongId == songA.SongId),
                 "Concurrent store mutations preserve all notes, runs and catalog integrity");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CheckRepeatedPackageImportAsync(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("panda-kb-reimport-");
+        try
+        {
+            var source = new MusicKnowledgeStore(Path.Combine(root.FullName, "source"));
+            var localRoot = Path.Combine(root.FullName, "local");
+            var local = new MusicKnowledgeStore(localRoot);
+            var wav = Path.Combine(root.FullName, "ensaio.wav");
+            File.WriteAllBytes(wav, [10, 11, 12, 13]);
+            Task<(KnowledgeSongEntry Song, AnalysisRunRecord Run)> Record(MusicKnowledgeStore store, double lufs) =>
+                store.RecordRunAndReindexAsync(wav, AnalysisRunKind.Loudness, MusicAiParameterProfile.Default,
+                    null, null, null, null, lufs, -1.0);
+
+            var (song, originalRun) = await Record(source, -18);
+            var (_, removedRun) = await Record(source, -17);
+            var songId = song.SongId;
+            var originalNote = source.AddUserNote(songId, "Anotação do pacote inicial", 1, 2).UserNotes.Single();
+            var initialPackage = Path.Combine(root.FullName, "initial.pandakb.zip");
+            source.ExportSongPackage(songId, initialPackage);
+            local.ImportSongPackage(initialPackage);
+
+            var (_, localRun) = await Record(local, -16);
+            var localNote = local.AddUserNote(songId, "Anotação feita aqui", 3, 4).UserNotes.Last();
+            var editedNote = originalNote with { Text = "Anotação revisada aqui", EndSeconds = 2.5 };
+            var localSong = local.DeleteRun(songId, removedRun.RunId) with
+            {
+                Title = "Título ajustado no destino",
+                UserNotes = [editedNote, localNote]
+            };
+            var songDir = Path.Combine(localRoot, "songs", songId);
+            File.WriteAllText(Path.Combine(songDir, "song.json"), JsonSerializer.Serialize(localSong));
+            var editedRunPath = Path.Combine(songDir, "runs", originalRun.RunId + ".json");
+            File.WriteAllText(editedRunPath, JsonSerializer.Serialize(originalRun with { IntegratedLufs = -20 }));
+            var editedRunBytes = File.ReadAllBytes(editedRunPath);
+
+            var (_, newRun) = await Record(source, -15);
+            var newNote = source.AddUserNote(songId, "Anotação nova do pacote", 5, 6).UserNotes.Last();
+            var updatedPackage = Path.Combine(root.FullName, "next.pandakb.zip");
+            source.ExportSongPackage(songId, updatedPackage);
+
+            foreach (var package in new[] { updatedPackage, updatedPackage, initialPackage })
+            {
+                local.ImportSongPackage(package);
+                var reopened = new MusicKnowledgeStore(localRoot);
+                var surviving = reopened.LoadSong(songId)!;
+                check(surviving.Title == localSong.Title && surviving.UserNotes.SequenceEqual([editedNote, localNote, newNote]),
+                    "Reimport preserves the local title, the edited note and its interval, and adds a new note once");
+
+                var runs = reopened.LoadRuns(songId);
+                check(runs.Count == 3 && runs.Select(run => run.RunId).ToHashSet().SetEquals([originalRun.RunId, localRun.RunId, newRun.RunId])
+                    && File.ReadAllBytes(editedRunPath).SequenceEqual(editedRunBytes),
+                    "Reimport preserves edited analysis bytes and a local deletion, adding each new analysis once");
+                check(reopened.LoadCatalog().Single().RunCount == runs.Count
+                    && reopened.LoadChunks(songId).Count(chunk => chunk.Kind == MusicChunkKind.UserAnnotation) == 3,
+                    "Reimport rebuilds the catalog and note index from the surviving content");
+            }
         }
         finally
         {

@@ -273,11 +273,12 @@ public static class TaskNoteImageBridge
 
         var filePath = ResolveImageFilePath(noteSession, actualImageId, existingLink);
         ImageDocument imageDoc;
+        string? fileRevision = null;
         var loadedExisting = false;
 
         if (File.Exists(filePath))
         {
-            imageDoc = ImageFiles.Load(filePath);
+            (imageDoc, fileRevision) = ImageFiles.LoadWithRevision(filePath);
             loadedExisting = true;
             if (!Guid.TryParseExact(imageDoc.Id, "N", out var parsedDocId) || parsedDocId != actualImageId)
             {
@@ -301,16 +302,16 @@ public static class TaskNoteImageBridge
         var changedFromNote = SyncChecklistToImageDocument(noteSession.Document, imageDoc);
         if (!loadedExisting || changedFromNote)
         {
-            ImageFiles.Save(filePath, imageDoc);
+            fileRevision = ImageFiles.Save(filePath, imageDoc, fileRevision);
         }
 
         var imageSession = new ImageEditorSession
         {
             Document = imageDoc,
-            Path = filePath,
             SavedRevision = imageDoc.Revision,
             ActiveStepId = focusedStepId?.ToString("N")
         };
+        imageSession.SetProjectFile(filePath, fileRevision);
         imageSession.History.Reset(imageDoc);
 
         var resolvedTitle = !string.IsNullOrWhiteSpace(title)
@@ -374,7 +375,7 @@ public static class TaskNoteImageBridge
         if (!Path.GetExtension(fullPath).Equals(ImageProjectExtension, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("O arquivo vinculado deve usar a extensão .maimage.", nameof(maimagePath));
 
-        var imageDoc = ImageFiles.Load(fullPath);
+        var (imageDoc, fileRevision) = ImageFiles.LoadWithRevision(fullPath);
         var imageId = Guid.TryParse(imageDoc.Id, out var parsed) && parsed != Guid.Empty
             ? parsed
             : Guid.NewGuid();
@@ -386,7 +387,7 @@ public static class TaskNoteImageBridge
             SyncImageStepsToNoteSession(imageDoc, noteSession);
 
         if (SyncChecklistToImageDocument(noteSession.Document, imageDoc))
-            ImageFiles.Save(fullPath, imageDoc);
+            ImageFiles.Save(fullPath, imageDoc, fileRevision);
 
         var title = !string.IsNullOrWhiteSpace(customTitle)
             ? customTitle.Trim()
@@ -605,8 +606,7 @@ public static class TaskNoteImageBridge
                     }
 
                     var steps = ProjectImageSteps(image, note);
-                    ImageFiles.Save(FilePath, image);
-                    ImageSession.SavedRevision = image.Revision;
+                    ImageSession.SaveProject(FilePath);
 
                     // Publish changes to the note only after its linked image is on disk.
                     var focusedGuid = Guid.TryParse(ImageSession.ActiveStepId, out var parsedFocus) && parsedFocus != Guid.Empty
@@ -642,13 +642,16 @@ public static class TaskNoteImageBridge
                     if (_pendingNoteRevision == null)
                         return;
 
-                    ImageFiles.Save(FilePath, image);
-                    ImageSession.SavedRevision = image.Revision;
+                    ImageSession.SaveProject(FilePath);
                 }
 
                 _pendingNoteRevision = null;
                 _lastSyncedRevision = image.Revision;
                 ImageSession.LinkedSyncWarning = null;
+            }
+            catch (NoteFileConflictException conflict)
+            {
+                ImageSession.LinkedSyncWarning = conflict.Message;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException)
             {

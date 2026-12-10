@@ -337,6 +337,78 @@ try
     PetKnowledgeStore.UpsertSourceChunks(reloadedDb, PetKnowledgeCollections.WorkspaceDocs, "manual.md", docChunks);
     Check(reloadedDb.Chunks.First(c => c.SectionTitle == "Módulo de Notas").Embedding is { Length: 2 },
         "upsert incremental preserva embedding quando o hash do conteúdo não mudou");
+
+    foreach (var (label, contents) in new[]
+    {
+        ("JSON truncado", "{\"Chunks\":["),
+        ("JSON nulo", "null"),
+        ("lista ausente", "{}"),
+        ("lista nula", "{\"Chunks\":null}"),
+        ("chunk nulo", "{\"Chunks\":[null]}"),
+        ("versão desconhecida", "{\"SchemaVersion\":2,\"Chunks\":[]}")
+    })
+    {
+        var corruptPath = Path.Combine(ragTempDir.FullName, "corrupt-index.json");
+        var original = Encoding.UTF8.GetBytes(contents);
+        File.WriteAllBytes(corruptPath, original);
+        await CheckFailure<InvalidDataException>(() => Task.FromResult(PetKnowledgeStore.Load(corruptPath)),
+            "índice RAG", $"{label}: abertura do índice informa o erro em vez de retornar uma base vazia");
+        await CheckFailure<InvalidDataException>(() => Task.Run(() => PetKnowledgeStore.Save(new PetKnowledgeDatabase(), corruptPath)),
+            "índice RAG", $"{label}: gravar uma base vazia sobre um índice inválido falha");
+        Check(File.ReadAllBytes(corruptPath).SequenceEqual(original), $"{label}: os bytes do índice inválido são preservados");
+    }
+
+    var knownGood = File.ReadAllBytes(dbPath);
+    var replacement = Encoding.UTF8.GetBytes("{\"Chunks\":[");
+    File.WriteAllBytes(dbPath, replacement);
+    await CheckFailure<IOException>(() => Task.Run(() => PetKnowledgeStore.Save(reloadedDb, dbPath)),
+        "mudou desde a abertura", "uma revisão válida em memória não sobrescreve a corrupção surgida em disco");
+    Check(File.ReadAllBytes(dbPath).SequenceEqual(replacement),
+        "a tentativa de atualizar uma leitura antiga preserva os bytes corrompidos");
+
+    File.WriteAllBytes(dbPath, knownGood);
+    if (OperatingSystem.IsWindows())
+    {
+        using (var locked = File.Open(dbPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await CheckFailure<IOException>(() => Task.FromResult(PetKnowledgeStore.Load(dbPath)),
+                "ler o índice RAG", "um arquivo bloqueado não é confundido com um índice ausente");
+            await CheckFailure<IOException>(() => Task.Run(() => PetKnowledgeStore.Save(reloadedDb, dbPath)),
+                "", "a gravação recusa substituir um índice bloqueado que já estava aberto");
+        }
+        Check(File.ReadAllBytes(dbPath).SequenceEqual(knownGood),
+            "a falha de acesso preserva byte a byte o índice válido anterior");
+    }
+
+    reloadedDb.Chunks.Add(docChunks[0] with { Text = new string('a', 40000), Embedding = [float.NaN] });
+    await CheckFailure<ArgumentException>(() => Task.Run(() => PetKnowledgeStore.Save(reloadedDb, dbPath)),
+        "", "falha ao serializar uma atualização parcial do índice é propagada");
+    Check(File.ReadAllBytes(dbPath).SequenceEqual(knownGood) &&
+          !Directory.EnumerateFiles(ragTempDir.FullName, "*.tmp").Any(),
+        "falhas de gravação preservam o índice anterior e removem os arquivos temporários");
+
+    reloadedDb.Chunks.RemoveAt(reloadedDb.Chunks.Count - 1);
+    reloadedDb.EmbeddingModel = "modelo-atualizado";
+    var staleDb = PetKnowledgeStore.Load(dbPath);
+    PetKnowledgeStore.Save(reloadedDb, dbPath);
+    var updatedBytes = File.ReadAllBytes(dbPath);
+    await CheckFailure<IOException>(() => Task.Run(() => PetKnowledgeStore.Save(staleDb, dbPath)),
+        "mudou desde a abertura", "uma segunda janela não sobrescreve o índice atualizado pela primeira");
+    Check(File.ReadAllBytes(dbPath).SequenceEqual(updatedBytes) &&
+          PetKnowledgeStore.Load(dbPath).EmbeddingModel == "modelo-atualizado",
+        "uma nova tentativa após a falha grava o índice válido e resiste a uma revisão desatualizada");
+
+    var newPath = Path.Combine(ragTempDir.FullName, "new", "knowledge-index.json");
+    var emptyDb = PetKnowledgeStore.Load(newPath);
+    Check(emptyDb.Chunks.Count == 0 && !File.Exists(newPath), "só um índice ausente inicia uma base vazia sem gravar no disco");
+    PetKnowledgeStore.Save(emptyDb, newPath);
+    Check(File.Exists(newPath) && PetKnowledgeStore.Load(newPath).Chunks.Count == 0,
+        "uma base nova ou limpa pode ser salva e reaberta como vazia");
+
+    var legacyPath = Path.Combine(ragTempDir.FullName, "legacy-index.json");
+    File.WriteAllText(legacyPath, "{\"Chunks\":[]}", Encoding.Unicode);
+    Check(PetKnowledgeStore.Load(legacyPath).SchemaVersion == 1,
+        "um índice válido com BOM e sem versão explícita mantém a compatibilidade de leitura");
 }
 finally
 {

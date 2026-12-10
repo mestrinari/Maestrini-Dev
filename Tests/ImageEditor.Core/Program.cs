@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using MaestriniDev.Services;
 using MaestriniDev.Windows;
 
 var asset = ImageProjectArchive.AssetName(new string('A', 64));
@@ -102,6 +103,61 @@ var tracked = trackedDocument.TrackedItemsByStep();
 Check(tracked["P1"].SequenceEqual(new[] { firstShape, secondShape }) && tracked["P2"].Count() == 1 &&
       !tracked.Contains("P3") && tracked.Count == 2,
     "o agrupamento preserva a ordem das camadas rastreadas e ignora borrachas e itens sem etapa");
+
+var directory = Directory.CreateTempSubdirectory("maestrini-image-revisions-");
+try
+{
+    var path = Path.Combine(directory.FullName, "projeto.maimage");
+    var firstRevision = ImageProjectArchive.Save(path, null, stream => WriteProject(stream, "{\"Width\":10}"u8));
+    var secondRevision = ImageProjectArchive.Save(path, firstRevision, stream => WriteProject(stream, "{\"Width\":20}"u8));
+    var savedBytes = File.ReadAllBytes(path);
+    Check(firstRevision != secondRevision && ImageProjectArchive.GetFileRevision(path) == secondRevision,
+        "a gravação normal retorna a revisão do arquivo publicado");
+
+    var partialWriteFailed = false;
+    try
+    {
+        ImageProjectArchive.Save(path, secondRevision, stream =>
+        {
+            stream.WriteByte(42);
+            throw new IOException("falha de gravação simulada");
+        });
+    }
+    catch (IOException error) when (error.Message == "falha de gravação simulada") { partialWriteFailed = true; }
+    Check(partialWriteFailed && File.ReadAllBytes(path).SequenceEqual(savedBytes)
+        && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+        "uma gravação parcial preserva byte a byte o projeto anterior e remove o temporário");
+
+    byte[] externalBytes = [];
+    ExpectConflict(() => ImageProjectArchive.Save(path, secondRevision, stream =>
+    {
+        WriteProject(stream, "{\"Width\":30}"u8);
+        using (var external = File.Create(path))
+            WriteProject(external, "{\"Width\":40}"u8);
+        externalBytes = File.ReadAllBytes(path);
+    }));
+    Check(File.ReadAllBytes(path).SequenceEqual(externalBytes) && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+        "uma edição externa durante a preparação impede a publicação e conserva a versão externa");
+
+    var currentRevision = ImageProjectArchive.GetFileRevision(path);
+    File.Delete(path);
+    ExpectConflict(() => ImageProjectArchive.Save(path, currentRevision, stream => WriteProject(stream, "{}"u8)));
+    Check(!File.Exists(path), "salvar uma revisão removida externamente não recria o arquivo");
+}
+finally { directory.Delete(recursive: true); }
+
+static void WriteProject(Stream stream, ReadOnlySpan<byte> manifest)
+{
+    using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+    AddEntry(archive, ImageProjectArchive.ManifestName, manifest);
+}
+
+static void ExpectConflict(Action write)
+{
+    try { write(); }
+    catch (NoteFileConflictException) { return; }
+    throw new InvalidOperationException("A gravação deveria rejeitar a revisão divergente.");
+}
 
 static ZipArchive CreateArchive(Action<ZipArchive> populate)
 {

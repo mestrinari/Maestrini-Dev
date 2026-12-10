@@ -70,9 +70,9 @@ public partial class PetAiConfigWindow : Window
             var docsCount = db.Chunks.Count(c => c.Collection == PetKnowledgeCollections.WorkspaceDocs);
             RagStatsText.Text = $"Chunks indexados — Glossário: {glossaryCount} | Templates: {templatesCount} | Documentos: {docsCount}";
         }
-        catch
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            RagStatsText.Text = "Não foi possível ler o índice RAG.";
+            RagStatsText.Text = error.Message;
         }
     }
 
@@ -87,37 +87,53 @@ public partial class PetAiConfigWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        var db = PetKnowledgeStore.Load();
-        var added = 0;
-        foreach (var path in dialog.FileNames)
+        ApplyRagUpdate(() =>
         {
-            var text = File.ReadAllText(path);
-            var name = Path.GetFileName(path);
-            var chunks = PetKnowledgeChunker.ChunkDocument(text, name, PetKnowledgeCollections.WorkspaceDocs);
-            PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.WorkspaceDocs, name, chunks);
-            added += chunks.Count;
-        }
-        PetKnowledgeStore.Save(db);
-        RefreshRagStats();
-        FeedbackText.Text = $"{added} chunk(s) importado(s) para o RAG.";
+            var db = PetKnowledgeStore.Load();
+            var added = 0;
+            foreach (var path in dialog.FileNames)
+            {
+                var text = File.ReadAllText(path);
+                var name = Path.GetFileName(path);
+                var chunks = PetKnowledgeChunker.ChunkDocument(text, name, PetKnowledgeCollections.WorkspaceDocs);
+                PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.WorkspaceDocs, name, chunks);
+                added += chunks.Count;
+            }
+            PetKnowledgeStore.Save(db);
+            return $"{added} chunk(s) importado(s) para o RAG.";
+        });
     }
 
     private void SyncGlossaryRag_Click(object sender, RoutedEventArgs e)
     {
-        var lines = GlossaryBox.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        var chunks = PetKnowledgeChunker.ChunkGlossaryLines(lines);
-        var db = PetKnowledgeStore.Load();
-        PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.Glossary, "Glossário", chunks);
-        PetKnowledgeStore.Save(db);
-        RefreshRagStats();
-        FeedbackText.Text = $"{chunks.Count} termo(s) sincronizado(s) no RAG.";
+        ApplyRagUpdate(() =>
+        {
+            var lines = GlossaryBox.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var chunks = PetKnowledgeChunker.ChunkGlossaryLines(lines);
+            var db = PetKnowledgeStore.Load();
+            PetKnowledgeStore.UpsertSourceChunks(db, PetKnowledgeCollections.Glossary, "Glossário", chunks);
+            PetKnowledgeStore.Save(db);
+            return $"{chunks.Count} termo(s) sincronizado(s) no RAG.";
+        });
     }
 
     private void ClearRag_Click(object sender, RoutedEventArgs e)
     {
-        PetKnowledgeStore.Save(new PetKnowledgeDatabase());
+        ApplyRagUpdate(() =>
+        {
+            PetKnowledgeStore.Save(new PetKnowledgeDatabase());
+            return "Base RAG limpa.";
+        });
+    }
+
+    private void ApplyRagUpdate(Func<string> update)
+    {
+        try { FeedbackText.Text = update(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            FeedbackText.Text = "A atualização do RAG falhou. " + error.Message;
+        }
         RefreshRagStats();
-        FeedbackText.Text = "Base RAG limpa.";
     }
 
     private async System.Threading.Tasks.Task LoadOllamaModelsAsync()

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using MaestriniDev.Services;
 
 namespace MaestriniDev.Windows;
 
@@ -11,6 +14,27 @@ internal static class ImageProjectArchive
     public const int MaximumManifestBytes = 32 * 1024 * 1024;
     public const long MaximumExpandedBytes = 256L * 1024 * 1024;
     private const int MaximumEntries = 10002;
+    private static readonly string LockDirectory = Path.Combine(Path.GetTempPath(), "MaestriniDev", "ImageEditor");
+
+    public static string? GetFileRevision(string path)
+    {
+        try { return NoteFileStore.GetVersion(path); }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    public static string Save(string path, string? expectedRevision, Action<Stream> write)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        if (expectedRevision is null)
+            Directory.CreateDirectory(directory);
+        else if (!Directory.Exists(directory))
+            throw new NoteFileConflictException();
+
+        var lockKey = OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath;
+        var lockName = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lockKey)));
+        return new NoteFileStore(LockDirectory, lockName).Save(fullPath, expectedRevision, write);
+    }
 
     public static string AssetName(string key) => $"assets/{key}.png";
 

@@ -20,6 +20,8 @@
     <Compile Include="../../Services/PetAi/Knowledge/PetKnowledgeModels.cs" />
     <Compile Include="../../Services/PetAi/Knowledge/PetKnowledgeChunker.cs" />
     <Compile Include="../../Services/PetAi/Knowledge/PetKnowledgeStore.cs" />
+    <Compile Include="../../Services/NoteFileStore.cs" />
+    <Compile Include="../../Services/RecoveryJournalFile.cs" />
     <Compile Include="../../Services/PetAi/OllamaRuntimeService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />

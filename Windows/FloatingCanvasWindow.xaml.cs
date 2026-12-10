@@ -30,7 +30,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ImagePreviewQueue _gesturePreview;
     private readonly CancellationTokenSource _exportOnClose = new();
-    private string? _path { get => _session.Path; set => _session.Path = value; }
+    private string? _path => _session.Path;
     private string? _selected { get => _session.SelectedId; set => _session.SelectedId = value; }
     private string _tool { get => _session.Tool; set => _session.Tool = value; }
     private string _gesture = "";
@@ -495,7 +495,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
                     if (!_session.Dirty || ConfirmReplace())
                     {
                         _document = new();
-                        _path = null;
+                        _session.SetProjectFile(null, null);
                         _history.Reset(_document);
                         _session.SavedRevision = _document.Revision;
                         _selected = null;
@@ -1086,10 +1086,10 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
     {
         var dialog = new OpenFileDialog { Filter = "Projeto de imagem Maestrini|*.maimage" };
         if (dialog.ShowDialog(this) != true) return;
-        var loaded = ImageFiles.Load(dialog.FileName);
+        var (loaded, fileRevision) = ImageFiles.LoadWithRevision(dialog.FileName);
         if (!ConfirmReplace()) return;
         _document = loaded;
-        _path = dialog.FileName;
+        _session.SetProjectFile(dialog.FileName, fileRevision);
         _history.Reset(_document);
         _session.SavedRevision = _document.Revision;
         _selected = null;
@@ -1109,10 +1109,7 @@ public partial class FloatingCanvasWindow : Window, IImageEditorHost
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
-        _session.Drafts.FinishBeforeProjectSave(path);
-        ImageFiles.Save(path, _document);
-        _path = path;
-        _session.SavedRevision = _document.Revision;
+        _session.SaveProject(path, replaceSelectedDestination: true);
         Refresh();
         return true;
     }

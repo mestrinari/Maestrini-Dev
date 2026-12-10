@@ -37,6 +37,8 @@ public sealed record KnowledgeSongEntry(
     DateTimeOffset UpdatedAtUtc,
     SongUserNote[] UserNotes)
 {
+    public string[] DeletedRunIds { get; init; } = [];
+
     public string DisplayLine =>
         $"{Title} · {(EstimatedKey ?? "Tom ?")} · {RunCount} run(s) · {ChunkCount} chunk(s)" +
         (EmbeddedChunkCount > 0 ? $" · {EmbeddedChunkCount} vet." : " · léxico");

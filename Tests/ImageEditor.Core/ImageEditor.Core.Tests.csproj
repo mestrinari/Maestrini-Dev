@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Windows/Editor/ImageProjectArchive.cs" />
+    <Compile Include="../../Services/NoteFileStore.cs" />
+    <Compile Include="../../Services/RecoveryJournalFile.cs" />
     <Compile Include="../../Windows/Editor/ImageDocument.cs" />
     <Compile Include="../../Windows/Editor/ImageHistory.cs" />
     <Compile Include="../../Windows/Editor/ImageItem.cs" />

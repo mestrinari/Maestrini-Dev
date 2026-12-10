@@ -12,7 +12,10 @@ public static class PetKnowledgeStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true
     };
 
     public static string DefaultPath => Path.Combine(
@@ -24,32 +27,69 @@ public static class PetKnowledgeStore
 
     public static PetKnowledgeDatabase Load(string? path = null)
     {
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
+        var target = ResolvePath(path);
+        (byte[] Bytes, string Version) snapshot;
         try
         {
-            if (!File.Exists(target))
-                return new PetKnowledgeDatabase();
-
-            var json = File.ReadAllText(target);
-            return JsonSerializer.Deserialize<PetKnowledgeDatabase>(json, JsonOptions) ?? new PetKnowledgeDatabase();
+            snapshot = NoteFileStore.Read(target);
         }
-        catch
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new PetKnowledgeDatabase();
+            return new PetKnowledgeDatabase { FileSnapshot = (target, null) };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException("Não foi possível ler o índice RAG do Pet. Verifique o acesso ao arquivo.", error);
+        }
+
+        try
+        {
+            using var input = new MemoryStream(snapshot.Bytes, writable: false);
+            using var reader = new StreamReader(input, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            var db = JsonSerializer.Deserialize<PetKnowledgeDatabase>(reader.ReadToEnd(), JsonOptions)
+                ?? throw InvalidIndex();
+            Validate(db);
+            db.FileSnapshot = (target, snapshot.Version);
+            return db;
+        }
+        catch (Exception error) when (error is JsonException or DecoderFallbackException)
+        {
+            throw InvalidIndex(error);
         }
     }
 
     public static void Save(PetKnowledgeDatabase db, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
-        var dir = Path.GetDirectoryName(target);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+        Validate(db);
+        var target = ResolvePath(path);
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var expectedVersion = db.FileSnapshot is { } snapshot && string.Equals(snapshot.Path, target, pathComparison)
+            ? snapshot.Version
+            : Load(target).FileSnapshot?.Version;
 
-        var json = JsonSerializer.Serialize(db, JsonOptions);
-        File.WriteAllText(target, json);
+        var store = new NoteFileStore(Path.GetDirectoryName(target)!, "pet-knowledge-index-write");
+        try
+        {
+            var version = store.Save(target, expectedVersion, stream => JsonSerializer.Serialize(stream, db, JsonOptions));
+            db.FileSnapshot = (target, version);
+        }
+        catch (NoteFileConflictException error)
+        {
+            throw new IOException("O índice RAG do Pet mudou desde a abertura. Reabra o índice antes de tentar gravar novamente.", error);
+        }
     }
+
+    private static string ResolvePath(string? path) => Path.GetFullPath(string.IsNullOrWhiteSpace(path) ? DefaultPath : path);
+
+    private static void Validate(PetKnowledgeDatabase db)
+    {
+        if (db.SchemaVersion != 1 || db.Chunks is null || db.Chunks.Any(chunk => chunk is null))
+            throw InvalidIndex();
+    }
+
+    private static InvalidDataException InvalidIndex(Exception? inner = null) =>
+        new("O índice RAG do Pet está inválido ou usa uma versão incompatível. Restaure uma cópia válida antes de atualizar.", inner);
 
     public static void UpsertSourceChunks(
         PetKnowledgeDatabase db,
