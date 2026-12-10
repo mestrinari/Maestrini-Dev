@@ -69,6 +69,12 @@ foreach ($project in $projects) {
         break
     }
     if ($null -ne $reportedChecks) { $checks = $reportedChecks }
+    if ($checks -eq 0) {
+        Write-Host "FAIL: $project (zero testes executados)"
+        $validationExitCode = 1
+        $results[$project] = @{ Checks = $checks; Complete = $false }
+        break
+    }
     $results[$project] = @{ Checks = $checks; Complete = $true }
 }
 
