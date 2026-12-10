@@ -9,6 +9,7 @@ using Maestrini.Setup.Core.Security;
 using Maestrini.Setup.Core.StateMachine;
 using Maestrini.Setup.Core.Validation;
 using Maestrini.Setup.Infrastructure;
+using MaestriniDev.Services;
 
 if (args is ["--close-probe"])
 {
@@ -19,7 +20,7 @@ if (args is ["--close-probe"])
 
 TestStateMachine();
 TestTasksAndArguments();
-await TestGracefulAppCloseAsync();
+if (OperatingSystem.IsWindows()) await TestGracefulAppCloseAsync();
 TestDestinationPolicies();
 TestExitCodeMapper();
 TestJsonlProgressReader();
@@ -76,25 +77,26 @@ static void TestTasksAndArguments()
     Console.WriteLine("PASS: tarefas e argumentos Inno (UT-02).");
 }
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 static async Task TestGracefulAppCloseAsync()
 {
     var requests = 0;
-    await GracefulAppClose.RequestAsync(() => { requests++; return false; },
-        _ => throw new InvalidOperationException("Uma janela indisponível não deve iniciar espera ou encerramento."),
-        CancellationToken.None);
-    Check(requests == 1, "Sem janela disponível, o instalador deve enviar apenas um pedido.");
+    var refused = await GracefulAppClose.RequestAsync(_ => { requests++; return Task.FromResult(AppShutdownReply.Declined); },
+        _ => throw new InvalidOperationException("Uma recusa não deve iniciar espera ou encerramento."), CancellationToken.None);
+    Check(requests == 1 && refused == AppShutdownReply.Declined, "Uma recusa deve ser propagada sem outro pedido de saída.");
 
     var processExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var deadline = new CancellationTokenSource();
-    var closing = GracefulAppClose.RequestAsync(() => { requests++; return true; },
+    var closing = GracefulAppClose.RequestAsync(_ => { requests++; return Task.FromResult(AppShutdownReply.Approved); },
         processExit.Task.WaitAsync, deadline.Token);
     Check(!closing.IsCompleted, "Um pedido entregue não significa que o aplicativo fechou.");
     deadline.Cancel();
-    await closing.WaitAsync(TimeSpan.FromSeconds(5));
-    Check(requests == 2 && !processExit.Task.IsCompleted,
+    var approved = await closing.WaitAsync(TimeSpan.FromSeconds(5));
+    Check(requests == 2 && approved == AppShutdownReply.Approved && !processExit.Task.IsCompleted,
         "Vencido o prazo com o aplicativo aberto, o instalador deve parar de esperar sem forçar o fechamento.");
 
-    var retry = GracefulAppClose.RequestAsync(() => true, processExit.Task.WaitAsync, CancellationToken.None);
+    var retry = GracefulAppClose.RequestAsync(_ => Task.FromResult(AppShutdownReply.Approved),
+        processExit.Task.WaitAsync, CancellationToken.None);
     processExit.SetResult();
     await retry.WaitAsync(TimeSpan.FromSeconds(5));
     Console.WriteLine("PASS: upgrade aguarda fechamento normal e respeita aplicação ainda aberta.");
@@ -114,9 +116,10 @@ static async Task TestGracefulAppCloseAsync()
     using var input = headless.StandardInput;
     Check(await headless.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) == "ready",
         "O processo sem janela deve estar pronto antes do pedido de fechamento.");
-    using var headlessDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-    await GracefulAppClose.RequestAsync(headless, headlessDeadline.Token);
-    Check(!headless.HasExited, "O instalador deve deixar o processo sem janela em execução.");
+    using var headlessDeadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+    var unavailable = await GracefulAppClose.RequestAsync(headless, headlessDeadline.Token);
+    Check(unavailable == AppShutdownReply.NoResponse && !headless.HasExited,
+        "Um processo anterior sem IPC deve continuar em execução e depender do fechamento manual.");
     input.Close();
     await headless.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
     Console.WriteLine("PASS: processo sem janela permanece aberto até sua saída normal.");

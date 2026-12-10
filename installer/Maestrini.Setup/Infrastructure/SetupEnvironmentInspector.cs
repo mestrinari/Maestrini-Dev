@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Maestrini.Setup.Core.Engine;
+using MaestriniDev.Services;
 using Microsoft.Win32;
 
 namespace Maestrini.Setup.Infrastructure;
@@ -89,13 +90,13 @@ public static class SetupEnvironmentInspector
         return processes.Length > 0;
     }
 
-    public static async Task RequestRunningAppCloseAsync()
+    public static async Task<AppShutdownReply[]> RequestRunningAppCloseAsync()
     {
         var processes = Process.GetProcessesByName(AppProcessName);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            await Task.WhenAll(processes.Select(process => GracefulAppClose.RequestAsync(process, deadline.Token)))
+            return await Task.WhenAll(processes.Select(process => GracefulAppClose.RequestAsync(process, deadline.Token)))
                 .ConfigureAwait(false);
         }
         finally

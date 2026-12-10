@@ -1,8 +1,10 @@
 ﻿
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows;
@@ -18,7 +20,12 @@ namespace Maestrini_Dev
         private AppActivationRouter? _activationRouter;
         private SystemTrayService? _trayService;
         private bool _startedInBackground;
-        private bool _exitInProgress;
+        private AppExitCoordinator? _exitCoordinator;
+        private CancellationTokenSource? _shutdownPipeLifetime;
+        private bool _exitCommitted;
+        private bool CanActivate => !_exitCommitted && _exitCoordinator?.IsInProgress != true;
+        private bool KeepTray => _startedInBackground || IntegrationSettings.KeepRunningInTray;
+        private ShutdownMode ConfiguredShutdownMode => KeepTray ? ShutdownMode.OnExplicitShutdown : ShutdownMode.OnLastWindowClose;
         internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
         internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
         internal Task PacketRecovery { get; private set; } = Task.CompletedTask;
@@ -72,10 +79,12 @@ namespace Maestrini_Dev
 
             IntegrationSettings = WindowsIntegrationSettingsStore.Load();
             _startedInBackground = AppActivationCommand.Parse(e.Args, Environment.CurrentDirectory).StartBackground;
+            _exitCoordinator = new AppExitCoordinator(PrepareExitAsync, CompleteExit);
 
             try
             {
-                _screenshotCoordinator = new ScreenshotCoordinatorService(Dispatcher, IntegrationSettings, clipboardPaused);
+                _screenshotCoordinator = new ScreenshotCoordinatorService(Dispatcher, IntegrationSettings, clipboardPaused,
+                    captureAllowed: () => CanActivate);
                 if (ClipboardCacheService.IsInstanceCreated)
                     ClipboardCacheService.Instance.EstadoCapturaAlterado += OnClipboardCaptureStateChanged;
             }
@@ -85,9 +94,11 @@ namespace Maestrini_Dev
             EnsureTrayAndShutdownMode();
 
             PacketRecovery = RecoverPacketCaptureAsync();
-            _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator);
+            _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator, canActivate: () => CanActivate);
             _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
             _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
+            _shutdownPipeLifetime = new CancellationTokenSource();
+            _ = ListenForShutdownAsync(_shutdownPipeLifetime.Token);
 
             _ = Task.Run(async () =>
             {
@@ -172,10 +183,9 @@ namespace Maestrini_Dev
 
         private void EnsureTrayAndShutdownMode()
         {
-            var shouldKeepTray = _startedInBackground || IntegrationSettings.KeepRunningInTray;
-            if (shouldKeepTray)
+            if (CanActivate) ShutdownMode = ConfiguredShutdownMode;
+            if (KeepTray)
             {
-                ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 _trayService ??= new SystemTrayService(
                     onOpenTextEditor: () => ShowOrActivateWindow<ConsoleWindow>(),
                     onOpenImageEditor: () => ShowOrActivateWindow<Page1Window>(),
@@ -188,30 +198,59 @@ namespace Maestrini_Dev
             {
                 _trayService?.Dispose();
                 _trayService = null;
-                ShutdownMode = ShutdownMode.OnLastWindowClose;
             }
         }
 
         internal async void RequestExit()
         {
-            if (_exitInProgress)
-                return;
+            if (_exitCoordinator is { } coordinator) await coordinator.RequestAsync();
+        }
 
-            _exitInProgress = true;
+        private async Task ListenForShutdownAsync(CancellationToken stop)
+        {
             try
             {
-                if (await TryCloseWindowsAsync(this) && !Dispatcher.HasShutdownStarted)
-                    Shutdown();
+                await AppShutdownPipe.ListenAsync(respond => Dispatcher.InvokeAsync(
+                    () => _exitCoordinator!.RequestAsync(respond), DispatcherPriority.Normal, stop).Task.Unwrap(), stop);
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Canal de saída indisponível: {0}", error.Message);
+            }
+        }
+
+        private async Task<bool> PrepareExitAsync()
+        {
+            // The final window can close before the IPC response reaches the installer.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var approved = false;
+            try
+            {
+                approved = await TryCloseWindowsAsync(this);
+                return approved;
             }
             catch (Exception error)
             {
                 MessageBox.Show("Não foi possível encerrar o aplicativo. " + error.Message,
                     "Falha ao encerrar", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
             }
             finally
             {
-                _exitInProgress = false;
+                if (!approved) ShutdownMode = ConfiguredShutdownMode;
             }
+        }
+
+        private void CompleteExit()
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            if (Windows.Count > 0)
+            {
+                ShutdownMode = ConfiguredShutdownMode;
+                return;
+            }
+            _exitCommitted = true;
+            Shutdown();
         }
 
         internal static async Task<bool> TryCloseWindowsAsync(Application application)
@@ -226,6 +265,7 @@ namespace Maestrini_Dev
                 {
                     TaskNoteWindow note => await note.RequestCloseAsync(),
                     GuitarTutorWindow guitar => await guitar.RequestCloseAsync(),
+                    StemMixerWindow mixer => await mixer.RequestCloseAsync(),
                     WorkflowsWindow workflows => await workflows.RequestCloseAsync(applicationExit: true),
                     ConsoleWindow console => await console.RequestCloseAsync(),
                     PetVoiceWindow voice => await voice.RequestCloseAsync(),
@@ -248,6 +288,7 @@ namespace Maestrini_Dev
         {
             Dispatcher.BeginInvoke(() =>
             {
+                if (!CanActivate) return;
                 var existing = Windows.OfType<TWindow>().FirstOrDefault();
                 var window = existing ?? new TWindow();
                 if (window.WindowState == WindowState.Minimized)
@@ -267,6 +308,8 @@ namespace Maestrini_Dev
         {
             try
             {
+                _shutdownPipeLifetime?.Cancel();
+                _shutdownPipeLifetime?.Dispose();
                 _mousePrintGesture?.Dispose();
             }
             finally

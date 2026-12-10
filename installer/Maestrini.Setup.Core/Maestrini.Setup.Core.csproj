@@ -5,5 +5,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Maestrini.Setup.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Services\AppShutdownPipe.cs" Link="Engine\AppShutdownPipe.cs" />
+  </ItemGroup>
 </Project>
 

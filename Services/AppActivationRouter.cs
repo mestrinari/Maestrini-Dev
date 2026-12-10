@@ -12,11 +12,14 @@ public sealed class AppActivationRouter
 {
     private readonly Dispatcher _dispatcher;
     private readonly ScreenshotCoordinatorService? _screenshotCoordinator;
+    private readonly Func<bool>? _canActivate;
 
-    public AppActivationRouter(Dispatcher dispatcher, ScreenshotCoordinatorService? screenshotCoordinator = null)
+    public AppActivationRouter(Dispatcher dispatcher, ScreenshotCoordinatorService? screenshotCoordinator = null,
+        Func<bool>? canActivate = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _screenshotCoordinator = screenshotCoordinator;
+        _canActivate = canActivate;
     }
 
     public void HandleArgs(string[] args, string? workingDirectory = null)
@@ -27,6 +30,7 @@ public sealed class AppActivationRouter
 
     private void ApplyPlan(AppActivationPlan plan)
     {
+        if (_canActivate?.Invoke() == false) return;
         foreach (var request in plan.Requests)
         {
             switch (request.Kind)

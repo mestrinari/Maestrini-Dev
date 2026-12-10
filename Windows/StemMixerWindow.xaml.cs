@@ -27,6 +27,8 @@ public partial class StemMixerWindow : Window
     private int _request;
     private bool _playingRequested;
     private bool _closing;
+    private bool _closed;
+    private Task<bool>? _closeAfterPlayback;
     private long _lastMeterTick;
     private double _maxUiInterval;
     private long _startFrame;
@@ -405,18 +407,40 @@ public partial class StemMixerWindow : Window
         e.Cancel = true;
         if (_closing) return;
         _closing = true;
-        CloseAfterPlaybackAsync();
+        _closeAfterPlayback = CloseAfterPlaybackAsync();
     }
 
-    private async void CloseAfterPlaybackAsync()
+    internal Task<bool> RequestCloseAsync()
     {
-        await ChangePlaybackAsync(null);
-        await Dispatcher.Yield();
-        Close();
+        if (!_closed && _closeAfterPlayback is null) Close();
+        return _closeAfterPlayback ?? Task.FromResult(_closed);
+    }
+
+    private async Task<bool> CloseAfterPlaybackAsync()
+    {
+        try
+        {
+            await Dispatcher.Yield();
+            await ChangePlaybackAsync(null);
+            Close();
+            return _closed;
+        }
+        finally
+        {
+            _closeAfterPlayback = null;
+            _closing = false;
+            if (!_closed)
+            {
+                OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = !_playingRequested;
+                PlayButton.IsEnabled = _mixer.TotalFrames > 0;
+                StopButton.IsEnabled = _playingRequested;
+            }
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
         _meterTimer.Stop();
         _seekTimer.Stop();
         CancelWaveformLoad();

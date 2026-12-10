@@ -13,6 +13,7 @@ using Maestrini.Setup.Core.Progress;
 using Maestrini.Setup.Core.StateMachine;
 using Maestrini.Setup.Core.Validation;
 using Maestrini.Setup.Infrastructure;
+using MaestriniDev.Services;
 using Microsoft.Win32;
 
 namespace Maestrini.Setup.ViewModels;
@@ -227,9 +228,12 @@ public sealed class MainSetupViewModel : INotifyPropertyChanged
         RefreshCommandStates();
         try
         {
-            await SetupEnvironmentInspector.RequestRunningAppCloseAsync();
-            await RunPreflightAsync("O Maestrini Dev continua aberto. Conclua o trabalho pendente ou use Sair " +
-                "na bandeja. Aguarde o fechamento e confira novamente para continuar a instalação.");
+            var replies = await SetupEnvironmentInspector.RequestRunningAppCloseAsync();
+            var message = replies.Contains(AppShutdownReply.Declined)
+                ? "O Maestrini Dev recusou o fechamento. Conclua o trabalho pendente antes de tentar novamente."
+                : "O Maestrini Dev continua aberto. Confira se há um pedido de fechamento no aplicativo ou use Sair " +
+                  "na bandeja. Aguarde o fechamento e confira novamente para continuar a instalação.";
+            await RunPreflightAsync(message);
         }
         finally
         {

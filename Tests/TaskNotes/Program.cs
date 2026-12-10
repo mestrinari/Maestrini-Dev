@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
+using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.PetAi;
 using MaestriniDev.Windows;
 using MaestriniDev.Windows.TaskNotes;
@@ -26,6 +27,14 @@ internal static class Program
         try
         {
             TestApplicationExitHonorsCloseCancellation(app);
+            TestApplicationExitOverIpc(app);
+            TestApplicationExitWaitsForStemMixer(app);
+            if (args is ["--exit-checks"])
+            {
+                Test9_CloseWindowDuringWrite();
+                Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+                return 0;
+            }
             Test1_CreateAndSaveNote();
             Test2_CloseAndReopenWithoutDataLoss();
             Test3_CheckAndUncheckItems();
@@ -505,6 +514,79 @@ internal static class Program
             allowClose = true;
             if (app.Windows.OfType<Window>().Contains(child)) child.Close();
             if (app.Windows.OfType<Window>().Contains(owner)) owner.Close();
+        }
+    }
+
+    private static void TestApplicationExitOverIpc(Application app)
+    {
+        var window = new Window();
+        var veto = true;
+        var exitRequested = false;
+        window.Closing += (_, error) => error.Cancel = veto;
+        var coordinator = new AppExitCoordinator(() => Maestrini_Dev.App.TryCloseWindowsAsync(app),
+            () => exitRequested = true);
+        using var serverLifetime = new CancellationTokenSource();
+        var server = AppShutdownPipe.ListenAsync(respond => app.Dispatcher.InvokeAsync(
+            () => coordinator.RequestAsync(respond)).Task.Unwrap(), serverLifetime.Token);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var declined = AppShutdownPipe.RequestAsync(Environment.ProcessId, deadline.Token);
+            WaitForDispatcherTask(declined);
+            Check(declined.Result == AppShutdownReply.Declined && !exitRequested && app.Windows.OfType<Window>().Contains(window),
+                "IPC leaves a WPF window open when it vetoes application exit");
+
+            veto = false;
+            var accepted = AppShutdownPipe.RequestAsync(Environment.ProcessId, deadline.Token);
+            WaitForDispatcherTask(accepted);
+            app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Check(accepted.Result == AppShutdownReply.Approved && exitRequested && app.Windows.Count == 0,
+                "IPC acknowledges WPF exit after the window accepts closure");
+        }
+        finally
+        {
+            veto = false;
+            if (app.Windows.OfType<Window>().Contains(window)) window.Close();
+            serverLifetime.Cancel();
+            WaitForDispatcherTask(server);
+        }
+    }
+
+    private static void TestApplicationExitWaitsForStemMixer(Application app)
+    {
+        var path = Path.Combine(NewTestDir("stem-mixer-exit"), "stem.wav");
+        using (var wave = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(8000, 16, 1)))
+            wave.Write(new byte[16000], 0, 16000);
+
+        var mixer = new StemMixerWindow([new StemFileInfo("guitar", path, path)]);
+        var playback = (SemaphoreSlim)typeof(StemMixerWindow).GetField("_switchGate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(mixer)!;
+        var pendingDuringPlayback = false;
+        var sharedClose = false;
+        playback.Wait();
+        var exit = app.Dispatcher.InvokeAsync(async () =>
+        {
+            Task<bool> closing;
+            try
+            {
+                closing = Maestrini_Dev.App.TryCloseWindowsAsync(app);
+                sharedClose = ReferenceEquals(mixer.RequestCloseAsync(), mixer.RequestCloseAsync());
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                pendingDuringPlayback = !closing.IsCompleted && app.Windows.OfType<Window>().Contains(mixer);
+            }
+            finally { playback.Release(); }
+            return await closing;
+        }).Task.Unwrap();
+
+        try
+        {
+            WaitForDispatcherTask(exit);
+            Check(pendingDuringPlayback && sharedClose, "Application exit shares the mixer close while playback stops");
+            Check(exit.Result && app.Windows.Count == 0, "Application exit resumes once the mixer has closed");
+        }
+        finally
+        {
+            if (app.Windows.OfType<Window>().Contains(mixer)) mixer.Close();
         }
     }
 

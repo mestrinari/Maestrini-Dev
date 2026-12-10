@@ -20,14 +20,17 @@ public sealed class ScreenshotCoordinatorService : IDisposable
     private bool _capturing;
     private bool _disposed;
     private bool _clipboardPaused;
+    private readonly Func<bool>? _captureAllowed;
 
     public bool PrintScreenHotkeyReservedBySystem => _hotkeys?.PrintScreenHotkeyReservedBySystem == true;
 
-    public ScreenshotCoordinatorService(Dispatcher dispatcher, WindowsIntegrationSettings settings, bool clipboardPaused)
+    public ScreenshotCoordinatorService(Dispatcher dispatcher, WindowsIntegrationSettings settings, bool clipboardPaused,
+        Func<bool>? captureAllowed = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _clipboardPaused = clipboardPaused;
+        _captureAllowed = captureAllowed;
         ApplySettings(settings);
     }
 
@@ -100,7 +103,7 @@ public sealed class ScreenshotCoordinatorService : IDisposable
 
     public void CaptureRegion()
     {
-        if (_disposed || _capturing)
+        if (_disposed || _capturing || _captureAllowed?.Invoke() == false)
             return;
 
         _capturing = true;
@@ -128,7 +131,7 @@ public sealed class ScreenshotCoordinatorService : IDisposable
 
     public void CaptureFullscreen()
     {
-        if (_disposed || _capturing)
+        if (_disposed || _capturing || _captureAllowed?.Invoke() == false)
             return;
 
         _capturing = true;
@@ -188,6 +191,7 @@ public sealed class ScreenshotCoordinatorService : IDisposable
 
     private void HandleCapturedBitmapCore(BitmapSource bitmap, string sourceLabel, string hash, bool fromExternalSource)
     {
+        if (_captureAllowed?.Invoke() == false) return;
         if (!fromExternalSource && _settings.CopyInternalCaptureToClipboard)
         {
             _deduplicator.MarkInternalHash(hash);

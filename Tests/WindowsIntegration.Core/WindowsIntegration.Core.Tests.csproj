@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Services/AppActivationCommand.cs" />
+    <Compile Include="../../Services/AppExitCoordinator.cs" />
+    <Compile Include="../../Services/AppShutdownPipe.cs" />
     <Compile Include="../../Services/WindowsIntegrationRegistrySpec.cs" />
     <Compile Include="../../Services/WindowsIntegrationSettings.cs" />
     <Compile Include="../../Services/CapturePauseMarker.cs" />

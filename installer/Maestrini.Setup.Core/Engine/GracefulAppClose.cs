@@ -1,27 +1,32 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.Versioning;
+using MaestriniDev.Services;
 
 namespace Maestrini.Setup.Core.Engine;
 
 public static class GracefulAppClose
 {
-    public static async Task RequestAsync(Process process, CancellationToken deadline)
+    [SupportedOSPlatform("windows")]
+    public static async Task<AppShutdownReply> RequestAsync(Process process, CancellationToken deadline)
     {
         try
         {
-            await RequestAsync(process.CloseMainWindow, process.WaitForExitAsync, deadline).ConfigureAwait(false);
+            if (process.HasExited) return AppShutdownReply.NoResponse;
+            return await RequestAsync(token => AppShutdownPipe.RequestAsync(process.Id, token),
+                process.WaitForExitAsync, deadline).ConfigureAwait(false);
         }
         catch (Exception error) when (error is InvalidOperationException or Win32Exception)
         {
-            // The process may have exited or the OS may deny the window request.
+            return AppShutdownReply.NoResponse;
         }
     }
 
-    public static async Task RequestAsync(Func<bool> requestClose,
+    public static async Task<AppShutdownReply> RequestAsync(Func<CancellationToken, Task<AppShutdownReply>> requestClose,
         Func<CancellationToken, Task> waitForExit, CancellationToken deadline)
     {
-        if (!requestClose())
-            return;
+        var reply = await requestClose(deadline).ConfigureAwait(false);
+        if (reply != AppShutdownReply.Approved) return reply;
 
         try
         {
@@ -31,5 +36,6 @@ public static class GracefulAppClose
         {
             // The application still owns its shutdown. The caller checks whether it is running.
         }
+        return reply;
     }
 }

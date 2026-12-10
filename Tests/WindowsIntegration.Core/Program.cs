@@ -12,8 +12,73 @@ TestScreenshotDeduplicator();
 TestWindowsIntegrationSettingsStore();
 TestUnreadableScreenshotPreferences();
 TestPetBodyHitTest();
+if (OperatingSystem.IsWindows())
+    await TestShutdownCoordinationAsync();
 
 Console.WriteLine("PASS: todos os testes de WindowsIntegration.Core concluídos com sucesso.");
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static async Task TestShutdownCoordinationAsync()
+{
+    var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var attempts = 0;
+    var coordinator = new AppExitCoordinator(() =>
+    {
+        if (Interlocked.Increment(ref attempts) != 1) return Task.FromResult(true);
+        entered.SetResult();
+        return decision.Task;
+    }, () => completed.TrySetResult());
+
+    using var serverLifetime = new CancellationTokenSource();
+    var server = AppShutdownPipe.ListenAsync(coordinator.RequestAsync, serverLifetime.Token);
+    try
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var pending = AppShutdownPipe.RequestAsync(Environment.ProcessId, deadline.Token);
+        await entered.Task.WaitAsync(deadline.Token);
+        Check(!pending.IsCompleted && !completed.Task.IsCompleted,
+            "Receber o pedido pelo IPC não confirma a saída enquanto a janela estiver decidindo.");
+
+        await coordinator.RequestAsync(reply =>
+        {
+            Check(reply == AppShutdownReply.InProgress, "O pedido concorrente encontra a coordenação em andamento.");
+            return Task.CompletedTask;
+        });
+        Check(attempts == 1, "Pedidos pela bandeja e pelo IPC não repetem o fechamento em paralelo.");
+
+        decision.SetResult(false);
+        Check(await pending == AppShutdownReply.Declined && !completed.Task.IsCompleted,
+            "O IPC informa a recusa da janela e o processo permanece ativo.");
+        Check(await AppShutdownPipe.RequestAsync(Environment.ProcessId, deadline.Token) == AppShutdownReply.Approved,
+            "Um novo pedido recebe autorização após a recusa anterior.");
+        await completed.Task.WaitAsync(deadline.Token);
+    }
+    finally
+    {
+        decision.TrySetResult(false);
+        serverLifetime.Cancel();
+        await server.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    var responseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var responseSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var shutdown = false;
+    var exit = new AppExitCoordinator(() => Task.FromResult(true), () => shutdown = true);
+    var request = exit.RequestAsync(reply =>
+    {
+        Check(reply == AppShutdownReply.Approved, "O fechamento concluído autoriza a saída.");
+        responseStarted.SetResult();
+        return responseSent.Task;
+    });
+    await responseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    Check(!shutdown && exit.IsInProgress, "O encerramento aguarda a entrega da resposta IPC.");
+    responseSent.SetResult();
+    await request;
+    Check(shutdown && !exit.IsInProgress, "O encerramento ocorre depois da resposta.");
+    Console.WriteLine("PASS: IPC de saída aguarda decisão, propaga recusa e confirma antes de encerrar.");
+}
 
 static void TestDefaultWhenEmpty()
 {
