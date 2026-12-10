@@ -14,6 +14,7 @@ try
     CanceledReplacementPreservesDestination();
     CapturePreferenceSurvivesRestart();
     CapturePreferenceHandlesReadAndWriteFailures();
+    CapturePreferenceRequiresExplicitResumeAfterReload();
 }
 finally
 {
@@ -272,6 +273,48 @@ void CapturePreferenceHandlesReadAndWriteFailures()
           new ClipboardCapturePreference(blockedPath).IsPaused,
         "Uma nova tentativa após resolver o bloqueio deve gravar a pausa.");
     Console.WriteLine("PASS: falhas de leitura e escrita mantêm a captura pausada e permitem recuperação.");
+}
+
+void CapturePreferenceRequiresExplicitResumeAfterReload()
+{
+    var path = Path.Combine(root.FullName, "recarga-captura-preferencia.json");
+    var preference = new ClipboardCapturePreference(path);
+    preference.SetPaused(false);
+    var previous = File.ReadAllBytes(path);
+    var invalid = "{"u8.ToArray();
+    File.WriteAllBytes(path, invalid);
+    preference.Reload();
+    Check(preference.IsPaused && preference.Warning is not null && File.ReadAllBytes(path).SequenceEqual(invalid),
+        "Uma preferência corrompida durante a recarga deve pausar a captura e preservar o arquivo.");
+
+    File.WriteAllBytes(path, previous);
+    preference.Reload();
+    Check(preference.IsPaused && new ClipboardCapturePreference(path).IsPaused,
+        "Recuperar o acesso ao arquivo anterior não retoma a captura na sessão nem no reinício.");
+    preference.SetPaused(false);
+    preference.Reload();
+    Check(!preference.IsPaused && preference.Warning is null && !new ClipboardCapturePreference(path).IsPaused,
+        "A retomada explícita deve limpar a pausa de recuperação e persistir após recarga e reinício.");
+
+    if (OperatingSystem.IsWindows())
+    {
+        using (var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var unreadable = new ClipboardCapturePreference(path);
+            Check(unreadable.IsPaused && unreadable.Warning is not null,
+                "Uma preferência bloqueada no arranque não deve ativar a captura.");
+            unreadable.SetPaused(false);
+            Check(unreadable.IsPaused, "A retomada sem conseguir gravar a preferência deve manter a pausa.");
+        }
+
+        var reopened = new ClipboardCapturePreference(path);
+        Check(reopened.IsPaused && File.ReadAllBytes(path).SequenceEqual(previous),
+            "Liberar o bloqueio preserva a preferência anterior e mantém a pausa de recuperação.");
+        reopened.SetPaused(false);
+        Check(!new ClipboardCapturePreference(path).IsPaused,
+            "Uma nova retomada explícita após liberar o arquivo pode reativar a captura.");
+    }
+    Console.WriteLine("PASS: captura do Clipboard permanece pausada até retomada explícita após recarga ou reinício.");
 }
 
 static ClipboardJsonFile<List<ClipboardCacheItem>> CreateCacheFile(

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MaestriniDev.Services;
 
@@ -12,22 +13,32 @@ public enum ScreenshotPreviewAction
 
 public sealed class WindowsIntegrationSettings
 {
+    [JsonRequired]
     public bool EnableGlobalPrintScreenHotkey { get; set; } = true;
+    [JsonRequired]
     public bool EnableSecondaryRegionHotkey { get; set; } = true;
+    [JsonRequired]
     public bool CaptureMouseGestureInternally { get; set; } = true;
+    [JsonRequired]
     public bool WatchWindowsSnippingClipboard { get; set; } = true;
+    [JsonRequired]
     public bool WatchScreenshotsFolder { get; set; } = true;
     public ScreenshotPreviewAction OnCaptureAction { get; set; } = ScreenshotPreviewAction.ShowPreviewPopup;
     public int PreviewDurationSeconds { get; set; } = 6;
+    [JsonRequired]
     public bool CopyInternalCaptureToClipboard { get; set; } = true;
     public bool KeepRunningInTray { get; set; } = false;
+
+    internal string? CapturePreferenceWarning { get; set; }
+    internal bool ShouldWatchClipboardImages(bool clipboardPaused) => WatchWindowsSnippingClipboard && !clipboardPaused;
 }
 
 public static class WindowsIntegrationSettingsStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
+        AllowDuplicateProperties = false
     };
 
     public static string DefaultPath => Path.Combine(
@@ -37,33 +48,56 @@ public static class WindowsIntegrationSettingsStore
 
     public static WindowsIntegrationSettings Load(string? path = null)
     {
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
+        var target = ResolvePath(path);
+        var pause = new CapturePauseMarker(target);
+        WindowsIntegrationSettings settings;
         try
         {
-            if (!File.Exists(target))
-                return new WindowsIntegrationSettings();
-
             var json = File.ReadAllText(target);
-            var loaded = JsonSerializer.Deserialize<WindowsIntegrationSettings>(json, JsonOptions);
-            return Normalize(loaded ?? new WindowsIntegrationSettings());
+            settings = JsonSerializer.Deserialize<WindowsIntegrationSettings>(json, JsonOptions)
+                ?? throw new InvalidDataException("Preferência de captura ausente no arquivo.");
+            if (!Enum.IsDefined(settings.OnCaptureAction))
+                throw new InvalidDataException("Ação de captura inválida.");
         }
-        catch
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new WindowsIntegrationSettings();
+            settings = new WindowsIntegrationSettings();
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            pause.Record();
+            return PauseCapture(new WindowsIntegrationSettings());
+        }
+
+        return Normalize(pause.Exists() ? PauseCapture(settings) : settings);
     }
 
     public static void Save(WindowsIntegrationSettings settings, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
-        var dir = Path.GetDirectoryName(target);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+        var target = ResolvePath(path);
+        var dir = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(dir);
+        var expectedVersion = NoteFileStore.GetVersion(target);
+        var store = new NoteFileStore(dir, "windows-integration-write");
+        store.Save(target, expectedVersion, stream => JsonSerializer.Serialize(stream, Normalize(settings), JsonOptions));
+        new CapturePauseMarker(target).Clear();
+        settings.CapturePreferenceWarning = null;
+    }
 
-        var normalized = Normalize(settings);
-        var json = JsonSerializer.Serialize(normalized, JsonOptions);
-        File.WriteAllText(target, json);
+    private static string ResolvePath(string? path) => Path.GetFullPath(string.IsNullOrWhiteSpace(path) ? DefaultPath : path);
+
+    private static WindowsIntegrationSettings PauseCapture(WindowsIntegrationSettings settings)
+    {
+        settings.EnableGlobalPrintScreenHotkey = false;
+        settings.EnableSecondaryRegionHotkey = false;
+        settings.CaptureMouseGestureInternally = false;
+        settings.WatchWindowsSnippingClipboard = false;
+        settings.WatchScreenshotsFolder = false;
+        settings.CopyInternalCaptureToClipboard = false;
+        settings.CapturePreferenceWarning = "A observação de imagens está pausada porque a preferência não pôde ser lida. " +
+            "Marque as opções desejadas e salve para reativá-las.";
+        return settings;
     }
 
     private static WindowsIntegrationSettings Normalize(WindowsIntegrationSettings s)

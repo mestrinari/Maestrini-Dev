@@ -19,14 +19,16 @@ public sealed class ScreenshotCoordinatorService : IDisposable
     private ScreenshotPreviewWindow? _activePreview;
     private bool _capturing;
     private bool _disposed;
+    private bool _clipboardPaused;
 
     public bool PrintScreenHotkeyReservedBySystem => _hotkeys?.PrintScreenHotkeyReservedBySystem == true;
 
-    public ScreenshotCoordinatorService(Dispatcher dispatcher, WindowsIntegrationSettings settings)
+    public ScreenshotCoordinatorService(Dispatcher dispatcher, WindowsIntegrationSettings settings, bool clipboardPaused)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
-        _settings = settings ?? new WindowsIntegrationSettings();
-        ApplySettings(_settings);
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _clipboardPaused = clipboardPaused;
+        ApplySettings(settings);
     }
 
     public void ApplySettings(WindowsIntegrationSettings settings)
@@ -34,35 +36,66 @@ public sealed class ScreenshotCoordinatorService : IDisposable
         if (_disposed)
             return;
 
-        _settings = settings ?? new WindowsIntegrationSettings();
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        UpdateClipboardWatcher();
 
-        _hotkeys?.Dispose();
+        var previousHotkeys = _hotkeys;
         _hotkeys = null;
+        previousHotkeys?.Dispose();
         if (_settings.EnableGlobalPrintScreenHotkey || _settings.EnableSecondaryRegionHotkey)
         {
-            _hotkeys = new GlobalScreenshotHotkeyService(
+            var hotkeys = new GlobalScreenshotHotkeyService(
                 _settings.EnableGlobalPrintScreenHotkey,
                 _settings.EnableSecondaryRegionHotkey);
-            _hotkeys.RegionCaptureRequested += () => _dispatcher.BeginInvoke(CaptureRegion);
-            _hotkeys.FullscreenCaptureRequested += () => _dispatcher.BeginInvoke(CaptureFullscreen);
+            _hotkeys = hotkeys;
+            hotkeys.RegionCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(_hotkeys, hotkeys) &&
+                    (_settings.EnableGlobalPrintScreenHotkey || _settings.EnableSecondaryRegionHotkey)) CaptureRegion();
+            });
+            hotkeys.FullscreenCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(_hotkeys, hotkeys) && _settings.EnableGlobalPrintScreenHotkey) CaptureFullscreen();
+            });
         }
 
-        _clipboardWatcher?.Dispose();
-        _clipboardWatcher = null;
-        if (_settings.WatchWindowsSnippingClipboard)
-        {
-            _clipboardWatcher = new ClipboardScreenshotWatcherService();
-            _clipboardWatcher.ScreenshotCaptured += (bitmap, label) =>
-                _dispatcher.BeginInvoke(() => HandleCapturedBitmap(bitmap, label, fromExternalSource: true));
-        }
-
-        _folderWatcher?.Dispose();
+        var previousFolderWatcher = _folderWatcher;
         _folderWatcher = null;
+        previousFolderWatcher?.Dispose();
         if (_settings.WatchScreenshotsFolder)
         {
-            _folderWatcher = new ScreenshotsFolderWatcherService();
-            _folderWatcher.ScreenshotFileCaptured += OnScreenshotFileCaptured;
+            var watcher = new ScreenshotsFolderWatcherService();
+            _folderWatcher = watcher;
+            watcher.ScreenshotFileCaptured += (_, bytes) => OnScreenshotFileCaptured(watcher, bytes);
         }
+    }
+
+    internal void SetClipboardCapturePaused(bool paused)
+    {
+        if (_disposed) return;
+        _clipboardPaused = paused;
+        UpdateClipboardWatcher();
+    }
+
+    private void UpdateClipboardWatcher()
+    {
+        if (!_settings.ShouldWatchClipboardImages(_clipboardPaused))
+        {
+            var previous = _clipboardWatcher;
+            _clipboardWatcher = null;
+            previous?.Dispose();
+            return;
+        }
+
+        if (_clipboardWatcher is not null) return;
+        var watcher = new ClipboardScreenshotWatcherService();
+        _clipboardWatcher = watcher;
+        watcher.ScreenshotCaptured += (bitmap, label) => _dispatcher.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(_clipboardWatcher, watcher) && _settings.ShouldWatchClipboardImages(_clipboardPaused))
+                HandleCapturedBitmap(bitmap, label, fromExternalSource: true);
+        });
     }
 
     public void CaptureRegion()
@@ -113,19 +146,18 @@ public sealed class ScreenshotCoordinatorService : IDisposable
         }
     }
 
-    private void OnScreenshotFileCaptured(string filePath, byte[] bytes)
+    private void OnScreenshotFileCaptured(ScreenshotsFolderWatcherService watcher, byte[] bytes)
     {
         if (_disposed)
             return;
 
-        var hash = ScreenshotDeduplicator.ComputeHash(bytes);
-        if (!_deduplicator.ShouldProcess(hash))
-            return;
-
         _dispatcher.BeginInvoke(() =>
         {
+            if (_disposed || !ReferenceEquals(_folderWatcher, watcher) || !_settings.WatchScreenshotsFolder) return;
             try
             {
+                var hash = ScreenshotDeduplicator.ComputeHash(bytes);
+                if (!_deduplicator.ShouldProcess(hash)) return;
                 var bitmap = DecodePngBytes(bytes);
                 HandleCapturedBitmapCore(bitmap, "Captura de Tela (Windows)", hash, fromExternalSource: true);
             }

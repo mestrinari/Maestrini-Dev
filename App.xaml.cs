@@ -19,7 +19,6 @@ namespace Maestrini_Dev
         private SystemTrayService? _trayService;
         private bool _startedInBackground;
         private bool _exitInProgress;
-        private Action? _mouseGestureHandler;
         internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
         internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
         internal Task PacketRecovery { get; private set; } = Task.CompletedTask;
@@ -60,9 +59,12 @@ namespace Maestrini_Dev
                 );
             }
 
+            var clipboardPaused = true;
             try
             {
-                ClipboardCacheService.Instance.IniciarMonitoramento();
+                var clipboard = ClipboardCacheService.Instance;
+                clipboard.IniciarMonitoramento();
+                clipboardPaused = clipboard.CapturaPausada;
             }
             catch { }
 
@@ -73,28 +75,13 @@ namespace Maestrini_Dev
 
             try
             {
-                _screenshotCoordinator = new ScreenshotCoordinatorService(Dispatcher, IntegrationSettings);
+                _screenshotCoordinator = new ScreenshotCoordinatorService(Dispatcher, IntegrationSettings, clipboardPaused);
+                if (ClipboardCacheService.IsInstanceCreated)
+                    ClipboardCacheService.Instance.EstadoCapturaAlterado += OnClipboardCaptureStateChanged;
             }
             catch { }
 
-            try
-            {
-                _mousePrintGesture = new MousePrintGestureService(Dispatcher)
-                {
-                    CornerSize = 80,
-                    MaxDurationMs = 3000,
-                    CooldownMs = 2000
-                };
-                ConfigureMouseGestureBinding();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    "Não foi possível iniciar os gestos do mouse: " + ex.Message,
-                    "Maestrini Dev — Mouse"
-                );
-            }
-
+            ConfigureMouseGestureBinding();
             EnsureTrayAndShutdownMode();
 
             PacketRecovery = RecoverPacketCaptureAsync();
@@ -127,27 +114,59 @@ namespace Maestrini_Dev
 
         internal void ApplyWindowsIntegrationSettings(WindowsIntegrationSettings settings)
         {
-            IntegrationSettings = settings ?? new WindowsIntegrationSettings();
+            ArgumentNullException.ThrowIfNull(settings);
+            IntegrationSettings = settings;
             _screenshotCoordinator?.ApplySettings(IntegrationSettings);
             ConfigureMouseGestureBinding();
             EnsureTrayAndShutdownMode();
         }
 
+        internal WindowsIntegrationSettings ReloadWindowsIntegrationSettings()
+        {
+            var loaded = WindowsIntegrationSettingsStore.Load();
+            if (IntegrationSettings.CapturePreferenceWarning is null || loaded.CapturePreferenceWarning is not null)
+                ApplyWindowsIntegrationSettings(loaded);
+            if (ClipboardCacheService.IsInstanceCreated)
+                ClipboardCacheService.Instance.IniciarMonitoramento();
+            return IntegrationSettings;
+        }
+
+        private void OnClipboardCaptureStateChanged()
+        {
+            try { _screenshotCoordinator?.SetClipboardCapturePaused(ClipboardCacheService.Instance.CapturaPausada); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Observação de imagens no clipboard: {0}", error.Message); }
+        }
+
         private void ConfigureMouseGestureBinding()
         {
-            if (_mousePrintGesture == null)
-                return;
-
-            if (_mouseGestureHandler != null)
+            if (!IntegrationSettings.CaptureMouseGestureInternally || _screenshotCoordinator is null)
             {
-                _mousePrintGesture.GestureTriggered -= _mouseGestureHandler;
-                _mouseGestureHandler = null;
+                var previous = _mousePrintGesture;
+                _mousePrintGesture = null;
+                previous?.Dispose();
+                return;
             }
 
-            if (IntegrationSettings.CaptureMouseGestureInternally && _screenshotCoordinator != null)
+            if (_mousePrintGesture is not null) return;
+
+            try
             {
-                _mouseGestureHandler = () => _screenshotCoordinator.CaptureRegion();
-                _mousePrintGesture.GestureTriggered += _mouseGestureHandler;
+                var gestures = new MousePrintGestureService(Dispatcher)
+                {
+                    CornerSize = 80,
+                    MaxDurationMs = 3000,
+                    CooldownMs = 2000
+                };
+                _mousePrintGesture = gestures;
+                gestures.GestureTriggered += () =>
+                {
+                    if (ReferenceEquals(_mousePrintGesture, gestures) && IntegrationSettings.CaptureMouseGestureInternally)
+                        _screenshotCoordinator?.CaptureRegion();
+                };
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show("Não foi possível iniciar os gestos do mouse: " + error.Message, "Maestrini Dev — Mouse");
             }
         }
 
@@ -267,7 +286,10 @@ namespace Maestrini_Dev
                         try
                         {
                             if (ClipboardCacheService.IsInstanceCreated)
+                            {
+                                ClipboardCacheService.Instance.EstadoCapturaAlterado -= OnClipboardCaptureStateChanged;
                                 ClipboardCacheService.Instance.Dispose();
+                            }
                         }
                         finally
                         {

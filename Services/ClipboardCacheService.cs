@@ -97,9 +97,17 @@ public sealed class ClipboardCacheService : IDisposable
 
     public void IniciarMonitoramento()
     {
-        if (CapturaAtiva || CapturaPausada || _disposed)
+        if (_disposed) return;
+        _capturePreference.Reload();
+        if (CapturaPausada)
+        {
+            PararMonitoramento();
+            EstadoCapturaAlterado?.Invoke();
+            AvisoPersistenciaAlterado?.Invoke();
             return;
+        }
 
+        if (CapturaAtiva) return;
         try { RegistrarMonitoramento(); }
         finally { EstadoCapturaAlterado?.Invoke(); }
     }

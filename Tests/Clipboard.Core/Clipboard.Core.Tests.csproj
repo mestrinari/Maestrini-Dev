@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../Models/ClipboardCacheModel.cs" />
     <Compile Include="../../Services/ClipboardCapturePreference.cs" />
+    <Compile Include="../../Services/CapturePauseMarker.cs" />
     <Compile Include="../../Services/ClipboardHistoryWriter.cs" />
     <Compile Include="../../Services/ClipboardJsonFile.cs" />
   </ItemGroup>

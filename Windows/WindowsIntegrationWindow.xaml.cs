@@ -16,7 +16,7 @@ public partial class WindowsIntegrationWindow : Window
 
     private void LoadState()
     {
-        var settings = (Application.Current as App)?.IntegrationSettings ?? WindowsIntegrationSettingsStore.Load();
+        var settings = (Application.Current as App)?.ReloadWindowsIntegrationSettings() ?? WindowsIntegrationSettingsStore.Load();
 
         GlobalPrintScreenCheck.IsChecked = settings.EnableGlobalPrintScreenHotkey;
         SecondaryHotkeyCheck.IsChecked = settings.EnableSecondaryRegionHotkey;
@@ -28,6 +28,7 @@ public partial class WindowsIntegrationWindow : Window
         PreviewDurationBox.Text = settings.PreviewDurationSeconds.ToString();
 
         CaptureActionCombo.SelectedIndex = settings.OnCaptureAction == ScreenshotPreviewAction.OpenDirectlyInEditor ? 1 : 0;
+        FeedbackText.Text = settings.CapturePreferenceWarning ?? string.Empty;
 
         RefreshRegistryStatus();
     }

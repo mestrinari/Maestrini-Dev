@@ -10,6 +10,7 @@ TestRegistrySpecDefaults();
 TestRegistrySpecOptions();
 TestScreenshotDeduplicator();
 TestWindowsIntegrationSettingsStore();
+TestUnreadableScreenshotPreferences();
 TestPetBodyHitTest();
 
 Console.WriteLine("PASS: todos os testes de WindowsIntegration.Core concluídos com sucesso.");
@@ -204,6 +205,72 @@ static void TestWindowsIntegrationSettingsStore()
     {
         tempDir.Delete(recursive: true);
     }
+}
+
+static void TestUnreadableScreenshotPreferences()
+{
+    var directory = Directory.CreateTempSubdirectory("maestrini-winint-capture-");
+    try
+    {
+        var path = Path.Combine(directory.FullName, "windows-integration.json");
+        Check(WindowsIntegrationSettingsStore.Load(path).EnableGlobalPrintScreenHotkey,
+            "A primeira abertura sem preferência mantém o padrão inicial.");
+
+        var enabled = new WindowsIntegrationSettings { KeepRunningInTray = true, PreviewDurationSeconds = 12 };
+        WindowsIntegrationSettingsStore.Save(enabled, path);
+        var previous = File.ReadAllBytes(path);
+        foreach (var json in new[] { "null", "{", "{}", "{\"WatchWindowsSnippingClipboard\":true}" })
+        {
+            File.WriteAllText(path, json);
+            CheckCapturePaused(WindowsIntegrationSettingsStore.Load(path));
+            Check(File.ReadAllText(path) == json, "A abertura não substitui a preferência corrompida.");
+
+            File.WriteAllBytes(path, previous);
+            var reloaded = WindowsIntegrationSettingsStore.Load(path);
+            CheckCapturePaused(reloaded);
+            Check(reloaded.KeepRunningInTray && reloaded.PreviewDurationSeconds == 12,
+                "A pausa das capturas preserva outras preferências quando o arquivo volta a ser legível.");
+
+            reloaded.EnableGlobalPrintScreenHotkey = true;
+            reloaded.WatchWindowsSnippingClipboard = true;
+            WindowsIntegrationSettingsStore.Save(reloaded, path);
+            var resumed = WindowsIntegrationSettingsStore.Load(path);
+            Check(resumed.EnableGlobalPrintScreenHotkey && resumed.ShouldWatchClipboardImages(clipboardPaused: false)
+                  && !resumed.ShouldWatchClipboardImages(clipboardPaused: true) && !resumed.WatchScreenshotsFolder
+                  && !resumed.CaptureMouseGestureInternally && !resumed.EnableSecondaryRegionHotkey
+                  && resumed.CapturePreferenceWarning is null,
+                "A gravação explícita reativa só as opções escolhidas e respeita a pausa do clipboard.");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllBytes(path, previous);
+            using (var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                CheckCapturePaused(WindowsIntegrationSettingsStore.Load(path));
+                try
+                {
+                    WindowsIntegrationSettingsStore.Save(enabled, path);
+                    throw new InvalidOperationException("Salvar uma preferência bloqueada deveria falhar.");
+                }
+                catch (IOException) { }
+            }
+            CheckCapturePaused(WindowsIntegrationSettingsStore.Load(path));
+            Check(File.ReadAllBytes(path).SequenceEqual(previous), "A falha de gravação preserva a preferência bloqueada.");
+            WindowsIntegrationSettingsStore.Save(enabled, path);
+            Check(WindowsIntegrationSettingsStore.Load(path).ShouldWatchClipboardImages(clipboardPaused: false),
+                "Uma nova gravação explícita depois de liberar o arquivo pode reativar o observador.");
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+    Console.WriteLine("PASS: preferência inválida ou bloqueada pausa imagens até reativação explícita, mesmo após recarga.");
+
+    static void CheckCapturePaused(WindowsIntegrationSettings settings) =>
+        Check(!settings.EnableGlobalPrintScreenHotkey && !settings.EnableSecondaryRegionHotkey &&
+              !settings.CaptureMouseGestureInternally && !settings.ShouldWatchClipboardImages(clipboardPaused: false) &&
+              !settings.WatchScreenshotsFolder && !settings.CopyInternalCaptureToClipboard &&
+              settings.CapturePreferenceWarning is not null,
+            "Uma preferência ilegível deve manter atalhos e observadores pausados e explicar a reativação.");
 }
 
 static void TestPetBodyHitTest()
