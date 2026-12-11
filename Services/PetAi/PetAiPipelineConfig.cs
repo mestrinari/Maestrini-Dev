@@ -46,11 +46,33 @@ public sealed class VoiceInlineFormatRule
     public string OutputFormat { get; set; } = string.Empty;
 }
 
+public enum FishAudioListIntensity
+{
+    Off,
+    Subtle,
+    Moderate,
+    Intense,
+    Explosive
+}
+
+public sealed class FishAudioConfig
+{
+    public string ApiKey { get; set; } = string.Empty;
+    public string Model { get; set; } = "s3-pro-free";
+    public string ReferenceId { get; set; } = "d2c7aa12dde0499eb62cef1d43eb227c";
+    public string Format { get; set; } = "mp3";
+    public string SaveDirectory { get; set; } = string.Empty;
+    public bool EnablePromptFormatting { get; set; } = true;
+    public FishAudioListIntensity ListIntensity { get; set; } = FishAudioListIntensity.Moderate;
+    public string CustomListTags { get; set; } = string.Empty;
+}
+
 public sealed class PetAiPipelineConfig
 {
     public string PrimaryModel { get; set; } = string.Empty;
     public string KeepAlive { get; set; } = "10m";
     public ProofreaderStageConfig Proofreader { get; set; } = new();
+    public FishAudioConfig FishAudio { get; set; } = new();
     public bool EnableInlineFormattingRules { get; set; } = true;
     public List<VoiceInlineFormatRule> InlineFormatRules { get; set; } = CreateDefaultInlineRules();
     public List<TriggerFormatRule> FormatRules { get; set; } = CreateDefaultFormatRules();
@@ -209,6 +231,20 @@ public static class PetAiPipelineConfigStore
 
         if (config.InlineFormatRules.Count == 0)
             config.InlineFormatRules = PetAiPipelineConfig.CreateDefaultInlineRules();
+
+        config.FishAudio ??= new FishAudioConfig();
+        config.FishAudio.ApiKey = config.FishAudio.ApiKey?.Trim() ?? string.Empty;
+        config.FishAudio.Model = string.IsNullOrWhiteSpace(config.FishAudio.Model) ? "s3-pro-free" : config.FishAudio.Model.Trim();
+        config.FishAudio.ReferenceId = string.IsNullOrWhiteSpace(config.FishAudio.ReferenceId)
+            ? "d2c7aa12dde0499eb62cef1d43eb227c"
+            : config.FishAudio.ReferenceId.Trim();
+        config.FishAudio.Format = string.IsNullOrWhiteSpace(config.FishAudio.Format)
+            ? "mp3"
+            : config.FishAudio.Format.Trim().TrimStart('.').ToLowerInvariant();
+        config.FishAudio.SaveDirectory = config.FishAudio.SaveDirectory?.Trim() ?? string.Empty;
+        config.FishAudio.CustomListTags = config.FishAudio.CustomListTags?.Trim() ?? string.Empty;
+        if (!Enum.IsDefined(config.FishAudio.ListIntensity))
+            config.FishAudio.ListIntensity = FishAudioListIntensity.Moderate;
 
         return config;
     }

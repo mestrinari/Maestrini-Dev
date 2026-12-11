@@ -369,6 +369,119 @@
                                  Padding="6"/>
                     </StackPanel>
                 </Border>
+
+                <!-- Seção 6: Voz Fish Audio (API) -->
+                <Border Background="#1B212C"
+                        BorderBrush="#2C3545"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,10,0,0">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right"
+                                    Content="Abrir pasta de áudios"
+                                    Padding="8,3"
+                                    Click="OpenFishAudioFolder_Click"
+                                    Background="#2A3241"
+                                    Foreground="#E2E8F0"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                            <TextBlock Text="6. Voz Fish Audio (API)"
+                                       FontWeight="SemiBold"
+                                       FontSize="13.5"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="API Key:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="FishApiKeyBox"
+                                     Grid.Column="1"
+                                     Padding="6,4"
+                                     ToolTip="Bearer token da Fish Audio API (salvo apenas localmente neste PC)."
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="220"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Modelo (header):" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="FishModelBox"
+                                     Grid.Column="1"
+                                     Padding="6,4"
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                            <TextBlock Grid.Column="2" Text="Reference ID:" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="FishReferenceIdBox"
+                                     Grid.Column="3"
+                                     Padding="6,4"
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Pasta dos áudios:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="FishSaveDirectoryBox"
+                                     Grid.Column="1"
+                                     Padding="6,4"
+                                     ToolTip="Deixe em branco para salvar na pasta padrão em AppData\Local."
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                        </Grid>
+
+                        <CheckBox x:Name="FishEnablePromptFormatCheck"
+                                  Content="Formatar texto automaticamente para Fish Audio (escalar animosidade em listas)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,4,0,6"/>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Intensidade em listas:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <ComboBox x:Name="FishListIntensityCombo" Grid.Column="1">
+                                <ComboBoxItem Content="Desligado" Tag="Off"/>
+                                <ComboBoxItem Content="Suave (calm → frustrated)" Tag="Subtle"/>
+                                <ComboBoxItem Content="Moderada (calm → angry)" Tag="Moderate"/>
+                                <ComboBoxItem Content="Intensa (serious → furious)" Tag="Intense"/>
+                                <ComboBoxItem Content="Explosiva (annoyed → shouting)" Tag="Explosive"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Tags personalizadas:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
+                            <TextBox x:Name="FishCustomListTagsBox"
+                                     Grid.Column="1"
+                                     Padding="6,4"
+                                     ToolTip="Opcional: lista separada por vírgula que substitui a progressão padrão. Ex.: [calm], [serious], [annoyed], [angry], [shouting]"
+                                     Background="#0F131A"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="#334155"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 

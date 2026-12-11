@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -57,6 +58,19 @@ public partial class PetAiConfigWindow : Window
 
         EnableInlineRulesCheck.IsChecked = cfg.EnableInlineFormattingRules;
         InlineRulesBox.Text = VoiceFormattingRuleEngine.FormatRulesToLines(cfg.InlineFormatRules);
+
+        FishApiKeyBox.Text = cfg.FishAudio.ApiKey;
+        FishModelBox.Text = cfg.FishAudio.Model;
+        FishReferenceIdBox.Text = cfg.FishAudio.ReferenceId;
+        FishSaveDirectoryBox.Text = FishAudioTtsService.ResolveSaveDirectory(cfg.FishAudio);
+        FishEnablePromptFormatCheck.IsChecked = cfg.FishAudio.EnablePromptFormatting;
+        var intensityTag = cfg.FishAudio.ListIntensity.ToString();
+        FishListIntensityCombo.SelectedItem = FishListIntensityCombo.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), intensityTag, StringComparison.OrdinalIgnoreCase))
+            ?? FishListIntensityCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag?.ToString() == "Moderate");
+        FishCustomListTagsBox.Text = cfg.FishAudio.CustomListTags;
+
         RefreshRagStats();
     }
 
@@ -247,6 +261,22 @@ public partial class PetAiConfigWindow : Window
         FeedbackText.Text = "Array de gatilhos padrão restaurado.";
     }
 
+    private void OpenFishAudioFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = string.IsNullOrWhiteSpace(FishSaveDirectoryBox.Text)
+                ? FishAudioTtsService.DefaultSaveDirectory
+                : FishSaveDirectoryBox.Text.Trim();
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            FeedbackText.Text = $"Não foi possível abrir a pasta de áudios: {ex.Message}";
+        }
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (!double.TryParse(TemperatureBox.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var temp))
@@ -279,6 +309,21 @@ public partial class PetAiConfigWindow : Window
             },
             EnableInlineFormattingRules = EnableInlineRulesCheck.IsChecked == true,
             InlineFormatRules = VoiceFormattingRuleEngine.ParseRulesFromLines(InlineRulesBox.Text),
+            FishAudio = new FishAudioConfig
+            {
+                ApiKey = FishApiKeyBox.Text?.Trim() ?? string.Empty,
+                Model = string.IsNullOrWhiteSpace(FishModelBox.Text) ? FishAudioTtsService.DefaultModel : FishModelBox.Text.Trim(),
+                ReferenceId = string.IsNullOrWhiteSpace(FishReferenceIdBox.Text) ? FishAudioTtsService.DefaultReferenceId : FishReferenceIdBox.Text.Trim(),
+                Format = FishAudioTtsService.DefaultFormat,
+                SaveDirectory = FishSaveDirectoryBox.Text?.Trim() ?? string.Empty,
+                EnablePromptFormatting = FishEnablePromptFormatCheck.IsChecked == true,
+                ListIntensity = Enum.TryParse<FishAudioListIntensity>(
+                    (FishListIntensityCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(),
+                    out var parsedIntensity)
+                    ? parsedIntensity
+                    : FishAudioListIntensity.Moderate,
+                CustomListTags = FishCustomListTagsBox.Text?.Trim() ?? string.Empty
+            },
             FormatRules = _formatRules
                 .Where(r => !string.IsNullOrWhiteSpace(r.TriggerPhrase))
                 .Select(r => new TriggerFormatRule

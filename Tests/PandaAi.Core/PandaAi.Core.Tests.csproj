@@ -34,6 +34,8 @@
     <Compile Include="../../Services/PetAi/PiperPlaybackSession.cs" />
     <Compile Include="../../Services/PetAi/PetWslConfiguration.cs" />
     <Compile Include="../../Services/PetAi/PetSpeechText.cs" />
+    <Compile Include="../../Services/PetAi/FishAudioPromptFormatter.cs" />
+    <Compile Include="../../Services/PetAi/FishAudioTtsService.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
     <Compile Include="../../Services/PetAi/WslWhisperService.cs" />
     <Compile Include="../../Services/PetAi/WhisperLocalModel.cs" />

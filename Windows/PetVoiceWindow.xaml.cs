@@ -28,6 +28,8 @@ public partial class PetVoiceWindow : Window
     private object? _speechVoice;
     private CancellationTokenSource? _speechSynthesis;
     private PiperPlaybackSession? _piperPlayback;
+    private WaveOutEvent? _fishOutput;
+    private MediaFoundationReader? _fishReader;
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
@@ -174,10 +176,12 @@ public partial class PetVoiceWindow : Window
         RetryOpenTaskButton.Visibility = _taskToOpen is null ? Visibility.Collapsed : Visibility.Visible;
         RetryOpenTaskButton.IsEnabled = idle && _taskToOpen is not null;
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
+        if (FormatReplyForFishButton != null)
+            FormatReplyForFishButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
-             _piperPlayback is { StopRequested: false });
+             _piperPlayback is { StopRequested: false } || _fishOutput is not null);
         if (UndoDraftButton != null) UndoDraftButton.IsEnabled = idle && _liveDraft.CanUndo;
         if (RedoDraftButton != null) RedoDraftButton.IsEnabled = idle && _liveDraft.CanRedo;
         if (AddSlotButton != null)
@@ -1074,6 +1078,7 @@ public partial class PetVoiceWindow : Window
             return;
 
         var usePiper = VoiceEngine.SelectedIndex == 1;
+        var useFish = VoiceEngine.SelectedIndex == 2;
         VoiceRegion.IsEnabled = usePiper;
         PiperModel.IsEnabled = usePiper;
         var previous = PiperModel.SelectedItem as string;
@@ -1084,9 +1089,20 @@ public partial class PetVoiceWindow : Window
             PiperModel.SelectedItem = previous is not null && voices.Contains(previous)
                 ? previous
                 : voices.FirstOrDefault();
-            VoiceAvailability.Text = usePiper && voices.Length == 0
-                ? "Nenhuma voz Piper instalada para esta região."
-                : "";
+            if (useFish)
+            {
+                _pipelineConfig = PetAiPipelineConfigStore.Load();
+                var hasKey = !string.IsNullOrWhiteSpace(FishAudioTtsService.ResolveApiKey(_pipelineConfig.FishAudio));
+                VoiceAvailability.Text = hasKey
+                    ? $"Fish Audio ({_pipelineConfig.FishAudio.Model}) • áudios em: {FishAudioTtsService.ResolveSaveDirectory(_pipelineConfig.FishAudio)}"
+                    : "Fish Audio: informe a API Key em 'Configurar IAs' para sintetizar vozes.";
+            }
+            else
+            {
+                VoiceAvailability.Text = usePiper && voices.Length == 0
+                    ? "Nenhuma voz Piper instalada para esta região."
+                    : "";
+            }
         }
         catch (Exception ex)
         {
@@ -1095,7 +1111,46 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async void Speak_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(Reply.Text);
+    private void Reply_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!_isClosed)
+            UpdateButtons();
+    }
+
+    private void FormatReplyForFish_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(Reply.Text))
+            return;
+
+        _pipelineConfig = PetAiPipelineConfigStore.Load();
+        if (_pipelineConfig.FishAudio.ListIntensity == FishAudioListIntensity.Off &&
+            string.IsNullOrWhiteSpace(_pipelineConfig.FishAudio.CustomListTags))
+        {
+            Status.Text = "A intensidade de lista da Fish Audio está desligada em 'Configurar IAs'.";
+            return;
+        }
+
+        var previewConfig = new FishAudioConfig
+        {
+            ApiKey = _pipelineConfig.FishAudio.ApiKey,
+            Model = _pipelineConfig.FishAudio.Model,
+            ReferenceId = _pipelineConfig.FishAudio.ReferenceId,
+            Format = _pipelineConfig.FishAudio.Format,
+            SaveDirectory = _pipelineConfig.FishAudio.SaveDirectory,
+            EnablePromptFormatting = true,
+            ListIntensity = _pipelineConfig.FishAudio.ListIntensity,
+            CustomListTags = _pipelineConfig.FishAudio.CustomListTags
+        };
+
+        Reply.Text = FishAudioPromptFormatter.Format(Reply.Text, previewConfig);
+        Status.Text = "Texto formatado para Fish Audio. Edite se quiser e clique em Ouvir.";
+    }
+
+    private async void Speak_Click(object sender, RoutedEventArgs e)
+    {
+        var text = Reply.SelectionLength > 0 ? Reply.SelectedText : Reply.Text;
+        await SpeakTextAsync(text);
+    }
 
     internal string TranscriptExcerpt => Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text;
     internal long TranscriptRequestRevision { get; private set; }
@@ -1133,6 +1188,12 @@ public partial class PetVoiceWindow : Window
                 waiting.Token.ThrowIfCancellationRequested();
                 if (_closeRequested)
                     return;
+            }
+
+            if (VoiceEngine.SelectedIndex == 2)
+            {
+                await SpeakWithFishAudioAsync(text, cancellationToken);
+                return;
             }
 
             if (VoiceEngine.SelectedIndex == 1)
@@ -1245,11 +1306,92 @@ public partial class PetVoiceWindow : Window
         FinishDeferredClose();
     }
 
+    private async Task SpeakWithFishAudioAsync(string text, CancellationToken cancellationToken)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _speechSynthesis = cancellation;
+        UpdateButtons();
+        Status.Text = "Gerando áudio na Fish Audio…";
+        try
+        {
+            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            var audioPath = await FishAudioTtsService.SynthesizeToFileAsync(
+                text,
+                _pipelineConfig.FishAudio,
+                cancellationToken: cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (_closeRequested)
+                return;
+
+            var reader = new MediaFoundationReader(audioPath);
+            var output = new WaveOutEvent();
+            try
+            {
+                output.Init(reader);
+            }
+            catch
+            {
+                output.Dispose();
+                reader.Dispose();
+                throw;
+            }
+
+            _fishReader = reader;
+            _fishOutput = output;
+            output.PlaybackStopped += (_, args) => Dispatcher.BeginInvoke(() =>
+            {
+                if (_fishOutput != output)
+                    return;
+
+                DisposeFishPlayback();
+                EndSpeechAnimation();
+                if (!_closeRequested)
+                {
+                    Status.Text = args.Exception is null
+                        ? $"Áudio concluído ({Path.GetFileName(audioPath)})."
+                        : $"Erro ao reproduzir áudio da Fish Audio. {args.Exception.Message}";
+                    UpdateButtons();
+                }
+                FinishDeferredClose();
+            });
+
+            output.Play();
+            BeginSpeechAnimation();
+            Status.Text = $"Falando com Fish Audio • salvo em {Path.GetFileName(audioPath)}.";
+        }
+        catch
+        {
+            DisposeFishPlayback();
+            cancellation.Token.ThrowIfCancellationRequested();
+            throw;
+        }
+        finally
+        {
+            _speechSynthesis = null;
+        }
+    }
+
+    private void DisposeFishPlayback()
+    {
+        var output = _fishOutput;
+        var reader = _fishReader;
+        _fishOutput = null;
+        _fishReader = null;
+        if (output is not null)
+        {
+            try { output.Stop(); }
+            catch { }
+            output.Dispose();
+        }
+        reader?.Dispose();
+    }
+
     private void StopSpeaking()
     {
         EndSpeechAnimation();
         _speechSynthesis?.Cancel();
         _piperPlayback?.RequestStop();
+        DisposeFishPlayback();
         if (_speechVoice is null)
             return;
         dynamic voice = _speechVoice;
@@ -1274,6 +1416,12 @@ public partial class PetVoiceWindow : Window
             if (_piperPlayback is { StopRequested: false } playback)
             {
                 _speakingPet?.SetSpeechLevel(playback.GetLevel());
+                return;
+            }
+
+            if (_fishOutput is { PlaybackState: PlaybackState.Playing })
+            {
+                _speakingPet?.SetSpeechLevel(0.35 + 0.25 * Math.Sin(_windowsSpeechFrame++ * 0.55));
                 return;
             }
 
@@ -1347,7 +1495,7 @@ public partial class PetVoiceWindow : Window
     }
 
     private bool CanClose =>
-        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null;
+        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null && _fishOutput is null;
 
     private void StopWorkForClose()
     {

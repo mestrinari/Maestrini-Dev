@@ -1,0 +1,134 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MaestriniDev.Services.PetAi;
+
+public static class FishAudioTtsService
+{
+    public const string Endpoint = "https://api.fish.audio/v1/tts";
+    public const string ApiKeyEnvironmentVariable = "MAESTRINI_FISH_AUDIO_API_KEY";
+    public const string DefaultModel = "s3-pro-free";
+    public const string DefaultReferenceId = "d2c7aa12dde0499eb62cef1d43eb227c";
+    public const string DefaultFormat = "mp3";
+
+    private static readonly HttpClient SharedHttpClient = new()
+    {
+        Timeout = TimeSpan.FromMinutes(2)
+    };
+
+    public static string DefaultSaveDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MaestriniDev",
+        "PetAi",
+        "FishAudio");
+
+    public static string ResolveSaveDirectory(FishAudioConfig? config) =>
+        string.IsNullOrWhiteSpace(config?.SaveDirectory)
+            ? DefaultSaveDirectory
+            : config.SaveDirectory.Trim();
+
+    public static string ResolveApiKey(FishAudioConfig? config)
+    {
+        if (!string.IsNullOrWhiteSpace(config?.ApiKey))
+            return config.ApiKey.Trim();
+
+        var env = Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable);
+        return string.IsNullOrWhiteSpace(env) ? string.Empty : env.Trim();
+    }
+
+    public static Task<string> SynthesizeToFileAsync(
+        string text,
+        FishAudioConfig? config,
+        string? fileNameWithoutExtension = null,
+        CancellationToken cancellationToken = default) =>
+        SynthesizeToFileAsync(SharedHttpClient, text, config, fileNameWithoutExtension, cancellationToken);
+
+    internal static async Task<string> SynthesizeToFileAsync(
+        HttpClient httpClient,
+        string text,
+        FishAudioConfig? config,
+        string? fileNameWithoutExtension = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        PetSpeechText.Validate(text);
+
+        var formattedText = FishAudioPromptFormatter.Format(text, config);
+        PetSpeechText.Validate(formattedText);
+
+        var apiKey = ResolveApiKey(config);
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new InvalidOperationException(
+                "Chave da Fish Audio API não configurada. Informe a API Key em 'Configurar IAs'.");
+        }
+
+        var model = string.IsNullOrWhiteSpace(config?.Model) ? DefaultModel : config.Model.Trim();
+        var referenceId = string.IsNullOrWhiteSpace(config?.ReferenceId) ? DefaultReferenceId : config.ReferenceId.Trim();
+        var format = NormalizeFormat(config?.Format);
+        var saveDirectory = ResolveSaveDirectory(config);
+        Directory.CreateDirectory(saveDirectory);
+
+        var payload = new
+        {
+            text = formattedText,
+            reference_id = referenceId,
+            format
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.TryAddWithoutValidation("model", model);
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var summary = errorBody.Length > 400 ? errorBody[..400] + "…" : errorBody;
+            throw new InvalidOperationException(
+                $"Fish Audio API retornou {(int)response.StatusCode} ({response.ReasonPhrase}). {summary}".Trim());
+        }
+
+        var audioBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        if (audioBytes.Length == 0)
+            throw new InvalidOperationException("A Fish Audio API retornou um arquivo de áudio vazio.");
+
+        var outputPath = Path.Combine(saveDirectory, BuildOutputFileName(fileNameWithoutExtension, format));
+        await File.WriteAllBytesAsync(outputPath, audioBytes, cancellationToken).ConfigureAwait(false);
+        return outputPath;
+    }
+
+    internal static string BuildOutputFileName(string? fileNameWithoutExtension, string format)
+    {
+        var normalizedFormat = NormalizeFormat(format);
+        if (string.IsNullOrWhiteSpace(fileNameWithoutExtension))
+            return $"tts_{DateTime.Now:yyyyMMdd_HHmmss_fff}.{normalizedFormat}";
+
+        var baseName = fileNameWithoutExtension.Trim();
+        if (baseName.EndsWith($".{normalizedFormat}", StringComparison.OrdinalIgnoreCase))
+            baseName = baseName[..^(normalizedFormat.Length + 1)];
+
+        foreach (var ch in Path.GetInvalidFileNameChars())
+            baseName = baseName.Replace(ch, '_');
+
+        if (string.IsNullOrWhiteSpace(baseName))
+            baseName = $"tts_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
+
+        return $"{baseName}.{normalizedFormat}";
+    }
+
+    private static string NormalizeFormat(string? format) =>
+        string.IsNullOrWhiteSpace(format)
+            ? DefaultFormat
+            : format.Trim().TrimStart('.').ToLowerInvariant();
+}
+

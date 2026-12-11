@@ -1489,6 +1489,211 @@ finally
     waveDirectory.Delete(recursive: true);
 }
 
+var fishAudioDirectory = Directory.CreateTempSubdirectory("panda-fish-audio");
+try
+{
+    var fishConfigPath = Path.Combine(fishAudioDirectory.FullName, "pipeline-config.json");
+    PetAiPipelineConfigStore.Save(new PetAiPipelineConfig
+    {
+        FishAudio = new FishAudioConfig
+        {
+            ApiKey = "test-key-123",
+            Model = "s3-pro-free",
+            ReferenceId = "ref-abc",
+            Format = ".MP3",
+            SaveDirectory = fishAudioDirectory.FullName,
+            EnablePromptFormatting = true,
+            ListIntensity = FishAudioListIntensity.Explosive,
+            CustomListTags = "[calm], serious"
+        }
+    }, fishConfigPath);
+    var reloadedFishConfig = PetAiPipelineConfigStore.Load(fishConfigPath);
+    Check(reloadedFishConfig.FishAudio.ApiKey == "test-key-123" &&
+          reloadedFishConfig.FishAudio.Model == "s3-pro-free" &&
+          reloadedFishConfig.FishAudio.ReferenceId == "ref-abc" &&
+          reloadedFishConfig.FishAudio.Format == "mp3" &&
+          reloadedFishConfig.FishAudio.SaveDirectory == fishAudioDirectory.FullName &&
+          reloadedFishConfig.FishAudio.EnablePromptFormatting &&
+          reloadedFishConfig.FishAudio.ListIntensity == FishAudioListIntensity.Explosive &&
+          reloadedFishConfig.FishAudio.CustomListTags == "[calm], serious",
+        "a configuração da Fish Audio é normalizada e persistida corretamente");
+
+    var previousEnvKey = Environment.GetEnvironmentVariable(FishAudioTtsService.ApiKeyEnvironmentVariable);
+    try
+    {
+        Environment.SetEnvironmentVariable(FishAudioTtsService.ApiKeyEnvironmentVariable, null);
+        using var unusedClient = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        await CheckFailure<InvalidOperationException>(
+            () => FishAudioTtsService.SynthesizeToFileAsync(unusedClient, "Olá!", new FishAudioConfig { SaveDirectory = fishAudioDirectory.FullName }),
+            "API Key",
+            "a Fish Audio exige API Key configurada antes de enviar requisição");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(FishAudioTtsService.ApiKeyEnvironmentVariable, previousEnvKey);
+    }
+
+    string? capturedMethod = null;
+    string? capturedUri = null;
+    string? capturedAuth = null;
+    string? capturedModelHeader = null;
+    string? capturedBody = null;
+    var syntheticMp3 = new byte[] { 0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x01, 0x02 };
+
+    using var fishSuccessClient = new HttpClient(new FakeHandler(request =>
+    {
+        capturedMethod = request.Method.Method;
+        capturedUri = request.RequestUri?.ToString();
+        capturedAuth = request.Headers.Authorization?.ToString();
+        capturedModelHeader = request.Headers.TryGetValues("model", out var values) ? string.Join(",", values) : null;
+        capturedBody = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(syntheticMp3)
+        };
+    }));
+
+    var savedFishPath = await FishAudioTtsService.SynthesizeToFileAsync(
+        fishSuccessClient,
+        "[excited] Teste de voz!",
+        reloadedFishConfig.FishAudio,
+        "welcome");
+
+    using var bodyJson = JsonDocument.Parse(capturedBody ?? "{}");
+    Check(capturedMethod == "POST" &&
+          capturedUri == FishAudioTtsService.Endpoint &&
+          capturedAuth == "Bearer test-key-123" &&
+          capturedModelHeader == "s3-pro-free" &&
+          bodyJson.RootElement.GetProperty("text").GetString() == "[excited] Teste de voz!" &&
+          bodyJson.RootElement.GetProperty("reference_id").GetString() == "ref-abc" &&
+          bodyJson.RootElement.GetProperty("format").GetString() == "mp3" &&
+          savedFishPath == Path.Combine(fishAudioDirectory.FullName, "welcome.mp3") &&
+          File.ReadAllBytes(savedFishPath).SequenceEqual(syntheticMp3),
+        "a Fish Audio envia os headers/JSON corretos e grava o áudio mp3 retornado no disco");
+
+    using var fishErrorClient = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized)
+    {
+        Content = new StringContent("invalid token")
+    }));
+    await CheckFailure<InvalidOperationException>(
+        () => FishAudioTtsService.SynthesizeToFileAsync(fishErrorClient, "Olá!", reloadedFishConfig.FishAudio),
+        "401",
+        "erros HTTP da Fish Audio reportam o status e detalhe da resposta");
+
+    using var fishEmptyClient = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new ByteArrayContent([])
+    }));
+    await CheckFailure<InvalidOperationException>(
+        () => FishAudioTtsService.SynthesizeToFileAsync(fishEmptyClient, "Olá!", reloadedFishConfig.FishAudio),
+        "vazio",
+        "resposta vazia da Fish Audio é rejeitada antes de gravar arquivo");
+
+    var listInput = """
+        ## Tarefas urgentes
+        1. [ ] Primeiro ajuste
+        2. [x] **Segundo** ajuste
+        3. Terceiro ajuste
+        4. Quarto ajuste
+        5. Quinto ajuste
+        """;
+
+    var moderateFormatted = FishAudioPromptFormatter.Format(
+        listInput,
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Moderate });
+    Check(moderateFormatted ==
+          "Tarefas urgentes [break]\n" +
+          "[calm] 1. Primeiro ajuste\n" +
+          "[break] [serious] 2. Segundo ajuste\n" +
+          "[break] [annoyed] 3. Terceiro ajuste\n" +
+          "[break] [frustrated] 4. Quarto ajuste\n" +
+          "[break] [angry] 5. Quinto ajuste",
+        "a intensidade Moderada escala animosidade progressiva na listagem numerada e remove checkboxes/markdown");
+
+    var bulletExplosive = FishAudioPromptFormatter.Format(
+        "- Item um\n- Item dois\n- Item três\n- Item quatro\n- Item cinco",
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Explosive });
+    Check(bulletExplosive ==
+          "[annoyed] Item um\n" +
+          "[break] [frustrated] Item dois\n" +
+          "[break] [angry] Item três\n" +
+          "[break] [furious] Item quatro\n" +
+          "[break] [shouting] Item cinco",
+        "a intensidade Explosiva aplica escala de raiva até [shouting] em listas com marcadores");
+
+    var subtleFormatted = FishAudioPromptFormatter.Format(
+        "1. Calmo\n2. Curioso",
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Subtle });
+    Check(subtleFormatted == "[calm] 1. Calmo\n[break] [curious] 2. Curioso",
+        "a intensidade Suave inicia em [calm] e evolui para [curious]");
+
+    var offFormatted = FishAudioPromptFormatter.Format(
+        "1. **Item**",
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Off });
+    Check(offFormatted == "1. Item",
+        "com intensidade Off o formatador limpa Markdown sem injetar tags emocionais");
+
+    var customFormatted = FishAudioPromptFormatter.Format(
+        "- Primeiro\n- Segundo\n- Terceiro",
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Moderate, CustomListTags = "whispering, serious, [laughing]" });
+    Check(customFormatted == "[whispering] Primeiro\n[break] [serious] Segundo\n[break] [laughing] Terceiro",
+        "tags personalizadas substituem a progressão padrão na lista");
+
+    var idempotentFirst = FishAudioPromptFormatter.Format(
+        "1. [excited] Já marcado\n2. Automático",
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Intense });
+    var idempotentSecond = FishAudioPromptFormatter.Format(
+        idempotentFirst,
+        new FishAudioConfig { EnablePromptFormatting = true, ListIntensity = FishAudioListIntensity.Intense });
+    Check(idempotentFirst == "1. [excited] Já marcado\n[break] [annoyed] 2. Automático" &&
+          idempotentSecond == idempotentFirst,
+        "o formatador preserva tags manuais da Fish Audio e é idempotente ao rodar duas vezes");
+
+    string? formattedPayloadText = null;
+    using var fishFormattedClient = new HttpClient(new FakeHandler(request =>
+    {
+        var body = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? "{}";
+        using var doc = JsonDocument.Parse(body);
+        formattedPayloadText = doc.RootElement.GetProperty("text").GetString();
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(syntheticMp3)
+        };
+    }));
+
+    await FishAudioTtsService.SynthesizeToFileAsync(
+        fishFormattedClient,
+        "1. Primeiro\n2. Segundo",
+        new FishAudioConfig
+        {
+            ApiKey = "test-key",
+            SaveDirectory = fishAudioDirectory.FullName,
+            EnablePromptFormatting = true,
+            ListIntensity = FishAudioListIntensity.Intense
+        },
+        "formatted-list");
+    Check(formattedPayloadText == "[serious] 1. Primeiro\n[break] [annoyed] 2. Segundo",
+        "FishAudioTtsService aplica automaticamente o formatador progressivo quando habilitado");
+
+    await FishAudioTtsService.SynthesizeToFileAsync(
+        fishFormattedClient,
+        "1. Primeiro\n2. Segundo",
+        new FishAudioConfig
+        {
+            ApiKey = "test-key",
+            SaveDirectory = fishAudioDirectory.FullName,
+            EnablePromptFormatting = false,
+            ListIntensity = FishAudioListIntensity.Intense
+        },
+        "raw-list");
+    Check(formattedPayloadText == "1. Primeiro\n2. Segundo",
+        "FishAudioTtsService mantém o texto original quando a formatação automática está desativada");
+}
+finally
+{
+    fishAudioDirectory.Delete(recursive: true);
+}
+
 static Task RunChild(string mode, Stream input, Stream output, int limit, TimeSpan timeout, CancellationToken token = default) =>
     PetProcessRunner.RunAsync(StartChild(mode), input, output, limit, "Provedor sintético", timeout, token);
 
