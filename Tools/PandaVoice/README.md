@@ -30,6 +30,13 @@ PIPELINE="Tools/PandaVoice/pipeline.py"
 "$CTC_PY" "$PIPELINE" preparar-curadoria --gate "$EXECUCAO_GATE" --saida "$EXECUCOES"
 "$CTC_PY" "$PIPELINE" reavaliar-curadoria --gate "$EXECUCAO_GATE" \
   --decisoes "$DECISOES_CURADORIA" --saida "$EXECUCOES"
+"$ASR_PY" "$PIPELINE" construir-dataset --gate "$EXECUCAO_GATE" \
+  --curadoria "$EXECUCAO_REAVALIAR" --saida "$EXECUCOES"
+"$PIPER_PY" "$PIPELINE" treinar-benchmark --dataset "$EXECUCAO_DATASET/dataset" --baseline "$BASELINE" \
+  --checkpoint-base "$CHECKPOINT_PIPER" --modelo-asr "$SNAPSHOT_LOCAL_WHISPER" \
+  --python-asr "$ASR_PY" --python-piper "$TTS_PY" --saida "$EXECUCOES"
+"$ASR_PY" "$PIPELINE" publicar-voz --benchmark "$EXECUCAO_BENCHMARK" \
+  --aprovacao "$APROVACAO_MODELO" --saida "$EXECUCOES"
 "$ASR_PY" "$PIPELINE" preparar --origem "$BASELINE/datasets/v1" \
   --modelo-asr "$SNAPSHOT_LOCAL_WHISPER" --saida "$EXECUCOES"
 "$PIPER_PY" "$PIPELINE" treinar --dataset "$EXECUCAO_PREPARAR/dataset" \
@@ -45,6 +52,7 @@ Cada comando informa o caminho do seu `execucao.json`. `EXECUCAO_PREPARAR` e `EX
 |---|---|---|
 | Perfil | `versao_contrato: 1` | Seções obrigatórias, com validação de chaves, tipos, limites e motores suportados |
 | Dataset | `versao_contrato: 1`, `tipo: dataset-voz` | Taxa, VAD, gravações de validação e lista de trechos com origem, intervalos, texto, transcrições, destino e SHA-256 |
+| Dataset da curadoria | `versao_contrato: 2`, `tipo: dataset-voz` | Versão por conteúdo, evidências, estado de disponibilidade, partições por gravação e hashes dos WAVs aprovados |
 | Execução | `versao_contrato: 1`, `tipo: execucao-voz` | Etapa, horários UTC, status, perfil efetivo, versões, hashes, entradas e artefatos |
 | Inspeção | `versao_contrato: 1`, `tipo: inspecao-acustica-voz` | Resultados por original e por canal, alertas, bloqueios, métodos e versões do FFmpeg |
 | Segmentação | `versao_contrato: 1`, `tipo: segmentacao-voz` | Regiões VAD, limites de palavras, candidatos, verificações, trechos e descartes por original |
@@ -129,3 +137,29 @@ O JSON registra todos os motivos, inclusive quando a rejeição tem prioridade. 
 Abra `escuta.html` na pasta gerada, mantendo o HTML na posição original para carregar os WAVs da segmentação. O formulário reúne áudio, as duas transcrições brutas, roteiro integral, rascunho editável e motivos do Gate. Ouça o trecho, escolha a decisão e informe o nome do revisor e a justificativa. Se o texto mudou lexicalmente, use **Corrigir texto**. Use **Exportar decisões** para obter o arquivo passado em `--decisoes`. A fila permite exportações parciais.
 
 A reavaliação valida o hash do Gate, o hash do WAV e a confirmação de escuta. Mudanças lexicais refazem o alinhamento CTC com o mesmo snapshot da Etapa 05. A reavaliação reaplica a política original do Gate e mantém os bloqueios objetivos. Ela registra o texto revisado e separa o histórico de decisão dos relatórios de ASR. O comando sem `--decisoes` reavalia com as evidências disponíveis e contabiliza a escuta pendente.
+
+## Dataset versionado
+
+`EXECUCAO_REAVALIAR` aponta para a pasta de uma reavaliação concluída. `construir-dataset` verifica o vínculo com o Gate, o manifesto da segmentação e os hashes dos WAVs aprovados. A chave de separação é o SHA-256 da gravação original, inclusive quando nomes distintos apontam para o mesmo áudio. O perfil define a semente e as proporções por gravação, com alvo padrão de 80% para treino, 10% para validação e 10% para teste.
+
+O estado `pronto` exige ao menos três gravações aprovadas e gera `train.csv`, `validation.csv`, `test.csv` e os WAVs em PCM16 mono na taxa do perfil. O Piper consome os registros de treino e validação. A partição de teste fica reservada para avaliação.
+
+O estado `sem_aprovados` ou `origens_insuficientes` gera apenas o manifesto de diagnóstico, com as três partições vazias. O treino rejeita esses estados antes de carregar o modelo. A versão do dataset é o SHA-256 do conteúdo do manifesto, com hashes de entrada e saída, e se mantém em reconstruções com as mesmas evidências e parâmetros.
+
+## Treino versionado e benchmark
+
+`treinar-benchmark` exige o manifesto v2 da Etapa 11. Com dataset pronto, usa `train` no ajuste e `validation` para escolher o checkpoint com menor `val_mel`. O ONNX, a configuração e o manifesto com receita e hashes ficam na pasta da execução.
+
+O benchmark usa somente os textos da partição `test` para gerar as mesmas falas com o candidato e com as cópias congeladas da v1 e da v2. O mesmo ASR local calcula WER e CER agregados por total de unidades de referência. O RTF mede o tempo do worker do Piper em relação à duração do áudio e inclui a inicialização. Os WAVs pareados ficam em `amostras/` para escuta.
+
+O relatório `benchmark.json` sinaliza quando uma gravação de teste já aparece no corpus histórico da v1 ou no treino ou validação da v2. A separação da partição de teste vale para o candidato. Timbre e naturalidade exigem escuta.
+
+Quando o manifesto informa `sem_aprovados` ou `origens_insuficientes`, o comando aceita apenas `--dataset`, `--baseline` e `--saida`. Nesses casos, o relatório fica bloqueado e registra que nenhum treino ou teste foi executado.
+
+## Publicação de uma versão no app
+
+`publicar-voz` verifica a versão, o SHA-256 dos artefatos e a aprovação explícita vinculada ao benchmark comparativo. A aprovação é um JSON com `tipo` igual a `aprovacao-modelo-voz`, `versao_contrato` igual a `1`, `decisao` igual a `aprovado` ou `rejeitado`, `versao_modelo`, `benchmark_sha256`, `responsavel` e `justificativa`. Use a versão do candidato do relatório e o SHA-256 do arquivo `benchmark.json`. Pode executar o comando sem `--aprovacao` para registrar o bloqueio sem alterar a pasta do app.
+
+O destino padrão é a pasta `Brasil` da instalação local do Piper. Com `--destino`, pode usar outro caminho absoluto no WSL que termine em `Brasil` e corresponda à pasta usada no Windows. A publicação move o pacote completo para `Brasil/versoes/pt_BR-panda-v-<id>`. O app verifica o recibo, o ONNX e a configuração antes de listar a voz versionada. O processo WSL também verifica os hashes antes da síntese.
+
+Para usar uma versão publicada, escolha **Voz natural (WSL) → Brasil → Atualizar vozes**. As vozes legadas continuam com seus nomes e caminhos. Repetir a publicação do mesmo pacote retorna `ja_publicado` e a colisão com outro pacote interrompe a publicação.

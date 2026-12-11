@@ -38,9 +38,28 @@ internal sealed class PetWslConfiguration(Func<string, string?>? environment = n
     {
         const string variable = "MAESTRINI_PIPER_MODELS_WSL";
         var directory = WslDirectory(variable, Read(variable) ?? "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Piper");
-        var modelPath = $"{directory.TrimEnd('/')}/{region}/{model}.onnx";
+        var relative = PiperRelease.IsVersioned(model) ? $"{PiperRelease.DirectoryName}/{model}/voice.onnx" : $"{model}.onnx";
+        var modelPath = $"{directory.TrimEnd('/')}/{region}/{relative}";
         return Create("MAESTRINI_PIPER_PYTHON", "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python", script, modelPath);
     }
+
+    public string FishWindowsReferencesDirectory()
+    {
+        const string variable = "MAESTRINI_FISH_REFERENCES_WINDOWS";
+        var directory = Read(variable) ?? @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\FishSpeech\Referencias";
+        if (!Path.IsPathFullyQualified(directory))
+            throw new InvalidOperationException($"{variable} deve apontar para uma pasta com caminho absoluto no Windows.");
+        return directory;
+    }
+
+    public ProcessStartInfo Fish(string script, string voice) =>
+        Create("MAESTRINI_FISH_PYTHON", "/home/mestrinari/AI-LAB/venvs/fish-speech-local/bin/python", script,
+            FishDirectory("MAESTRINI_FISH_SOURCE_WSL", "/home/mestrinari/AI-LAB/repos/fish-speech-v1.5.1"),
+            FishDirectory("MAESTRINI_FISH_CHECKPOINT_WSL", "/home/mestrinari/AI-LAB/experimentos/panda-fish-local/checkpoints/fish-speech-1.5"),
+            FishDirectory("MAESTRINI_FISH_REFERENCES_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias"),
+            voice);
+
+    private string FishDirectory(string variable, string fallback) => WslDirectory(variable, Read(variable) ?? fallback);
 
     private ProcessStartInfo Create(string pythonVariable, string defaultPython, string script, params string[] arguments)
     {

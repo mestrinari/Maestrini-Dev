@@ -11,6 +11,7 @@
   </PropertyGroup>
   <!-- Legacy integration retained as source only for the experimental branch. -->
   <ItemGroup>
+    <EmbeddedResource Include="Tools\FishSpeech\synthesize.py" LogicalName="Panda.FishSpeech.synthesize.py" />
     <Compile Remove="Tests\**\*.cs" />
     <Compile Remove="installer\**\*.cs" />
     <Page Remove="installer\**\*.xaml" />

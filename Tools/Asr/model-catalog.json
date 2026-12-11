@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "models": [
+    {"id":"tiny","displayName":"Tiny","runtime":"faster-whisper","repository":"Systran/faster-whisper-tiny"},
+    {"id":"base","displayName":"Base","runtime":"faster-whisper","repository":"Systran/faster-whisper-base"},
     {"id":"small","displayName":"Small","runtime":"faster-whisper","repository":"Systran/faster-whisper-small"},
     {"id":"medium","displayName":"Medium","runtime":"faster-whisper","repository":"Systran/faster-whisper-medium"},
     {"id":"large-v3","displayName":"Whisper Large V3 (Maior precisão)","runtime":"whisper.net","fileName":"ggml-large-v3.bin","variant":"LargeV3"},

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Security.Cryptography;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -77,9 +78,76 @@ internal sealed class InferenceModelRegistry
     internal static bool IsEmbeddingTag(string name) =>
         EmbeddingHints.Any(hint => name.Contains(hint, StringComparison.OrdinalIgnoreCase));
 
-    internal static IEnumerable<string> PiperVoices(string directory) =>
-        Directory.Exists(directory)
-            ? Directory.EnumerateFiles(directory, "*.onnx").Where(path => File.Exists(path + ".json"))
-                .Select(path => Path.GetFileNameWithoutExtension(path)).Order(StringComparer.CurrentCultureIgnoreCase)
+    internal static IEnumerable<string> PiperVoices(string directory)
+    {
+        if (!Directory.Exists(directory)) return [];
+        var releases = Path.Combine(directory, PiperRelease.DirectoryName);
+        var published = Directory.Exists(releases)
+            ? Directory.EnumerateDirectories(releases).Select(Path.GetFileName).OfType<string>()
+                .Where(name => PiperRelease.Find(directory, name) is not null)
             : [];
+        return LegacyPiperVoices(directory).Concat(published).Order(StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    internal static IEnumerable<string> LegacyPiperVoices(string directory) => Directory.Exists(directory)
+        ? Directory.EnumerateFiles(directory, "*.onnx").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+            .Where(name => !PiperRelease.IsReserved(name) && File.Exists(Path.Combine(directory, name + ".onnx.json")))
+        : [];
+}
+
+internal sealed record PiperRelease(int SchemaVersion, string ModelId, string ModelVersion, string Status,
+    string ModelSha256, string ConfigSha256, string BenchmarkSha256, string ApprovalSha256)
+{
+    internal const string DirectoryName = "versoes";
+    internal const string Prefix = "pt_BR-panda-v-";
+    private const int ShortHashLength = 16;
+    private const int ReceiptLimit = 4096;
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false, AllowDuplicateProperties = false, RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    internal static bool IsVersioned(string name) => name.StartsWith(Prefix, StringComparison.Ordinal) &&
+        name.Length == Prefix.Length + ShortHashLength && name.AsSpan(Prefix.Length).ToString().All(IsHex);
+
+    internal static bool IsReserved(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("panda-candidato", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("panda-voz-", StringComparison.OrdinalIgnoreCase);
+
+    internal static PiperRelease? Find(string regionDirectory, string name)
+    {
+        if (!IsVersioned(name)) return null;
+        var directory = Path.Combine(regionDirectory, DirectoryName, name);
+        try
+        {
+            using var file = File.OpenRead(Path.Combine(directory, "publicacao.json"));
+            var bytes = new byte[ReceiptLimit + 1];
+            var count = file.ReadAtLeast(bytes, bytes.Length, false);
+            if (count == bytes.Length) return null;
+            var release = JsonSerializer.Deserialize<PiperRelease>(bytes.AsSpan(0, count), Options);
+            if (release is not { SchemaVersion: 1, Status: "aprovado" } || release.ModelId != name ||
+                !release.ModelVersion.StartsWith("panda-voz-", StringComparison.Ordinal) ||
+                !IsHash(release.ModelVersion["panda-voz-".Length..]) ||
+                !release.ModelVersion.AsSpan("panda-voz-".Length, ShortHashLength).SequenceEqual(name.AsSpan(Prefix.Length)) ||
+                !IsHash(release.ModelSha256) || !IsHash(release.ConfigSha256) ||
+                !IsHash(release.BenchmarkSha256) || !IsHash(release.ApprovalSha256))
+                return null;
+            return HashEquals(Path.Combine(directory, "voice.onnx"), release.ModelSha256) &&
+                   HashEquals(Path.Combine(directory, "voice.onnx.json"), release.ConfigSha256) ? release : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsHash(string value) => value.Length == 64 && value.All(IsHex);
+    private static bool IsHex(char c) => c is >= '0' and <= '9' or >= 'a' and <= 'f';
+
+    private static bool HashEquals(string path, string expected)
+    {
+        using var file = File.OpenRead(path);
+        return file.Length > 0 && Convert.ToHexStringLower(SHA256.HashData(file)) == expected;
+    }
 }

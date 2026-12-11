@@ -2,12 +2,14 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Cryptography;
 using MaestriniDev.Services.PetAi;
 
 internal static class InferenceAdapterChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
+        CheckPiperReleases(check);
         var root = Directory.CreateTempSubdirectory("panda-model-test-");
         try
         {
@@ -40,6 +42,47 @@ internal static class InferenceAdapterChecks
         using var incomplete = JsonDocument.Parse("""{"done":false,"message":{"content":"{}"}}""");
         Reject<InvalidDataException>(() => OllamaClient.ChatContent(incomplete.RootElement, "missing", "failed"), check,
             "o adaptador rejeita respostas incompletas antes de entregá-las ao serviço especializado");
+    }
+
+    private static void CheckPiperReleases(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("panda-piper-release-");
+        try
+        {
+            foreach (var name in new[] { "pt_BR-panda-experimental", "pt_BR-panda-v2", "panda-candidato" })
+            {
+                File.WriteAllText(Path.Combine(root.FullName, name + ".onnx"), "voice");
+                File.WriteAllText(Path.Combine(root.FullName, name + ".onnx.json"), "{}");
+            }
+            var longHash = new string('a', 64);
+            var id = PiperRelease.Prefix + longHash[..16];
+            var folder = Directory.CreateDirectory(Path.Combine(root.FullName, PiperRelease.DirectoryName, id));
+            var model = Path.Combine(folder.FullName, "voice.onnx");
+            var config = model + ".json";
+            var publication = Path.Combine(folder.FullName, "publicacao.json");
+            File.WriteAllText(model, "versioned sample");
+            File.WriteAllText(config, "{}");
+            check(InferenceModelRegistry.PiperVoices(root.FullName).ToHashSet().SetEquals(
+                    new[] { "pt_BR-panda-experimental", "pt_BR-panda-v2" }),
+                "Piper preserva as vozes v1 e v2 e oculta o candidato e a versão sem publicação");
+
+            static string Digest(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+            var receipt = new PiperRelease(1, id, "panda-voz-" + longHash, "aprovado",
+                Digest(model), Digest(config), longHash, longHash);
+            var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            File.WriteAllText(publication, JsonSerializer.Serialize(receipt with { Status = "revisao" }, options));
+            check(!InferenceModelRegistry.PiperVoices(root.FullName).Contains(id), "versões em revisão ficam fora do seletor Piper");
+            File.WriteAllText(publication, JsonSerializer.Serialize(receipt, options));
+            check(PiperRelease.Find(root.FullName, id) == receipt && InferenceModelRegistry.PiperVoices(root.FullName).Contains(id),
+                "uma versão aprovada e íntegra aparece no seletor Piper");
+            var wsl = new PetWslConfiguration(key => key == "MAESTRINI_PIPER_MODELS_WSL" ? "/modelos/" : null);
+            check(wsl.Piper("script", "Brasil", id).ArgumentList[^1] == $"/modelos/Brasil/versoes/{id}/voice.onnx",
+                "a síntese versionada usa o diretório publicado no WSL");
+            File.WriteAllText(model, "corrompido");
+            check(PiperRelease.Find(root.FullName, id) is null && !InferenceModelRegistry.PiperVoices(root.FullName).Contains(id),
+                "a versão deixa de ser elegível quando o hash do ONNX diverge");
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     internal static async Task CheckWslCancellationAsync(Action<bool, string> check)

@@ -58,6 +58,11 @@
     "duracao_ideal_segundos": 6,
     "duracao_maxima_preferencial_segundos": 12
   },
+  "benchmark": {
+    "seed_sintese": 42,
+    "timeout_sintese_segundos": 90,
+    "timeout_asr_segundos": 1800
+  },
   "dataset": {
     "seed": 42,
     "proporcoes": {"train": 80, "validation": 10, "test": 10}

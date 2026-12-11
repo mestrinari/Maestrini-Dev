@@ -23,6 +23,18 @@ if (args is ["--asr-smoke", var audioPath, var model, var runDirectory])
     return;
 }
 
+if (args is ["--fish-smoke", var fishVoice, var fishOutput])
+{
+    using var audio = await WslFishVoice.SynthesizeAsync("Olá, aqui é o Panda.", fishVoice, default);
+    using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
+        Check(wav.TotalTime.TotalSeconds is > 0.25 and < 10 && wav.WaveFormat.BitsPerSample == 16,
+            "o Fish no WSL gera um WAV PCM válido pela integração do app");
+    audio.Position = 0;
+    using var output = File.Create(fishOutput);
+    await audio.CopyToAsync(output);
+    return;
+}
+
 if (args is ["--pipeline-config-checks"])
 {
     PipelineConfigChecks.Run(Check);
@@ -945,6 +957,7 @@ await CheckFailure<PetProcessExitException>(
 await AsrProfileChecks.RunAsync(Check);
 await InferenceAdapterChecks.RunAsync(Check);
 await InferenceResourceChecks.RunAsync(Check);
+FishLocalChecks.Run(Check);
 var blankTranscript = new WhisperTranscript();
 Check(blankTranscript.TryAppend(null) && blankTranscript.TryAppend(" \t ") && blankTranscript.ToString() == "",
     "o acumulador do Whisper mantém vazia uma transcrição sem fala");

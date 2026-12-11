@@ -49,6 +49,23 @@ def asr_snapshot(path):
 
 
 def inputs(args):
+    if args.etapa == "publicar-voz":
+        evidence = {name: identity(args.benchmark / name) for name in ("execucao.json", "benchmark.json")}
+        if args.aprovacao is not None:
+            evidence["aprovacao"] = identity(args.aprovacao)
+        return evidence
+    if args.etapa == "treinar-benchmark":
+        from voice_benchmark import baseline_snapshot, dataset_manifest
+        manifest = dataset_manifest(args.dataset)
+        result = {"dataset": identity(args.dataset / "manifest.json"),
+                  "indice_baseline": identity(args.baseline / "SHA256SUMS")}
+        if manifest["status"] == "pronto":
+            require(all(getattr(args, key) is not None for key in
+                        ("checkpoint_base", "modelo_asr", "python_asr", "python_piper")), "dependências do treino e teste")
+            result.update(baseline=baseline_snapshot(args.baseline), checkpoint_base=identity(args.checkpoint_base),
+                          modelo_asr=asr_snapshot(args.modelo_asr), python_asr=identity(args.python_asr),
+                          python_piper=identity(args.python_piper))
+        return result
     if args.etapa == "construir-dataset":
         return {"gate": {name: identity(args.gate / name) for name in ("quality-gate.json", "execucao.json")},
                 "curadoria": {name: identity(args.curadoria / name) for name in ("curadoria.json", "execucao.json")}}
@@ -120,6 +137,14 @@ def inputs(args):
 
 
 def run_stage(args, folder, profile):
+    if args.etapa == "publicar-voz":
+        from voice_release import run
+        return run(args.benchmark, args.aprovacao, args.destino, folder)
+    if args.etapa == "treinar-benchmark":
+        from voice_benchmark import run
+        execution = read_json(folder / "execucao.json")
+        evidence = {**execution["entradas"], "implementacao": execution["implementacao"], "ambiente": execution["ambiente"]}
+        return run(args, folder, profile, evidence)
     if args.etapa == "construir-dataset":
         from dataset_builder import run
         return run(args.gate, args.curadoria, folder, profile)
@@ -220,6 +245,8 @@ def main(argv=None):
                   "avaliar-qualidade": tuple(QUALITY_STAGES),
                   "preparar-curadoria": ("gate",), "reavaliar-curadoria": ("gate",),
                   "construir-dataset": ("gate", "curadoria"),
+                  "treinar-benchmark": ("dataset", "baseline"),
+                  "publicar-voz": ("benchmark",),
                   "preparar": ("origem", "modelo-asr"), "treinar": ("dataset", "checkpoint-base"),
                   "exportar": ("treino",)}
     for operation, arguments in stage_args.items():
@@ -230,6 +257,12 @@ def main(argv=None):
             stage.add_argument("--retomar", type=Path)
         if operation == "reavaliar-curadoria":
             stage.add_argument("--decisoes", type=Path)
+        if operation == "treinar-benchmark":
+            for option in ("checkpoint-base", "modelo-asr", "python-asr", "python-piper"):
+                stage.add_argument("--" + option, type=Path)
+        if operation == "publicar-voz":
+            stage.add_argument("--aprovacao", type=Path)
+            stage.add_argument("--destino", type=Path)
         for argument in arguments:
             stage.add_argument("--" + argument, type=Path, required=True)
     execute(parser.parse_args(argv))

@@ -47,7 +47,7 @@ def load_profile(path):
     defaults = read_json(DEFAULT_PROFILE)
     # Perfis anteriores recebem os padrões das operações adicionadas.
     if isinstance(profile, dict):
-        for section in ("inspecao", "segmentacao", "transcricao", "alinhamento", "prosodia", "emocao", "fonetica", "quality_gate", "dataset"):
+        for section in ("inspecao", "segmentacao", "transcricao", "alinhamento", "prosodia", "emocao", "fonetica", "quality_gate", "dataset", "benchmark"):
             profile.setdefault(section, defaults[section])
     fields(profile, defaults, "perfil")
     require(type(profile["versao_contrato"]) is int and profile["versao_contrato"] == VERSION, "versao_contrato")
@@ -66,6 +66,8 @@ def load_profile(path):
                    "taxa_aprendizado": (1e-8, 1), "taxa_aprendizado_discriminador": (1e-8, 1),
                    "decaimento": (1e-8, 1), "decaimento_discriminador": (1e-8, 1)},
         "exportacao": {"threads": (1, 128, True)},
+        "benchmark": {"seed_sintese": (0, 2**32-1, True), "timeout_sintese_segundos": (1, 600, True),
+                      "timeout_asr_segundos": (1, 144000, True)},
         "transcricao": {"lacuna_sem_fala_alerta": (0, 1)},
         "alinhamento": {"threads": (1, 128, True), "confianca_minima": (0.01, 1),
                         "confianca_sem_apoio_ctc": (0.01, 1), "duracao_minima_palavra_ms": (1, 250, True)},

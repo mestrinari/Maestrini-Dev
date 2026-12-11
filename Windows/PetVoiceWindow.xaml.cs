@@ -34,6 +34,7 @@ public partial class PetVoiceWindow : Window
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
     private string? _audioPath;
+    private bool _hasTranscriptForCurrentAudio;
     private string? _modelPath;
     private string? _lastRawTranscript;
     private string? _recordingSlotKey;
@@ -115,8 +116,8 @@ public partial class PetVoiceWindow : Window
     {
         _pipelineConfig = config;
         FishVoiceOption.Content = config.FishAudio.ReferenceId == FishAudioTtsService.DefaultReferenceId
-            ? "Po Kung Fu Panda (Fish Audio)"
-            : "Fish Audio (voz configurada)";
+            ? "Po Kung Fu Panda (Fish Audio API)"
+            : "Fish Audio API (voz configurada)";
     }
 
     private void UpdateAutoProofreadCheck()
@@ -232,6 +233,9 @@ public partial class PetVoiceWindow : Window
         if (AiDirectFishButton != null)
             AiDirectFishButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
+        if (SaveFishReferenceButton is not null)
+            SaveFishReferenceButton.IsEnabled = idle && _hasTranscriptForCurrentAudio &&
+                !string.IsNullOrWhiteSpace(Transcript.Text) && !string.IsNullOrWhiteSpace(FishReferenceName.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
              _piperPlayback is { StopRequested: false } || _fishOutput is not null);
@@ -348,6 +352,7 @@ public partial class PetVoiceWindow : Window
     private void SelectAudio(string path)
     {
         _audioPath = path;
+        _hasTranscriptForCurrentAudio = false;
         AudioLabel.Text = $"Áudio: {Path.GetFileName(path)}";
         Status.Text = "Áudio selecionado. Clique em Transcrever para gerar o texto.";
         UpdateButtons();
@@ -355,7 +360,11 @@ public partial class PetVoiceWindow : Window
 
     private void Model_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "Modelo Whisper GGML (*.bin)|*.bin" };
+        var dialog = new OpenFileDialog
+        {
+            Filter = "Modelo Whisper GGML (*.bin)|*.bin",
+            InitialDirectory = Directory.Exists(WhisperLocalModel.DefaultDirectory) ? WhisperLocalModel.DefaultDirectory : ""
+        };
         if (dialog.ShowDialog(this) != true)
             return;
 
@@ -822,6 +831,7 @@ public partial class PetVoiceWindow : Window
 
             _lastRawTranscript = transcript;
             Transcript.Text = transcript;
+            _hasTranscriptForCurrentAudio = true;
 
             string? knowledgeWarning = null;
             string? reviewWarning = null;
@@ -1176,6 +1186,10 @@ public partial class PetVoiceWindow : Window
 
     private void RefreshVoices_Click(object sender, RoutedEventArgs e) => RefreshVoices();
 
+    private string? _previousLocalFishVoice;
+    private string? _previousPiperVoice;
+    private bool _showingLocalFishVoices;
+
     private void RefreshVoices()
     {
         if (VoiceAvailability is null || VoiceRegion is null || PiperModel is null)
@@ -1183,17 +1197,35 @@ public partial class PetVoiceWindow : Window
 
         var usePiper = VoiceEngine.SelectedIndex == 1;
         var useFish = VoiceEngine.SelectedIndex == 2;
+        var useLocalFish = VoiceEngine.SelectedIndex == 3;
+        if (FishReferenceControls is not null)
+            FishReferenceControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
         VoiceRegion.IsEnabled = usePiper;
-        PiperModel.IsEnabled = usePiper;
-        var previous = PiperModel.SelectedItem as string;
+        PiperModel.IsEnabled = usePiper || useLocalFish;
+        if (PiperModel.SelectedItem is string selected)
+        {
+            if (_showingLocalFishVoices)
+                _previousLocalFishVoice = selected;
+            else
+                _previousPiperVoice = selected;
+        }
+        _showingLocalFishVoices = useLocalFish;
         try
         {
-            var voices = VoiceRegion.SelectedItem is string region ? WslPiperVoice.ListModels(region) : [];
+            var voices = useLocalFish ? WslFishVoice.ListVoices()
+                : VoiceRegion.SelectedItem is string region ? WslPiperVoice.ListModels(region) : [];
+            var previous = useLocalFish ? _previousLocalFishVoice : _previousPiperVoice;
             PiperModel.ItemsSource = voices;
             PiperModel.SelectedItem = previous is not null && voices.Contains(previous)
                 ? previous
                 : voices.FirstOrDefault();
-            if (useFish)
+            if (useLocalFish)
+            {
+                VoiceAvailability.Text = voices.Length == 0
+                    ? "Nenhuma referência Fish Speech instalada."
+                    : "Fish Speech 1.5 • geração local no WSL";
+            }
+            else if (useFish)
             {
                 SetPipelineConfig(PetAiPipelineConfigStore.Load());
                 var hasKey = !string.IsNullOrWhiteSpace(FishAudioTtsService.ResolveApiKey(_pipelineConfig.FishAudio));
@@ -1212,6 +1244,28 @@ public partial class PetVoiceWindow : Window
         {
             PiperModel.ItemsSource = null;
             VoiceAvailability.Text = $"Não foi possível listar as vozes. {ex.Message}";
+        }
+    }
+
+    private void FishReferenceName_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
+
+    private void SaveFishReference_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanStartRecording || !_hasTranscriptForCurrentAudio || _audioPath is not { } audioPath)
+            return;
+
+        var voice = FishReferenceName.Text.Trim();
+        try
+        {
+            WslFishVoice.SaveReference(voice, audioPath, Transcript.Text);
+            RefreshVoices();
+            PiperModel.SelectedItem = voice;
+            FishReferenceName.Clear();
+            Status.Text = $"Referência {voice} salva. Use Ler transcrição para testá-la no Fish local.";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            Status.Text = $"Não foi possível salvar a referência. {ex.Message}";
         }
     }
 
@@ -1349,11 +1403,20 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
+            if (VoiceEngine.SelectedIndex == 3)
+            {
+                if (PiperModel.SelectedItem is not string fishVoice)
+                    throw new InvalidOperationException("Selecione uma voz Fish Speech local.");
+                await SpeakWithLocalVoiceAsync(fishVoice, token => WslFishVoice.SynthesizeAsync(text, fishVoice, token), cancellationToken);
+                return;
+            }
+
             if (VoiceEngine.SelectedIndex == 1)
             {
                 if (VoiceRegion.SelectedItem is not string region || PiperModel.SelectedItem is not string model)
                     throw new InvalidOperationException("Selecione uma região com um modelo instalado.");
-                await SpeakWithPiperAsync(text, region, model, cancellationToken);
+                await SpeakWithLocalVoiceAsync(model, async token => await WslPiperVoice.SynthesizeAsync(text, region, model, token),
+                    cancellationToken);
                 return;
             }
 
@@ -1395,7 +1458,8 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async Task SpeakWithPiperAsync(string text, string region, string model, CancellationToken cancellationToken)
+    private async Task SpeakWithLocalVoiceAsync(string model, Func<CancellationToken, Task<Stream>> synthesize,
+        CancellationToken cancellationToken)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _speechSynthesis = cancellation;
@@ -1407,7 +1471,7 @@ public partial class PetVoiceWindow : Window
             var token = cancellation.Token;
             prepared = await Task.Run(async () =>
             {
-                var audio = await WslPiperVoice.SynthesizeAsync(text, region, model, token);
+                var audio = await synthesize(token);
                 return PiperPlaybackAudio.Prepare(audio, token);
             }, token);
             token.ThrowIfCancellationRequested();

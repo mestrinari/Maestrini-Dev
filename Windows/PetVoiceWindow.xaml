@@ -60,6 +60,7 @@
                             <ComboBoxItem Content="Voz do Windows" />
                             <ComboBoxItem Content="Voz natural (WSL)" />
                             <ComboBoxItem x:Name="FishVoiceOption" Content="Fish Audio (API)" />
+                            <ComboBoxItem Content="Fish Audio local (WSL)" />
                         </ComboBox>
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
@@ -68,6 +69,14 @@
                         <Button Content="Atualizar vozes" Margin="6,0,0,0" Click="RefreshVoices_Click" />
                     </WrapPanel>
                     <TextBlock x:Name="VoiceAvailability" Margin="0,0,0,6" TextWrapping="Wrap" />
+                    <WrapPanel x:Name="FishReferenceControls" Margin="0,0,0,6" Visibility="Collapsed">
+                        <TextBlock Text="Nova referência" VerticalAlignment="Center" />
+                        <TextBox x:Name="FishReferenceName" Width="135" Margin="6,0,0,0" MaxLength="80"
+                                 AutomationProperties.Name="Nome da referência Fish" TextChanged="FishReferenceName_Changed" />
+                        <Button x:Name="SaveFishReferenceButton" Content="Salvar WAV e transcrição" Margin="6,0,0,0"
+                                ToolTip="Abra ou grave um WAV curto, transcreva com Whisper e revise o texto antes de salvar."
+                                Click="SaveFishReference_Click" />
+                    </WrapPanel>
                     <WrapPanel>
                         <Button x:Name="AskButton" Content="Enviar ao Pet" Padding="8,3" Click="Ask_Click"
                                 ToolTip="Envia o trecho selecionado ou, sem seleção, a transcrição inteira." />

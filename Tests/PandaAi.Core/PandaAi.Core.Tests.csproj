@@ -41,6 +41,8 @@
     <Compile Include="../../Services/PetAi/FishAudioEmotionDirectorService.cs" />
     <Compile Include="../../Services/PetAi/FishAudioTtsService.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
+    <Compile Include="../../Services/PetAi/WslFishVoice.cs" />
+    <EmbeddedResource Include="../../Tools/FishSpeech/synthesize.py" LogicalName="Panda.FishSpeech.synthesize.py" />
     <Compile Include="../../Services/PetAi/WslWhisperService.cs" />
     <Compile Include="../../Services/PetAi/AsrProfile.cs" />
     <Compile Include="../../Services/PetAi/AsrRun.cs" />
