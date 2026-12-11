@@ -17,6 +17,16 @@ internal static class PetProcessRunner
 {
     private const int MaximumErrorBytes = 64 * 1024;
 
+    internal static Task RunInferenceAsync(ProcessStartInfo start, Stream input, Stream output, int maximumOutputBytes,
+        string provider, TimeSpan timeout, CancellationToken token, bool includeErrorDetail = false,
+        bool retainErrorTailOnly = false, string? model = null) =>
+        new InferenceRun(start.FileName == "wsl.exe" ? "wsl" : "process", provider, model).ExecuteAsync(async _ =>
+        {
+            await RunAsync(start, input, output, maximumOutputBytes, provider, timeout, token,
+                includeErrorDetail, retainErrorTailOnly).ConfigureAwait(false);
+            return true;
+        }, token);
+
     public static async Task RunAsync(ProcessStartInfo start, Stream input, Stream output,
         int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken,
         bool includeErrorDetail = false, bool retainErrorTailOnly = false)
@@ -24,7 +34,15 @@ internal static class PetProcessRunner
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var telemetry = InferenceRun.Current;
+        if (telemetry is not null) telemetry.Stage = "runtimeStartup";
+        var started = Stopwatch.GetTimestamp();
         using var process = StartProcess(start, provider);
+        if (telemetry is not null)
+        {
+            telemetry.Metrics.RuntimeStartupMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            telemetry.Stage = "worker";
+        }
         using var stopOnCancellation = stop.Token.Register(() => TryKill(process));
         ExceptionDispatchInfo? firstStreamFailure = null;
         void StopForStreamFailure(Exception error)
@@ -46,6 +64,7 @@ internal static class PetProcessRunner
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
 
+            if (telemetry is not null) telemetry.ExitCode = process.ExitCode;
             if (process.ExitCode != 0)
             {
                 var detail = standardError is null ? null
@@ -69,6 +88,8 @@ internal static class PetProcessRunner
         finally
         {
             await StopProcessAsync(process).ConfigureAwait(false);
+            if (telemetry is not null)
+                telemetry.Metrics.ProviderTotalMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
     }
 

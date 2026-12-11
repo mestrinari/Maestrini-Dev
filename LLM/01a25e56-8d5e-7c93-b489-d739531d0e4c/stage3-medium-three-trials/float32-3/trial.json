@@ -1,0 +1,84 @@
+{
+  "configuration": "float32",
+  "status": "completed",
+  "started_utc": "2026-12-11T04:52:02.089841+00:00",
+  "pid": 676,
+  "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+  "duration_seconds": 8.1240625,
+  "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+  "device": "cpu",
+  "cpu_threads": 8,
+  "num_workers": 1,
+  "random_seed": 42,
+  "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+  "decoding_parameters": {
+    "language": "pt",
+    "beam_size": 5,
+    "temperature": 0.0,
+    "condition_on_previous_text": true,
+    "vad_filter": false,
+    "compression_ratio_threshold": 2.4,
+    "log_prob_threshold": -1.0,
+    "no_speech_threshold": 0.6
+  },
+  "trial_count": 1,
+  "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+  "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+  "import_seconds": 0.2691550949999879,
+  "runtime_versions": {
+    "faster_whisper": "1.2.1",
+    "ctranslate2": "4.9.1"
+  },
+  "load_seconds": 8.714226304999997,
+  "actual_compute_type": "float32",
+  "inference_seconds": 6.014286174999995,
+  "rtf": 0.7403052567603947,
+  "raw_asr": "Olá maestro! Tão de volta! Hahahaha! Prometo não quebrar nada hoje! Quais os planos? Se precisar de algo, me chama!",
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 2.0,
+      "text": " Olá maestro! Tão de volta!",
+      "avg_logprob": -0.31041449862857196,
+      "no_speech_prob": 0.01911759003996849
+    },
+    {
+      "start": 2.0,
+      "end": 5.0,
+      "text": " Hahahaha! Prometo não quebrar nada hoje!",
+      "avg_logprob": -0.31041449862857196,
+      "no_speech_prob": 0.01911759003996849
+    },
+    {
+      "start": 5.0,
+      "end": 8.0,
+      "text": " Quais os planos? Se precisar de algo, me chama!",
+      "avg_logprob": -0.31041449862857196,
+      "no_speech_prob": 0.01911759003996849
+    }
+  ],
+  "strict": {
+    "wer": 0.3157894736842105,
+    "cer": 0.16822429906542055,
+    "word_edits": 6,
+    "character_edits": 18,
+    "reference_words": 19,
+    "reference_characters": 107
+  },
+  "normalized": {
+    "wer": 0.10526315789473684,
+    "cer": 0.12871287128712872,
+    "word_edits": 2,
+    "character_edits": 13,
+    "reference_words": 19,
+    "reference_characters": 101
+  },
+  "exact_match": false,
+  "process_peak_rss_bytes": 3586666496,
+  "wsl_system_peak_used_bytes_sampled": 4515807232,
+  "windows_system_peak_ram": null,
+  "finished_utc": "2026-12-11T04:52:22.991489+00:00",
+  "trial_id": "float32-3",
+  "repetition": 3,
+  "parent_run_id": "A02-medium-three-trials-001"
+}

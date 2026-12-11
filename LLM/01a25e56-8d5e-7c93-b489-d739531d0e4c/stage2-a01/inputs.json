@@ -1,0 +1,131 @@
+[
+  {
+    "source": "/mnt/c/Users/eriko/Downloads/Olá Maestro.wav",
+    "frozen_copy": "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/original.wav",
+    "sha256": "75b2a95821e4cb4412453effed61ee35244180afff2662e36892006c85b77719",
+    "probe": {
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "pcm_s16le",
+          "codec_long_name": "PCM signed 16-bit little-endian",
+          "codec_type": "audio",
+          "codec_tag_string": "[1][0][0][0]",
+          "codec_tag": "0x0001",
+          "sample_fmt": "s16",
+          "sample_rate": "44100",
+          "channels": 1,
+          "bits_per_sample": 16,
+          "initial_padding": 0,
+          "r_frame_rate": "0/0",
+          "avg_frame_rate": "0/0",
+          "time_base": "1/44100",
+          "duration_ts": 358272,
+          "duration": "8.124082",
+          "bit_rate": "705600",
+          "disposition": {
+            "default": 0,
+            "dub": 0,
+            "original": 0,
+            "comment": 0,
+            "lyrics": 0,
+            "karaoke": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "visual_impaired": 0,
+            "clean_effects": 0,
+            "attached_pic": 0,
+            "timed_thumbnails": 0,
+            "non_diegetic": 0,
+            "captions": 0,
+            "descriptions": 0,
+            "metadata": 0,
+            "dependent": 0,
+            "still_image": 0,
+            "multilayer": 0
+          }
+        }
+      ],
+      "format": {
+        "filename": "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/original.wav",
+        "nb_streams": 1,
+        "nb_programs": 0,
+        "nb_stream_groups": 0,
+        "format_name": "wav",
+        "format_long_name": "WAV / WAVE (Waveform Audio)",
+        "duration": "8.124082",
+        "size": "716622",
+        "bit_rate": "705676",
+        "probe_score": 99,
+        "tags": {
+          "encoder": "Lavf58.76.100"
+        }
+      }
+    }
+  },
+  {
+    "source": "/mnt/c/Users/eriko/Downloads/Olá Maestro.mp3",
+    "frozen_copy": "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/original.mp3",
+    "sha256": "ca269a591fb2b443c954ecd56a30b7e5b1b0e77bab06248cd18c345fa41c72e5",
+    "probe": {
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "mp3",
+          "codec_long_name": "MP3 (MPEG audio layer 3)",
+          "codec_type": "audio",
+          "codec_tag_string": "[0][0][0][0]",
+          "codec_tag": "0x0000",
+          "sample_fmt": "fltp",
+          "sample_rate": "44100",
+          "channels": 1,
+          "channel_layout": "mono",
+          "bits_per_sample": 0,
+          "initial_padding": 0,
+          "r_frame_rate": "0/0",
+          "avg_frame_rate": "0/0",
+          "time_base": "1/14112000",
+          "start_pts": 0,
+          "start_time": "0.000000",
+          "duration_ts": 121650732,
+          "duration": "8.620375",
+          "bit_rate": "128000",
+          "disposition": {
+            "default": 0,
+            "dub": 0,
+            "original": 0,
+            "comment": 0,
+            "lyrics": 0,
+            "karaoke": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "visual_impaired": 0,
+            "clean_effects": 0,
+            "attached_pic": 0,
+            "timed_thumbnails": 0,
+            "non_diegetic": 0,
+            "captions": 0,
+            "descriptions": 0,
+            "metadata": 0,
+            "dependent": 0,
+            "still_image": 0,
+            "multilayer": 0
+          }
+        }
+      ],
+      "format": {
+        "filename": "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/original.mp3",
+        "nb_streams": 1,
+        "nb_programs": 0,
+        "nb_stream_groups": 0,
+        "format_name": "mp3",
+        "format_long_name": "MP2/3 (MPEG audio layer 2/3)",
+        "start_time": "0.000000",
+        "duration": "8.620375",
+        "size": "137926",
+        "bit_rate": "128000",
+        "probe_score": 51
+      }
+    }
+  }
+]

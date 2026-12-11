@@ -1519,7 +1519,7 @@ internal static class Program
               badgeText.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue,
               "EnsureReadableContrast clears low-contrast foreground on dark surface while preserving readable colors and explicit background blocks");
 
-        // 3. ConsoleWindow: default rich paste in TXT without auto-formatting, explicit opt-in switches back.
+        // 3. ConsoleWindow: regular paste preserves TXT and the explicit HTML action enables rich text.
         var console = new ConsoleWindow();
         Check(console.CurrentLanguage == "TXT" && !console.IsRichTextMode,
               "ConsoleWindow starts in plain TXT mode");
@@ -1529,12 +1529,16 @@ internal static class Program
         htmlData.SetData(DataFormats.Html, htmlFragment);
         htmlData.SetData(DataFormats.UnicodeText, "Título e destaque");
 
-        var pastedInConsole = console.TryPasteDataObject(htmlData);
+        Check(console.TryPasteDataObject(htmlData) && !console.IsRichTextMode &&
+              console.DocumentText.Contains("Título e destaque", StringComparison.Ordinal),
+              "ConsoleWindow pastes plain text from HTML clipboard data on regular TXT paste");
+        console.DocumentText = "";
+        var pastedInConsole = console.PasteHtmlRich(htmlData);
         Check(pastedInConsole &&
               console.IsRichTextMode &&
               console.CurrentLanguage == "TXT" &&
               console.DocumentText.Contains("Título e destaque", StringComparison.Ordinal),
-              "ConsoleWindow automatically enters rich mode on HTML paste in TXT without applying external formatters");
+              "ConsoleWindow enters rich mode through the explicit HTML action without applying external formatters");
 
         var convertedSession = console.ConvertCurrentDocumentToTaskNoteSession();
         Check(!string.IsNullOrWhiteSpace(convertedSession.Document.NotesRtf) &&
@@ -1552,8 +1556,8 @@ internal static class Program
         // Re-enter rich paste and verify ChooseLanguage("CS") exits rich mode.
         console.ChooseLanguage("TXT");
         console.DocumentText = "";
-        Check(console.TryPasteDataObject(htmlData) && console.IsRichTextMode,
-              "ConsoleWindow re-enters rich mode on rich paste after returning to TXT");
+        Check(console.PasteHtmlRich(htmlData) && console.IsRichTextMode,
+              "ConsoleWindow re-enters rich mode through the explicit HTML action after returning to TXT");
         console.ChooseLanguage("CS");
         Check(!console.IsRichTextMode && console.CurrentLanguage == "CS",
               "ConsoleWindow exits rich mode when user explicitly selects a code language");
@@ -2014,8 +2018,9 @@ internal static class Program
         Check(clipboard.CapturaAtiva && stateChanges == 1, "clipboard monitoring starts once");
         clipboard.DefinirCapturaPausada(true);
         clipboard.IniciarMonitoramento(); // Also called when opening either history window.
+        var pausedNotifications = stateChanges;
         clipboard.DefinirCapturaPausada(true);
-        Check(clipboard.CapturaPausada && !clipboard.CapturaAtiva && stateChanges == 2,
+        Check(clipboard.CapturaPausada && !clipboard.CapturaAtiva && stateChanges == pausedNotifications,
             "opening a history window cannot restart paused capture");
 
         clipboard.AdicionarOuPromover("conteúdo sintético", origem: "Manual");
@@ -2026,7 +2031,7 @@ internal static class Program
 
         clipboard.DefinirCapturaPausada(false);
         clipboard.IniciarMonitoramento();
-        Check(!clipboard.CapturaPausada && clipboard.CapturaAtiva && stateChanges == 3,
+        Check(!clipboard.CapturaPausada && clipboard.CapturaAtiva && stateChanges == pausedNotifications + 1,
             "resuming capture installs the listener once");
 
         clipboard.DefinirCapturaPausada(true);

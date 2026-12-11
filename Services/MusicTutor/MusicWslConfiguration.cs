@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using MaestriniDev.Services.PetAi;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -57,7 +58,12 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     {
         var windows = OperatingSystem.IsWindows();
         var python = Read(pythonVariable) ?? (windows ? defaultPath : "python3");
-        var start = new ProcessStartInfo(windows ? "wsl.exe" : python)
+        if (windows)
+            return WslPythonProcess.Create(Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
+                Read("MAESTRINI_WSL_USER") ?? "mestrinari", WslExecutable(pythonVariable, python),
+                ConvertWindowsPathToWsl(script));
+
+        var start = new ProcessStartInfo(python)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -66,18 +72,9 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
             RedirectStandardError = true
         };
 
-        if (windows)
-        {
-            string[] prefix = ["-d", Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
-                "-u", Read("MAESTRINI_WSL_USER") ?? "mestrinari",
-                "--exec", WslExecutable(pythonVariable, python)];
-            foreach (var argument in prefix)
-                start.ArgumentList.Add(argument);
-        }
-
         start.ArgumentList.Add("-X");
         start.ArgumentList.Add("utf8");
-        start.ArgumentList.Add(windows ? ConvertWindowsPathToWsl(script) : script);
+        start.ArgumentList.Add(script);
         return start;
     }
 
@@ -107,18 +104,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var sonicAnnotator = WslExecutable("MAESTRINI_SONIC_ANNOTATOR_BIN", Read("MAESTRINI_SONIC_ANNOTATOR_BIN") ?? DefaultSonicAnnotator);
         var vampPath = WslDirectory("MAESTRINI_VAMP_PATH", Read("MAESTRINI_VAMP_PATH") ?? DefaultVampPath);
 
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-
-        string[] prefix = ["-d", distro, "-u", user, "--exec", python, "-X", "utf8", scriptPath, "--mode", mode];
-        foreach (var item in prefix)
-            start.ArgumentList.Add(item);
+        var start = WslPythonProcess.Create(distro, user, python, scriptPath, "--mode", mode);
 
         if (engines is { Count: > 0 })
         {
@@ -156,18 +142,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
         var python = WslExecutable(pythonVariable,
             Read(pythonVariable) ?? Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython);
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-
-        string[] args = ["-d", distro, "-u", user, "--exec", python, "-X", "utf8",
-            ResolvePianoWslPath(), "--mode", mode, "--device", "cpu"];
-        foreach (var arg in args) start.ArgumentList.Add(arg);
+        var start = WslPythonProcess.Create(distro, user, python, ResolvePianoWslPath(), "--mode", mode, "--device", "cpu");
 
         if (Read(checkpointVariable) is { } checkpoint)
         {
@@ -230,22 +205,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var scriptPath = ResolveStemsScriptWslPath();
         var cacheDir = WslDirectory("MAESTRINI_DEMUCS_CACHE_WSL", Read("MAESTRINI_DEMUCS_CACHE_WSL") ?? DefaultDemucsCache);
 
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-
-        string[] args =
-        [
-            "-d", distro, "-u", user, "--exec", python, "-X", "utf8", scriptPath,
-            "--mode", mode, "--model", model, "--cache-dir", cacheDir
-        ];
-        foreach (var item in args)
-            start.ArgumentList.Add(item);
+        var start = WslPythonProcess.Create(distro, user, python, scriptPath,
+            "--mode", mode, "--model", model, "--cache-dir", cacheDir);
 
         if (inputWindowsPath is not null && outputWindowsDir is not null)
         {

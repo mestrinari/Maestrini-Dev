@@ -1,0 +1,31 @@
+{
+  "normalized_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+  "duration_seconds": 8.1240625,
+  "command": [
+    "ffmpeg",
+    "-nostdin",
+    "-v",
+    "error",
+    "-n",
+    "-i",
+    "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/original.wav",
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-c:a",
+    "pcm_s16le",
+    "/mnt/c/Users/eriko/.codex/visualizations/2026/12/10/01a25e56-8d5e-7c93-b489-d739531d0e4c/stage2-a01/pcm16-16khz-mono.wav"
+  ],
+  "processing_applied": [
+    "resampling 44100 Hz to 16000 Hz"
+  ],
+  "capture_processing_before_receipt": "unknown",
+  "capture_end_mode_before_receipt": "unknown; supplied file",
+  "vad": false,
+  "noise_gate_added": false,
+  "denoise_added": false,
+  "automatic_gain_added": false
+}

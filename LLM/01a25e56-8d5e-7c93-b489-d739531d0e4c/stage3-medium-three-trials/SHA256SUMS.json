@@ -1,0 +1,138 @@
+[
+  {
+    "file": "float32-1/float32-asr.txt",
+    "sha256": "b433f3c95698e6b3955d638238bc064480335877ba467b9448885d990de6190d"
+  },
+  {
+    "file": "float32-1/float32.json",
+    "sha256": "09a29926e47e7979e8f32f0b89c98070ff9e09304c3b1273287a73d84e8c17cd"
+  },
+  {
+    "file": "float32-1/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "float32-1/stdout.txt",
+    "sha256": "dcd1ec65e3f048e029b9e45188a749d9bf8f7a5fd31a1985df4d3ca7cc0eda53"
+  },
+  {
+    "file": "float32-1/trial.json",
+    "sha256": "24c0e90637e38d1c7e2d7e52d78b7aefe3da22e60b9982e2e08aa7979d80a263"
+  },
+  {
+    "file": "float32-2/float32-asr.txt",
+    "sha256": "b433f3c95698e6b3955d638238bc064480335877ba467b9448885d990de6190d"
+  },
+  {
+    "file": "float32-2/float32.json",
+    "sha256": "e12468dd8b98b08cd312fbbe8d69f0bffc8e9d030aea60bf4aa423e39eb96ca3"
+  },
+  {
+    "file": "float32-2/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "float32-2/stdout.txt",
+    "sha256": "c9604aa47f2c203b492033190d47726132145cbd5483adb8ac9b85f6442ed81c"
+  },
+  {
+    "file": "float32-2/trial.json",
+    "sha256": "e075cc4b3a747fef4732f1384eea1481e02403a7acc211cd2971eafecb9399c7"
+  },
+  {
+    "file": "float32-3/float32-asr.txt",
+    "sha256": "b433f3c95698e6b3955d638238bc064480335877ba467b9448885d990de6190d"
+  },
+  {
+    "file": "float32-3/float32.json",
+    "sha256": "ccdfee25d84eca00b81951ff2c19342a839497444148abc1cdaa20a71e2f1453"
+  },
+  {
+    "file": "float32-3/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "float32-3/stdout.txt",
+    "sha256": "0defc54ef8aea781bfe64b2edd9c6aa33f7b9f7832afe4fe8966ed0ebb8eca97"
+  },
+  {
+    "file": "float32-3/trial.json",
+    "sha256": "fc87cdc6a765a6efe650b745327c23f3069b7d4bf6e8c3530aa9185ab6876cae"
+  },
+  {
+    "file": "int8-1/int8-asr.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "int8-1/int8.json",
+    "sha256": "3f2306669559d3577dd07c1b5e51b0a9edb0045068d198c8ab6ab240fe4b7359"
+  },
+  {
+    "file": "int8-1/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "int8-1/stdout.txt",
+    "sha256": "77a5283d2b476ccc3210d066e8215d8eabe9a838e12598b701ecc45c271ff403"
+  },
+  {
+    "file": "int8-1/trial.json",
+    "sha256": "e6d1f36ebde6c88cd882b63821520be6d7c6313d3580d1f51475d2f8d9ac65b7"
+  },
+  {
+    "file": "int8-2/int8-asr.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "int8-2/int8.json",
+    "sha256": "e9384035f9e18dc8d6cfbf72078f5be10e748e5203580e059da5e13f438030f6"
+  },
+  {
+    "file": "int8-2/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "int8-2/stdout.txt",
+    "sha256": "a58dbd4fea4faf3723cc25de5a05351607955ac7207d9659c58c9bccc1ee91a7"
+  },
+  {
+    "file": "int8-2/trial.json",
+    "sha256": "37c61b64dd36a4ccde42fb78a32ebdf7721cc59bfbabbcd1e6cfc90ad9336046"
+  },
+  {
+    "file": "int8-3/int8-asr.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "int8-3/int8.json",
+    "sha256": "c9263f2805d0d093299c1ca07f83af2d6433ef061cbb6eeee9c65bd491f8b5da"
+  },
+  {
+    "file": "int8-3/stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "int8-3/stdout.txt",
+    "sha256": "cdf140e34bca015a68fbcf16d56632f85aa2b17a92f8ead7a492c4b9fdcb0ae4"
+  },
+  {
+    "file": "int8-3/trial.json",
+    "sha256": "165d71b30b278d702fd5b3fca53efc4fb049155c5ddbf792fabc28ddaadbe5a2"
+  },
+  {
+    "file": "progress.json",
+    "sha256": "924e13a718c4981b7fb4f2aa3936ac10f86f06d65514b14f0dcc3703ca74f85c"
+  },
+  {
+    "file": "repeat_medium.py",
+    "sha256": "d4f22413d94e180783eec043e026ca58c52349c9b3aa21a1a9967ac9ca3e183e"
+  },
+  {
+    "file": "repeat_medium_worker.py",
+    "sha256": "4c86194490596ee37e36054aea4a074bbc02e70da933dd779e1bd1657d2d114a"
+  },
+  {
+    "file": "summary.json",
+    "sha256": "f8b6f238184326efd4b3d525765b8898dad5ebb91569a8c1ddb2370033c23ea6"
+  }
+]

@@ -14,6 +14,7 @@
     <None Include="../../Tools/MusicAudio/detect_onsets.py" Link="Tools/MusicAudio/detect_onsets.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Tools/MusicAudio/track_beats.py" Link="Tools/MusicAudio/track_beats.py" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
+    <Compile Include="../../Services/PetAi/WslPythonProcess.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAnalysisModels.cs" />
     <Compile Include="../../Services/MusicTutor/MusicAiParameters.cs" />
     <Compile Include="../../Services/MusicTutor/MusicXmlExporter.cs" />
@@ -22,5 +23,7 @@
     <Compile Include="../../Services/MusicTutor/MusicSessionSummarizer.cs" />
     <Compile Include="../../Services/MusicTutor/GuitarTuningCalculator.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
+    <Compile Include="../../Services/PetAi/InferenceScheduler.cs" />
+    <Compile Include="../../Services/PetAi/InferenceRun.cs" />
   </ItemGroup>
 </Project>

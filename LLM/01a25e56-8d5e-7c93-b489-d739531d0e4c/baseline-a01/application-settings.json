@@ -1,0 +1,17 @@
+{
+  "path": "C:/Users/eriko/AppData/Local/MaestriniDev/PetAi/pipeline-config.json",
+  "exists": true,
+  "sha256": "2185413959c12485002c224366d64e358427f6e13ffe2eec26f3490110cc9d07",
+  "selected": {
+    "PrimaryModel": "qwen3:4b",
+    "KeepAlive": "30m",
+    "Proofreader": {
+      "Enabled": true,
+      "AutoRunAfterTranscription": false,
+      "Model": "qwen3:4b",
+      "Temperature": 0.1,
+      "KeepAlive": "30m",
+      "Style": 1
+    }
+  }
+}

@@ -1,7 +1,6 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
 using MaestriniDev.Services.PetAi;
@@ -15,14 +14,7 @@ internal static class MusicEmbeddingClient
     private const int MaximumResponseBytes = 8 * 1024 * 1024;
     internal const int DefaultEmbeddingBatchSize = 24;
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false
-    }) { Timeout = Timeout.InfiniteTimeSpan };
-
-    private static readonly string[] EmbeddingHints =
-        ["embed", "nomic-embed", "bge-", "mxbai-", "all-minilm", "snowflake-arctic", "granite-embedding"];
+    private static HttpClient Client => OllamaClient.Shared;
 
     internal static Task<OllamaInstalledModels> ListInstalledModelsAsync(CancellationToken token = default) =>
         ListInstalledModelsAsync(Client, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), token);
@@ -62,9 +54,7 @@ internal static class MusicEmbeddingClient
         }
     }
 
-    internal static bool IsEmbeddingModelName(string name) =>
-        EmbeddingHints.Any(hint => name.Contains(hint, StringComparison.OrdinalIgnoreCase))
-        || name.StartsWith("bge-m3", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsEmbeddingModelName(string name) => InferenceModelRegistry.IsEmbeddingTag(name);
 
     internal static bool SameEmbeddingModel(string? left, string? right) =>
         !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
@@ -96,37 +86,32 @@ internal static class MusicEmbeddingClient
             throw new InvalidOperationException("Informe o nome do modelo de embedding no Ollama (ex.: nomic-embed-text).");
 
         var uri = new UriBuilder("http", "127.0.0.1", configuration.Port, "/api/embed").Uri;
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri)
-        {
-            Content = JsonContent.Create(new { model = model.Trim(), input = inputs })
-        };
+        using var request = OllamaClient.Post(uri, model.Trim(), new { model = model.Trim(), input = inputs });
 
         try
         {
-            using var doc = await PetOperationDeadline.RunAsync(
-                ct => SendAndReadJsonAsync(client, request, model.Trim(), ct),
-                configuration.Timeout,
-                "A geração de embeddings no Ollama excedeu o tempo limite.",
-                token).ConfigureAwait(false);
-
-            if (!doc.RootElement.TryGetProperty("embeddings", out var embeddingsEl)
-                || embeddingsEl.ValueKind != JsonValueKind.Array
-                || embeddingsEl.GetArrayLength() != inputs.Count)
-                throw new InvalidDataException("O Ollama retornou formato de embeddings inesperado.");
-
-            var result = new float[inputs.Count][];
-            var idx = 0;
-            foreach (var row in embeddingsEl.EnumerateArray())
+            return await OllamaClient.RunAsync(client, request, "embedding", async ct =>
             {
-                if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() == 0)
-                    throw new InvalidDataException("O Ollama retornou um vetor de embedding vazio.");
-                var vector = new float[row.GetArrayLength()];
-                var col = 0;
-                foreach (var val in row.EnumerateArray())
-                    vector[col++] = (float)val.GetDouble();
-                result[idx++] = NormalizeL2(vector);
-            }
-            return result;
+                using var doc = await SendAndReadJsonAsync(client, request, model.Trim(), ct).ConfigureAwait(false);
+                if (!doc.RootElement.TryGetProperty("embeddings", out var embeddingsEl)
+                    || embeddingsEl.ValueKind != JsonValueKind.Array
+                    || embeddingsEl.GetArrayLength() != inputs.Count)
+                    throw new InvalidDataException("O Ollama retornou formato de embeddings inesperado.");
+
+                var result = new float[inputs.Count][];
+                var idx = 0;
+                foreach (var row in embeddingsEl.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() == 0)
+                        throw new InvalidDataException("O Ollama retornou um vetor de embedding vazio.");
+                    var vector = new float[row.GetArrayLength()];
+                    var col = 0;
+                    foreach (var val in row.EnumerateArray())
+                        vector[col++] = (float)val.GetDouble();
+                    result[idx++] = NormalizeL2(vector);
+                }
+                return result;
+            }, configuration.Timeout, "A geração de embeddings no Ollama excedeu o tempo limite.", token).ConfigureAwait(false);
         }
         catch (HttpRequestException ex) when (ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {
@@ -148,6 +133,7 @@ internal static class MusicEmbeddingClient
         if (chunks.Count == 0)
             return store.ReindexSong(songId);
 
+        using var pipeline = InferenceRun.BeginPipeline();
         var cfg = configuration ?? PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
         var effectiveBatchSize = Math.Max(1, batchSize);
         var items = new List<SongChunkVector>(chunks.Count);
@@ -204,7 +190,7 @@ internal static class MusicEmbeddingClient
         string model,
         CancellationToken token)
     {
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+        using var response = await OllamaClient.SendAsync(client, request, token)
             .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -214,22 +200,8 @@ internal static class MusicEmbeddingClient
             throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode}.");
         }
 
-        if (response.Content.Headers.ContentLength > MaximumResponseBytes)
-            throw new InvalidDataException("A resposta de embedding do Ollama excedeu 8 MiB.");
-
-        using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        while (true)
-        {
-            var read = await stream.ReadAsync(chunk, token).ConfigureAwait(false);
-            if (read == 0) break;
-            if (buffer.Length + read > MaximumResponseBytes)
-                throw new InvalidDataException("A resposta de embedding do Ollama excedeu 8 MiB.");
-            buffer.Write(chunk, 0, read);
-        }
-
-        return JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+        return await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
+            "A resposta de embedding do Ollama excedeu 8 MiB.", token).ConfigureAwait(false);
     }
 }
 

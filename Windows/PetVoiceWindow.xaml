@@ -21,11 +21,8 @@
             <WrapPanel Margin="0,8,0,0">
                 <CheckBox x:Name="UseUbuntu" Content="Usar faster-whisper no WSL"
                           VerticalAlignment="Center" Checked="Engine_Changed" Unchecked="Engine_Changed" />
-                <ComboBox x:Name="UbuntuModel" SelectedIndex="0" Margin="8,0,0,0"
-                          AutomationProperties.Name="Modelo de transcrição do WSL">
-                    <ComboBoxItem Content="Small" Tag="small" />
-                    <ComboBoxItem Content="Medium" Tag="medium" />
-                </ComboBox>
+                <ComboBox x:Name="UbuntuModel" Margin="8,0,0,0" DisplayMemberPath="DisplayName"
+                          AutomationProperties.Name="Modelo de transcrição do WSL" />
             </WrapPanel>
             <TextBlock x:Name="ModelLabel" Margin="0,3,0,10" TextWrapping="Wrap" />
             <WrapPanel Margin="0,0,0,12">
@@ -58,11 +55,11 @@
                          VerticalScrollBarVisibility="Auto" />
                 <StackPanel Grid.Row="1" Margin="0,10,0,4">
                     <WrapPanel Margin="0,0,0,6">
-                        <ComboBox x:Name="VoiceEngine" Width="155" SelectedIndex="0"
+                        <ComboBox x:Name="VoiceEngine" Width="190" SelectedIndex="0"
                                   AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed">
                             <ComboBoxItem Content="Voz do Windows" />
                             <ComboBoxItem Content="Voz natural (WSL)" />
-                            <ComboBoxItem Content="Fish Audio (API)" />
+                            <ComboBoxItem x:Name="FishVoiceOption" Content="Fish Audio (API)" />
                         </ComboBox>
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />

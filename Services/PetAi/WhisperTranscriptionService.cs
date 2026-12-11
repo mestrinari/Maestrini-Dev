@@ -30,15 +30,15 @@ public sealed class WhisperTranscriptionService : IDisposable
     // Accessed only inside WhisperFactoryCache's gate, alongside the loaded factory.
     private string? _modelSha256;
 
-    public static IReadOnlyList<WhisperModelOption> SupportedModels { get; } =
-    [
-        new("Whisper Large V3 (Maior precisão)", "ggml-large-v3.bin", GgmlType.LargeV3),
-        new("Whisper Large V3 Turbo (Rápido)", "ggml-large-v3-turbo.bin", GgmlType.LargeV3Turbo),
-        new("Whisper Medium", "ggml-medium.bin", GgmlType.Medium),
-        new("Whisper Small", "ggml-small.bin", GgmlType.Small),
-        new("Whisper Base", "ggml-base.bin", GgmlType.Base),
-        new("Whisper Tiny", "ggml-tiny.bin", GgmlType.Tiny)
-    ];
+    public static IReadOnlyList<WhisperModelOption> SupportedModels =>
+        InferenceModelRegistry.Load().ForRuntime("whisper.net").Select(ToOption).ToArray();
+
+    internal static WhisperModelOption ToOption(AsrModelDefinition model)
+    {
+        if (model.Runtime != "whisper.net" || !Enum.TryParse<GgmlType>(model.Variant, out var variant) || !Enum.IsDefined(variant))
+            throw new InvalidDataException($"Variante GGML incompatível no catálogo: {model.Variant}.");
+        return new(model.DisplayName, model.FileName!, variant);
+    }
 
     public string ModelsFolder { get; } = WhisperLocalModel.DefaultDirectory;
 
@@ -80,26 +80,34 @@ public sealed class WhisperTranscriptionService : IDisposable
                 if (prepare)
                     _ = WhisperLocalModel.Read(selectedPath);
                 using var prepared = prepare ? PreparedWaveInput.PrepareForWhisper(wavPath, token) : null;
-                return await ExecuteAsync(prepared?.Path ?? wavPath, selectedPath, profile, run, progress, token)
+                return await ExecuteAsync(prepared?.Path ?? wavPath, selectedPath, profile, run, progress, prepare, token)
                     .ConfigureAwait(false);
-            }, TimeSpan.FromMinutes(10), "A transcrição com o Whisper no Windows excedeu 10 minutos.", cancellationToken));
+            }, TimeSpan.FromMinutes(10), "A transcrição com o Whisper no Windows excedeu 10 minutos.", cancellationToken), cancellationToken);
     }
 
     private async Task<WhisperTranscriptionReport> ExecuteAsync(string wavPath, string selectedPath,
-        AsrProfile profile, AsrRun run, IProgress<string>? progress, CancellationToken cancellationToken)
+        AsrProfile profile, AsrRun run, IProgress<string>? progress, bool prepared, CancellationToken cancellationToken)
     {
-        await using var wavStream = File.OpenRead(wavPath);
+        double seconds = 0;
+        await using var wavStream = prepared
+            ? PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken, out seconds)
+            : File.OpenRead(wavPath);
         run.AudioSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(wavStream, cancellationToken).ConfigureAwait(false));
         wavStream.Position = 0;
 
         return await _models.UseAsync(selectedPath, modelPath =>
         {
+            if (InferenceRun.Current is { } runLog) runLog.Stage = "modelLoad";
             progress?.Report($"Carregando modelo {Path.GetFileName(modelPath)} na memória...");
             cancellationToken.ThrowIfCancellationRequested();
             using var weights = File.OpenRead(modelPath);
             _modelSha256 = Convert.ToHexStringLower(SHA256.HashData(weights));
             cancellationToken.ThrowIfCancellationRequested();
-            return WhisperFactory.FromPath(modelPath);
+            var started = Stopwatch.GetTimestamp();
+            var factory = WhisperFactory.FromPath(modelPath);
+            if (InferenceRun.Current is { } telemetry)
+                telemetry.Metrics.ModelLoadMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return factory;
         }, async (factory, modelPath, token) =>
         {
             progress?.Report($"Transcrevendo áudio com {Path.GetFileName(modelPath)}...");
@@ -118,11 +126,15 @@ public sealed class WhisperTranscriptionService : IDisposable
             }), JsonSerializer.SerializeToElement(new
             {
                 whisperNet = typeof(WhisperFactory).Assembly.GetName().Version?.ToString()
-            }), run.AudioSha256, _modelSha256, null, null);
+            }), run.AudioSha256, _modelSha256, null, prepared ? seconds : null);
 
             var transcript = new WhisperTranscript();
+            if (InferenceRun.Current is { } runLog) runLog.Stage = "inference";
+            var inference = Stopwatch.GetTimestamp();
+            var segments = 0;
             await foreach (var segment in processor.ProcessAsync(wavStream, inferenceCancellation.Token))
             {
+                segments++;
                 token.ThrowIfCancellationRequested();
                 if (!transcript.TryAppend(segment.Text))
                 {
@@ -133,6 +145,11 @@ public sealed class WhisperTranscriptionService : IDisposable
             }
 
             token.ThrowIfCancellationRequested();
+            if (InferenceRun.Current is { } telemetry)
+            {
+                telemetry.Metrics.InferenceMs = Stopwatch.GetElapsedTime(inference).TotalMilliseconds;
+                telemetry.Metrics.Segments = segments;
+            }
             sw.Stop();
             return new WhisperTranscriptionReport(transcript.ToString(), Path.GetFileName(modelPath), sw.Elapsed);
         }, cancellationToken).ConfigureAwait(false);

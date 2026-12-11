@@ -1,0 +1,93 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MaestriniDev.Services.PetAi;
+
+internal static class InferenceAdapterChecks
+{
+    internal static async Task RunAsync(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("panda-model-test-");
+        try
+        {
+            var catalog = JsonNode.Parse(File.ReadAllText(InferenceModelRegistry.CatalogPath))!.AsObject();
+            var path = Path.Combine(root.FullName, "catalog.json");
+            var models = catalog["models"]!.AsArray();
+            var extra = JsonNode.Parse("""{"id":"tiny-local","displayName":"Tiny local","runtime":"faster-whisper","repository":"Systran/faster-whisper-tiny"}""")!;
+            models.Add(extra);
+            File.WriteAllText(path, catalog.ToJsonString());
+            var registry = InferenceModelRegistry.Load(path);
+            check(registry.Resolve("faster-whisper", "tiny-local").Repository == "Systran/faster-whisper-tiny",
+                "um modelo ASR adicional pode ser cadastrado sem alterar o adaptador");
+            Reject<InvalidDataException>(() => registry.Resolve("whisper.net", "tiny-local"), check,
+                "o catálogo rejeita um modelo selecionado para o runtime errado");
+            models.Add(extra.DeepClone());
+            File.WriteAllText(path, catalog.ToJsonString());
+            Reject<InvalidDataException>(() => InferenceModelRegistry.Load(path), check, "o catálogo rejeita IDs duplicados no mesmo runtime");
+        }
+        finally { root.Delete(recursive: true); }
+
+        using var http = new HttpClient(new Handler("""{"capabilities":["embedding"]}"""));
+        var values = await OllamaClient.ReadCapabilitiesAsync(http, new Uri("http://127.0.0.1:11434/api/chat"), "known-model", default);
+        check(values is ["embedding"], "a compatibilidade Ollama vem do endpoint de detalhes do modelo");
+        Reject<InvalidOperationException>(() => OllamaClient.RequireCapability(values!, "/api/chat", "known-model"),
+            check, "um modelo de embedding é recusado antes do chat quando sua capacidade é conhecida");
+        OllamaClient.RequireCapability(values!, "/api/embed", "known-model");
+        using var older = new HttpClient(new Handler("{}"));
+        check(await OllamaClient.ReadCapabilitiesAsync(older, new Uri("http://127.0.0.1:11434/api/chat"), "legacy", default) is null,
+            "um servidor antigo sem capacidades explícitas preserva a negociação pelo endpoint de inferência");
+        using var incomplete = JsonDocument.Parse("""{"done":false,"message":{"content":"{}"}}""");
+        Reject<InvalidDataException>(() => OllamaClient.ChatContent(incomplete.RootElement, "missing", "failed"), check,
+            "o adaptador rejeita respostas incompletas antes de entregá-las ao serviço especializado");
+    }
+
+    internal static async Task CheckWslCancellationAsync(Action<bool, string> check)
+    {
+        var start = WslPythonProcess.Create("Ubuntu", "mestrinari", "/usr/bin/python3", "-c",
+            "import os,time; print(os.getpid(),flush=True); time.sleep(30)");
+        using var stdout = new SignallingStream();
+        using var cancellation = new CancellationTokenSource();
+        var operation = PetProcessRunner.RunAsync(start, Stream.Null, stdout, 1024, "worker ASR de teste",
+            TimeSpan.FromSeconds(15), cancellation.Token);
+        try { await stdout.Ready.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+        finally
+        {
+            cancellation.Cancel();
+            try { await operation; }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        }
+        var pid = int.Parse(Encoding.UTF8.GetString(stdout.ToArray()).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        var verify = WslPythonProcess.Create("Ubuntu", "mestrinari", "/usr/bin/python3", "-c",
+            "from pathlib import Path; import sys,time; p=Path('/proc')/sys.argv[1]; end=time.monotonic()+3\n" +
+            "while p.exists() and time.monotonic()<end: time.sleep(.05)\nsys.exit(int(p.exists()))", pid.ToString());
+        await PetProcessRunner.RunAsync(verify, Stream.Null, Stream.Null, 1024, "verificação do worker WSL", TimeSpan.FromSeconds(10), default);
+        check(true, "cancelar o executor encerra o worker Linux nesta instalação WSL");
+    }
+
+    private static void Reject<T>(Action action, Action<bool, string> check, string description) where T : Exception
+    {
+        try { action(); }
+        catch (T) { check(true, description); return; }
+        check(false, description);
+    }
+
+    private sealed class Handler(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(
+                request.RequestUri?.AbsolutePath == "/api/show" ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+                { Content = new StringContent(json) });
+    }
+
+    private sealed class SignallingStream : MemoryStream
+    {
+        internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var result = base.WriteAsync(buffer, cancellationToken);
+            Ready.TrySetResult();
+            return result;
+        }
+    }
+}

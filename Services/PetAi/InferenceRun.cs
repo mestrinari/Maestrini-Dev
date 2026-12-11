@@ -1,0 +1,160 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MaestriniDev.Services.PetAi;
+
+internal sealed class InferenceMetrics
+{
+    public double? QueueMs { get; set; }
+    public double? RuntimeStartupMs { get; set; }
+    public double? ModelLoadMs { get; set; }
+    public double? InferenceMs { get; set; }
+    public double? ProviderTotalMs { get; set; }
+    public double? PromptEvaluationMs { get; set; }
+    public double? ValidationMs { get; set; }
+    public long? InputTokens { get; set; }
+    public long? OutputTokens { get; set; }
+    public double? WorkerCpuMs { get; set; }
+    public long? WorkerPeakRssBytes { get; set; }
+    public long? WorkerAvailableMemoryBytes { get; set; }
+    public int? Segments { get; set; }
+    public double? AudioSeconds { get; set; }
+    public double? RealTimeFactor => AudioSeconds > 0 && InferenceMs is { } ms ? ms / (AudioSeconds.Value * 1000) : null;
+    public double? OutputTokensPerSecond => InferenceMs > 0 && OutputTokens is { } tokens ? tokens * 1000d / InferenceMs.Value : null;
+}
+
+internal sealed class InferenceRun(string engine, string operation, string? model, string? directory = null)
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    private static readonly AsyncLocal<InferenceRun?> Active = new();
+    private static readonly AsyncLocal<Guid?> Pipeline = new();
+    private static string DefaultDirectory => Environment.GetEnvironmentVariable("MAESTRINI_INFERENCE_LOG_DIR") ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MaestriniDev", "PetAi", "InferenceRuns");
+
+    internal static InferenceRun? Current => Active.Value;
+    internal InferenceMetrics Metrics { get; } = new();
+    internal string Stage { get; set; } = "queued";
+    internal string? ErrorCode { get; set; }
+    internal bool PartialResult { get; set; }
+    internal Dictionary<string, object?> Details { get; } = new();
+    internal int? HttpStatus { get; set; }
+    internal int? ExitCode { get; set; }
+    internal static IDisposable BeginPipeline() => new PipelineScope();
+
+    internal async Task<T> ExecuteAsync<T>(Func<InferenceRun, Task<T>> execute, CancellationToken token,
+        InferenceScheduler? scheduler = null, bool local = true)
+    {
+        var id = Guid.NewGuid();
+        var startedAtUtc = DateTimeOffset.UtcNow;
+        var watch = Stopwatch.StartNew();
+        var parent = Active.Value;
+        var status = "Completed";
+        var pipelineId = Pipeline.Value;
+        var availableBefore = AvailableMemoryBytes();
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            using var lease = local ? await (scheduler ?? InferenceScheduler.Shared).AcquireAsync(token).ConfigureAwait(false) : null;
+            if (local) Metrics.QueueMs = watch.Elapsed.TotalMilliseconds;
+            Active.Value = this;
+            Stage = "preparation";
+            var result = await execute(this).ConfigureAwait(false);
+            if (PartialResult) status = "PartialSuccess";
+            Stage = "completed";
+            return result;
+        }
+        catch (OperationCanceledException error)
+        {
+            status = !token.IsCancellationRequested && error.InnerException is TimeoutException ? "TimedOut" : "Cancelled";
+            ErrorCode ??= error.GetType().Name;
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            status = "TimedOut";
+            ErrorCode ??= "TimeoutException";
+            throw;
+        }
+        catch (InferenceRejectedException error)
+        {
+            status = "Rejected";
+            ErrorCode ??= error.Reason;
+            throw;
+        }
+        catch (Exception error)
+        {
+            status = "Failed";
+            ErrorCode ??= error.GetType().Name;
+            throw;
+        }
+        finally
+        {
+            Active.Value = parent;
+            if (local) Metrics.QueueMs ??= watch.Elapsed.TotalMilliseconds;
+            var record = new Record(id, pipelineId, engine, operation, model, startedAtUtc, watch.Elapsed.TotalMilliseconds,
+                status, Stage, ErrorCode, HttpStatus, ExitCode, Metrics, availableBefore, AvailableMemoryBytes(),
+                Environment.WorkingSet) { Details = Details };
+            await WriteAsync(directory ?? DefaultDirectory, record).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteAsync(string directory, Record record)
+    {
+        var temporary = Path.Combine(directory, $".{record.ExecutionId:N}.tmp");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await JsonSerializer.SerializeAsync(output, record, Options).ConfigureAwait(false);
+            File.Move(temporary, Path.Combine(directory, $"{record.ExecutionId:N}.json"));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Trace.TraceWarning("Panda inferência: falha ao gravar execução {0} ({1}).", record.ExecutionId, error.GetType().Name);
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed record Record(Guid ExecutionId, Guid? PipelineId, string Engine, string Operation, string? Model,
+        DateTimeOffset StartedAtUtc, double ElapsedMs, string Status, string Stage, string? ErrorCode,
+        int? HttpStatus, int? ExitCode, InferenceMetrics Metrics, long? HostAvailableBeforeBytes,
+        long? HostAvailableAfterBytes, long AppWorkingSetBytes)
+    {
+        [JsonExtensionData] public Dictionary<string, object?> Details { get; init; } = new();
+        public int SchemaVersion => 1;
+        public string Source => "application";
+    }
+
+    private sealed class PipelineScope : IDisposable
+    {
+        private readonly Guid? _previous = Pipeline.Value;
+        public PipelineScope() => Pipeline.Value ??= Guid.NewGuid();
+        public void Dispose() => Pipeline.Value = _previous;
+    }
+
+    internal static long? AvailableMemoryBytes()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? (long)status.AvailablePhysical : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length, Load;
+        public ulong TotalPhysical, AvailablePhysical, TotalPage, AvailablePage, TotalVirtual, AvailableVirtual, ExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+}

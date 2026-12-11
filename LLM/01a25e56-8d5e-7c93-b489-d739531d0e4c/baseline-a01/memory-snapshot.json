@@ -1,0 +1,96 @@
+{
+  "captured_utc": "2026-12-10T23:16:04.5272377+00:00",
+  "windows": {
+    "TotalVisibleMemorySize": 32625632,
+    "FreePhysicalMemory": 3262880
+  },
+  "processes": [
+    {
+      "ProcessName": "studio64",
+      "WorkingSet64": 1720107008
+    },
+    {
+      "ProcessName": "chrome",
+      "WorkingSet64": 1641197568
+    },
+    {
+      "ProcessName": "Memory Compression",
+      "WorkingSet64": 1611894784
+    },
+    {
+      "ProcessName": "devenv",
+      "WorkingSet64": 1333190656
+    },
+    {
+      "ProcessName": "vmmemWSL",
+      "WorkingSet64": 1318797312
+    },
+    {
+      "ProcessName": "qemu-system-x86_64",
+      "WorkingSet64": 1019457536
+    },
+    {
+      "ProcessName": "DevHub",
+      "WorkingSet64": 754540544
+    },
+    {
+      "ProcessName": "chrome",
+      "WorkingSet64": 638038016
+    }
+  ],
+  "wsl": [
+    "MemTotal:       22543320 kB",
+    "MemFree:        21142548 kB",
+    "MemAvailable:   21543828 kB",
+    "Buffers:           54688 kB",
+    "Cached:           566300 kB",
+    "SwapCached:            0 kB",
+    "Active:           152272 kB",
+    "Inactive:         616904 kB",
+    "Active(anon):       3676 kB",
+    "Inactive(anon):   148544 kB",
+    "Active(file):     148596 kB",
+    "Inactive(file):   468360 kB",
+    "Unevictable:           0 kB",
+    "Mlocked:               0 kB",
+    "SwapTotal:       8388608 kB",
+    "SwapFree:        8388608 kB",
+    "Dirty:              4352 kB",
+    "Writeback:             0 kB",
+    "AnonPages:        148432 kB",
+    "Mapped:           199044 kB",
+    "Shmem:              4308 kB",
+    "KReclaimable:      29200 kB",
+    "Slab:             138252 kB",
+    "SReclaimable:      29200 kB",
+    "SUnreclaim:       109052 kB",
+    "KernelStack:        7688 kB",
+    "PageTables:        11520 kB",
+    "SecPageTables:         0 kB",
+    "NFS_Unstable:          0 kB",
+    "Bounce:                0 kB",
+    "WritebackTmp:          0 kB",
+    "CommitLimit:    19660268 kB",
+    "Committed_AS:    1069820 kB",
+    "VmallocTotal:   34359738367 kB",
+    "VmallocUsed:       80448 kB",
+    "VmallocChunk:          0 kB",
+    "Percpu:            10176 kB",
+    "HardwareCorrupted:     0 kB",
+    "AnonHugePages:         0 kB",
+    "ShmemHugePages:        0 kB",
+    "ShmemPmdMapped:        0 kB",
+    "FileHugePages:         0 kB",
+    "FilePmdMapped:         0 kB",
+    "Balloon:               0 kB",
+    "HugePages_Total:       0",
+    "HugePages_Free:        0",
+    "HugePages_Rsvd:        0",
+    "HugePages_Surp:        0",
+    "Hugepagesize:       2048 kB",
+    "Hugetlb:               0 kB",
+    "DirectMap4k:       54272 kB",
+    "DirectMap2M:     7284736 kB",
+    "DirectMap1G:    25165824 kB"
+  ]
+}

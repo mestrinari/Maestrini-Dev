@@ -1,0 +1,38 @@
+[
+  {
+    "file": "asr-normalized.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "asr-original.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "inputs.json",
+    "sha256": "0df16bfe5225516272d30f139fdd7e4e2d98f850c08fd569a3b4789fba16ca12"
+  },
+  {
+    "file": "original.mp3",
+    "sha256": "ca269a591fb2b443c954ecd56a30b7e5b1b0e77bab06248cd18c345fa41c72e5"
+  },
+  {
+    "file": "original.wav",
+    "sha256": "75b2a95821e4cb4412453effed61ee35244180afff2662e36892006c85b77719"
+  },
+  {
+    "file": "pcm16-16khz-mono.wav",
+    "sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341"
+  },
+  {
+    "file": "preparation.json",
+    "sha256": "9136f4e25dd06622eafa5fc422752192d008e74dab63409f22fb25c37cce2d00"
+  },
+  {
+    "file": "result.json",
+    "sha256": "c6e39f7388fe74a132e78b9ef3f036aed1896fabee7002a14aa951d5f11ca40e"
+  },
+  {
+    "file": "run_a01.py",
+    "sha256": "8b57b1b7c515dce4a0c41855b3e96f7e4ad8c919eee5bdbdc1b9a8a97c5149bf"
+  }
+]

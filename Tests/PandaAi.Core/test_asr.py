@@ -97,6 +97,10 @@ class AsrChecks(unittest.TestCase):
             self.assertEqual(record["audioSha256"], hashlib.sha256(b"audio").hexdigest())
             self.assertEqual(record["modelSha256"], hashlib.sha256(b"weights").hexdigest())
             self.assertEqual(record["modelRevision"], "revision-test")
+            self.assertEqual(record["metrics"]["segments"], 1)
+            self.assertIsNone(record["metrics"]["queueMs"])
+            self.assertGreaterEqual(record["metrics"]["modelLoadMs"], 0)
+            self.assertGreaterEqual(record["metrics"]["inferenceMs"], 0)
             self.assertNotIn("transcript", record)
 
     def test_invalid_or_duplicate_profiles_are_rejected(self):
@@ -124,6 +128,19 @@ class AsrChecks(unittest.TestCase):
             record = json.loads(next(runs.glob("*.json")).read_bytes())
             self.assertEqual(record["status"], "Failed")
             self.assertIsNone(record["effectiveConfiguration"])
+
+    def test_catalog_resolves_additional_models_and_distinguishes_runtime(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "model-catalog.json").write_text(json.dumps({"schemaVersion": 1, "models": [
+                {"id": "tiny-local", "runtime": "faster-whisper", "repository": "Systran/faster-whisper-tiny"},
+                {"id": "ggml-only", "runtime": "whisper.net"},
+            ]}), encoding="utf-8")
+            with patch.object(asr, "__file__", str(root / "asr.py")):
+                self.assertEqual(asr.resolve_repository("tiny-local"), "Systran/faster-whisper-tiny")
+                with self.assertRaises(asr.AsrError) as rejected:
+                    asr.resolve_repository("ggml-only")
+                self.assertEqual(rejected.exception.code, "incompatibleModel")
 
 
 if __name__ == "__main__":

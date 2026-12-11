@@ -28,8 +28,8 @@ internal static class NotesEditorBaseline
             window.DocumentText = original;
             editor.Document.UndoStack.ClearAll();
             format.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            check(window.DocumentText == $"Título{Environment.NewLine}  texto" && format.IsEnabled,
-                "Notes WPF formats TXT through the regular button");
+            check(window.DocumentText == $"Título  {Environment.NewLine}  texto" && format.IsEnabled,
+                "Notes WPF aligns TXT columns through the regular button and preserves the other lines");
             editor.Document.UndoStack.Undo();
             check(window.DocumentText == original, "Notes WPF undo recovers the exact original text after formatting");
         }

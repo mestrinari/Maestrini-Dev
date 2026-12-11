@@ -19,17 +19,17 @@ internal static class WslWhisperService
         string? runsDirectory = null) =>
         new AsrRun("faster-whisper", model, runsDirectory).ExecuteAsync(async run =>
         {
-            if (model is not ("small" or "medium"))
-                throw new ArgumentException("Selecione small ou medium.", nameof(model));
+            var definition = InferenceModelRegistry.Load().Resolve("faster-whisper", model);
             var profile = run.ResolveProfile();
             var worker = Worker.Value;
             var start = new PetWslConfiguration().Whisper(worker.Code, model, JsonSerializer.Serialize(profile, AsrProfile.JsonOptions));
             start.ArgumentList.Add("--worker-sha256=" + worker.Sha256);
+            start.ArgumentList.Add("--model-repository=" + definition.Repository);
             using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
             run.AudioSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(wav, cancellationToken).ConfigureAwait(false));
             wav.Position = 0;
             return await RunTranscriptionAsync(start, wav, model, cancellationToken, run).ConfigureAwait(false);
-        });
+        }, cancellationToken);
 
     internal static async Task<string> RunTranscriptionAsync(
         ProcessStartInfo start, Stream wav, string model, CancellationToken cancellationToken, AsrRun? run = null)
@@ -64,6 +64,8 @@ internal static class WslWhisperService
                     throw WhisperTranscript.LimitExceeded("faster-whisper", error);
                 case 78:
                     throw new InvalidDataException("O faster-whisper rejeitou o WAV de entrada.", error);
+                case 79:
+                    throw new InvalidDataException("O modelo não é compatível com o idioma ou o runtime selecionado.", error);
                 case 2 when run?.Observation?.ErrorCode == "invalidProfile":
                     throw new InvalidDataException("O faster-whisper rejeitou o perfil ASR.", error);
                 default:
@@ -71,6 +73,8 @@ internal static class WslWhisperService
             }
         }
 
+        if (InferenceRun.Current is { } current)
+            current.Stage = "validation";
         var result = ReadResult(output);
         if (result.Transcript is null || result.ErrorCode is not null ||
             result.EffectiveConfiguration?.ValueKind != JsonValueKind.Object)

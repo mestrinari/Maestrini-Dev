@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Curadoria da voz do Panda</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#eef2f5;font:16px system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:24px}header,.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}section,form,details{background:#1b2630;border:1px solid #455665;border-radius:8px;padding:14px;margin:12px 0}
+.passes{display:grid;grid-template-columns:1fr 1fr;gap:10px}audio,textarea{width:100%}textarea{min-height:68px}
+button,input,select,textarea{font:inherit;color:inherit;background:#253746;border:1px solid #7e929f;border-radius:5px;padding:6px}
+button{cursor:pointer}a{color:#a4dcff}label{display:block;margin:10px 0}input[type=checkbox]{margin-right:.5rem}
+#status{min-height:1.5em;color:#abdfb7}[hidden]{display:none!important}@media(max-width:650px){.passes{grid-template-columns:1fr}}
+</style>
+<main>
+<header><h1>Curadoria da voz do Panda</h1><strong id="progress"></strong></header>
+<div class="toolbar">
+  <button id="prev" type="button">Anterior</button><select id="clips" aria-label="Trecho"></select>
+  <button id="next" type="button">Próximo</button><button id="export" type="button">Exportar decisões</button>
+</div>
+<section id="clip">
+  <h2 id="origin"></h2><audio id="audio" controls preload="metadata"></audio><a id="wav" download>Baixar WAV</a>
+  <ul id="reasons"></ul>
+  <div class="passes">
+    <section><strong>Transcrição A</strong><p id="a"></p><button type="button" id="use-a">Usar A no editor</button></section>
+    <section><strong>Transcrição B</strong><p id="b"></p><button type="button" id="use-b">Usar B no editor</button></section>
+  </div>
+  <details><summary>Roteiro da gravação inteira</summary><p id="script"></p></details>
+</section>
+<form id="review">
+  <label>Revisor <input id="reviewer" required maxlength="150"></label>
+  <label>Decisão <select id="action"><option value="confirmar">Confirmar texto</option><option value="corrigir">Corrigir texto</option><option value="manter_revisao">Manter em revisão</option><option value="rejeitar">Rejeitar</option></select></label>
+  <label id="text-label">Texto revisado <textarea id="text" maxlength="2000"></textarea></label>
+  <fieldset id="resolved"><legend>Pendências resolvidas pela escuta</legend></fieldset>
+  <label>Justificativa <textarea id="notes" required maxlength="2000"></textarea></label>
+  <label><input id="heard" type="checkbox" required>Confirmo que ouvi o trecho completo.</label>
+  <button type="submit">Guardar decisão</button>
+</form>
+<p id="status" role="status"></p>
+</main>
+<script type="application/json" id="data">__FILA_CURADORIA__</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const queue = JSON.parse(byId("data").textContent);
+const storageKey = "panda-curadoria-" + queue.quality_gate_sha256;
+const decisions = new Map();
+try {
+  for (const row of JSON.parse(localStorage.getItem(storageKey) || "[]")) {
+    if (queue.trechos.some(clip => clip.trecho === row.trecho && clip.sha256_wav === row.sha256_wav)) decisions.set(row.trecho, row);
+  }
+} catch (_) {}
+const selection = byId("clips");
+const active = () => queue.trechos[selection.selectedIndex];
+const editing = () => ["confirmar", "corrigir"].includes(byId("action").value);
+function updateProgress() {
+  byId("progress").textContent = decisions.size + " / " + queue.trechos.length + " revisados";
+  queue.trechos.forEach((clip, i) => {
+    selection.options[i].textContent = (decisions.has(clip.trecho) ? "✓ " : "") + clip.trecho;
+  });
+}
+function updateFields() {
+  byId("text-label").hidden = !editing();
+  byId("text").required = editing();
+  byId("resolved").hidden = !editing() || !byId("resolved").querySelector("input");
+}
+function show() {
+  const clip = active(), saved = decisions.get(clip.trecho);
+  byId("origin").textContent = clip.origem;
+  byId("audio").src = clip.audio;
+  byId("wav").href = clip.audio;
+  byId("a").textContent = clip.asr_a;
+  byId("b").textContent = clip.asr_b;
+  byId("script").textContent = clip.roteiro || "Roteiro indisponível.";
+  byId("reasons").replaceChildren(...clip.motivos.map(reason => {
+    const item = document.createElement("li");
+    item.textContent = reason.codigo.replaceAll("_", " ");
+    return item;
+  }));
+  byId("action").value = saved?.acao || "confirmar";
+  byId("text").value = saved?.texto ?? clip.rascunho;
+  byId("notes").value = saved?.notas || "";
+  byId("heard").checked = Boolean(saved?.escuta_confirmada);
+  if (saved) byId("reviewer").value = saved.revisor;
+  const resolved = byId("resolved");
+  for (const old of resolved.querySelectorAll("label")) old.remove();
+  for (const code of clip.resolucoes_permitidas) {
+    const label = document.createElement("label"), checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = code;
+    checkbox.checked = saved?.motivos_resolvidos.includes(code) || false;
+    label.append(checkbox, code.replaceAll("_", " "));
+    resolved.append(label);
+  }
+  updateFields();
+}
+for (const clip of queue.trechos) selection.append(new Option(clip.trecho, clip.trecho));
+selection.addEventListener("change", show);
+for (const [id, delta] of [["prev", -1], ["next", 1]]) byId(id).addEventListener("click", () => {
+  selection.selectedIndex = Math.max(0, Math.min(selection.length - 1, selection.selectedIndex + delta));
+  if (selection.length) show();
+});
+for (const [id, key] of [["use-a", "asr_a"], ["use-b", "asr_b"]]) byId(id).addEventListener("click", () => {
+  byId("text").value = active()[key].replace(/\s+/g, " ").trim();
+  byId("action").value = "corrigir";
+  updateFields();
+});
+byId("action").addEventListener("change", updateFields);
+byId("review").addEventListener("submit", event => {
+  event.preventDefault();
+  const clip = active(), note = byId("notes").value.trim(), reviewer = byId("reviewer").value.trim();
+  const text = editing() ? byId("text").value.trim() : null;
+  if (!note || !reviewer || !byId("heard").checked || (editing() && (!text || /[|\r\n]/.test(text)))) {
+    byId("status").textContent = "Informe a escuta, a justificativa e o texto em uma linha.";
+    return;
+  }
+  decisions.set(clip.trecho, {trecho:clip.trecho, sha256_wav:clip.sha256_wav, revisor:reviewer,
+    acao:byId("action").value, escuta_confirmada:true, texto:text, notas:note,
+    motivos_resolvidos:editing() ? Array.from(byId("resolved").querySelectorAll("input:checked"), input => input.value) : []});
+  try { localStorage.setItem(storageKey, JSON.stringify([...decisions.values()])); } catch (_) {}
+  byId("status").textContent = "Decisão guardada. Exporte o JSON ao terminar.";
+  updateProgress();
+});
+byId("export").addEventListener("click", () => {
+  const payload = {tipo:"decisoes-curadoria-voz", versao_contrato:1, quality_gate_sha256:queue.quality_gate_sha256,
+    decisoes:[...decisions.values()]};
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2) + "\n"], {type:"application/json"}));
+  link.download = "decisoes-curadoria.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+updateProgress();
+if (queue.trechos.length) show();
+else {
+  byId("review").hidden = true;
+  byId("clip").hidden = true;
+  byId("status").textContent = "Nenhum trecho em revisão.";
+}
+</script>

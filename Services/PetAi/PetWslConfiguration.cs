@@ -50,21 +50,7 @@ internal sealed class PetWslConfiguration(Func<string, string?>? environment = n
         if (!python.StartsWith('/') || python.EndsWith('/'))
             throw new InvalidOperationException($"{pythonVariable} deve apontar para um executável com caminho absoluto no WSL.");
 
-        var start = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var value in new[] { "-d", distro, "-u", user, "--exec", python, "-X", "utf8", "-c", script })
-            start.ArgumentList.Add(value);
-
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-
-        return start;
+        return WslPythonProcess.Create(distro, user, python, ["-c", script, .. arguments]);
     }
 
     private string? Read(string name)

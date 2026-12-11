@@ -1,7 +1,6 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -28,11 +27,7 @@ internal static class MusicRagChatService
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+    private static HttpClient Client => OllamaClient.Shared;
 
     internal static Task<MusicRagReply> AskAsync(
         string question,
@@ -108,12 +103,9 @@ internal static class MusicRagChatService
             }
         };
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint)
-        {
-            Content = JsonContent.Create(payload)
-        };
+        using var request = OllamaClient.Post(configuration.Endpoint, configuration.Model, payload);
 
-        return await PetOperationDeadline.RunAsync(
+        return await OllamaClient.RunAsync(client, request, "musicRag",
             ct => SendAsync(client, request, configuration.Model, sourceIds, ct),
             configuration.Timeout,
             "A consulta RAG no Ollama excedeu o tempo limite.",
@@ -129,7 +121,7 @@ internal static class MusicRagChatService
     {
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+            using var response = await OllamaClient.SendAsync(client, request, token)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
@@ -138,36 +130,12 @@ internal static class MusicRagChatService
                 throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode}.");
             }
 
-            if (response.Content.Headers.ContentLength > MaximumResponseBytes)
-                throw new InvalidDataException("A resposta RAG do Ollama excedeu 256 KiB.");
+            using var doc = await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
+                "A resposta RAG do Ollama excedeu 256 KiB.", token).ConfigureAwait(false);
+            var content = OllamaClient.ChatContent(doc.RootElement, "Resposta do Ollama sem conteúdo textual.",
+                "O Ollama informou uma falha ao gerar a resposta. Tente novamente.");
 
-            using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[8192];
-            while (true)
-            {
-                var read = await stream.ReadAsync(chunk, token).ConfigureAwait(false);
-                if (read == 0) break;
-                if (buffer.Length + read > MaximumResponseBytes)
-                    throw new InvalidDataException("A resposta RAG do Ollama excedeu 256 KiB.");
-                buffer.Write(chunk, 0, read);
-            }
-
-            using var doc = JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var root = doc.RootElement;
-            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
-                throw new InvalidOperationException($"O Ollama informou falha: {error.GetString()}");
-
-            if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Resposta do Ollama sem objeto message.");
-
-            if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() > 0)
-                throw new InvalidOperationException("O Ollama retornou uma chamada de ferramenta inesperada.");
-
-            if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
-                throw new InvalidDataException("Resposta do Ollama sem conteúdo textual.");
-
-            var parsed = JsonSerializer.Deserialize<MusicRagReply>(content.GetString()!, ReplyJsonOptions);
+            var parsed = JsonSerializer.Deserialize<MusicRagReply>(content, ReplyJsonOptions);
             if (parsed is null || string.IsNullOrWhiteSpace(parsed.Answer))
                 throw new InvalidDataException("O modelo retornou uma resposta RAG vazia ou inválida.");
             if (parsed.Citations.Any(citation => !sourceIds.Contains(citation, StringComparer.Ordinal)))

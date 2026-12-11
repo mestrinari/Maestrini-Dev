@@ -1,0 +1,66 @@
+{
+  "status": "completed_asr_pending_human_reference",
+  "model": "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/HuggingFace/models--Systran--faster-whisper-medium/snapshots/08e178d48790749d25932bbc082711ddcfdfbc4f",
+  "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+  "device": "cpu",
+  "compute_type": "int8",
+  "cpu_threads": 8,
+  "num_workers": 1,
+  "import_seconds": 0.6450270670000009,
+  "human_literal_reference": null,
+  "final_intent": null,
+  "wer": null,
+  "cer": null,
+  "model_residency": "one medium model; first load of this process, filesystem cache state uncontrolled",
+  "asr": [
+    {
+      "input": "original",
+      "input_sha256": "75b2a95821e4cb4412453effed61ee35244180afff2662e36892006c85b77719",
+      "raw_text": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "inference_seconds": 3.1013558360000033,
+      "rtf": 0.3817493816671158
+    },
+    {
+      "input": "normalized",
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "raw_text": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "inference_seconds": 2.7168609489999938,
+      "rtf": 0.3344214731238212
+    }
+  ],
+  "load_seconds": 6.5532998389999975,
+  "decoding_parameters": {
+    "language": "pt",
+    "beam_size": 5,
+    "temperature": 0.0,
+    "condition_on_previous_text": true,
+    "vad_filter": false,
+    "compression_ratio_threshold": 2.4,
+    "log_prob_threshold": -1.0,
+    "no_speech_threshold": 0.6
+  },
+  "process_peak_rss_bytes": 1657507840,
+  "wsl_system_peak_used_bytes_sampled": 2532794368,
+  "windows_system_peak_ram": "not measured by this WSL process",
+  "run_id": "A01-ola-maestro-001",
+  "recorded_utc": "2026-12-11T04:43:45.3302100+00:00",
+  "baseline_manifest_sha256": "f06a35977ceee5636d199cd40764076a5c28a18fc425f98a77aa21fe66610dfc"
+}

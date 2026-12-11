@@ -10,6 +10,12 @@ using MaestriniDev.Services.PetAi;
 using MaestriniDev.Services.PetAi.Knowledge;
 using NAudio.Wave;
 
+if (args is ["--wsl-inference-checks"])
+{
+    await InferenceAdapterChecks.CheckWslCancellationAsync(Check);
+    return;
+}
+
 if (args is ["--asr-smoke", var audioPath, var model, var runDirectory])
 {
     Console.OutputEncoding = Encoding.UTF8;
@@ -937,6 +943,8 @@ await CheckFailure<PetProcessExitException>(
 }
 
 await AsrProfileChecks.RunAsync(Check);
+await InferenceAdapterChecks.RunAsync(Check);
+await InferenceResourceChecks.RunAsync(Check);
 var blankTranscript = new WhisperTranscript();
 Check(blankTranscript.TryAppend(null) && blankTranscript.TryAppend(" \t ") && blankTranscript.ToString() == "",
     "o acumulador do Whisper mantém vazia uma transcrição sem fala");

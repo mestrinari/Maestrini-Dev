@@ -403,6 +403,7 @@ public partial class GuitarTutorWindow : Window
             return;
 
         var modeTag = ((ComboBoxItem)ModeBox.SelectedItem).Tag?.ToString() ?? "full";
+        using var pipeline = InferenceRun.BeginPipeline();
         var mode = modeTag switch
         {
             "tuner" => MusicAnalysisMode.Tuner,

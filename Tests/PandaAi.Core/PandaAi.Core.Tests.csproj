@@ -26,6 +26,8 @@
     <Compile Include="../../Services/PetAi/OllamaRuntimeService.cs" />
     <Compile Include="../../Services/PetAi/PetTaskProposal.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
+    <Compile Include="../../Services/PetAi/InferenceScheduler.cs" />
+    <Compile Include="../../Services/PetAi/InferenceRun.cs" />
     <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
@@ -42,6 +44,10 @@
     <Compile Include="../../Services/PetAi/WslWhisperService.cs" />
     <Compile Include="../../Services/PetAi/AsrProfile.cs" />
     <Compile Include="../../Services/PetAi/AsrRun.cs" />
+    <Compile Include="../../Services/PetAi/InferenceModelRegistry.cs" />
+    <Compile Include="../../Services/PetAi/OllamaClient.cs" />
+    <Compile Include="../../Services/PetAi/WslPythonProcess.cs" />
+    <Content Include="../../Tools/Asr/model-catalog.json" Link="Tools/Asr/model-catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../Tools/Asr/asr.py;../../Tools/Asr/default-profile.json" LogicalName="Panda.Asr.%(Filename)%(Extension)" />
     <Compile Include="../../Services/PetAi/WhisperLocalModel.cs" />
     <Compile Include="../../Services/PetAi/WhisperTranscript.cs" />

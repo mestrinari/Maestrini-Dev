@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {"id":"small","displayName":"Small","runtime":"faster-whisper","repository":"Systran/faster-whisper-small"},
+    {"id":"medium","displayName":"Medium","runtime":"faster-whisper","repository":"Systran/faster-whisper-medium"},
+    {"id":"large-v3","displayName":"Whisper Large V3 (Maior precisão)","runtime":"whisper.net","fileName":"ggml-large-v3.bin","variant":"LargeV3"},
+    {"id":"large-v3-turbo","displayName":"Whisper Large V3 Turbo (Rápido)","runtime":"whisper.net","fileName":"ggml-large-v3-turbo.bin","variant":"LargeV3Turbo"},
+    {"id":"medium","displayName":"Whisper Medium","runtime":"whisper.net","fileName":"ggml-medium.bin","variant":"Medium"},
+    {"id":"small","displayName":"Whisper Small","runtime":"whisper.net","fileName":"ggml-small.bin","variant":"Small"},
+    {"id":"base","displayName":"Whisper Base","runtime":"whisper.net","fileName":"ggml-base.bin","variant":"Base"},
+    {"id":"tiny","displayName":"Whisper Tiny","runtime":"whisper.net","fileName":"ggml-tiny.bin","variant":"Tiny"}
+  ]
+}

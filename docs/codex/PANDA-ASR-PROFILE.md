@@ -1,6 +1,6 @@
 # Perfil compartilhado de ASR
 
-O arquivo [default-profile.json](../../Tools/Asr/default-profile.json) é a fonte do perfil distribuído. O aplicativo executa a mesma implementação Python que o benchmark usa no WSL. A seleção entre `small` e `medium` continua na janela de voz e corresponde a `--model` no benchmark. O motor Whisper.net continua disponível no Windows e usa o idioma comum e sua seção `whisperNet`.
+O arquivo [default-profile.json](../../Tools/Asr/default-profile.json) é a fonte do perfil distribuído. O aplicativo executa a mesma implementação Python que o benchmark usa no WSL. A seleção do modelo continua na janela de voz e corresponde a `--model` no benchmark. O motor Whisper.net continua disponível no Windows e usa o idioma comum e sua seção `whisperNet`. A origem e a compatibilidade de cada modelo ASR ficam no [catálogo de inferência](PANDA-INFERENCE.md).
 
 ## Seleção de perfil
 

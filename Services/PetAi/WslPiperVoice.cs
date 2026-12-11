@@ -9,16 +9,18 @@ internal static class WslPiperVoice
 {
     private const int MaximumWaveBytes = 64 * 1024 * 1024;
     private const int OutputLimitExitCode = 73;
+    private const int MissingVoiceExitCode = 74;
 
     internal static readonly string[] Regions =
         ["Brasil", "Norte", "Nordeste", "Centro-Oeste", "Sudeste", "Sul"];
 
     private const string SynthesisCode = """
-        import shutil, sys, tempfile, wave
+        import pathlib, shutil, sys, tempfile, wave
         from piper import PiperVoice
 
         maximum_wave_bytes = int(sys.argv[2])
         output_limit_exit_code = int(sys.argv[3])
+        missing_voice_exit_code = int(sys.argv[4])
         memory_limit = 1024 * 1024
 
         class WaveLimitExceeded(Exception):
@@ -33,8 +35,11 @@ internal static class WslPiperVoice
                     self.rollover()
                 return super().write(data)
 
+        model = pathlib.Path(sys.argv[1])
+        if not model.is_file() or not pathlib.Path(str(model) + ".json").is_file():
+            sys.exit(missing_voice_exit_code)
         text = sys.stdin.buffer.read().decode("utf-8")
-        voice = PiperVoice.load(sys.argv[1])
+        voice = PiperVoice.load(str(model))
         try:
             with LimitedWaveFile() as audio:
                 with wave.open(audio, "wb") as wav:
@@ -53,14 +58,7 @@ internal static class WslPiperVoice
             return [];
 
         var folder = Path.Combine(configuration.PiperWindowsModelsDirectory(), region);
-        if (!Directory.Exists(folder))
-            return [];
-
-        return Directory.EnumerateFiles(folder, "*.onnx")
-            .Where(path => File.Exists(path + ".json"))
-            .Select(path => Path.GetFileNameWithoutExtension(path))
-            .Order(StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
+        return InferenceModelRegistry.PiperVoices(folder).ToArray();
     }
 
     public static async Task<Stream> SynthesizeAsync(
@@ -76,9 +74,11 @@ internal static class WslPiperVoice
         var start = configuration.Piper(SynthesisCode, region, model);
         start.ArgumentList.Add(MaximumWaveBytes.ToString(CultureInfo.InvariantCulture));
         start.ArgumentList.Add(OutputLimitExitCode.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(MissingVoiceExitCode.ToString(CultureInfo.InvariantCulture));
 
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
-        return await CaptureWaveAsync(start, input, cancellationToken).ConfigureAwait(false);
+        return await new InferenceRun("piper", "speechSynthesis", model)
+            .ExecuteAsync(_ => CaptureWaveAsync(start, input, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<FileStream> CaptureWaveAsync(
@@ -101,6 +101,8 @@ internal static class WslPiperVoice
         catch (Exception error)
         {
             audio.Dispose();
+            if (error is PetProcessExitException { ExitCode: MissingVoiceExitCode })
+                throw new InvalidOperationException("Os arquivos ONNX e JSON da voz Piper precisam estar disponíveis no WSL.", error);
             if (error is PetProcessExitException { ExitCode: OutputLimitExitCode })
                 throw new InvalidDataException(
                     $"O áudio gerado pelo Piper excedeu {MaximumWaveBytes / (1024 * 1024)} MiB. Selecione um trecho menor.", error);

@@ -57,7 +57,7 @@ internal sealed class BeatThisWorker
 
         using var output = new MemoryStream();
         await MusicPythonWorker.RunAsync(start, Stream.Null, output, outputLimit, "Beat This! local",
-            timeout, token).ConfigureAwait(false);
+            timeout, token, inference: arguments.Contains("--audio")).ConfigureAwait(false);
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 }

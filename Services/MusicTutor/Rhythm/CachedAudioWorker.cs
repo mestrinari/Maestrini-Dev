@@ -37,7 +37,7 @@ internal sealed class CachedAudioWorker(StageArtifactStore store, string scriptN
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var output = new MemoryStream();
         await MusicPythonWorker.RunAsync(start, Stream.Null, output, limit, $"{provider} ({option})",
-            timeout, token).ConfigureAwait(false);
+            timeout, token, inference: option == "--audio").ConfigureAwait(false);
         return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 }

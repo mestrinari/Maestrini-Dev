@@ -107,14 +107,14 @@ public static class WslStemSeparationService
         var start = configuration.BuildStemsSeparateStartInfo(windowsInputPath, windowsOutputDir, model, parameters);
         using var output = new MemoryStream();
 
-        await PetProcessRunner.RunAsync(
+        await PetProcessRunner.RunInferenceAsync(
             start,
             Stream.Null,
             output,
             MaximumOutputBytes,
             "Demucs no WSL",
             SeparationTimeout,
-            cancellationToken, includeErrorDetail: true).ConfigureAwait(false);
+            cancellationToken, includeErrorDetail: true, model: model).ConfigureAwait(false);
 
         var raw = DeserializeJson<RawSeparationResult>(output, "Demucs no WSL");
         var stems = raw.Stems

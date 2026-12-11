@@ -1,0 +1,14 @@
+[
+  {
+    "file": "evaluate_a01.py",
+    "sha256": "4d8e3b20645b46d5858233407d8cf04e854152428f90c78d5d2c368dc1393d6b"
+  },
+  {
+    "file": "evaluation.json",
+    "sha256": "ce646bf2f1aeb5a2797179ad2f8d822477fd6708f21b2ece369c8ab792e77af6"
+  },
+  {
+    "file": "human-literal-reference.txt",
+    "sha256": "c85d2c49810cd0d76be04ecee321be3414f8209e914ec5f364df7cb909350a84"
+  }
+]

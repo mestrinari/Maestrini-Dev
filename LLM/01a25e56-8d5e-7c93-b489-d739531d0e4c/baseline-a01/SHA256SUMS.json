@@ -1,0 +1,232 @@
+[
+  {
+    "path": "application-settings.json",
+    "sha256": "010a6eafbf1db202f08dca42a8b810c79badd4220718fc3fc7ba9b2935e69bf1",
+    "bytes": 463
+  },
+  {
+    "path": "baseline.json",
+    "sha256": "a65c2fe9440e17959167bbfe826547e90f78798f1a978359392d9f6715bdd65b",
+    "bytes": 50440
+  },
+  {
+    "path": "capture.json",
+    "sha256": "2b3285c82cf848ef9bb7e04d576358d8f50c647e691ec382c5f430ce313c0f0a",
+    "bytes": 597
+  },
+  {
+    "path": "collection-scripts/collect_baseline.ps1",
+    "sha256": "77d75bc845a474ad6ab72388caa9c0923322cbced6885b44ac03a469eb406bda",
+    "bytes": 6210
+  },
+  {
+    "path": "collection-scripts/hash_wsl_models.py",
+    "sha256": "67da49a6292d4d828cb32ee6a8c1d849eda7e67259ae59dac92d05ad7ab8e34e",
+    "bytes": 3443
+  },
+  {
+    "path": "collection-scripts/inventory_models.py",
+    "sha256": "82e6f4a7aa5c92e2179d30f5b5ed18e6b3eee7939d78fe62d0679d1a6745d186",
+    "bytes": 1172
+  },
+  {
+    "path": "collection-scripts/inventory_python.py",
+    "sha256": "0c792443128a73b795fe31c8f7b18d207394489eca119efc199bff3e72d2a75b",
+    "bytes": 1209
+  },
+  {
+    "path": "collection-scripts/probe_runtimes.py",
+    "sha256": "ef3748d7e3d12a8efcf17d816217a571f56c203fe528a726ce89d139cd934f7f",
+    "bytes": 2407
+  },
+  {
+    "path": "collection-scripts/seal_baseline.py",
+    "sha256": "6e20ca0b9d8898a75a31280d7bd256d6d2be02cc1ba3170ed80dbc3343563dc8",
+    "bytes": 8128
+  },
+  {
+    "path": "environment-selected.json",
+    "sha256": "1912bcca54bdca726410003ba176e1cc97bd1a9e55c22a075086e2f14b032886",
+    "bytes": 1492
+  },
+  {
+    "path": "hardware.json",
+    "sha256": "2c77b753ba7d3492933962f63cdfb2e89320f8f68f2e8eb8178256ebe0aeec9c",
+    "bytes": 822
+  },
+  {
+    "path": "manual-source.json",
+    "sha256": "82f1e3e81cc0b3863600dfece2ceb6e10c4f7fddfa19ad08555806938bd644f6",
+    "bytes": 263
+  },
+  {
+    "path": "memory-snapshot.json",
+    "sha256": "f74b1665bef11b81b971112e6931a3303449ae750978b1e1b80fabed61bfeeca",
+    "bytes": 2770
+  },
+  {
+    "path": "model-files.json",
+    "sha256": "611a0aae51ecf0e17525efef66c69fcfcb22c96c56df779d5fc5543ee9fa79e6",
+    "bytes": 12097
+  },
+  {
+    "path": "ollama-cli.json",
+    "sha256": "b805f7c39ee305bf6033ced01fb983acfb6a2020297c14d5e93a4c9c2a2f93fa",
+    "bytes": 1096
+  },
+  {
+    "path": "ollama-residents-after.json",
+    "sha256": "2ec8d78a0467ef2808ae32843546a28966b6cc39db2c4663e6e3f3418e583815",
+    "bytes": 20
+  },
+  {
+    "path": "ollama-residents-before.json",
+    "sha256": "2ec8d78a0467ef2808ae32843546a28966b6cc39db2c4663e6e3f3418e583815",
+    "bytes": 20
+  },
+  {
+    "path": "ollama-show.json",
+    "sha256": "3a74201d4bc3bc6eeedc036edcbee348c4bd83a6a54ffc5198c70727559ab616",
+    "bytes": 41938
+  },
+  {
+    "path": "ollama-tags.json",
+    "sha256": "c92dc8e918e75092851285b1c1a859293344c4a0f16c84f8251a3ce5baf16b7a",
+    "bytes": 7818
+  },
+  {
+    "path": "ollama-version.json",
+    "sha256": "f43ae50187a08bd9c733b6ddd7db034a070e5ff08622f2a6cea2a17e23979637",
+    "bytes": 28
+  },
+  {
+    "path": "runtime-import-probes.json",
+    "sha256": "c8998a0391c25d8d18e22afc300d39f35bb75c65648f191d24a13bea1af52012",
+    "bytes": 2558
+  },
+  {
+    "path": "source-hashes.json",
+    "sha256": "97433a86cdba82d5b5e6ab5a27385bab42c6da06f2721299fac731d64d84d2a5",
+    "bytes": 7993
+  },
+  {
+    "path": "source-snapshot/Maestrini Dev.csproj",
+    "sha256": "86ee61906b534d79f42677ed589cc7b2bc000bec47c8d48e7614a1985cf05ed7",
+    "bytes": 5027
+  },
+  {
+    "path": "source-snapshot/requirements-asr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/PetAiPipelineConfig.cs",
+    "sha256": "c8e98e5878977b81141eb0549948e7174ce274906e3aaf31f0890470e790db81",
+    "bytes": 7778
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/PetChatConfiguration.cs",
+    "sha256": "31a7a675bf5178acf70beeb3cd1cd332b480409b75127f1bf0957400d938dfc2",
+    "bytes": 1985
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/PetChatService.cs",
+    "sha256": "3ee032bb6d75dd31b5e73d0387e51586197db27fbd18cdc6484b0fba46f26769",
+    "bytes": 13698
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/PetWslConfiguration.cs",
+    "sha256": "24ac5bba15446eb191808538b1c6dafbccf8f4bf168dfe5fd61f8913124bdff6",
+    "bytes": 3407
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/TranscriptProofreaderService.cs",
+    "sha256": "d4c7600767d8f7112550ee244773a0c5b4a4f31604227978a319c36e2b2f554e",
+    "bytes": 11677
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/WhisperTranscriptionService.cs",
+    "sha256": "b79bd0fc1ed30d183d777b6c8baec324b14ce176f565e4667b256a490f85f762",
+    "bytes": 4379
+  },
+  {
+    "path": "source-snapshot/Services/PetAi/WslWhisperService.cs",
+    "sha256": "6bf01b894a043862c78f41919e07045042b3f495de1c566fed4f791d13563e96",
+    "bytes": 4659
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/analyze_music.py",
+    "sha256": "eaf91d5f8ddd6810f3ebc631668069a70c0d0043e7bdebcf36bcea59427ca785",
+    "bytes": 61975
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/analyze_piano.py",
+    "sha256": "57b35224737d76ca388efc903847db3511bde28d781a85f2d83b01e50519f0ea",
+    "bytes": 13885
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/benchmark_cli.py",
+    "sha256": "d4b423a25ab392492df032cf9fec2f03f407e82ba5944a12c1922c9fd0de7d03",
+    "bytes": 12132
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/detect_onsets.py",
+    "sha256": "c43e6da6c735811029f4659ddc0ec53fe2c49919aadb716bfa9143883a51c3b6",
+    "bytes": 2863
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/measure_loudness.py",
+    "sha256": "fc4d3571ad06c63688892d1586dc3e0f8152a0448db3ee6c58ce5993ee18e3a3",
+    "bytes": 1948
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/segment_structure.py",
+    "sha256": "1bfd59d394419c53786991c504e8afb5aced143a11fed4c246009de790539118",
+    "bytes": 3541
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/segment_tempo.py",
+    "sha256": "6b02a0b1d8acb955b071add6cf9bd031118711092ddd22c5d9888eccd3edd3d8",
+    "bytes": 1247
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/separate_guitar_banquet.py",
+    "sha256": "2882f4c276833b3a9753d0fe83ba2739491b5d681f86312d7c1fedbec05e9816",
+    "bytes": 7611
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/separate_guitar_timbres.py",
+    "sha256": "46651a0a1ff5015d2624002ffbd2654ef2c60db052d3761b1c65321c40dcd6a6",
+    "bytes": 8610
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/separate_stems.py",
+    "sha256": "39ad3a84cbbb19fbec0c748ead58afae2a3da0edeb5d53fab8b5913fa3cac34c",
+    "bytes": 6464
+  },
+  {
+    "path": "source-snapshot/Tools/MusicAudio/track_beats.py",
+    "sha256": "7c95b6ff20ac00624c33671c548f26cef7d1b665c8c07c85eeb3b25782f71644",
+    "bytes": 3197
+  },
+  {
+    "path": "windows-python-inventory.jsonl",
+    "sha256": "0de9f2d334df393538f1b2febe5040931754e5f6236c28131ab172ec4a8d06e7",
+    "bytes": 1203
+  },
+  {
+    "path": "windows-whisper-binaries.json",
+    "sha256": "bd0f98c78b41fa2508c06fcc7fa0120315eeeb29c3de24b011edeea2dd8f4229",
+    "bytes": 321
+  },
+  {
+    "path": "wsl-model-manifest.json",
+    "sha256": "80aa849a7ceb4d9e7dda3cd95a55cdf734af9f295dd27d76e0845e08fffeca78",
+    "bytes": 31845
+  },
+  {
+    "path": "wsl-python-inventory.jsonl",
+    "sha256": "16f720869872065ab6ad274a9002bc772006db8cf9d888c6f66398fc30729622",
+    "bytes": 22524
+  }
+]

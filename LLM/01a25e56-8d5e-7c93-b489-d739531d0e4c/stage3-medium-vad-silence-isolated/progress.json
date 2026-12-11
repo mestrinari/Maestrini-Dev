@@ -1,0 +1,681 @@
+{
+  "completed": 9,
+  "planned": 9,
+  "results": [
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:39:33.560319+00:00",
+      "pid": 462,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 2000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.5236060019999993,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.694807159,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.2313364460000003,
+      "rtf": 0.3977488412970727,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657462784,
+      "wsl_system_peak_used_bytes_sampled": 2517377024,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:39:49.690883+00:00",
+      "trial_id": "int8-vad-default-1",
+      "repetition": 1,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:39:50.011303+00:00",
+      "pid": 523,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 500,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.3364575950000024,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.577035425999998,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.2393043770000034,
+      "rtf": 0.3987296228949498,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657552896,
+      "wsl_system_peak_used_bytes_sampled": 2538610688,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:40:06.666960+00:00",
+      "trial_id": "int8-vad-sensitive-1",
+      "repetition": 1,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:40:06.983706+00:00",
+      "pid": 588,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 1000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.3117223530000004,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.840157730000001,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.2649972059999968,
+      "rtf": 0.4018921821440931,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657749504,
+      "wsl_system_peak_used_bytes_sampled": 2595102720,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:40:23.305526+00:00",
+      "trial_id": "int8-vad-selective-1",
+      "repetition": 1,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:40:23.579760+00:00",
+      "pid": 646,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 2000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.29211454400000036,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.622757235999998,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.3595774660000046,
+      "rtf": 0.4135341728353277,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657982976,
+      "wsl_system_peak_used_bytes_sampled": 2658816000,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:40:39.332476+00:00",
+      "trial_id": "int8-vad-default-2",
+      "repetition": 2,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:40:39.602496+00:00",
+      "pid": 704,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 500,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.29787668200000894,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 7.215033654999999,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.207251628999998,
+      "rtf": 0.39478421405546765,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657323520,
+      "wsl_system_peak_used_bytes_sampled": 2634002432,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:40:56.019493+00:00",
+      "trial_id": "int8-vad-sensitive-2",
+      "repetition": 2,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:40:56.290593+00:00",
+      "pid": 762,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 1000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.35073340600000336,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 7.094763147000009,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.3863754580000034,
+      "rtf": 0.4168327678424437,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657905152,
+      "wsl_system_peak_used_bytes_sampled": 2671779840,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:41:13.471970+00:00",
+      "trial_id": "int8-vad-selective-2",
+      "repetition": 2,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:41:13.777210+00:00",
+      "pid": 820,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 2000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.28400238100000763,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.955942415999999,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.128582012999999,
+      "rtf": 0.38510068244797463,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657823232,
+      "wsl_system_peak_used_bytes_sampled": 2623709184,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:41:29.743952+00:00",
+      "trial_id": "int8-vad-default-3",
+      "repetition": 3,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:41:30.024057+00:00",
+      "pid": 878,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 500,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.29645984600000475,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 7.079834254999994,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.35493716900001,
+      "rtf": 0.41296299345309195,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657565184,
+      "wsl_system_peak_used_bytes_sampled": 2598785024,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:41:46.434452+00:00",
+      "trial_id": "int8-vad-sensitive-3",
+      "repetition": 3,
+      "parent_run_id": "A02-medium-three-trials-001"
+    },
+    {
+      "configuration": "int8",
+      "status": "completed",
+      "started_utc": "2026-12-11T05:41:46.723183+00:00",
+      "pid": 936,
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "duration_seconds": 8.1240625,
+      "checkpoint_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "device": "cpu",
+      "cpu_threads": 8,
+      "num_workers": 1,
+      "random_seed": 42,
+      "reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "decoding_parameters": {
+        "language": "pt",
+        "beam_size": 5,
+        "temperature": 0.0,
+        "condition_on_previous_text": false,
+        "vad_filter": true,
+        "compression_ratio_threshold": 2.4,
+        "log_prob_threshold": -1.0,
+        "no_speech_threshold": 0.6,
+        "vad_parameters": {
+          "threshold": 0.5,
+          "min_silence_duration_ms": 1000,
+          "speech_pad_ms": 400
+        }
+      },
+      "trial_count": 1,
+      "model_state": "fresh process, first inference; filesystem cache uncontrolled",
+      "memory_method": "Linux ru_maxrss process high-water mark; WSL system used memory sampled every 50 ms",
+      "import_seconds": 0.2834413120000079,
+      "runtime_versions": {
+        "faster_whisper": "1.2.1",
+        "ctranslate2": "4.9.1"
+      },
+      "load_seconds": 6.664452708999988,
+      "actual_compute_type": "int8_float32",
+      "inference_seconds": 3.1763680480000005,
+      "rtf": 0.3909827192983806,
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+          "avg_logprob": -0.2808241844177246,
+          "no_speech_prob": 0.01728926971554756
+        }
+      ],
+      "strict": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 107
+      },
+      "normalized": {
+        "wer": 0.0,
+        "cer": 0.0,
+        "word_edits": 0,
+        "character_edits": 0,
+        "reference_words": 19,
+        "reference_characters": 101
+      },
+      "exact_match": true,
+      "process_peak_rss_bytes": 1657573376,
+      "wsl_system_peak_used_bytes_sampled": 2637029376,
+      "windows_system_peak_ram": null,
+      "finished_utc": "2026-12-11T05:42:02.568759+00:00",
+      "trial_id": "int8-vad-selective-3",
+      "repetition": 3,
+      "parent_run_id": "A02-medium-three-trials-001"
+    }
+  ]
+}

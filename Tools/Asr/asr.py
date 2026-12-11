@@ -21,8 +21,7 @@ MAX_PROFILE = 32 * 1024
 MAX_AUDIO = 256 * 1024 * 1024
 MAX_TEXT = 1024 * 1024
 DEFAULT_CACHE = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/HuggingFace"
-MODELS = ("small", "medium")
-EXIT_CODES = {"invalidProfile": 2, "missingModel": 74, "missingRuntime": 75,
+EXIT_CODES = {"invalidProfile": 2, "incompatibleModel": 79, "missingModel": 74, "missingRuntime": 75,
               "missingTokenizer": 76, "transcriptLimit": 77, "invalidAudio": 78,
               "inferenceFailed": 1}
 
@@ -108,7 +107,28 @@ def parse_profile(data):
     return profile
 
 
-def transcribe(input_audio, model_name, cache, profile, observation):
+def resolve_repository(model_id, application_repository=None, catalog_path=None):
+    if application_repository is None:
+        try:
+            data = json.loads(read_limited(catalog_path or Path(__file__).with_name("model-catalog.json"), 64 * 1024),
+                              object_pairs_hook=unique_keys)
+            if type(data["schemaVersion"]) is not int or data["schemaVersion"] != 1:
+                raise ValueError("Versão incompatível do catálogo ASR.")
+            candidates = [model.get("repository") for model in data["models"]
+                          if model["runtime"] == "faster-whisper" and model["id"] == model_id]
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            raise AsrError("incompatibleModel", "Catálogo ASR ausente, inválido ou incompatível.") from error
+        application_repository = candidates[0] if len(candidates) == 1 else None
+    if not isinstance(application_repository, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", application_repository):
+        raise AsrError("incompatibleModel", f"Modelo '{model_id}' indisponível no catálogo do faster-whisper.")
+    return application_repository
+
+
+def transcribe(input_audio, repository, cache, profile, observation):
+    metrics = observation["metrics"]
+    observation["stage"] = "runtimeStartup"
+    startup = time.perf_counter()
     os.environ["HF_HUB_OFFLINE"] = "1"
     try:
         import ctranslate2
@@ -119,9 +139,11 @@ def transcribe(input_audio, model_name, cache, profile, observation):
         raise AsrError("missingRuntime") from error
 
     observation["runtime"] = {"python": sys.version.split()[0], "fasterWhisper": faster_whisper.__version__,
-                              "ctranslate2": ctranslate2.__version__}
+                              "ctranslate2": ctranslate2.__version__, "repository": repository}
+    metrics["runtimeStartupMs"] = (time.perf_counter() - startup) * 1000
+    observation["stage"] = "modelResolution"
     try:
-        model_path = Path(download_model(model_name, cache_dir=cache, local_files_only=True))
+        model_path = Path(download_model(repository, cache_dir=cache, local_files_only=True))
     except LocalEntryNotFoundError as error:
         raise AsrError("missingModel") from error
     try:
@@ -145,13 +167,18 @@ def transcribe(input_audio, model_name, cache, profile, observation):
     seed = config["randomSeed"]
     if seed is not None:
         ctranslate2.set_random_seed(seed)
+    observation["stage"] = "modelLoad"
+    loading = time.perf_counter()
     model = WhisperModel(str(model_path), device=config["device"], compute_type=config["computeType"],
                          cpu_threads=config["cpuThreads"], num_workers=config["numWorkers"], local_files_only=True)
+    metrics["modelLoadMs"] = (time.perf_counter() - loading) * 1000
     loaded = (model_path / "model.bin").stat()
     if (version.st_dev, version.st_ino, version.st_size, version.st_mtime_ns) != (
             loaded.st_dev, loaded.st_ino, loaded.st_size, loaded.st_mtime_ns):
         raise AsrError("inferenceFailed", "O arquivo dos pesos mudou durante a carga do modelo.")
     observation["modelSha256"] = weights_hash
+    if getattr(model.model, "is_multilingual", None) is False and profile["language"] != "en":
+        raise AsrError("incompatibleModel", "Os pesos carregados são monolíngues em inglês.")
     effective = {
         "device": getattr(model.model, "device", None),
         "computeType": getattr(model.model, "compute_type", None),
@@ -165,6 +192,7 @@ def transcribe(input_audio, model_name, cache, profile, observation):
         ("threshold", "vadThreshold"), ("min_speech_duration_ms", "minSpeechDurationMs"),
         ("min_silence_duration_ms", "minSilenceDurationMs"), ("speech_pad_ms", "speechPadMs"),
     ) if config[value] is not None}
+    observation["stage"] = "audioPreparation"
     with tempfile.TemporaryFile() as audio:
         digest = hashlib.sha256()
         count = 0
@@ -178,6 +206,8 @@ def transcribe(input_audio, model_name, cache, profile, observation):
             raise AsrError("invalidAudio", "O WAV está vazio.")
         observation["audioSha256"] = digest.hexdigest()
         audio.seek(0)
+        observation["stage"] = "inference"
+        inference = time.perf_counter()
         segments, info = model.transcribe(
             audio, language=profile["language"], beam_size=config["beamSize"], best_of=config["bestOf"],
             patience=config["patience"], temperature=config["temperatures"],
@@ -195,11 +225,14 @@ def transcribe(input_audio, model_name, cache, profile, observation):
                 vad_options["max_speech_duration_s"] = None
             effective["vadOptions"] = vad_options
         observation["audioSeconds"] = info.duration
+        metrics["audioSeconds"] = info.duration
         if info.duration > 15 * 60:
             raise AsrError("invalidAudio", "O WAV excede o limite de 15 minutos.")
         parts = []
         remaining = MAX_TEXT
+        metrics["segments"] = 0
         for segment in segments:
+            metrics["segments"] += 1
             text = segment.text.strip()
             if not text:
                 continue
@@ -207,6 +240,10 @@ def transcribe(input_audio, model_name, cache, profile, observation):
             if remaining < 0:
                 raise AsrError("transcriptLimit")
             parts.append(text)
+        metrics["inferenceMs"] = (time.perf_counter() - inference) * 1000
+        if info.duration > 0:
+            metrics["realTimeFactor"] = metrics["inferenceMs"] / (info.duration * 1000)
+        observation["stage"] = "completed"
         return " ".join(parts)
 
 
@@ -241,7 +278,9 @@ def save_run(directory, record):
 def main():
     started_at = datetime.now(timezone.utc).isoformat()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=MODELS, default="small")
+    parser.add_argument("--model", default="small")
+    parser.add_argument("--catalog", type=Path, help="Catálogo de modelos ASR versão 1.")
+    parser.add_argument("--model-repository", help=argparse.SUPPRESS)
     parser.add_argument("--cache-dir", default=os.environ.get("HF_HUB_CACHE") or DEFAULT_CACHE)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--profile", type=Path)
@@ -254,9 +293,14 @@ def main():
 
     app = args.profile_json is not None
     started = time.perf_counter()
+    cpu_started = time.process_time()
     profile = None
     output = dict.fromkeys(("transcript", "effectiveConfiguration", "runtime", "audioSha256",
                             "modelSha256", "modelRevision", "audioSeconds", "errorCode"))
+    output["stage"] = "preparation"
+    output["metrics"] = dict.fromkeys(("queueMs", "runtimeStartupMs", "modelLoadMs", "inferenceMs",
+                                       "workerCpuMs", "workerPeakRssBytes", "workerAvailableMemoryBytes",
+                                       "segments", "audioSeconds", "realTimeFactor"))
     status = "Completed"
     wer = None
     try:
@@ -267,10 +311,13 @@ def main():
         except (OSError, ValueError) as error:
             raise AsrError("invalidProfile", str(error)) from error
         with contextlib.redirect_stdout(sys.stderr):
+            repository = resolve_repository(args.model, args.model_repository if app else None, args.catalog)
             with args.wav.open("rb") if args.wav else contextlib.nullcontext(sys.stdin.buffer) as wav:
-                output["transcript"] = transcribe(wav, args.model, args.cache_dir, profile, output)
+                output["transcript"] = transcribe(wav, repository, args.cache_dir, profile, output)
             if args.reference:
+                output["stage"] = "validation"
                 wer = word_error_rate(read_limited(args.reference, MAX_TEXT).decode("utf-8-sig"), output["transcript"])
+                output["stage"] = "completed"
     except AsrError as error:
         output["errorCode"] = error.code
         print(str(error), file=sys.stderr)
@@ -282,11 +329,24 @@ def main():
         status = "Failed"
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
 
+    output["metrics"]["workerCpuMs"] = (time.process_time() - cpu_started) * 1000
+    if sys.platform.startswith("linux"):
+        import resource
+        output["metrics"]["workerPeakRssBytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+        try:
+            with open("/proc/meminfo", encoding="ascii") as memory:
+                for line in memory:
+                    if line.startswith("MemAvailable:"):
+                        output["metrics"]["workerAvailableMemoryBytes"] = int(line.split()[1]) * 1024
+                        break
+        except (OSError, ValueError):
+            pass
     if output["runtime"] is not None:
         output["runtime"]["workerSha256"] = args.worker_sha256 if app else hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     if not app:
         record = {key: value for key, value in output.items() if key != "transcript"}
         record.update(schemaVersion=1, executionId=str(uuid.uuid4()), source="benchmark", engine="faster-whisper",
+                      operation="transcription", pipelineId=None, httpStatus=None,
                       model=args.model, startedAtUtc=started_at, elapsedMs=(time.perf_counter() - started) * 1000,
                       status=status, profileSource="explicit" if args.profile else "bundled",
                       requestedConfiguration=profile, wordErrorRate=wer)

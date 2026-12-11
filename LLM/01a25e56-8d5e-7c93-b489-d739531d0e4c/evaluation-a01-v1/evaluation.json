@@ -1,0 +1,64 @@
+{
+  "run_id": "A01-ola-maestro-001",
+  "evaluation_id": "A01-ola-maestro-001-evaluation-v1",
+  "evaluated_utc": "2026-12-11T04:46:40.919790+00:00",
+  "status": "asr_scored_against_user_supplied_literal_reference",
+  "human_literal_reference": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+  "reference_source": "User supplied verbatim in chat",
+  "source_result_sha256": "c6e39f7388fe74a132e78b9ef3f036aed1896fabee7002a14aa951d5f11ca40e",
+  "source_manifest_sha256": "5ed8977c2de64684ef343da1e4b0f643309a674857176b01b041ac14bc03a228",
+  "method": {
+    "distance": "Levenshtein edit distance, unit cost for substitution/insertion/deletion",
+    "strict": "No text normalization. WER tokenizes on whitespace. CER counts Unicode code points including spaces and punctuation. Quotation marks delimiting the user reference are excluded.",
+    "normalized": "Unicode NFC, casefold, punctuation replaced with spaces, whitespace collapsed, diacritics preserved. CER includes remaining spaces.",
+    "rate": "edit distance divided by number of reference units; 0.0 means 0%"
+  },
+  "asr": [
+    {
+      "input": "original",
+      "input_sha256": "75b2a95821e4cb4412453effed61ee35244180afff2662e36892006c85b77719",
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "exact_match": true,
+      "strict": {
+        "reference_words": 19,
+        "reference_characters": 107,
+        "word_edits": 0,
+        "character_edits": 0,
+        "wer": 0.0,
+        "cer": 0.0
+      },
+      "normalized": {
+        "reference_words": 19,
+        "reference_characters": 101,
+        "word_edits": 0,
+        "character_edits": 0,
+        "wer": 0.0,
+        "cer": 0.0
+      }
+    },
+    {
+      "input": "normalized",
+      "input_sha256": "514d941d53772ec3602052ae30226c6c7d8824ae641595b4f6bbd3c0c396c341",
+      "raw_asr": "Olá maestro, estou de volta. Prometo não quebrar nada hoje. Quais os planos? Se precisar de algo, me chama.",
+      "exact_match": true,
+      "strict": {
+        "reference_words": 19,
+        "reference_characters": 107,
+        "word_edits": 0,
+        "character_edits": 0,
+        "wer": 0.0,
+        "cer": 0.0
+      },
+      "normalized": {
+        "reference_words": 19,
+        "reference_characters": 101,
+        "word_edits": 0,
+        "character_edits": 0,
+        "wer": 0.0,
+        "cer": 0.0
+      }
+    }
+  ],
+  "final_intent": null,
+  "scope": "Scores apply to this one 8.124-second supplied recording. Live capture and manual stopping remain untested."
+}

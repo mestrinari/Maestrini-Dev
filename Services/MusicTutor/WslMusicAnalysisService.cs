@@ -266,28 +266,35 @@ public static class WslMusicAnalysisService
         return ExecuteAnalysisAsync(wavPath, configuration.BuildAnalysisStartInfo(options), options, cancellationToken);
     }
 
-    private static async Task<MusicAnalysisResult> ExecuteAnalysisAsync(
-        string wavPath, ProcessStartInfo start, MusicAnalysisOptions options, CancellationToken cancellationToken)
-    {
-        var piano = options.Mode == MusicAnalysisMode.PianoTranscribe;
-        var timeout = options.Timeout ?? (piano ? TimeSpan.FromMinutes(20) : DefaultAnalysisTimeout);
-        var provider = piano ? "Transcrição de piano no WSL" : "MusicAudio no WSL";
-        using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
-        using var output = new MemoryStream();
-
-        try
+    private static Task<MusicAnalysisResult> ExecuteAnalysisAsync(
+        string wavPath, ProcessStartInfo start, MusicAnalysisOptions options, CancellationToken cancellationToken) =>
+        new InferenceRun("wsl", options.Mode.ToString(), null).ExecuteAsync(async run =>
         {
-            await PetProcessRunner.RunAsync(
-                start, wav, output, piano ? 16 * 1024 * 1024 : MaximumOutputBytes, provider, timeout,
-                cancellationToken, includeErrorDetail: piano, retainErrorTailOnly: true).ConfigureAwait(false);
-        }
-        catch (PetProcessExitException error) when (!piano && TryReadWorkerFailure(output, provider) is { } message)
-        {
-            throw new InvalidDataException(message, error);
-        }
+            var piano = options.Mode == MusicAnalysisMode.PianoTranscribe;
+            var timeout = options.Timeout ?? (piano ? TimeSpan.FromMinutes(20) : DefaultAnalysisTimeout);
+            var provider = piano ? "Transcrição de piano no WSL" : "MusicAudio no WSL";
+            using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
+            using var output = new MemoryStream();
 
-        return ValidateAnalysisResult(DeserializeJson<MusicAnalysisResult>(output, provider), options.Mode);
-    }
+            try
+            {
+                await PetProcessRunner.RunAsync(
+                    start, wav, output, piano ? 16 * 1024 * 1024 : MaximumOutputBytes, provider, timeout,
+                    cancellationToken, includeErrorDetail: piano, retainErrorTailOnly: true).ConfigureAwait(false);
+            }
+            catch (PetProcessExitException error) when (!piano && TryReadWorkerFailure(output, provider) is { } message)
+            {
+                throw new InvalidDataException(message, error);
+            }
+
+            run.Stage = "validation";
+            var started = Stopwatch.GetTimestamp();
+            var result = ValidateAnalysisResult(DeserializeJson<MusicAnalysisResult>(output, provider), options.Mode);
+            run.Metrics.ValidationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            run.Metrics.AudioSeconds = result.DurationSeconds;
+            run.PartialResult = result.Status == "PartialSuccess";
+            return result;
+        }, cancellationToken);
 
     private static string? TryReadWorkerFailure(MemoryStream output, string provider)
     {

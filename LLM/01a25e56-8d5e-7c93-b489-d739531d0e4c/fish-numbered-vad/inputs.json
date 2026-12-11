@@ -1,0 +1,317 @@
+[
+  {
+    "number": 1,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/1. Transição de surpresa para euforia intensa com risada e ênfase.mp3",
+    "mp3_sha256": "1132ecb767d41b042e9d898e510c7509d2ecd00c0fa42f194275882d7a673564",
+    "wav_sha256": "71c39d62f19d6b95fbde9af7d04fdfa3db6dd858e59ccabffda8b7d0bb6ce94c",
+    "wav": "01.wav",
+    "duration_seconds": 15.5019375,
+    "script_reference": "Espera aí, deixa eu ler esse e-mail de novo! Ha, ha, ha, a gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava."
+  },
+  {
+    "number": 2,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/2. Orgulho genuíno e satisfação tranquila.mp3",
+    "mp3_sha256": "03670e3625bfcd9d0c520f781a5f6dc57f01f167401b5fd1bc2ff9aeec2c0fa5",
+    "wav_sha256": "6029d0fef0aca9109f77f786eaf5cef9de59e7465ccdbd63ba86474e7ce192f5",
+    "wav": "02.wav",
+    "duration_seconds": 15.708875,
+    "script_reference": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu dia após dia. Eu faço questão de dizer isso agora: você merece cada aplauso que está recebendo."
+  },
+  {
+    "number": 3,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/3. Gratidão profunda e emoção tocada.mp3",
+    "mp3_sha256": "3dca199a58493dc99f10ce247bf34e47929a209eeb29e0799ad66a5220a6593a",
+    "wav_sha256": "8e30100dd5c8dc7ff9e956e78f21fe5dd0d56fc09154e45f46027c0c4dc178c0",
+    "wav": "03.wav",
+    "duration_seconds": 14.7989375,
+    "script_reference": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso."
+  },
+  {
+    "number": 4,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/4. Entusiasmo contagiante com efeito de plateia.mp3",
+    "mp3_sha256": "c1906fe91952fcd8dddaf4dd09a92e6237206795fd72545316fe8dd31f7e6c0b",
+    "wav_sha256": "150ad7f8ff5b8e6b05289848dd43996cf9a805226d8e914179e95c463fbbd337",
+    "wav": "04.wav",
+    "duration_seconds": 14.9234375,
+    "script_reference": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos, então preparem o coração porque o show vai começar agora!"
+  },
+  {
+    "number": 5,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/5. Alegria descontraída e leveza no cotidiano.mp3",
+    "mp3_sha256": "a806a7d9b65d5b9850b8d5cf5ddf27acc7c564799460ed84f5a8caf68f5fb245",
+    "wav_sha256": "38aade47bacbab4bd6b4dd10125fc169f998ba0688d499725870b482f380c4fa",
+    "wav": "05.wav",
+    "duration_seconds": 16.683875,
+    "script_reference": "Heh, heh, sabe que faz tempo que eu não dou uma risada tão boa assim? Esse café está perfeito, a brisa aqui fora está uma delícia e, pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso."
+  },
+  {
+    "number": 6,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/6. Tristeza profunda com sussurro e pausa longa.mp3",
+    "mp3_sha256": "0e62cd99245c7eba56ff419fb09f1a64c4f410672832e2e6dbb92e7d09f0d125",
+    "wav_sha256": "286eeb867c2104a24b625963699af49894a97702738f16033f2541dcd8b5fa0b",
+    "wav": "06.wav",
+    "duration_seconds": 17.1440625,
+    "script_reference": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar."
+  },
+  {
+    "number": 7,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/7. Choro contido evoluindo para desabafo intenso.mp3",
+    "mp3_sha256": "9b30ce7106dca093ad05a9be126d6abec4bc6b1fb9a333c6cec34aff5d7961e4",
+    "wav_sha256": "5f54fba159dd61b4e175277a9e529f45d2b9c27e974aadd9fc61a03d3df16e4a",
+    "wav": "07.wav",
+    "duration_seconds": 16.805375,
+    "script_reference": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde! Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?"
+  },
+  {
+    "number": 8,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/8. Nostalgia doce e melancólica.mp3",
+    "mp3_sha256": "0b33ce8c3f0f62c6e876f5a3a265a7054acae60bb2642ee0cac612fb0aaf8668",
+    "wav_sha256": "561e046cad1c8aed3b80d3ef5b2b572ced9d5b320fd66f1d693f46cc0be5337f",
+    "wav": "08.wav",
+    "duration_seconds": 16.1979375,
+    "script_reference": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia."
+  },
+  {
+    "number": 9,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/9. Culpa e arrependimento sincero.mp3",
+    "mp3_sha256": "b6f5927b97f6bc0b84276e2aff4a07ec3b9e3314f7513be7fe949a05a966cb7e",
+    "wav_sha256": "27b7e9aa0f1f35690e8d8e540fa18fc41520c5254ebfc5cb3e2b360219e5ba77",
+    "wav": "09.wav",
+    "duration_seconds": 16.976125,
+    "script_reference": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender."
+  },
+  {
+    "number": 10,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/10. Resignação cansada após muitas tentativas.mp3",
+    "mp3_sha256": "77284ab8950656d19fe9933d5893336f0d4b8ad2e556cad9776800a620db354c",
+    "wav_sha256": "611b1714494adabe107753b2a4fc9a0e01facce84a1e9af4f30438dcf7d7e3fd",
+    "wav": "10.wav",
+    "duration_seconds": 15.47975,
+    "script_reference": "Quer saber? Eu já fiz tudo o que estava ao meu alcance. Liguei, mandei mensagem, refiz a proposta três vezes e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir."
+  },
+  {
+    "number": 11,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/11. Explosão de raiva com grito e ênfase.mp3",
+    "mp3_sha256": "db524bfb025caddb0dd1ee6f45c8908437a24373d882bb7c86a651b9313983ec",
+    "wav_sha256": "3433ba45060a028d24e760ad6f377dec0f7aeff231454d0494c18bfdd0e531b6",
+    "wav": "11.wav",
+    "duration_seconds": 14.1965625,
+    "script_reference": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo?! Isso é o cúmulo da irresponsabilidade!"
+  },
+  {
+    "number": 13,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/13. Desprezo frio e cortante.mp3",
+    "mp3_sha256": "6a9540d940bf449b16827fce740d465f773fb7bb28003b36df4e563fa3c93e81",
+    "wav_sha256": "72e5146997789818345c3b04bc692b4fc29454356cda0e609fab89d614c386c0",
+    "wav": "13.wav",
+    "duration_seconds": 15.125625,
+    "script_reference": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez para conseguir essa vaga, então poupe a gente desse teatrinho de humildade. Para mim, a sua palavra não vale absolutamente nada."
+  },
+  {
+    "number": 14,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/14. Nojo e repulsa diante de uma situação absurda.mp3",
+    "mp3_sha256": "612b283ef1882bb5a6f5b8afe10317f35130da5e32c8ff1cc8ffca054ab001b0",
+    "wav_sha256": "064ecf8b1ae0888dd0b2716e45bb599326b077c6c012bbb0a08ab492ed985ad3",
+    "wav": "14.wav",
+    "duration_seconds": 13.9903125,
+    "script_reference": "Ugh, tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida, é revoltante pensar que eles cobram tão caro por um serviço desse nível. Eu exijo falar com o gerente imediatamente."
+  },
+  {
+    "number": 15,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/15. Fúria controlada e ameaçadora em tom baixo.mp3",
+    "mp3_sha256": "d37c5c3e9919fde3040383bdffab45b14e88c1d6b0bceaae25c311bff5546455",
+    "wav_sha256": "74b228525fd5d9a4a6cc9ff94b41247bcd8e4f6a7915823a1984303742eb5263",
+    "wav": "15.wav",
+    "duration_seconds": 14.5403125,
+    "script_reference": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência."
+  },
+  {
+    "number": 16,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/16. Sussurro apavorado com respiração ofegante.mp3",
+    "mp3_sha256": "0913a2cfeec93acc997166a32132c239a024db7769aa3e6b345c936fe23f917d",
+    "wav_sha256": "3b8fec1ffb23eaebf3e30b0bd7639565afb37bae1835a554e9f46b7f39d7fd5c",
+    "wav": "16.wav",
+    "duration_seconds": 10.0,
+    "script_reference": "Não acende a luz! Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não está sozinho nessa casa."
+  },
+  {
+    "number": 17,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/17. Pânico histérico e grito de socorro.mp3",
+    "mp3_sha256": "05674c627824e704720e6d44e2205f7c7b06fc14a7efe88dc9eaf4c0af091f39",
+    "wav_sha256": "ff4c3ad62d05179ec8e9f0516789d6cc22c75264c0da17ebd46a389950f359c6",
+    "wav": "17.wav",
+    "duration_seconds": 10.5111875,
+    "script_reference": "A porta emperrou, a porta não está abrindo! Socorro! Tem alguém aí fora?! A fumaça está entrando por baixo da fresta, a gente precisa quebrar aquela janela agora mesmo!"
+  },
+  {
+    "number": 18,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/18. Ansiedade crescente antes de um momento decisivo.mp3",
+    "mp3_sha256": "3d5c212f5dd217f2bab3fb560caacf6308f5441e328f45588f35781d720c370d",
+    "wav_sha256": "feed5ec2a8ac631450c61fe4a4e19b5cfe31480d9a6c08187159cd90eb2f2762",
+    "wav": "18.wav",
+    "duration_seconds": 16.6951875,
+    "script_reference": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo, vamos lá, você ensaiou isso a semana inteira."
+  },
+  {
+    "number": 19,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/19. Alerta urgente em tom apressado.mp3",
+    "mp3_sha256": "2137ebd425bfd0afe19efbbaf9684be06cd4d39de976af50913d8270ece886f4",
+    "wav_sha256": "e246e38a844b9cbd899b3c5e0242a75a6ee0a9fd6c59d625d123a4b4978e68a4",
+    "wav": "19.wav",
+    "duration_seconds": 13.8033125,
+    "script_reference": "Pega as suas coisas e vem comigo agora, não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando. Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!"
+  },
+  {
+    "number": 20,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/20. Susto repentino com ofego.mp3",
+    "mp3_sha256": "6715b60284964b36cd7c62e81e7cff261656a9ef923dc84bbc37e9c4bce74612",
+    "wav_sha256": "8c589ca619ad9f61af0b1d4df08963834f4c49250df1b719dbf1b7c1b7078a16",
+    "wav": "20.wav",
+    "duration_seconds": 13.0281875,
+    "script_reference": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora... E de repente a porta bateu com tudo bem atrás de mim! Heh, heh, juro que o meu coração parou por uns três segundos."
+  },
+  {
+    "number": 21,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/21. Sarcasmo afiado com risada irônica.mp3",
+    "mp3_sha256": "d2caac87d4234033d2aea0009b21c9d916921b3ad1699c57f9243a7c067e60f8",
+    "wav_sha256": "af9aac15d8c4cd4d8c44804a6bd3fe73d9d5bfdd12b8c8ff0b48b08ec55e39ff",
+    "wav": "21.wav",
+    "duration_seconds": 15.846875,
+    "script_reference": "Nossa, que ideia absolutamente genial você teve hoje! Heh, heh, claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica."
+  },
+  {
+    "number": 22,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/22. Ceticismo e dúvida evidente.mp3",
+    "mp3_sha256": "76f828da27938ea2c54cb25bb394b31a46e13bd3d6704964154079b9c4e4097e",
+    "wav_sha256": "0e917d56e456150c70d35ebd1b21d2bde702abcce49ae2e6931416ebcfbbe6a1",
+    "wav": "22.wav",
+    "duration_seconds": 14.75275,
+    "script_reference": "Espera um pouco... você quer mesmo que eu acredite que o seu cachorro comeu o pen drive bem no dia da entrega? Olha, eu até dou nota dez pela criatividade, mas na próxima vez tenta inventar uma história que faça pelo menos um pouco de sentido."
+  },
+  {
+    "number": 23,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/23. Confusão genuína tentando entender uma história.mp3",
+    "mp3_sha256": "64d2c2bf94b385d8286f5c1efbeda8915ed8ba94d6340c17619650bb79ff3c67",
+    "wav_sha256": "dc8936679e70e34b86cedbf814d4e5873b7178a13fe8bf2fa4a6ddc5f42b8298",
+    "wav": "23.wav",
+    "duration_seconds": 14.223875,
+    "script_reference": "Calma aí, para tudo porque eu perdi o fio da meada completamente. Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?"
+  },
+  {
+    "number": 24,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/24. Tédio extremo com bocejo.mp3",
+    "mp3_sha256": "f80e454bdfe8b41b5eb6641ae83b8a9777517e2b4d22c60f2a2c05b2e3c10ad2",
+    "wav_sha256": "40323ac46d5014fbc25f78ca85c44d28a687bef5fd5231b796968cb38edec302",
+    "wav": "24.wav",
+    "duration_seconds": 13.6935,
+    "script_reference": "Nossa, essa palestra já tem duas horas e o cara ainda está lendo o terceiro slide palavra por palavra. Se eu ficar olhando para essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira."
+  },
+  {
+    "number": 25,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/25. Pigarro formal antes de uma crítica irônica.mp3",
+    "mp3_sha256": "372335c6a2aa8cc44bbe0654dd134c4489988ce1939b1bfcd12ccded1bd905a1",
+    "wav_sha256": "e85b56daa61c64fd0a3e7c0ef6e3990c8591ad2f06ff0b76ca77333d36baf0ec",
+    "wav": "25.wav",
+    "duration_seconds": 17.046875,
+    "script_reference": "Com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora."
+  },
+  {
+    "number": 26,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/26. Acolhimento calmo e compassivo.mp3",
+    "mp3_sha256": "0de723b87f89106a59e4378aa42a5da7ec49b908c361b4eea50df5f9f723ffaa",
+    "wav_sha256": "55de419075982bb4594bc688f2aac3fbad28d04363d9fbcee7ac2be12e61d665",
+    "wav": "26.wav",
+    "duration_seconds": 15.9515,
+    "script_reference": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa, eu estou aqui com você."
+  },
+  {
+    "number": 27,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/27. Condolências sinceras e delicadas.mp3",
+    "mp3_sha256": "d2f66e9c944ab09f1ce56d9b6864ae1169b2f583d89dbbd08003ed3871bf9e3e",
+    "wav_sha256": "3c179f60640eb377790daf772e2a959ef8fdb8eb3b8781217cc5f80f38b99efa",
+    "wav": "27.wav",
+    "duration_seconds": 15.701125,
+    "script_reference": "Eu sinto muito, de todo o meu coração, pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora."
+  },
+  {
+    "number": 28,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/28. Condução relaxante e serena.mp3",
+    "mp3_sha256": "076e37a8dc5cea84922c905bcca6576161f8dd20bc8130df547c4a498cc07a90",
+    "wav_sha256": "9295cbd8343be535507e11aa192c76daa3546ffaf53c7b61ea1d10900ea49367",
+    "wav": "28.wav",
+    "duration_seconds": 15.511875,
+    "script_reference": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver, apenas estar presente."
+  },
+  {
+    "number": 29,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/29. Esperança renovada olhando para o futuro.mp3",
+    "mp3_sha256": "0288d02232711a1a2b639e5598dd4059435b2f4db804a7647222f7e17f27bff9",
+    "wav_sha256": "c2ed52028d20e38e71f98c7f68db0cc5deb80932fb6890139c05f1c3288a9ab1",
+    "wav": "29.wav",
+    "duration_seconds": 14.23475,
+    "script_reference": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor, e se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história!"
+  },
+  {
+    "number": 30,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/30. Determinação inspiradora e confiante.mp3",
+    "mp3_sha256": "d388bd1cf2ef59ac6198d4ec2cd10374537d0f2a0726f51bafb68be7e5e001c3",
+    "wav_sha256": "507ceb9c8ff438d127bfe4efefc53b70a543c978f8410ee6916272a7d42196b3",
+    "wav": "30.wav",
+    "duration_seconds": 13.6625,
+    "script_reference": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!"
+  },
+  {
+    "number": 31,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/31. Surpresa absoluta em festa inesperada.mp3",
+    "mp3_sha256": "a39acde0a8b5d85e1b8a7d1a1e8db7c1e0361e228add3a214f99a962cbd61c3a",
+    "wav_sha256": "aa42b8b6b8554a811ab5aa6c1e9c62b933614087996be14896812c08b783262f",
+    "wav": "31.wav",
+    "duration_seconds": 12.4085,
+    "script_reference": "Meu Deus do céu, o que vocês estão fazendo todos aqui?! Ha, ha, ha, eu entrei achando que a luz tinha acabado e quase caí para trás! Vocês são completamente malucos, eu amei demais essa surpresa!"
+  },
+  {
+    "number": 36,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/36. Da euforia à frustração e depois à determinação.mp3",
+    "mp3_sha256": "7937cf4d8d8d8351df7397cdb031abc4962f20bec8d5f881d0f00cd52646580b",
+    "wav_sha256": "fe58b4eab33e0c6e33f4226c92d725e537c713e32ca0c630dc9599a28169ca71",
+    "wav": "36.wav",
+    "duration_seconds": 18.7334375,
+    "script_reference": "Ha, ha, ha, eu consegui o ingresso para o show do século! Espera... que data está escrita aqui no comprovante? Não, não pode ser, é bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana, vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!"
+  },
+  {
+    "number": 37,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/37. Da calma diplomática à fúria explosiva.mp3",
+    "mp3_sha256": "68e2844cf9c585abaa265bb961a5615601a973b87012ee08dd1e56c7da794d55",
+    "wav_sha256": "5a199f7a144812a4944e8d577ebe70d15f868dc44d69d92c861c8a66a73709eb",
+    "wav": "37.wav",
+    "duration_seconds": 15.227875,
+    "script_reference": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim?! A nossa conversa acabou aqui!"
+  },
+  {
+    "number": 38,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/38. Do pânico total ao alívio hilário.mp3",
+    "mp3_sha256": "6c3381e68f8ddad1acefab349052820aa6f6c4a7fd950e7b016a40264ddb3a9d",
+    "wav_sha256": "9ff79f27c6fa139a4ce46798681d897abecbc153172c14c4728417c6c7e872fe",
+    "wav": "38.wav",
+    "duration_seconds": 18.8280625,
+    "script_reference": "Cadê o meu passaporte?! Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em quinze minutos, eu vou perder a viagem inteira! Espera... o que é isso no bolso interno do meu casaco? Ufa! Ha, ha, ha, estava aqui esse tempo todo, quase tive um treco!"
+  },
+  {
+    "number": 39,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/39. Do sarcasmo defensivo à vulnerabilidade real.mp3",
+    "mp3_sha256": "f36ef248198cf9fd4c8c350774190a111bae57560c99ecfd6189336831643d85",
+    "wav_sha256": "2a981b2ea7e375f17f977d0873820fb6ada4f2d9ddcd3b621175eabe7776a621",
+    "wav": "39.wav",
+    "duration_seconds": 18.8211875,
+    "script_reference": "Heh, heh, imagina, eu estou ótimo, dormindo três horas por noite e vivendo à base de café, o sonho de qualquer pessoa! Desculpa... eu fico fazendo piada para disfarçar, mas a verdade é que eu estou exausto. Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta."
+  },
+  {
+    "number": 40,
+    "source": "/mnt/d/Laboratorio/02-Desenvolvimento/Desktop/Maestrini Dev/Panda/docs/Fish/40. Da tristeza profunda à esperança luminosa.mp3",
+    "mp3_sha256": "39b1c8a6488f287542f58f1ccf8de894d6254c606407b7a76e1bec2231abac4c",
+    "wav_sha256": "7f395362f2f3a0b36f06607f2ed98a8971acc3d5fd4e3ce01457c0bb1f473cf3",
+    "wav": "40.wav",
+    "duration_seconds": 23.07675,
+    "script_reference": "Durante muito tempo eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei... Mas elas não definem mais quem eu sou, e hoje eu finalmente estou pronto para recomeçar!"
+  }
+]

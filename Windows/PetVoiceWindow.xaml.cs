@@ -17,8 +17,7 @@ namespace MaestriniDev.Windows;
 public partial class PetVoiceWindow : Window
 {
     private const string TranscriptChangedStatus = "O texto ou a seleção mudou. Envie o trecho atualizado.";
-    private static readonly WhisperModelOption BaseModel =
-        WhisperTranscriptionService.SupportedModels.Single(model => model.FileName == "ggml-base.bin");
+    private WhisperModelOption? _defaultModel;
 
     private readonly AudioRecorderService _recorder = new();
     private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
@@ -66,9 +65,22 @@ public partial class PetVoiceWindow : Window
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
-        _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, BaseModel.FileName);
+        string? catalogWarning = null;
+        try
+        {
+            var registry = InferenceModelRegistry.Load();
+            _defaultModel = WhisperTranscriptionService.ToOption(registry.Resolve("whisper.net", "base"));
+            _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, _defaultModel.FileName);
+            var models = registry.ForRuntime("faster-whisper").ToArray();
+            UbuntuModel.ItemsSource = models;
+            UbuntuModel.SelectedItem = models.FirstOrDefault(model => model.Id == "small") ?? models.FirstOrDefault();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            catalogWarning = error.Message;
+        }
         ModelLabel.Text = WhisperLocalModel.IsAvailable(_modelPath)
-            ? "Modelo: ggml-base.bin"
+            ? $"Modelo: {Path.GetFileName(_modelPath)}"
             : "Selecione um modelo Whisper GGML local (.bin).";
         AudioLabel.Text = "Grave pelo microfone ou abra um arquivo WAV.";
         VoiceRegion.ItemsSource = WslPiperVoice.Regions;
@@ -82,21 +94,29 @@ public partial class PetVoiceWindow : Window
         InitializeDraftFields();
         RefreshLiveDraftUi();
         RefreshMicrophones();
-        if (configurationWarning is not null)
-            Status.Text = configurationWarning;
+        if (configurationWarning is not null || catalogWarning is not null)
+            Status.Text = string.Join(" ", new[] { configurationWarning, catalogWarning }.OfType<string>());
     }
 
     private string? ReloadPipelineConfig()
     {
         try
         {
-            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            SetPipelineConfig(PetAiPipelineConfigStore.Load());
             return null;
         }
         catch (PetAiConfigurationException error)
         {
             return error.Message;
         }
+    }
+
+    private void SetPipelineConfig(PetAiPipelineConfig config)
+    {
+        _pipelineConfig = config;
+        FishVoiceOption.Content = config.FishAudio.ReferenceId == FishAudioTtsService.DefaultReferenceId
+            ? "Po Kung Fu Panda (Fish Audio)"
+            : "Fish Audio (voz configurada)";
     }
 
     private void UpdateAutoProofreadCheck()
@@ -188,7 +208,8 @@ public partial class PetVoiceWindow : Window
         UseUbuntu.IsEnabled = idle;
         UbuntuModel.IsEnabled = idle && useUbuntu;
         ModelButton.IsEnabled = idle && !useUbuntu;
-        TranscribeButton.IsEnabled = idle && _audioPath is not null && (useUbuntu || WhisperLocalModel.IsAvailable(_modelPath));
+        TranscribeButton.IsEnabled = idle && _audioPath is not null &&
+            (useUbuntu ? UbuntuModel.SelectedItem is AsrModelDefinition : WhisperLocalModel.IsAvailable(_modelPath));
         if (ProofreadButton != null)
             ProofreadButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         if (RestoreRawButton != null)
@@ -686,7 +707,7 @@ public partial class PetVoiceWindow : Window
             dialog.ShowDialog();
             if (dialog.SavedConfig is { } config)
             {
-                _pipelineConfig = config;
+                SetPipelineConfig(config);
                 UpdateAutoProofreadCheck();
                 Status.Text = "Configurações de IAs atualizadas.";
                 UpdateButtons();
@@ -765,6 +786,7 @@ public partial class PetVoiceWindow : Window
         if (_audioPath is not { } audioPath || !CanStartRecording)
             return;
 
+        using var pipeline = InferenceRun.BeginPipeline();
         var revision = _transcriptRevision;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
@@ -777,7 +799,8 @@ public partial class PetVoiceWindow : Window
             string transcript;
             if (UseUbuntu.IsChecked == true)
             {
-                var model = ((ComboBoxItem)UbuntuModel.SelectedItem).Tag.ToString()!;
+                var model = (UbuntuModel.SelectedItem as AsrModelDefinition)?.Id
+                    ?? throw new InvalidOperationException("Selecione um modelo do catálogo para o WSL.");
                 Status.Text = $"Transcrevendo com faster-whisper {model} no WSL…";
                 transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token));
             }
@@ -913,7 +936,9 @@ public partial class PetVoiceWindow : Window
             if (_operation == cancellation && !cancellation.IsCancellationRequested)
                 Status.Text = message;
         });
-        var report = await Task.Run(() => whisper.TranscribeWavAsync(audioPath, BaseModel, modelPath, progress, cancellation.Token));
+        var option = _defaultModel ?? new WhisperModelOption(Path.GetFileName(modelPath), Path.GetFileName(modelPath),
+            Whisper.net.Ggml.GgmlType.Base);
+        var report = await Task.Run(() => whisper.TranscribeWavAsync(audioPath, option, modelPath, progress, cancellation.Token));
         return report.Transcript;
     }
 
@@ -1170,7 +1195,7 @@ public partial class PetVoiceWindow : Window
                 : voices.FirstOrDefault();
             if (useFish)
             {
-                _pipelineConfig = PetAiPipelineConfigStore.Load();
+                SetPipelineConfig(PetAiPipelineConfigStore.Load());
                 var hasKey = !string.IsNullOrWhiteSpace(FishAudioTtsService.ResolveApiKey(_pipelineConfig.FishAudio));
                 VoiceAvailability.Text = hasKey
                     ? $"Fish Audio ({_pipelineConfig.FishAudio.Model}) • áudios em: {FishAudioTtsService.ResolveSaveDirectory(_pipelineConfig.FishAudio)}"
@@ -1242,7 +1267,7 @@ public partial class PetVoiceWindow : Window
 
         try
         {
-            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            SetPipelineConfig(PetAiPipelineConfigStore.Load());
             var result = await FishAudioEmotionDirectorService.DirectAsync(
                 currentText,
                 _pipelineConfig,
@@ -1442,7 +1467,7 @@ public partial class PetVoiceWindow : Window
         Status.Text = "Gerando áudio na Fish Audio…";
         try
         {
-            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            SetPipelineConfig(PetAiPipelineConfigStore.Load());
             var audioPath = await FishAudioTtsService.SynthesizeToFileAsync(
                 text,
                 _pipelineConfig.FishAudio,

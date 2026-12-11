@@ -1,0 +1,42 @@
+[
+  {
+    "file": "compare_medium.py",
+    "sha256": "475d43772d24e4faa0d3fdafd06394794365a1a999a9dc8a95b56919f715ee0c"
+  },
+  {
+    "file": "comparison.json",
+    "sha256": "93696e927406d6738a05bf2e4923c55798ba697d8bd14c9fa7623f1794abc8ac"
+  },
+  {
+    "file": "float32-asr.txt",
+    "sha256": "b433f3c95698e6b3955d638238bc064480335877ba467b9448885d990de6190d"
+  },
+  {
+    "file": "float32-stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "float32-stdout.txt",
+    "sha256": "99c78e059ca1633580a75470f2053d23711df33baa5325a3cd93b63cf795ac3e"
+  },
+  {
+    "file": "float32.json",
+    "sha256": "100adb3be7931f2867615725c713901979790290804bde0e92d73c1235452a63"
+  },
+  {
+    "file": "int8-asr.txt",
+    "sha256": "eec2a592df375f08b57792b869a3088408453278f0082e9a5403232b0a339e26"
+  },
+  {
+    "file": "int8-stderr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "int8-stdout.txt",
+    "sha256": "3dde84436cbff4fa1831e8fc987c708c4973ee22e66c441af803653d84be4511"
+  },
+  {
+    "file": "int8.json",
+    "sha256": "5de50e9e8b56c28957ac085cd11c0eced87b2759ae1c9fff8dbfe3e7664c7316"
+  }
+]

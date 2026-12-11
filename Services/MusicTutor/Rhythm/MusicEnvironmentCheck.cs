@@ -46,7 +46,7 @@ internal static class MusicEnvironmentCheck
         start.ArgumentList.Add("--describe");
         using var output = new MemoryStream();
         await MusicPythonWorker.RunAsync(start, Stream.Null, output, 16 * 1024, provider,
-            TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+            TimeSpan.FromSeconds(30), token, inference: false).ConfigureAwait(false);
     }
 
     private static Task ProbeTempoAsync(CancellationToken token)

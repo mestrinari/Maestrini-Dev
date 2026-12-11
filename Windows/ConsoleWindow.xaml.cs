@@ -555,28 +555,34 @@ public partial class ConsoleWindow : Window
     private void PasteHtmlRich_Click(object sender, RoutedEventArgs e)
     {
         var data = RichClipboardPaste.TryGetClipboardDataObject();
-        if (data is null) return;
+        if (data is not null) PasteHtmlRich(data);
+    }
 
+    internal bool PasteHtmlRich(IDataObject data)
+    {
         if (_isRichTextMode)
         {
-            if (RichClipboardPaste.PasteRich(RichEditorBox, data, _editorBackgroundColor))
+            var pasted = RichClipboardPaste.PasteRich(RichEditorBox, data, _editorBackgroundColor);
+            if (pasted)
             {
                 _modified = true;
                 UpdateStatus();
             }
             RichEditorBox.Focus();
-            return;
+            return pasted;
         }
 
         if (SelectedLanguage == "TXT" && TryPromoteToRichPaste(data))
-            return;
+            return true;
 
-        if (TryPasteDataObject(data, forcePlain: false))
+        var pastedPlain = TryPasteDataObject(data, forcePlain: false);
+        if (pastedPlain)
         {
             _modified = true;
             UpdateStatus();
         }
         EditorTextBox.Focus();
+        return pastedPlain;
     }
 
     private void ApplyPlainTextTransform(Func<string, string> transform)

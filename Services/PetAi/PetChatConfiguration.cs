@@ -18,8 +18,11 @@ internal sealed record PetChatConfiguration(string Model, int Port, TimeSpan Tim
     public static PetChatConfiguration Read(Func<string, string?> environment)
     {
         var model = environment(ModelVariable) ?? Default.Model;
-        if (model.Length == 0 || model.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
-            throw new InvalidOperationException($"{ModelVariable} deve conter o nome do modelo instalado no Ollama, sem espaços.");
+        try { InferenceModelRegistry.RequireOllamaTag(model); }
+        catch (InvalidOperationException error)
+        {
+            throw new InvalidOperationException($"{ModelVariable} deve conter o nome do modelo instalado no Ollama, sem espaços.", error);
+        }
 
         var port = ReadNumber(PortVariable, environment(PortVariable), Default.Port, 65535);
         var seconds = ReadNumber(TimeoutVariable, environment(TimeoutVariable), DefaultTimeoutSeconds, MaximumTimeoutSeconds);

@@ -22,13 +22,17 @@ internal sealed class PreparedWaveInput : IDisposable
         _temporary = temporary;
     }
 
-    public static FileStream OpenForTranscription(string path, CancellationToken cancellationToken)
+    public static FileStream OpenForTranscription(string path, CancellationToken cancellationToken) =>
+        OpenForTranscription(path, cancellationToken, out _);
+
+    internal static FileStream OpenForTranscription(string path, CancellationToken cancellationToken, out double audioSeconds)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var input = File.OpenRead(path);
         try
         {
             using var reader = OpenReader(input);
+            audioSeconds = reader.TotalTime.TotalSeconds;
             input.Position = 0;
             return input;
         }

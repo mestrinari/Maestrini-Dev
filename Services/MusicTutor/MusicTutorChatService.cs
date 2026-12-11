@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -34,11 +33,7 @@ public static class MusicTutorChatService
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+    private static HttpClient Client => OllamaClient.Shared;
 
     public static async Task<MusicTutorFeedback> AskAsync(
         MusicTutorSessionPayload session,
@@ -113,12 +108,9 @@ public static class MusicTutorChatService
             }
         };
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint)
-        {
-            Content = JsonContent.Create(payload)
-        };
+        using var request = OllamaClient.Post(configuration.Endpoint, configuration.Model, payload);
 
-        return await PetOperationDeadline.RunAsync(
+        return await OllamaClient.RunAsync(client, request, "musicTutor",
             token => SendAsync(client, request, configuration.Model, token),
             configuration.Timeout,
             "A consulta ao tutor musical no Ollama excedeu o tempo limite.",
@@ -135,7 +127,7 @@ public static class MusicTutorChatService
         var receivedHeaders = false;
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await OllamaClient.SendAsync(client, request, cancellationToken)
                 .ConfigureAwait(false);
             receivedHeaders = true;
             cancellationToken.ThrowIfCancellationRequested();
@@ -144,8 +136,8 @@ public static class MusicTutorChatService
             {
                 if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable)
                 {
-                    var message = await ReadOllamaErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
-                    if (response.StatusCode == HttpStatusCode.NotFound && IsMissingModel(message, model))
+                    var message = await OllamaClient.ReadErrorAsync(response.Content, MaximumResponseBytes, cancellationToken).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.NotFound && OllamaClient.IsMissingModel(message, model))
                         throw new InvalidOperationException(
                             $"O Ollama não encontrou o modelo {model}. Confira os modelos instalados e MAESTRINI_OLLAMA_MODEL.");
                     if (response.StatusCode == HttpStatusCode.ServiceUnavailable &&
@@ -186,108 +178,15 @@ public static class MusicTutorChatService
         }
     }
 
-    private static async Task<string?> ReadOllamaErrorAsync(HttpContent content, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var envelope = await ReadResponseAsync(content, cancellationToken).ConfigureAwait(false);
-            var root = envelope.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.String)
-                return null;
-
-            return error.GetString();
-        }
-        catch (Exception error) when (error is JsonException or InvalidDataException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return null;
-        }
-    }
-
-    private static bool IsMissingModel(string? message, string model)
-    {
-        const string legacyHint = ", try pulling it first";
-        if (message?.EndsWith(legacyHint, StringComparison.Ordinal) == true)
-            message = message[..^legacyHint.Length];
-
-        return message == $"model '{model}' not found" || message == $"model \"{model}\" not found";
-    }
-
-    private static async Task<JsonDocument> ReadResponseAsync(HttpContent content, CancellationToken cancellationToken)
-    {
-        static InvalidDataException TooLarge() =>
-            new("A resposta do Ollama excedeu o limite de 256 KiB.");
-
-        if (content.Headers.ContentLength > MaximumResponseBytes)
-            throw TooLarge();
-
-        using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        while (true)
-        {
-            var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (read == 0)
-                break;
-            if (read > MaximumResponseBytes - buffer.Length)
-                throw TooLarge();
-            buffer.Write(chunk, 0, read);
-        }
-
-        return JsonDocument.Parse(buffer.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
-    }
+    private static Task<JsonDocument> ReadResponseAsync(HttpContent content, CancellationToken cancellationToken) =>
+        OllamaClient.ReadJsonAsync(content, MaximumResponseBytes, "A resposta do Ollama excedeu o limite de 256 KiB.", cancellationToken);
 
     private static MusicTutorFeedback ParseFeedback(JsonElement envelope)
     {
-        const string missingContent = "O Ollama retornou uma resposta sem conteúdo do tutor.";
-        if (envelope.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException(missingContent);
+        var content = OllamaClient.ChatContent(envelope, "O Ollama retornou uma resposta sem conteúdo do tutor.",
+            "O Ollama informou uma falha ao gerar o feedback musical.");
 
-        if (envelope.TryGetProperty("error", out var error))
-        {
-            if (error.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(error.GetString()))
-                throw new InvalidDataException("O Ollama retornou um campo de erro inválido.");
-
-            throw new InvalidOperationException("O Ollama informou uma falha ao gerar o feedback musical.");
-        }
-
-        if (envelope.TryGetProperty("done_reason", out var reason))
-        {
-            if (reason.ValueKind != JsonValueKind.String)
-                throw new InvalidDataException("O Ollama retornou um motivo de encerramento inválido.");
-            if (reason.ValueEquals("length"))
-                throw new InvalidDataException("O Ollama atingiu o limite de tokens da resposta.");
-        }
-
-        if (envelope.TryGetProperty("done", out var done))
-        {
-            if (done.ValueKind == JsonValueKind.False)
-                throw new InvalidDataException("O Ollama retornou uma resposta incompleta.");
-            if (done.ValueKind != JsonValueKind.True)
-                throw new InvalidDataException("O Ollama retornou um indicador de conclusão inválido.");
-        }
-
-        if (!envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException(missingContent);
-
-        if (message.TryGetProperty("role", out var role) &&
-            (role.ValueKind != JsonValueKind.String || !role.ValueEquals("assistant")))
-            throw new InvalidDataException("O Ollama retornou uma mensagem com papel inesperado.");
-
-        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind != JsonValueKind.Null)
-        {
-            if (calls.ValueKind != JsonValueKind.Array)
-                throw new InvalidDataException("O Ollama retornou um campo de chamadas de ferramenta inválido.");
-            if (calls.GetArrayLength() > 0)
-                throw new InvalidOperationException("O Ollama retornou uma chamada de ferramenta inesperada.");
-        }
-
-        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException(missingContent);
-
-        var feedback = JsonSerializer.Deserialize<MusicTutorFeedback>(content.GetString()!, ReplyJsonOptions);
+        var feedback = JsonSerializer.Deserialize<MusicTutorFeedback>(content, ReplyJsonOptions);
         if (feedback is null ||
             string.IsNullOrWhiteSpace(feedback.Summary) ||
             string.IsNullOrWhiteSpace(feedback.ShortPandaSpeech))

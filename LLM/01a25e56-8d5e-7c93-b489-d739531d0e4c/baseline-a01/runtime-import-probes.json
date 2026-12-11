@@ -1,0 +1,51 @@
+[
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python",
+    "module": "numpy",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"numpy\", \"status\": \"import_ok\", \"import_seconds\": 0.13519309500000531, \"model_load_seconds\": null, \"inference_seconds\": null}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python",
+    "module": "ctranslate2",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"ctranslate2\", \"status\": \"import_ok\", \"import_seconds\": 0.11284022099999902, \"model_load_seconds\": null, \"inference_seconds\": null, \"cpu_compute_types\": [\"float32\", \"int8\", \"int8_float32\"]}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python",
+    "module": "faster_whisper",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"faster_whisper\", \"status\": \"import_ok\", \"import_seconds\": 0.49245638900000444, \"model_load_seconds\": null, \"inference_seconds\": null, \"bundled_vad_assets\": [{\"path\": \"/home/mestrinari/AI-LAB/venvs/ia-base/lib/python3.14/site-packages/faster_whisper/assets/silero_vad_v6.onnx\", \"sha256\": \"4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2\", \"upstream_silero_version\": \"not independently established\"}]}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python",
+    "module": "onnxruntime",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"onnxruntime\", \"status\": \"import_ok\", \"import_seconds\": 0.1732287459999995, \"model_load_seconds\": null, \"inference_seconds\": null}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python",
+    "module": "numpy",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"numpy\", \"status\": \"import_ok\", \"import_seconds\": 0.19722326099999776, \"model_load_seconds\": null, \"inference_seconds\": null}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python",
+    "module": "onnxruntime",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"onnxruntime\", \"status\": \"import_ok\", \"import_seconds\": 0.18445515800000578, \"model_load_seconds\": null, \"inference_seconds\": null}\n",
+    "stderr": ""
+  },
+  {
+    "python": "/home/mestrinari/AI-LAB/venvs/tts-piper/bin/python",
+    "module": "piper",
+    "exit_code": 0,
+    "stdout": "{\"module\": \"piper\", \"status\": \"import_ok\", \"import_seconds\": 0.1456536510000035, \"model_load_seconds\": null, \"inference_seconds\": null}\n",
+    "stderr": ""
+  }
+]

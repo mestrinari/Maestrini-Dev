@@ -47,7 +47,9 @@ public static class FishAudioTtsService
         FishAudioConfig? config,
         string? fileNameWithoutExtension = null,
         CancellationToken cancellationToken = default) =>
-        SynthesizeToFileAsync(SharedHttpClient, text, config, fileNameWithoutExtension, cancellationToken);
+        new InferenceRun("fish-audio", "speechSynthesis", string.IsNullOrWhiteSpace(config?.Model) ? DefaultModel : config.Model.Trim())
+            .ExecuteAsync(_ => SynthesizeToFileAsync(SharedHttpClient, text, config, fileNameWithoutExtension, cancellationToken),
+                cancellationToken, local: false);
 
     internal static async Task<string> SynthesizeToFileAsync(
         HttpClient httpClient,
@@ -94,8 +96,11 @@ public static class FishAudioTtsService
         request.Headers.TryAddWithoutValidation("model", model);
         request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 
+        var run = InferenceRun.Current;
+        if (run is not null) run.Stage = "inference";
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
+        if (run is not null) run.HttpStatus = (int)response.StatusCode;
 
         if (!response.IsSuccessStatusCode)
         {
@@ -110,6 +115,7 @@ public static class FishAudioTtsService
             throw new InvalidOperationException("A Fish Audio API retornou um arquivo de áudio vazio.");
 
         var outputPath = Path.Combine(saveDirectory, BuildOutputFileName(fileNameWithoutExtension, format));
+        if (run is not null) run.Stage = "publishing";
         await File.WriteAllBytesAsync(outputPath, audioBytes, cancellationToken).ConfigureAwait(false);
         return outputPath;
     }

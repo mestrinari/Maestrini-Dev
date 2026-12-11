@@ -1,0 +1,21 @@
+{
+  "model": "pt_BR-panda-experimental.onnx",
+  "model_sha256": "814a830d9135909d7cd55d2195114b16b02c6af162347ad4118091394b1e09d3",
+  "config_sha256": "682340d1975e954e978c04fea466ab139fe524aab5d2efdc07e17538f8386dc0",
+  "base_checkpoint": "rhasspy/piper-checkpoints/pt/pt_BR/faber/medium/epoch=1999-step=92000.ckpt",
+  "base_checkpoint_sha256": "e7db45669b9afc2a384c450cba25add4078b0bd770a0b5a03e87e81758966e86",
+  "dataset_manifest_sha256": "766cdb55902c9906676da5ecdf3622f21eb308d97a58353801b3c8bd1614355e",
+  "training": {
+    "epochs": 3,
+    "training_clips": 30,
+    "validation_clips": 5,
+    "device": "CPU",
+    "seed": 42
+  },
+  "synthesis": {
+    "runtime": "App Piper worker on WSL",
+    "seconds": 4.829750566893424,
+    "text": "Olá! Aqui é o Panda. Hoje vamos testar a minha voz local no aplicativo."
+  },
+  "status": "Experimental, speaker resemblance not manually evaluated."
+}

@@ -1,0 +1,22 @@
+{
+  "version": [
+    "ollama version is 0.40.21"
+  ],
+  "list": [
+    "NAME                       ID              SIZE      MODIFIED     ",
+    "qwen3-embedding:0.6b       ac6da0dfba84    639 MB    18 hours ago    ",
+    "gemma4:12b                 6114515d63c1    8.0 GB    18 hours ago    ",
+    "gemma4:e2b                 b37049369adf    4.6 GB    18 hours ago    ",
+    "qwen3.5:9b                 56671c2ab938    6.6 GB    18 hours ago    ",
+    "qwen3.5:4b                 d8b0f5e9760c    3.3 GB    18 hours ago    ",
+    "qwen3.5:2b                 0689d44085e0    2.7 GB    18 hours ago    ",
+    "qwen2.5:7b                 845dbda0ea48    4.7 GB    18 hours ago    ",
+    "qwen2.5:3b                 357c53fb659c    1.9 GB    18 hours ago    ",
+    "bge-m3:latest              790764642607    1.2 GB    8 days ago      ",
+    "nomic-embed-text:latest    0a109f422b47    274 MB    8 days ago      ",
+    "qwen3:4b                   359d7dd4bcda    2.5 GB    2 weeks ago     "
+  ],
+  "ps": [
+    "NAME    ID    SIZE    PROCESSOR    CONTEXT    RUNNER    UNTIL "
+  ]
+}

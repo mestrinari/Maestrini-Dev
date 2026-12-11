@@ -1,0 +1,30 @@
+{
+  "cpu": [
+    {
+      "Name": "AMD Ryzen 9 7900 12-Core Processor             ",
+      "NumberOfCores": 12,
+      "NumberOfLogicalProcessors": 24
+    }
+  ],
+  "memory": {
+    "TotalPhysicalMemory": 33408647168
+  },
+  "gpu": [
+    {
+      "Name": "AMD Radeon(TM) Graphics",
+      "DriverVersion": "32.0.21030.2001"
+    },
+    {
+      "Name": "AMD Radeon RX 580 2048SP",
+      "DriverVersion": "31.0.12027.9001"
+    }
+  ],
+  "windows": {
+    "Caption": "Microsoft Windows 11 Pro",
+    "Version": "10.0.26300",
+    "BuildNumber": "26300",
+    "FreePhysicalMemory": 3950260
+  },
+  "cpu_only_experiment": true,
+  "discrepancy": "Windows enumerates AMD Radeon RX 580 2048SP, although the user described a machine without a dedicated GPU. No compute support or physical presence test performed."
+}

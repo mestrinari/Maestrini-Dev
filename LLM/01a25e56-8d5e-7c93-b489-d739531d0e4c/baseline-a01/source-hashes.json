@@ -1,0 +1,102 @@
+[
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\WslWhisperService.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\WslWhisperService.cs",
+    "sha256": "6bf01b894a043862c78f41919e07045042b3f495de1c566fed4f791d13563e96"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\WhisperTranscriptionService.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\WhisperTranscriptionService.cs",
+    "sha256": "b79bd0fc1ed30d183d777b6c8baec324b14ce176f565e4667b256a490f85f762"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\PetChatService.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\PetChatService.cs",
+    "sha256": "3ee032bb6d75dd31b5e73d0387e51586197db27fbd18cdc6484b0fba46f26769"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\PetChatConfiguration.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\PetChatConfiguration.cs",
+    "sha256": "31a7a675bf5178acf70beeb3cd1cd332b480409b75127f1bf0957400d938dfc2"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\PetWslConfiguration.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\PetWslConfiguration.cs",
+    "sha256": "24ac5bba15446eb191808538b1c6dafbccf8f4bf168dfe5fd61f8913124bdff6"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\TranscriptProofreaderService.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\TranscriptProofreaderService.cs",
+    "sha256": "d4c7600767d8f7112550ee244773a0c5b4a4f31604227978a319c36e2b2f554e"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Services\\PetAi\\PetAiPipelineConfig.cs",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Services\\PetAi\\PetAiPipelineConfig.cs",
+    "sha256": "c8e98e5878977b81141eb0549948e7174ce274906e3aaf31f0890470e790db81"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Maestrini Dev.csproj",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Maestrini Dev.csproj",
+    "sha256": "86ee61906b534d79f42677ed589cc7b2bc000bec47c8d48e7614a1985cf05ed7"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\requirements-asr.txt",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\requirements-asr.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\analyze_music.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\analyze_music.py",
+    "sha256": "eaf91d5f8ddd6810f3ebc631668069a70c0d0043e7bdebcf36bcea59427ca785"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\analyze_piano.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\analyze_piano.py",
+    "sha256": "57b35224737d76ca388efc903847db3511bde28d781a85f2d83b01e50519f0ea"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\benchmark_cli.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\benchmark_cli.py",
+    "sha256": "d4b423a25ab392492df032cf9fec2f03f407e82ba5944a12c1922c9fd0de7d03"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\detect_onsets.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\detect_onsets.py",
+    "sha256": "c43e6da6c735811029f4659ddc0ec53fe2c49919aadb716bfa9143883a51c3b6"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\measure_loudness.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\measure_loudness.py",
+    "sha256": "fc4d3571ad06c63688892d1586dc3e0f8152a0448db3ee6c58ce5993ee18e3a3"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\segment_structure.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\segment_structure.py",
+    "sha256": "1bfd59d394419c53786991c504e8afb5aced143a11fed4c246009de790539118"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\segment_tempo.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\segment_tempo.py",
+    "sha256": "6b02a0b1d8acb955b071add6cf9bd031118711092ddd22c5d9888eccd3edd3d8"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\separate_guitar_banquet.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\separate_guitar_banquet.py",
+    "sha256": "2882f4c276833b3a9753d0fe83ba2739491b5d681f86312d7c1fedbec05e9816"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\separate_guitar_timbres.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\separate_guitar_timbres.py",
+    "sha256": "46651a0a1ff5015d2624002ffbd2654ef2c60db052d3761b1c65321c40dcd6a6"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\separate_stems.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\separate_stems.py",
+    "sha256": "39ad3a84cbbb19fbec0c748ead58afae2a3da0edeb5d53fab8b5913fa3cac34c"
+  },
+  {
+    "source": "D:\\Laboratorio\\02-Desenvolvimento\\Desktop\\Maestrini Dev\\Panda\\Tools\\MusicAudio\\track_beats.py",
+    "snapshot": "C:\\Users\\eriko\\.codex\\visualizations\\2026\\12\\10\\01a25e56-8d5e-7c93-b489-d739531d0e4c\\baseline-a01\\source-snapshot\\Tools\\MusicAudio\\track_beats.py",
+    "sha256": "7c95b6ff20ac00624c33671c548f26cef7d1b665c8c07c85eeb3b25782f71644"
+  }
+]

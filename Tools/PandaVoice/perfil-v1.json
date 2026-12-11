@@ -1,0 +1,138 @@
+{
+  "versao_contrato": 1,
+  "audio": {
+    "taxa_hz": 22050,
+    "janela_silencio_ms": 65,
+    "busca_corte_ms": 280,
+    "passo_busca_ms": 10,
+    "rms_maximo_corte_pcm16": 180,
+    "duracao_minima_segundos": 1.5,
+    "fade_ms": 12
+  },
+  "curadoria": {
+    "origens": [2, 3, 8, 9, 10, 22, 23, 26, 27, 28, 29, 30, 40],
+    "origens_validacao": [3, 27],
+    "concordancia_minima": 0.87,
+    "concordancia_por_origem": {"28": 0.94},
+    "revisoes": {
+      "panda_22_01.wav": {"destino": "review", "motivo": "Artigo divergente entre transcricoes."},
+      "panda_29_01.wav": {"destino": "review", "motivo": "Contracao divergente entre transcricoes."},
+      "panda_10_01.wav": {"texto": "Quer saber? Eu já fiz tudo o que estava ao meu alcance. Liguei, mandei mensagem, refiz a proposta três vezes e, mesmo assim, nada mudou.", "motivo": "Pontuacao revisada pelo roteiro e pelo segundo ASR."}
+    }
+  },
+  "asr": {
+    "motor": "faster-whisper",
+    "idioma": "pt",
+    "dispositivo": "cpu",
+    "precisao": "int8",
+    "threads": 8,
+    "beam_size": 5,
+    "temperatura": 0.0,
+    "condicionar_texto_anterior": false,
+    "vad_limiar": 0.35,
+    "vad_silencio_ms": 1000,
+    "vad_padding_ms": 400
+  },
+  "treino": {
+    "motor": "piper",
+    "voz": "pt_BR-panda-v2",
+    "espeak": "pt-br",
+    "epocas": 6,
+    "seed": 42,
+    "threads": 8,
+    "threads_interop": 2,
+    "batch_size": 1,
+    "taxa_aprendizado": 0.0001,
+    "taxa_aprendizado_discriminador": 0.00005,
+    "decaimento": 0.999875,
+    "decaimento_discriminador": 0.9999
+  },
+  "exportacao": {"motor": "piper-onnx", "threads": 4},
+  "segmentacao": {
+    "silencio_minimo_ms": 300,
+    "padding_inicio_ms": 120,
+    "padding_fim_ms": 200,
+    "janela_verificacao_ms": 40,
+    "rms_maximo_dbfs": -40,
+    "duracao_minima_segundos": 2,
+    "duracao_ideal_segundos": 6,
+    "duracao_maxima_preferencial_segundos": 12
+  },
+  "dataset": {
+    "seed": 42,
+    "proporcoes": {"train": 80, "validation": 10, "test": 10}
+  },
+  "quality_gate": {
+    "duracao_minima_revisao_segundos": 1.5,
+    "duracao_maxima_revisao_segundos": 12,
+    "cobertura_alinhamento_rejeicao": 0.25,
+    "cobertura_alinhamento_aprovacao": 0.9,
+    "confianca_alinhamento_aprovacao": 0.4,
+    "similaridade_vocal_minima": 0.6,
+    "revisar_alertas_acusticos": true,
+    "revisar_divergencias_ctc": true,
+    "revisar_outliers_prosodicos": true,
+    "revisar_emocao_incerta": true,
+    "revisar_fonemas_pouco_representados": false
+  },
+  "fonetica": {
+    "motor": "espeak",
+    "voz": "pt-br",
+    "min_ocorrencias": 10,
+    "min_gravacoes": 3
+  },
+  "emocao": {
+    "motor": "wav2vec2-emotion",
+    "threads": 8,
+    "janela_maxima_segundos": 8,
+    "duracao_minima_segundos": 1.5,
+    "rms_minimo_dbfs": -48,
+    "escore_minimo": 0.7,
+    "margem_minima": 0.2,
+    "escore_transicao": 0.6,
+    "fracao_classe_dominante": 0.55,
+    "desvio_estilo": 1.5
+  },
+  "prosodia": {
+    "motor_f0": "swiftf0",
+    "motor_identidade": "wespeaker-resnet34",
+    "threads": 4,
+    "f0_min_hz": 55,
+    "f0_max_hz": 500,
+    "confianca_f0": 0.6,
+    "silencio_dbfs": -42,
+    "janela_ms": 20,
+    "pausa_minima_ms": 160,
+    "cobertura_minima_ritmo": 0.75,
+    "fala_minima_embedding_segundos": 1.5,
+    "origens_referencia": [2, 8, 9, 10, 26, 29, 30],
+    "limiar_outlier_mad": 3.5
+  },
+  "alinhamento": {
+    "motor": "wav2vec2-ctc",
+    "threads": 8,
+    "confianca_minima": 0.18,
+    "confianca_sem_apoio_ctc": 0.55,
+    "duracao_minima_palavra_ms": 20
+  },
+  "transcricao": {
+    "vad_ativado": true,
+    "lacuna_sem_fala_alerta": 0.6
+  },
+  "inspecao": {
+    "janela_ms": 20,
+    "silencio_dbfs": -45,
+    "silencio_proporcao_alerta": 0.45,
+    "pico_amostra_alerta_dbfs": -1,
+    "true_peak_alerta_dbtp": -1,
+    "clipping_limiar_fs": 0.9999,
+    "dc_alerta_fs": 0.005,
+    "snr_alerta_db": 25,
+    "dropout_limiar_dbfs": -78,
+    "dropout_minimo_ms": 40,
+    "dropout_maximo_ms": 200,
+    "tolerancia_duracao_ms": 150,
+    "duracao_maxima_segundos": 300,
+    "timeout_segundos": 120
+  }
+}

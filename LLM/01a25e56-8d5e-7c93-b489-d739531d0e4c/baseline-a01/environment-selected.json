@@ -1,0 +1,67 @@
+{
+  "MAESTRINI_OLLAMA_MODEL": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_OLLAMA_PORT": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_OLLAMA_TIMEOUT_SECONDS": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_WSL_DISTRO": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_WSL_USER": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_WHISPER_PYTHON": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_WHISPER_CACHE": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_PIPER_PYTHON": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_PIPER_MODELS_WINDOWS": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "MAESTRINI_PIPER_MODELS_WSL": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "OLLAMA_MODELS": {
+    "audit_process": "D:\\Laboratorio\\03-Inteligencia-Artificial\\Modelos\\Ollama",
+    "user": "D:\\Laboratorio\\03-Inteligencia-Artificial\\Modelos\\Ollama",
+    "machine": null
+  },
+  "OLLAMA_NUM_PARALLEL": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  },
+  "OLLAMA_MAX_LOADED_MODELS": {
+    "audit_process": null,
+    "user": null,
+    "machine": null
+  }
+}

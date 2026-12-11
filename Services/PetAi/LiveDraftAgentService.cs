@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -35,11 +34,7 @@ internal static class LiveDraftAgentService
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+    private static HttpClient Client => OllamaClient.Shared;
 
     public static async Task<LiveDraftTurnResult> ProcessTurnAsync(
         LiveDraftSession session,
@@ -160,12 +155,9 @@ internal static class LiveDraftAgentService
             }
         };
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Endpoint)
-        {
-            Content = JsonContent.Create(payload)
-        };
+        using var request = OllamaClient.Post(configuration.Endpoint, model, payload);
 
-        return await PetOperationDeadline.RunAsync(
+        return await OllamaClient.RunAsync(client, request, "liveDraft",
             token => SendAsync(client, request, session, ragHits ?? Array.Empty<PetKnowledgeHit>(), token),
             configuration.Timeout,
             "A atualização do Campo Vivo no Ollama excedeu o tempo limite.",
@@ -181,42 +173,16 @@ internal static class LiveDraftAgentService
     {
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await OllamaClient.SendAsync(client, request, cancellationToken)
                 .ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode} ao atualizar o Campo Vivo.");
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var limited = new MemoryStream();
-            var buffer = new byte[8192];
-            int total = 0;
-            while (true)
-            {
-                var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
-                total += read;
-                if (total > MaximumResponseBytes)
-                    throw new InvalidOperationException("A resposta do Campo Vivo excedeu o limite permitido.");
-                limited.Write(buffer, 0, read);
-            }
-
-            limited.Position = 0;
-            using var envelope = await JsonDocument.ParseAsync(limited, cancellationToken: cancellationToken).ConfigureAwait(false);
-            var root = envelope.RootElement;
-
-            if (root.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String)
-                throw new InvalidOperationException("Erro do Ollama: " + errProp.GetString());
-
-            if (!root.TryGetProperty("message", out var msgProp) ||
-                !msgProp.TryGetProperty("content", out var contentProp) ||
-                contentProp.ValueKind != JsonValueKind.String)
-            {
-                throw new InvalidDataException("Resposta sem conteúdo do agente de Campo Vivo.");
-            }
-
-            var contentJson = contentProp.GetString() ?? string.Empty;
+            using var envelope = await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
+                "A resposta do Ollama excedeu o limite permitido.", cancellationToken).ConfigureAwait(false);
+            var contentJson = OllamaClient.ChatContent(envelope.RootElement, "Resposta sem conteúdo do agente de Campo Vivo.",
+                "O Ollama informou uma falha ao gerar a resposta. Tente novamente.");
             var dto = JsonSerializer.Deserialize<AgentJsonDto>(contentJson, ReplyJsonOptions)
                 ?? throw new InvalidDataException("JSON inválido retornado pelo agente de Campo Vivo.");
 

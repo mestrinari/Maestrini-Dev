@@ -50,9 +50,14 @@
     <Compile Include="../../Services/MusicTutor/SheetMusicPdfExporter.cs" />
     <Compile Include="../../Services/MusicTutor/MusicTutorChatService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />
+    <Compile Include="../../Services/PetAi/InferenceModelRegistry.cs" />
+    <Compile Include="../../Services/PetAi/OllamaClient.cs" />
+    <Compile Include="../../Services/PetAi/WslPythonProcess.cs" />
     <Compile Include="../../Services/PetAi/OllamaRuntimeService.cs" />
     <Compile Include="../../Services/PetAi/PetOperationDeadline.cs" />
     <Compile Include="../../Services/PetAi/PetProcessRunner.cs" />
+    <Compile Include="../../Services/PetAi/InferenceScheduler.cs" />
+    <Compile Include="../../Services/PetAi/InferenceRun.cs" />
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
     <Compile Include="../../Services/PetAi/RecordingWaveFile.cs" />

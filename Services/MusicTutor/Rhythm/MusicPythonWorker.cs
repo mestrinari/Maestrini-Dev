@@ -7,12 +7,14 @@ namespace MaestriniDev.Services.MusicTutor.Rhythm;
 internal static class MusicPythonWorker
 {
     internal static async Task RunAsync(ProcessStartInfo start, Stream input, Stream output,
-        int outputLimit, string provider, TimeSpan timeout, CancellationToken token)
+        int outputLimit, string provider, TimeSpan timeout, CancellationToken token, bool inference = true)
     {
         try
         {
-            await PetProcessRunner.RunAsync(start, input, output, outputLimit, provider,
-                timeout, token, includeErrorDetail: true).ConfigureAwait(false);
+            var execution = inference
+                ? PetProcessRunner.RunInferenceAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true)
+                : PetProcessRunner.RunAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true);
+            await execution.ConfigureAwait(false);
         }
         catch (PetProcessExitException error)
         {

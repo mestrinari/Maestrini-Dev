@@ -1,0 +1,3532 @@
+{
+  "model_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+  "parameters": {
+    "language": "pt",
+    "beam_size": 5,
+    "temperature": 0,
+    "condition_on_previous_text": false,
+    "silence_ms": 1000,
+    "pad_ms": 400
+  },
+  "method": "35 common recordings per threshold; 86 preserved historical results and 19 resumed in a new worker session. WER and CER are weighted by reference length.",
+  "reference_status": "Source scripts, not human-verified against recorded speech.",
+  "baseline_without_vad": {
+    "files": 35,
+    "reference_words": 1534,
+    "word_errors": 42,
+    "wer": 0.027379400260756193,
+    "reference_characters": 8197,
+    "character_errors": 128,
+    "cer": 0.015615469074051482
+  },
+  "comparisons": [
+    {
+      "threshold": 0.35,
+      "files": 35,
+      "reference_words": 1534,
+      "word_errors": 40,
+      "wer": 0.02607561929595828,
+      "reference_characters": 8197,
+      "character_errors": 121,
+      "cer": 0.014761498109064292,
+      "baseline_asr_word_distance_total": 2,
+      "vad_speech_duration_seconds": 537.4484375
+    },
+    {
+      "threshold": 0.5,
+      "files": 35,
+      "reference_words": 1534,
+      "word_errors": 46,
+      "wer": 0.02998696219035202,
+      "reference_characters": 8197,
+      "character_errors": 145,
+      "cer": 0.017689398560448946,
+      "baseline_asr_word_distance_total": 8,
+      "vad_speech_duration_seconds": 536.06525
+    },
+    {
+      "threshold": 0.65,
+      "files": 35,
+      "reference_words": 1534,
+      "word_errors": 47,
+      "wer": 0.030638852672750978,
+      "reference_characters": 8197,
+      "character_errors": 145,
+      "cer": 0.017689398560448946,
+      "baseline_asr_word_distance_total": 7,
+      "vad_speech_duration_seconds": 534.06525
+    }
+  ],
+  "results": [
+    {
+      "number": 1,
+      "threshold": 0.35,
+      "text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.08,
+          "text": " Espera aí, deixa eu ler esse e-mail de novo."
+        },
+        {
+          "start": 3.36,
+          "end": 5.76,
+          "text": " A gente foi aprovado em primeiro lugar!"
+        },
+        {
+          "start": 6.12,
+          "end": 10.72,
+          "text": " Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto,"
+        },
+        {
+          "start": 11.04,
+          "end": 15.12,
+          "text": " finalmente o resultado chegou e superou tudo o que eu imaginava!"
+        }
+      ],
+      "seconds": 3.968579931000022,
+      "script_wer": 0.06818181818181818,
+      "script_cer": 0.038135593220338986,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.5019375
+    },
+    {
+      "number": 1,
+      "threshold": 0.5,
+      "text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.08,
+          "text": " Espera aí, deixa eu ler esse e-mail de novo."
+        },
+        {
+          "start": 3.36,
+          "end": 5.76,
+          "text": " A gente foi aprovado em primeiro lugar!"
+        },
+        {
+          "start": 6.12,
+          "end": 10.72,
+          "text": " Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto,"
+        },
+        {
+          "start": 11.04,
+          "end": 15.12,
+          "text": " finalmente o resultado chegou e superou tudo o que eu imaginava!"
+        }
+      ],
+      "seconds": 3.701861302999987,
+      "script_wer": 0.06818181818181818,
+      "script_cer": 0.038135593220338986,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.5019375
+    },
+    {
+      "number": 1,
+      "threshold": 0.65,
+      "text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.08,
+          "text": " Espera aí, deixa eu ler esse e-mail de novo."
+        },
+        {
+          "start": 3.36,
+          "end": 5.76,
+          "text": " A gente foi aprovado em primeiro lugar!"
+        },
+        {
+          "start": 6.12,
+          "end": 10.72,
+          "text": " Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto,"
+        },
+        {
+          "start": 11.04,
+          "end": 15.12,
+          "text": " finalmente o resultado chegou e superou tudo o que eu imaginava!"
+        }
+      ],
+      "seconds": 3.600698515000005,
+      "script_wer": 0.06818181818181818,
+      "script_cer": 0.038135593220338986,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera aí, deixa eu ler esse e-mail de novo. A gente foi aprovado em primeiro lugar! Depois de tantos meses varando a madrugada e ajustando cada detalhe desse projeto, finalmente o resultado chegou e superou tudo o que eu imaginava!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.5019375
+    },
+    {
+      "number": 2,
+      "threshold": 0.35,
+      "text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Olha só o caminho que você percorreu até chegar nessa sala hoje."
+        },
+        {
+          "start": 4.0,
+          "end": 10.0,
+          "text": " Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia."
+        },
+        {
+          "start": 10.0,
+          "end": 15.0,
+          "text": " Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo."
+        }
+      ],
+      "seconds": 3.7588648990000024,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.708875
+    },
+    {
+      "number": 2,
+      "threshold": 0.5,
+      "text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Olha só o caminho que você percorreu até chegar nessa sala hoje."
+        },
+        {
+          "start": 4.0,
+          "end": 10.0,
+          "text": " Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia."
+        },
+        {
+          "start": 10.0,
+          "end": 15.0,
+          "text": " Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo."
+        }
+      ],
+      "seconds": 3.738786358999988,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.708875
+    },
+    {
+      "number": 2,
+      "threshold": 0.65,
+      "text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Olha só o caminho que você percorreu até chegar nessa sala hoje."
+        },
+        {
+          "start": 4.0,
+          "end": 10.0,
+          "text": " Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia."
+        },
+        {
+          "start": 10.0,
+          "end": 15.0,
+          "text": " Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo."
+        }
+      ],
+      "seconds": 3.7173451429999886,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Olha só o caminho que você percorreu até chegar nessa sala hoje. Não foi sorte, não foi coincidência, foi puro esforço seu, dia após dia. Eu faço questão de dizer isso agora. Você merece cada aplauso que está recebendo.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.708875
+    },
+    {
+      "number": 3,
+      "threshold": 0.35,
+      "text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano."
+        },
+        {
+          "start": 5.7,
+          "end": 11.5,
+          "text": " Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca."
+        },
+        {
+          "start": 12.0,
+          "end": 14.7,
+          "text": " Eu nunca, jamais vou me esquecer disso."
+        }
+      ],
+      "seconds": 3.6049053689999937,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.7989375
+    },
+    {
+      "number": 3,
+      "threshold": 0.5,
+      "text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano."
+        },
+        {
+          "start": 5.7,
+          "end": 11.5,
+          "text": " Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca."
+        },
+        {
+          "start": 12.0,
+          "end": 14.7,
+          "text": " Eu nunca, jamais vou me esquecer disso."
+        }
+      ],
+      "seconds": 3.7326897130000134,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.7989375
+    },
+    {
+      "number": 3,
+      "threshold": 0.65,
+      "text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano."
+        },
+        {
+          "start": 5.7,
+          "end": 11.5,
+          "text": " Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca."
+        },
+        {
+          "start": 12.0,
+          "end": 14.7,
+          "text": " Eu nunca, jamais vou me esquecer disso."
+        }
+      ],
+      "seconds": 3.62615861200004,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu nem sei direito como começar a te agradecer por tudo o que você fez pela minha família esse ano. Quando todo mundo virou as costas, você foi a única pessoa que estendeu a mão sem pedir nada em troca. Eu nunca, jamais vou me esquecer disso.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.7989375
+    },
+    {
+      "number": 4,
+      "threshold": 0.35,
+      "text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Senhoras e senhores, sejam muito bem-vindos à grande final desta noite!"
+        },
+        {
+          "start": 5.2,
+          "end": 10.2,
+          "text": " Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos."
+        },
+        {
+          "start": 10.2,
+          "end": 14.6,
+          "text": " Então, preparem o coração, porque o show vai começar agora!"
+        }
+      ],
+      "seconds": 3.475983344000042,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.9234375
+    },
+    {
+      "number": 4,
+      "threshold": 0.5,
+      "text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Senhoras e senhores, sejam muito bem-vindos à grande final desta noite!"
+        },
+        {
+          "start": 5.2,
+          "end": 10.2,
+          "text": " Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos."
+        },
+        {
+          "start": 10.2,
+          "end": 14.6,
+          "text": " Então, preparem o coração, porque o show vai começar agora!"
+        }
+      ],
+      "seconds": 3.421939576999989,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.9234375
+    },
+    {
+      "number": 4,
+      "threshold": 0.65,
+      "text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.2,
+          "text": " Senhoras e senhores, sejam muito bem-vindos à grande final desta noite!"
+        },
+        {
+          "start": 5.2,
+          "end": 10.2,
+          "text": " Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos."
+        },
+        {
+          "start": 10.2,
+          "end": 14.6,
+          "text": " Então, preparem o coração, porque o show vai começar agora!"
+        }
+      ],
+      "seconds": 3.4377486100000283,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Senhoras e senhores, sejam muito bem-vindos à grande final desta noite! Vocês não têm ideia das surpresas que a nossa equipe preparou para os próximos minutos. Então, preparem o coração, porque o show vai começar agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.9234375
+    },
+    {
+      "number": 5,
+      "threshold": 0.35,
+      "text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.92,
+          "text": " Sabe que faz tempo que eu não dou uma risada tão boa assim."
+        },
+        {
+          "start": 3.92,
+          "end": 8.0,
+          "text": " Esse café tá perfeito, a brisa aqui fora tá uma delícia,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.88,
+          "text": " e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando."
+        },
+        {
+          "start": 12.88,
+          "end": 16.56,
+          "text": " Hoje o dia está simplesmente maravilhoso!"
+        }
+      ],
+      "seconds": 3.755723298000021,
+      "script_wer": 0.08695652173913043,
+      "script_cer": 0.048,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.683875
+    },
+    {
+      "number": 5,
+      "threshold": 0.5,
+      "text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.92,
+          "text": " Sabe que faz tempo que eu não dou uma risada tão boa assim."
+        },
+        {
+          "start": 3.92,
+          "end": 8.0,
+          "text": " Esse café tá perfeito, a brisa aqui fora tá uma delícia,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.88,
+          "text": " e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando."
+        },
+        {
+          "start": 12.88,
+          "end": 16.56,
+          "text": " Hoje o dia está simplesmente maravilhoso!"
+        }
+      ],
+      "seconds": 3.7467703129999563,
+      "script_wer": 0.08695652173913043,
+      "script_cer": 0.048,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.683875
+    },
+    {
+      "number": 5,
+      "threshold": 0.65,
+      "text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.92,
+          "text": " Sabe que faz tempo que eu não dou uma risada tão boa assim."
+        },
+        {
+          "start": 3.92,
+          "end": 8.0,
+          "text": " Esse café tá perfeito, a brisa aqui fora tá uma delícia,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.88,
+          "text": " e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando."
+        },
+        {
+          "start": 12.88,
+          "end": 16.56,
+          "text": " Hoje o dia está simplesmente maravilhoso!"
+        }
+      ],
+      "seconds": 3.832171907999964,
+      "script_wer": 0.08695652173913043,
+      "script_cer": 0.048,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Sabe que faz tempo que eu não dou uma risada tão boa assim. Esse café tá perfeito, a brisa aqui fora tá uma delícia, e pela primeira vez em semanas, eu não tenho nenhum compromisso urgente me esperando. Hoje o dia está simplesmente maravilhoso!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.683875
+    },
+    {
+      "number": 6,
+      "threshold": 0.35,
+      "text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.82,
+          "text": " A casa inteira ainda tem o seu cheiro, sabia?"
+        },
+        {
+          "start": 3.82,
+          "end": 8.92,
+          "text": " Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira"
+        },
+        {
+          "start": 8.92,
+          "end": 12.96,
+          "text": " e fico esperando ouvir a chave girar na porta."
+        },
+        {
+          "start": 12.96,
+          "end": 17.1,
+          "text": " Mas o silêncio sempre me lembra que você não vai mais voltar."
+        }
+      ],
+      "seconds": 4.090776857000037,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.7600625
+    },
+    {
+      "number": 6,
+      "threshold": 0.5,
+      "text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.82,
+          "text": " A casa inteira ainda tem o seu cheiro, sabia?"
+        },
+        {
+          "start": 3.82,
+          "end": 8.92,
+          "text": " Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira"
+        },
+        {
+          "start": 8.92,
+          "end": 13.0,
+          "text": " e fico esperando ouvir a chave girar na porta."
+        },
+        {
+          "start": 13.0,
+          "end": 17.1,
+          "text": " Mas o silêncio sempre me lembra que você não vai mais voltar."
+        }
+      ],
+      "seconds": 4.003385649999984,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.7280625
+    },
+    {
+      "number": 6,
+      "threshold": 0.65,
+      "text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.85,
+          "text": " A casa inteira ainda tem o seu cheiro, sabia?"
+        },
+        {
+          "start": 3.85,
+          "end": 8.95,
+          "text": " Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira"
+        },
+        {
+          "start": 8.95,
+          "end": 12.99,
+          "text": " e fico esperando ouvir a chave girar na porta."
+        },
+        {
+          "start": 12.99,
+          "end": 17.13,
+          "text": " Mas o silêncio sempre me lembra que você não vai mais voltar."
+        }
+      ],
+      "seconds": 4.019351255999993,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A casa inteira ainda tem o seu cheiro, sabia? Eu passo pela sala à noite, vejo a sua xícara preferida no mesmo lugar da prateleira e fico esperando ouvir a chave girar na porta. Mas o silêncio sempre me lembra que você não vai mais voltar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.6960625
+    },
+    {
+      "number": 7,
+      "threshold": 0.35,
+      "text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde. Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.4,
+          "text": " Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei."
+        },
+        {
+          "start": 5.0,
+          "end": 8.44,
+          "text": " Mas eu não aguento mais fingir que está tudo bem"
+        },
+        {
+          "start": 8.44,
+          "end": 11.64,
+          "text": " quando o meu mundo inteiro desabou em uma única tarde."
+        },
+        {
+          "start": 11.64,
+          "end": 16.64,
+          "text": " Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?"
+        }
+      ],
+      "seconds": 3.806231593999996,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde. Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.165375
+    },
+    {
+      "number": 7,
+      "threshold": 0.5,
+      "text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei! Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde! Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.4,
+          "text": " Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei!"
+        },
+        {
+          "start": 5.67,
+          "end": 11.67,
+          "text": " Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde!"
+        },
+        {
+          "start": 11.67,
+          "end": 16.67,
+          "text": " Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?"
+        }
+      ],
+      "seconds": 3.737318708000032,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde. Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.133375
+    },
+    {
+      "number": 7,
+      "threshold": 0.65,
+      "text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde. Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.4,
+          "text": " Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei."
+        },
+        {
+          "start": 5.73,
+          "end": 11.63,
+          "text": " Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde."
+        },
+        {
+          "start": 11.73,
+          "end": 16.63,
+          "text": " Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?"
+        }
+      ],
+      "seconds": 3.9213115599999924,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu tentei segurar a barra na frente de todo mundo, juro que eu tentei. Mas eu não aguento mais fingir que está tudo bem quando o meu mundo inteiro desabou em uma única tarde. Por que tinha que acontecer logo agora que a gente estava tão perto de conseguir?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.877375
+    },
+    {
+      "number": 8,
+      "threshold": 0.35,
+      "text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.5,
+          "text": " Lembra quando a gente passava a tarde inteira sentado naquela calçada,"
+        },
+        {
+          "start": 3.5,
+          "end": 6.42,
+          "text": " inventando planos malucos para o futuro?"
+        },
+        {
+          "start": 6.42,
+          "end": 11.2,
+          "text": " A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós."
+        },
+        {
+          "start": 11.2,
+          "end": 16.2,
+          "text": " É estranho olhar para trás e perceber que aqueles dias viraram só fotografia."
+        }
+      ],
+      "seconds": 4.128007456000034,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.1979375
+    },
+    {
+      "number": 8,
+      "threshold": 0.5,
+      "text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.5,
+          "text": " Lembra quando a gente passava a tarde inteira sentado naquela calçada,"
+        },
+        {
+          "start": 3.5,
+          "end": 6.42,
+          "text": " inventando planos malucos para o futuro?"
+        },
+        {
+          "start": 6.42,
+          "end": 11.2,
+          "text": " A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós."
+        },
+        {
+          "start": 11.2,
+          "end": 16.2,
+          "text": " É estranho olhar para trás e perceber que aqueles dias viraram só fotografia."
+        }
+      ],
+      "seconds": 4.141965271999993,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.1979375
+    },
+    {
+      "number": 8,
+      "threshold": 0.65,
+      "text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.5,
+          "text": " Lembra quando a gente passava a tarde inteira sentado naquela calçada,"
+        },
+        {
+          "start": 3.5,
+          "end": 6.42,
+          "text": " inventando planos malucos para o futuro?"
+        },
+        {
+          "start": 6.42,
+          "end": 11.2,
+          "text": " A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós."
+        },
+        {
+          "start": 11.2,
+          "end": 16.2,
+          "text": " É estranho olhar para trás e perceber que aqueles dias viraram só fotografia."
+        }
+      ],
+      "seconds": 3.932597218000012,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Lembra quando a gente passava a tarde inteira sentado naquela calçada, inventando planos malucos para o futuro? A gente achava que o tempo nunca ia passar, que nada ia mudar entre nós. É estranho olhar para trás e perceber que aqueles dias viraram só fotografia.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.1979375
+    },
+    {
+      "number": 9,
+      "threshold": 0.35,
+      "text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.04,
+          "text": " Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente."
+        },
+        {
+          "start": 5.04,
+          "end": 9.92,
+          "text": " Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação"
+        },
+        {
+          "start": 9.92,
+          "end": 11.8,
+          "text": " que preferi esconder."
+        },
+        {
+          "start": 11.8,
+          "end": 16.64,
+          "text": " Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender."
+        }
+      ],
+      "seconds": 4.463655529999983,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.976125
+    },
+    {
+      "number": 9,
+      "threshold": 0.5,
+      "text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.04,
+          "text": " Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente."
+        },
+        {
+          "start": 5.04,
+          "end": 9.92,
+          "text": " Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação"
+        },
+        {
+          "start": 9.92,
+          "end": 11.8,
+          "text": " que preferi esconder."
+        },
+        {
+          "start": 11.8,
+          "end": 16.64,
+          "text": " Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender."
+        }
+      ],
+      "seconds": 4.397378005000007,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.976125
+    },
+    {
+      "number": 9,
+      "threshold": 0.65,
+      "text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.04,
+          "text": " Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente."
+        },
+        {
+          "start": 5.04,
+          "end": 9.92,
+          "text": " Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação"
+        },
+        {
+          "start": 9.92,
+          "end": 11.8,
+          "text": " que preferi esconder."
+        },
+        {
+          "start": 11.8,
+          "end": 16.64,
+          "text": " Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender."
+        }
+      ],
+      "seconds": 4.2751034879999565,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu preciso ser honesto com você, mesmo sabendo que isso pode mudar tudo entre a gente. Fui eu quem apagou aqueles arquivos por descuido, e eu fiquei com tanto medo da sua reação que preferi esconder. Eu me sinto péssimo, e se você nunca mais quiser confiar em mim, eu vou entender.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.976125
+    },
+    {
+      "number": 10,
+      "threshold": 0.35,
+      "text": "Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "segments": [
+        {
+          "start": 0.56,
+          "end": 10.06,
+          "text": " Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou."
+        },
+        {
+          "start": 10.56,
+          "end": 15.06,
+          "text": " Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir."
+        }
+      ],
+      "seconds": 3.5724663169999644,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 1,
+      "baseline_asr_text": "Ah, quer saber? Eu já fiz tudo o que estava ao meu alcance. Liguei, mandei mensagem, refiz a proposta três vezes e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.91975
+    },
+    {
+      "number": 10,
+      "threshold": 0.5,
+      "text": "Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "segments": [
+        {
+          "start": 0.56,
+          "end": 10.06,
+          "text": " Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou."
+        },
+        {
+          "start": 10.56,
+          "end": 15.06,
+          "text": " Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir."
+        }
+      ],
+      "seconds": 3.4950863050000294,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 1,
+      "baseline_asr_text": "Ah, quer saber? Eu já fiz tudo o que estava ao meu alcance. Liguei, mandei mensagem, refiz a proposta três vezes e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.91975
+    },
+    {
+      "number": 10,
+      "threshold": 0.65,
+      "text": "Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "segments": [
+        {
+          "start": 0.56,
+          "end": 10.06,
+          "text": " Quer saber? Eu já fiz tudo o que estava ao meu alcance, liguei, mandei mensagem, refiz a proposta três vezes, e mesmo assim nada mudou."
+        },
+        {
+          "start": 10.56,
+          "end": 15.06,
+          "text": " Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir."
+        }
+      ],
+      "seconds": 3.5157332080000288,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 1,
+      "baseline_asr_text": "Ah, quer saber? Eu já fiz tudo o que estava ao meu alcance. Liguei, mandei mensagem, refiz a proposta três vezes e mesmo assim nada mudou. Acho que chegou a hora de aceitar que algumas portas simplesmente não foram feitas para abrir.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.91975
+    },
+    {
+      "number": 11,
+      "threshold": 0.35,
+      "text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.36,
+          "text": " Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje!"
+        },
+        {
+          "start": 4.72,
+          "end": 9.06,
+          "text": " Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro"
+        },
+        {
+          "start": 9.06,
+          "end": 11.06,
+          "text": " e agora vem dizer que perdeu o prazo?"
+        },
+        {
+          "start": 11.42,
+          "end": 13.9,
+          "text": " Isso é o cúmulo da irresponsabilidade!"
+        }
+      ],
+      "seconds": 3.89924376700003,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.1965625
+    },
+    {
+      "number": 11,
+      "threshold": 0.5,
+      "text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.36,
+          "text": " Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje!"
+        },
+        {
+          "start": 4.72,
+          "end": 9.06,
+          "text": " Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro"
+        },
+        {
+          "start": 9.06,
+          "end": 11.06,
+          "text": " e agora vem dizer que perdeu o prazo?"
+        },
+        {
+          "start": 11.42,
+          "end": 13.9,
+          "text": " Isso é o cúmulo da irresponsabilidade!"
+        }
+      ],
+      "seconds": 3.9262508540000454,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.1965625
+    },
+    {
+      "number": 11,
+      "threshold": 0.65,
+      "text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.36,
+          "text": " Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje!"
+        },
+        {
+          "start": 4.72,
+          "end": 9.06,
+          "text": " Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro"
+        },
+        {
+          "start": 9.06,
+          "end": 11.06,
+          "text": " e agora vem dizer que perdeu o prazo?"
+        },
+        {
+          "start": 11.42,
+          "end": 13.9,
+          "text": " Isso é o cúmulo da irresponsabilidade!"
+        }
+      ],
+      "seconds": 4.172284864000005,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Chega! Eu não quero ouvir mais nenhuma desculpa saindo da sua boca hoje! Você prometeu que ia entregar isso na sexta-feira, sumiu o fim de semana inteiro e agora vem dizer que perdeu o prazo? Isso é o cúmulo da irresponsabilidade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.1965625
+    },
+    {
+      "number": 13,
+      "threshold": 0.35,
+      "text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.8,
+          "text": " Você realmente acha que me impressiona com esse discurso ensaiado?"
+        },
+        {
+          "start": 3.8,
+          "end": 8.1,
+          "text": " Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga!"
+        },
+        {
+          "start": 8.1,
+          "end": 11.3,
+          "text": " Então poupe a gente desse teatrinho de humildade!"
+        },
+        {
+          "start": 11.3,
+          "end": 15.0,
+          "text": " Pra mim, a sua palavra não vale absolutamente nada!"
+        }
+      ],
+      "seconds": 3.600424722000014,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.00823045267489712,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.125625
+    },
+    {
+      "number": 13,
+      "threshold": 0.5,
+      "text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.8,
+          "text": " Você realmente acha que me impressiona com esse discurso ensaiado?"
+        },
+        {
+          "start": 3.8,
+          "end": 8.1,
+          "text": " Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga!"
+        },
+        {
+          "start": 8.1,
+          "end": 11.3,
+          "text": " Então poupe a gente desse teatrinho de humildade!"
+        },
+        {
+          "start": 11.3,
+          "end": 15.0,
+          "text": " Pra mim, a sua palavra não vale absolutamente nada!"
+        }
+      ],
+      "seconds": 3.617014318000031,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.00823045267489712,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.125625
+    },
+    {
+      "number": 13,
+      "threshold": 0.65,
+      "text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.8,
+          "text": " Você realmente acha que me impressiona com esse discurso ensaiado?"
+        },
+        {
+          "start": 3.8,
+          "end": 8.1,
+          "text": " Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga!"
+        },
+        {
+          "start": 8.1,
+          "end": 11.3,
+          "text": " Então poupe a gente desse teatrinho de humildade!"
+        },
+        {
+          "start": 11.3,
+          "end": 15.0,
+          "text": " Pra mim, a sua palavra não vale absolutamente nada!"
+        }
+      ],
+      "seconds": 3.6352578649999714,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.00823045267489712,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Você realmente acha que me impressiona com esse discurso ensaiado? Todo mundo nessa sala sabe exatamente o que você fez pra conseguir essa vaga! Então poupe a gente desse teatrinho de humildade! Pra mim, a sua palavra não vale absolutamente nada!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.125625
+    },
+    {
+      "number": 14,
+      "threshold": 0.35,
+      "text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "text": " Tira isso de perto de mim agora mesmo!"
+        },
+        {
+          "start": 3.0,
+          "end": 6.0,
+          "text": " Eu nunca vi um lugar tão mal cuidado na minha vida!"
+        },
+        {
+          "start": 6.0,
+          "end": 10.0,
+          "text": " É revoltante pensar que eles cobram tão caro por um serviço desse nível!"
+        },
+        {
+          "start": 10.0,
+          "end": 13.0,
+          "text": " Eu exijo falar com o gerente imediatamente!"
+        }
+      ],
+      "seconds": 3.580367840000008,
+      "script_wer": 0.025,
+      "script_cer": 0.01932367149758454,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.9903125
+    },
+    {
+      "number": 14,
+      "threshold": 0.5,
+      "text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "text": " Tira isso de perto de mim agora mesmo!"
+        },
+        {
+          "start": 3.0,
+          "end": 6.0,
+          "text": " Eu nunca vi um lugar tão mal cuidado na minha vida!"
+        },
+        {
+          "start": 6.0,
+          "end": 10.0,
+          "text": " É revoltante pensar que eles cobram tão caro por um serviço desse nível!"
+        },
+        {
+          "start": 10.0,
+          "end": 13.0,
+          "text": " Eu exijo falar com o gerente imediatamente!"
+        }
+      ],
+      "seconds": 3.7291479520000053,
+      "script_wer": 0.025,
+      "script_cer": 0.01932367149758454,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.9903125
+    },
+    {
+      "number": 14,
+      "threshold": 0.65,
+      "text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "segments": [
+        {
+          "start": 0.5,
+          "end": 3.1,
+          "text": " Tira isso de perto de mim agora mesmo!"
+        },
+        {
+          "start": 3.1,
+          "end": 6.3,
+          "text": " Eu nunca vi um lugar tão mal cuidado na minha vida!"
+        },
+        {
+          "start": 6.3,
+          "end": 10.6,
+          "text": " É revoltante pensar que eles cobram tão caro por um serviço desse nível!"
+        },
+        {
+          "start": 10.6,
+          "end": 13.8,
+          "text": " Eu exijo falar com o gerente imediatamente!"
+        }
+      ],
+      "seconds": 3.9356906200000026,
+      "script_wer": 0.025,
+      "script_cer": 0.01932367149758454,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Tira isso de perto de mim agora mesmo! Eu nunca vi um lugar tão mal cuidado na minha vida! É revoltante pensar que eles cobram tão caro por um serviço desse nível! Eu exijo falar com o gerente imediatamente!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.4943125
+    },
+    {
+      "number": 15,
+      "threshold": 0.35,
+      "text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Escuta bem o que eu vou te dizer, porque eu não vou repetir."
+        },
+        {
+          "start": 4.0,
+          "end": 8.0,
+          "text": " Se você tentar passar por cima da minha equipe mais uma única vez,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.0,
+          "text": " eu vou levar cada e-mail e cada gravação direto para a diretoria."
+        },
+        {
+          "start": 12.0,
+          "end": 14.0,
+          "text": " Não teste a minha paciência!"
+        }
+      ],
+      "seconds": 4.028783124000029,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.5403125
+    },
+    {
+      "number": 15,
+      "threshold": 0.5,
+      "text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Escuta bem o que eu vou te dizer, porque eu não vou repetir."
+        },
+        {
+          "start": 4.0,
+          "end": 8.0,
+          "text": " Se você tentar passar por cima da minha equipe mais uma única vez,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.0,
+          "text": " eu vou levar cada e-mail e cada gravação direto para a diretoria."
+        },
+        {
+          "start": 12.0,
+          "end": 14.0,
+          "text": " Não teste a minha paciência!"
+        }
+      ],
+      "seconds": 3.746400716000039,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.5403125
+    },
+    {
+      "number": 15,
+      "threshold": 0.65,
+      "text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": " Escuta bem o que eu vou te dizer, porque eu não vou repetir."
+        },
+        {
+          "start": 4.0,
+          "end": 8.0,
+          "text": " Se você tentar passar por cima da minha equipe mais uma única vez,"
+        },
+        {
+          "start": 8.0,
+          "end": 12.0,
+          "text": " eu vou levar cada e-mail e cada gravação direto para a diretoria."
+        },
+        {
+          "start": 12.0,
+          "end": 14.0,
+          "text": " Não teste a minha paciência!"
+        }
+      ],
+      "seconds": 3.79091546799998,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Escuta bem o que eu vou te dizer, porque eu não vou repetir. Se você tentar passar por cima da minha equipe mais uma única vez, eu vou levar cada e-mail e cada gravação direto para a diretoria. Não teste a minha paciência!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.5403125
+    },
+    {
+      "number": 16,
+      "threshold": 0.35,
+      "text": "Não acende a luz. Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não tá sozinho nessa casa.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.4,
+          "text": " Não acende a luz. Fica abaixado atrás do sofá e não faz um único barulho."
+        },
+        {
+          "start": 5.0,
+          "end": 7.0,
+          "text": " Você ouviu aqueles passos no andar de cima?"
+        },
+        {
+          "start": 7.6,
+          "end": 9.6,
+          "text": " A gente não tá sozinho nessa casa."
+        }
+      ],
+      "seconds": 3.290797992000023,
+      "script_wer": 0.03333333333333333,
+      "script_cer": 0.013333333333333334,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Não acende a luz. Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não tá sozinho nessa casa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 10.0
+    },
+    {
+      "number": 16,
+      "threshold": 0.5,
+      "text": "Fique abaixado atrás do sofá e não faça um único barulho. Você ouviu aqueles passos no andar de cima? A gente não está sozinho nessa casa.",
+      "segments": [
+        {
+          "start": 0.4,
+          "end": 3.4,
+          "text": " Fique abaixado atrás do sofá e não faça um único barulho."
+        },
+        {
+          "start": 3.4,
+          "end": 6.4,
+          "text": " Você ouviu aqueles passos no andar de cima?"
+        },
+        {
+          "start": 6.4,
+          "end": 8.4,
+          "text": " A gente não está sozinho nessa casa."
+        }
+      ],
+      "seconds": 2.9710435560000406,
+      "script_wer": 0.2,
+      "script_cer": 0.14666666666666667,
+      "baseline_asr_word_distance": 7,
+      "baseline_asr_text": "Não acende a luz. Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não tá sozinho nessa casa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 9.6
+    },
+    {
+      "number": 16,
+      "threshold": 0.65,
+      "text": "Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não tá sozinho nessa casa.",
+      "segments": [
+        {
+          "start": 0.46,
+          "end": 3.46,
+          "text": " Fica abaixado atrás do sofá e não faz um único barulho."
+        },
+        {
+          "start": 3.46,
+          "end": 6.46,
+          "text": " Você ouviu aqueles passos no andar de cima?"
+        },
+        {
+          "start": 6.46,
+          "end": 9.46,
+          "text": " A gente não tá sozinho nessa casa."
+        }
+      ],
+      "seconds": 2.897703976999992,
+      "script_wer": 0.16666666666666666,
+      "script_cer": 0.12666666666666668,
+      "baseline_asr_word_distance": 4,
+      "baseline_asr_text": "Não acende a luz. Fica abaixado atrás do sofá e não faz um único barulho. Você ouviu aqueles passos no andar de cima? A gente não tá sozinho nessa casa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 9.536
+    },
+    {
+      "number": 17,
+      "threshold": 0.35,
+      "text": "A porta emperrou, a porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "segments": [
+        {
+          "start": 0.08,
+          "end": 2.88,
+          "text": " A porta emperrou, a porta não tá abrindo!"
+        },
+        {
+          "start": 2.88,
+          "end": 5.28,
+          "text": " Socorro! Tem alguém aí fora!"
+        },
+        {
+          "start": 5.28,
+          "end": 7.58,
+          "text": " A fumaça tá entrando por baixo da fresta!"
+        },
+        {
+          "start": 7.58,
+          "end": 10.38,
+          "text": " A gente precisa quebrar aquela janela agora mesmo!"
+        }
+      ],
+      "seconds": 3.1778448809999986,
+      "script_wer": 0.06896551724137931,
+      "script_cer": 0.024844720496894408,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A porta emperrou! A porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 10.4311875
+    },
+    {
+      "number": 17,
+      "threshold": 0.5,
+      "text": "A porta emperrou, a porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "segments": [
+        {
+          "start": 0.08,
+          "end": 2.88,
+          "text": " A porta emperrou, a porta não tá abrindo!"
+        },
+        {
+          "start": 2.88,
+          "end": 5.28,
+          "text": " Socorro! Tem alguém aí fora!"
+        },
+        {
+          "start": 5.28,
+          "end": 7.58,
+          "text": " A fumaça tá entrando por baixo da fresta!"
+        },
+        {
+          "start": 7.58,
+          "end": 10.38,
+          "text": " A gente precisa quebrar aquela janela agora mesmo!"
+        }
+      ],
+      "seconds": 3.2018429870000205,
+      "script_wer": 0.06896551724137931,
+      "script_cer": 0.024844720496894408,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A porta emperrou! A porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 10.4311875
+    },
+    {
+      "number": 17,
+      "threshold": 0.65,
+      "text": "A porta emperrou! A porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "segments": [
+        {
+          "start": 0.11,
+          "end": 2.75,
+          "text": " A porta emperrou! A porta não tá abrindo!"
+        },
+        {
+          "start": 2.75,
+          "end": 5.31,
+          "text": " Socorro! Tem alguém aí fora!"
+        },
+        {
+          "start": 5.31,
+          "end": 7.55,
+          "text": " A fumaça tá entrando por baixo da fresta!"
+        },
+        {
+          "start": 7.55,
+          "end": 10.35,
+          "text": " A gente precisa quebrar aquela janela agora mesmo!"
+        }
+      ],
+      "seconds": 3.202689162000013,
+      "script_wer": 0.06896551724137931,
+      "script_cer": 0.024844720496894408,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "A porta emperrou! A porta não tá abrindo! Socorro! Tem alguém aí fora! A fumaça tá entrando por baixo da fresta! A gente precisa quebrar aquela janela agora mesmo!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 10.3991875
+    },
+    {
+      "number": 18,
+      "threshold": 0.35,
+      "text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.5,
+          "text": " Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer."
+        },
+        {
+          "start": 4.5,
+          "end": 6.0,
+          "text": " E se o microfone falhar?"
+        },
+        {
+          "start": 6.0,
+          "end": 10.5,
+          "text": " E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação?"
+        },
+        {
+          "start": 11.5,
+          "end": 15.5,
+          "text": " Respira fundo. Vamos lá. Você ensaiou isso a semana inteira."
+        }
+      ],
+      "seconds": 4.1629190919999814,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 16.6951875
+    },
+    {
+      "number": 18,
+      "threshold": 0.5,
+      "text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.5,
+          "text": " Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer."
+        },
+        {
+          "start": 4.5,
+          "end": 6.0,
+          "text": " E se o microfone falhar?"
+        },
+        {
+          "start": 6.0,
+          "end": 10.5,
+          "text": " E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação?"
+        },
+        {
+          "start": 11.5,
+          "end": 15.5,
+          "text": " Respira fundo. Vamos lá. Você ensaiou isso a semana inteira."
+        }
+      ],
+      "seconds": 4.091592554999977,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.92
+    },
+    {
+      "number": 18,
+      "threshold": 0.65,
+      "text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.5,
+          "text": " Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer."
+        },
+        {
+          "start": 4.5,
+          "end": 6.0,
+          "text": " E se o microfone falhar?"
+        },
+        {
+          "start": 6.0,
+          "end": 10.5,
+          "text": " E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação?"
+        },
+        {
+          "start": 10.5,
+          "end": 15.45,
+          "text": " Respira fundo. Vamos lá. Você ensaiou isso a semana inteira."
+        }
+      ],
+      "seconds": 4.154117514000006,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Faltam só cinco minutos para eu entrar no palco e as minhas mãos não param de tremer. E se o microfone falhar? E se eu olhar para aquela plateia lotada e der um branco total no meio da apresentação? Respira fundo. Vamos lá. Você ensaiou isso a semana inteira.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.184
+    },
+    {
+      "number": 19,
+      "threshold": 0.35,
+      "text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.7,
+          "text": " Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui!"
+        },
+        {
+          "start": 4.0,
+          "end": 9.0,
+          "text": " O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando!"
+        },
+        {
+          "start": 9.3,
+          "end": 13.7,
+          "text": " Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!"
+        }
+      ],
+      "seconds": 3.847531772000025,
+      "script_wer": 0.02127659574468085,
+      "script_cer": 0.012,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.8033125
+    },
+    {
+      "number": 19,
+      "threshold": 0.5,
+      "text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.7,
+          "text": " Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui!"
+        },
+        {
+          "start": 4.0,
+          "end": 9.0,
+          "text": " O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando!"
+        },
+        {
+          "start": 9.3,
+          "end": 13.7,
+          "text": " Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!"
+        }
+      ],
+      "seconds": 3.7672461949999843,
+      "script_wer": 0.02127659574468085,
+      "script_cer": 0.012,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.8033125
+    },
+    {
+      "number": 19,
+      "threshold": 0.65,
+      "text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.7,
+          "text": " Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui!"
+        },
+        {
+          "start": 4.0,
+          "end": 9.0,
+          "text": " O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando!"
+        },
+        {
+          "start": 9.3,
+          "end": 13.7,
+          "text": " Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!"
+        }
+      ],
+      "seconds": 3.7824946619999764,
+      "script_wer": 0.02127659574468085,
+      "script_cer": 0.012,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Pega suas coisas e vem comigo agora! Não dá tempo de explicar tudo aqui! O alerta de tempestade acabou de subir para nível máximo e a estrada principal já está alagando! Se a gente não sair nos próximos dois minutos, vamos ficar presos aqui até amanhã!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.8033125
+    },
+    {
+      "number": 20,
+      "threshold": 0.35,
+      "text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.76,
+          "text": " Eu estava andando tranquilo pelo corredor escuro,"
+        },
+        {
+          "start": 2.76,
+          "end": 5.7,
+          "text": " achando que todo mundo já tinha ido embora."
+        },
+        {
+          "start": 5.7,
+          "end": 9.9,
+          "text": " E de repente a porta bateu com tudo bem atrás de mim."
+        },
+        {
+          "start": 9.9,
+          "end": 12.94,
+          "text": " Juro que o meu coração parou por uns três segundos."
+        }
+      ],
+      "seconds": 3.3098048289999724,
+      "script_wer": 0.05128205128205128,
+      "script_cer": 0.03940886699507389,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.0281875
+    },
+    {
+      "number": 20,
+      "threshold": 0.5,
+      "text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.76,
+          "text": " Eu estava andando tranquilo pelo corredor escuro,"
+        },
+        {
+          "start": 2.76,
+          "end": 5.7,
+          "text": " achando que todo mundo já tinha ido embora."
+        },
+        {
+          "start": 5.7,
+          "end": 9.9,
+          "text": " E de repente a porta bateu com tudo bem atrás de mim."
+        },
+        {
+          "start": 9.9,
+          "end": 12.94,
+          "text": " Juro que o meu coração parou por uns três segundos."
+        }
+      ],
+      "seconds": 3.417160571000011,
+      "script_wer": 0.05128205128205128,
+      "script_cer": 0.03940886699507389,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.0281875
+    },
+    {
+      "number": 20,
+      "threshold": 0.65,
+      "text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.76,
+          "text": " Eu estava andando tranquilo pelo corredor escuro,"
+        },
+        {
+          "start": 2.76,
+          "end": 5.7,
+          "text": " achando que todo mundo já tinha ido embora."
+        },
+        {
+          "start": 5.7,
+          "end": 9.9,
+          "text": " E de repente a porta bateu com tudo bem atrás de mim."
+        },
+        {
+          "start": 9.9,
+          "end": 12.94,
+          "text": " Juro que o meu coração parou por uns três segundos."
+        }
+      ],
+      "seconds": 3.5313819159999866,
+      "script_wer": 0.05128205128205128,
+      "script_cer": 0.03940886699507389,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu estava andando tranquilo pelo corredor escuro, achando que todo mundo já tinha ido embora. E de repente a porta bateu com tudo bem atrás de mim. Juro que o meu coração parou por uns três segundos.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.0281875
+    },
+    {
+      "number": 21,
+      "threshold": 0.35,
+      "text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Nossa, que ideia absolutamente genial você teve hoje."
+        },
+        {
+          "start": 5.22,
+          "end": 8.22,
+          "text": " Claro que cortar o orçamento pela metade e dobrar a meta"
+        },
+        {
+          "start": 8.3,
+          "end": 11.3,
+          "text": " vai resolver todos os nossos problemas como mágica."
+        },
+        {
+          "start": 11.96,
+          "end": 15.76,
+          "text": " Sério, eu fico emocionado com tanta visão estratégica."
+        }
+      ],
+      "seconds": 3.8302970379999692,
+      "script_wer": 0.05405405405405406,
+      "script_cer": 0.03636363636363636,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.846875
+    },
+    {
+      "number": 21,
+      "threshold": 0.5,
+      "text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Nossa, que ideia absolutamente genial você teve hoje."
+        },
+        {
+          "start": 5.22,
+          "end": 8.22,
+          "text": " Claro que cortar o orçamento pela metade e dobrar a meta"
+        },
+        {
+          "start": 8.3,
+          "end": 11.3,
+          "text": " vai resolver todos os nossos problemas como mágica."
+        },
+        {
+          "start": 11.96,
+          "end": 15.76,
+          "text": " Sério, eu fico emocionado com tanta visão estratégica."
+        }
+      ],
+      "seconds": 4.039927468999963,
+      "script_wer": 0.05405405405405406,
+      "script_cer": 0.03636363636363636,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.846875
+    },
+    {
+      "number": 21,
+      "threshold": 0.65,
+      "text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Nossa, que ideia absolutamente genial você teve hoje."
+        },
+        {
+          "start": 5.22,
+          "end": 8.22,
+          "text": " Claro que cortar o orçamento pela metade e dobrar a meta"
+        },
+        {
+          "start": 8.3,
+          "end": 11.3,
+          "text": " vai resolver todos os nossos problemas como mágica."
+        },
+        {
+          "start": 11.96,
+          "end": 15.76,
+          "text": " Sério, eu fico emocionado com tanta visão estratégica."
+        }
+      ],
+      "seconds": 4.08979337400001,
+      "script_wer": 0.05405405405405406,
+      "script_cer": 0.03636363636363636,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, que ideia absolutamente genial você teve hoje. Claro que cortar o orçamento pela metade e dobrar a meta vai resolver todos os nossos problemas como mágica. Sério, eu fico emocionado com tanta visão estratégica.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.846875
+    },
+    {
+      "number": 22,
+      "threshold": 0.35,
+      "text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.5,
+          "text": " Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega?"
+        },
+        {
+          "start": 6.5,
+          "end": 9.5,
+          "text": " Olha, eu até dou nota 10 pela criatividade."
+        },
+        {
+          "start": 9.5,
+          "end": 14.5,
+          "text": " Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido."
+        }
+      ],
+      "seconds": 4.222107950999998,
+      "script_wer": 0.06521739130434782,
+      "script_cer": 0.01694915254237288,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.75275
+    },
+    {
+      "number": 22,
+      "threshold": 0.5,
+      "text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.5,
+          "text": " Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega?"
+        },
+        {
+          "start": 6.5,
+          "end": 9.5,
+          "text": " Olha, eu até dou nota 10 pela criatividade."
+        },
+        {
+          "start": 9.5,
+          "end": 14.5,
+          "text": " Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido."
+        }
+      ],
+      "seconds": 3.825542564999978,
+      "script_wer": 0.06521739130434782,
+      "script_cer": 0.01694915254237288,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.75275
+    },
+    {
+      "number": 22,
+      "threshold": 0.65,
+      "text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.5,
+          "text": " Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega?"
+        },
+        {
+          "start": 6.5,
+          "end": 9.5,
+          "text": " Olha, eu até dou nota 10 pela criatividade."
+        },
+        {
+          "start": 9.5,
+          "end": 14.5,
+          "text": " Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido."
+        }
+      ],
+      "seconds": 3.9755298949999656,
+      "script_wer": 0.06521739130434782,
+      "script_cer": 0.01694915254237288,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Espera um pouco. Você quer mesmo que eu acredite que o seu cachorro comeu o pendrive bem no dia da entrega? Olha, eu até dou nota 10 pela criatividade. Mas na próxima vez, tenta inventar uma história que faça pelo menos um pouco de sentido.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.75275
+    },
+    {
+      "number": 23,
+      "threshold": 0.35,
+      "text": "Calma aí! Para tudo porque eu perdi o fio da meada completamente! Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.5,
+          "text": " Calma aí! Para tudo porque eu perdi o fio da meada completamente!"
+        },
+        {
+          "start": 4.5,
+          "end": 7.5,
+          "text": " Se o contrato foi assinado ontem pelo financeiro,"
+        },
+        {
+          "start": 7.5,
+          "end": 11.5,
+          "text": " por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles?"
+        },
+        {
+          "start": 11.5,
+          "end": 14.5,
+          "text": " Alguém pode me explicar o que está acontecendo aqui?"
+        }
+      ],
+      "seconds": 6.13326071900002,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Calma aí! Para tudo porque eu perdi o fio da meada completamente! Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.223875
+    },
+    {
+      "number": 23,
+      "threshold": 0.5,
+      "text": "Calma aí, para tudo porque eu perdi o fio da meada completamente. Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "segments": [
+        {
+          "start": 0.02,
+          "end": 4.38,
+          "text": " Calma aí, para tudo porque eu perdi o fio da meada completamente."
+        },
+        {
+          "start": 4.38,
+          "end": 7.38,
+          "text": " Se o contrato foi assinado ontem pelo financeiro,"
+        },
+        {
+          "start": 7.38,
+          "end": 11.38,
+          "text": " por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles?"
+        },
+        {
+          "start": 11.38,
+          "end": 14.38,
+          "text": " Alguém pode me explicar o que está acontecendo aqui?"
+        }
+      ],
+      "seconds": 4.535619649000012,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Calma aí! Para tudo porque eu perdi o fio da meada completamente! Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.207875
+    },
+    {
+      "number": 23,
+      "threshold": 0.65,
+      "text": "Calma aí, para tudo porque eu perdi o fio da meada completamente. Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "segments": [
+        {
+          "start": 0.02,
+          "end": 4.38,
+          "text": " Calma aí, para tudo porque eu perdi o fio da meada completamente."
+        },
+        {
+          "start": 4.38,
+          "end": 7.38,
+          "text": " Se o contrato foi assinado ontem pelo financeiro,"
+        },
+        {
+          "start": 7.38,
+          "end": 11.38,
+          "text": " por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles?"
+        },
+        {
+          "start": 11.38,
+          "end": 14.38,
+          "text": " Alguém pode me explicar o que está acontecendo aqui?"
+        }
+      ],
+      "seconds": 5.048717261999968,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Calma aí! Para tudo porque eu perdi o fio da meada completamente! Se o contrato foi assinado ontem pelo financeiro, por que o jurídico está dizendo que o documento ainda nem chegou na mesa deles? Alguém pode me explicar o que está acontecendo aqui?",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.207875
+    },
+    {
+      "number": 24,
+      "threshold": 0.35,
+      "text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 7.0,
+          "text": " Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra!"
+        },
+        {
+          "start": 7.5,
+          "end": 13.5,
+          "text": " Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!"
+        }
+      ],
+      "seconds": 4.094180169999959,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.014150943396226415,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6935
+    },
+    {
+      "number": 24,
+      "threshold": 0.5,
+      "text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 7.0,
+          "text": " Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra!"
+        },
+        {
+          "start": 7.5,
+          "end": 13.5,
+          "text": " Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!"
+        }
+      ],
+      "seconds": 3.476363596999988,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.014150943396226415,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6935
+    },
+    {
+      "number": 24,
+      "threshold": 0.65,
+      "text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 7.0,
+          "text": " Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra!"
+        },
+        {
+          "start": 7.5,
+          "end": 13.5,
+          "text": " Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!"
+        }
+      ],
+      "seconds": 3.5290485229999717,
+      "script_wer": 0.04878048780487805,
+      "script_cer": 0.014150943396226415,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Nossa, essa palestra já tem duas horas, e o cara ainda tá lendo o terceiro slide palavra por palavra! Se eu ficar olhando pra essa tela por mais dez minutos, eu juro que vou dormir de olhos abertos aqui na cadeira!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6935
+    },
+    {
+      "number": 25,
+      "threshold": 0.35,
+      "text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.7,
+          "text": " Aham, com licença, posso fazer uma pequena observação antes de encerrarmos?"
+        },
+        {
+          "start": 5.3,
+          "end": 10.4,
+          "text": " É fascinante como todo mundo concorda que o projeto é prioridade máxima,"
+        },
+        {
+          "start": 10.4,
+          "end": 14.2,
+          "text": " mas ninguém se voluntaria para assumir uma única tarefa da lista."
+        },
+        {
+          "start": 14.5,
+          "end": 16.9,
+          "text": " Pois bem, vamos resolver isso agora!"
+        }
+      ],
+      "seconds": 4.121614249000004,
+      "script_wer": 0.02564102564102564,
+      "script_cer": 0.02092050209205021,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 17.046875
+    },
+    {
+      "number": 25,
+      "threshold": 0.5,
+      "text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.7,
+          "text": " Aham, com licença, posso fazer uma pequena observação antes de encerrarmos?"
+        },
+        {
+          "start": 5.3,
+          "end": 10.4,
+          "text": " É fascinante como todo mundo concorda que o projeto é prioridade máxima,"
+        },
+        {
+          "start": 10.4,
+          "end": 14.2,
+          "text": " mas ninguém se voluntaria para assumir uma única tarefa da lista."
+        },
+        {
+          "start": 14.5,
+          "end": 16.9,
+          "text": " Pois bem, vamos resolver isso agora!"
+        }
+      ],
+      "seconds": 3.8694889550000084,
+      "script_wer": 0.02564102564102564,
+      "script_cer": 0.02092050209205021,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 17.046875
+    },
+    {
+      "number": 25,
+      "threshold": 0.65,
+      "text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.7,
+          "text": " Aham, com licença, posso fazer uma pequena observação antes de encerrarmos?"
+        },
+        {
+          "start": 5.3,
+          "end": 10.4,
+          "text": " É fascinante como todo mundo concorda que o projeto é prioridade máxima,"
+        },
+        {
+          "start": 10.4,
+          "end": 14.2,
+          "text": " mas ninguém se voluntaria para assumir uma única tarefa da lista."
+        },
+        {
+          "start": 14.5,
+          "end": 16.9,
+          "text": " Pois bem, vamos resolver isso agora!"
+        }
+      ],
+      "seconds": 3.803698464999968,
+      "script_wer": 0.02564102564102564,
+      "script_cer": 0.02092050209205021,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Aham, com licença, posso fazer uma pequena observação antes de encerrarmos? É fascinante como todo mundo concorda que o projeto é prioridade máxima, mas ninguém se voluntaria para assumir uma única tarefa da lista. Pois bem, vamos resolver isso agora!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 17.046875
+    },
+    {
+      "number": 26,
+      "threshold": 0.35,
+      "text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "text": " Ei, respira fundo e olha para mim."
+        },
+        {
+          "start": 3.0,
+          "end": 7.84,
+          "text": " Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta,"
+        },
+        {
+          "start": 7.84,
+          "end": 11.1,
+          "text": " mas você não precisa carregar esse mundo sozinho."
+        },
+        {
+          "start": 11.1,
+          "end": 14.24,
+          "text": " Vamos resolver um passo de cada vez, sem pressa."
+        },
+        {
+          "start": 14.24,
+          "end": 15.94,
+          "text": " Eu estou aqui com você."
+        }
+      ],
+      "seconds": 4.031068068999957,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.9515
+    },
+    {
+      "number": 26,
+      "threshold": 0.5,
+      "text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "text": " Ei, respira fundo e olha para mim."
+        },
+        {
+          "start": 3.0,
+          "end": 7.84,
+          "text": " Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta,"
+        },
+        {
+          "start": 7.84,
+          "end": 11.1,
+          "text": " mas você não precisa carregar esse mundo sozinho."
+        },
+        {
+          "start": 11.1,
+          "end": 14.24,
+          "text": " Vamos resolver um passo de cada vez, sem pressa."
+        },
+        {
+          "start": 14.24,
+          "end": 15.94,
+          "text": " Eu estou aqui com você."
+        }
+      ],
+      "seconds": 3.994894294000005,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.9515
+    },
+    {
+      "number": 26,
+      "threshold": 0.65,
+      "text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "text": " Ei, respira fundo e olha para mim."
+        },
+        {
+          "start": 3.0,
+          "end": 7.84,
+          "text": " Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta,"
+        },
+        {
+          "start": 7.84,
+          "end": 11.1,
+          "text": " mas você não precisa carregar esse mundo sozinho."
+        },
+        {
+          "start": 11.1,
+          "end": 14.24,
+          "text": " Vamos resolver um passo de cada vez, sem pressa."
+        },
+        {
+          "start": 14.24,
+          "end": 15.94,
+          "text": " Eu estou aqui com você."
+        }
+      ],
+      "seconds": 3.831258074999937,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Ei, respira fundo e olha para mim. Eu sei que tudo parece pesado demais agora e que você sente que não vai dar conta, mas você não precisa carregar esse mundo sozinho. Vamos resolver um passo de cada vez, sem pressa. Eu estou aqui com você.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.9515
+    },
+    {
+      "number": 27,
+      "threshold": 0.35,
+      "text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.2,
+          "text": " Eu sinto muito de todo o meu coração pela sua perda."
+        },
+        {
+          "start": 4.2,
+          "end": 9.7,
+          "text": " Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta."
+        },
+        {
+          "start": 9.7,
+          "end": 13.4,
+          "text": " Se precisar conversar, chorar ou apenas ficar em silêncio,"
+        },
+        {
+          "start": 13.4,
+          "end": 15.6,
+          "text": " pode contar comigo a qualquer hora."
+        }
+      ],
+      "seconds": 3.7164424510000345,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.701125
+    },
+    {
+      "number": 27,
+      "threshold": 0.5,
+      "text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.2,
+          "text": " Eu sinto muito de todo o meu coração pela sua perda."
+        },
+        {
+          "start": 4.2,
+          "end": 9.7,
+          "text": " Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta."
+        },
+        {
+          "start": 9.7,
+          "end": 13.4,
+          "text": " Se precisar conversar, chorar ou apenas ficar em silêncio,"
+        },
+        {
+          "start": 13.4,
+          "end": 15.6,
+          "text": " pode contar comigo a qualquer hora."
+        }
+      ],
+      "seconds": 3.912378846000024,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.701125
+    },
+    {
+      "number": 27,
+      "threshold": 0.65,
+      "text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.2,
+          "text": " Eu sinto muito de todo o meu coração pela sua perda."
+        },
+        {
+          "start": 4.2,
+          "end": 9.7,
+          "text": " Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta."
+        },
+        {
+          "start": 9.7,
+          "end": 13.4,
+          "text": " Se precisar conversar, chorar ou apenas ficar em silêncio,"
+        },
+        {
+          "start": 13.4,
+          "end": 15.6,
+          "text": " pode contar comigo a qualquer hora."
+        }
+      ],
+      "seconds": 3.7174425890000293,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sinto muito de todo o meu coração pela sua perda. Ele era uma daquelas pessoas raras que iluminavam qualquer ambiente só de entrar pela porta. Se precisar conversar, chorar ou apenas ficar em silêncio, pode contar comigo a qualquer hora.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.701125
+    },
+    {
+      "number": 28,
+      "threshold": 0.35,
+      "text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "segments": [
+        {
+          "start": 0.18,
+          "end": 5.48,
+          "text": " Feche os olhos por um instante e deixe os ombros relaxarem completamente."
+        },
+        {
+          "start": 5.48,
+          "end": 12.38,
+          "text": " Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia."
+        },
+        {
+          "start": 12.38,
+          "end": 15.38,
+          "text": " Neste momento, não há nada para resolver."
+        }
+      ],
+      "seconds": 3.3784813529999838,
+      "script_wer": 0.07692307692307693,
+      "script_cer": 0.09649122807017543,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.335875
+    },
+    {
+      "number": 28,
+      "threshold": 0.5,
+      "text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "segments": [
+        {
+          "start": 0.18,
+          "end": 5.48,
+          "text": " Feche os olhos por um instante e deixe os ombros relaxarem completamente."
+        },
+        {
+          "start": 5.48,
+          "end": 12.38,
+          "text": " Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia."
+        },
+        {
+          "start": 12.38,
+          "end": 15.38,
+          "text": " Neste momento, não há nada para resolver."
+        }
+      ],
+      "seconds": 3.3793489789999285,
+      "script_wer": 0.07692307692307693,
+      "script_cer": 0.09649122807017543,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.335875
+    },
+    {
+      "number": 28,
+      "threshold": 0.65,
+      "text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "segments": [
+        {
+          "start": 0.18,
+          "end": 5.48,
+          "text": " Feche os olhos por um instante e deixe os ombros relaxarem completamente."
+        },
+        {
+          "start": 5.48,
+          "end": 12.38,
+          "text": " Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia."
+        },
+        {
+          "start": 12.38,
+          "end": 15.38,
+          "text": " Neste momento, não há nada para resolver."
+        }
+      ],
+      "seconds": 3.3669140549999383,
+      "script_wer": 0.07692307692307693,
+      "script_cer": 0.09649122807017543,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Feche os olhos por um instante e deixe os ombros relaxarem completamente. Solte o ar devagar, deixando para trás todas as preocupações que você acumulou ao longo do dia. Neste momento, não há nada para resolver.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.335875
+    },
+    {
+      "number": 29,
+      "threshold": 0.35,
+      "text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.68,
+          "text": " Eu sei que os últimos meses foram difíceis para todo mundo aqui,"
+        },
+        {
+          "start": 3.76,
+          "end": 6.0,
+          "text": " mas olhem os números desta semana."
+        },
+        {
+          "start": 6.08,
+          "end": 9.12,
+          "text": " A maré finalmente começou a virar a nosso favor."
+        },
+        {
+          "start": 9.2,
+          "end": 10.88,
+          "text": " E se a gente mantiver esse ritmo,"
+        },
+        {
+          "start": 10.96,
+          "end": 14.12,
+          "text": " o próximo trimestre vai ser o melhor da nossa história."
+        }
+      ],
+      "seconds": 3.666443332999961,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.23475
+    },
+    {
+      "number": 29,
+      "threshold": 0.5,
+      "text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.68,
+          "text": " Eu sei que os últimos meses foram difíceis para todo mundo aqui,"
+        },
+        {
+          "start": 3.76,
+          "end": 6.0,
+          "text": " mas olhem os números desta semana."
+        },
+        {
+          "start": 6.08,
+          "end": 9.12,
+          "text": " A maré finalmente começou a virar a nosso favor."
+        },
+        {
+          "start": 9.2,
+          "end": 10.88,
+          "text": " E se a gente mantiver esse ritmo,"
+        },
+        {
+          "start": 10.96,
+          "end": 14.12,
+          "text": " o próximo trimestre vai ser o melhor da nossa história."
+        }
+      ],
+      "seconds": 3.664545062000002,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.23475
+    },
+    {
+      "number": 29,
+      "threshold": 0.65,
+      "text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.68,
+          "text": " Eu sei que os últimos meses foram difíceis para todo mundo aqui,"
+        },
+        {
+          "start": 3.76,
+          "end": 6.0,
+          "text": " mas olhem os números desta semana."
+        },
+        {
+          "start": 6.08,
+          "end": 9.12,
+          "text": " A maré finalmente começou a virar a nosso favor."
+        },
+        {
+          "start": 9.2,
+          "end": 10.88,
+          "text": " E se a gente mantiver esse ritmo,"
+        },
+        {
+          "start": 10.96,
+          "end": 14.12,
+          "text": " o próximo trimestre vai ser o melhor da nossa história."
+        }
+      ],
+      "seconds": 3.656770470999959,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu sei que os últimos meses foram difíceis para todo mundo aqui, mas olhem os números desta semana. A maré finalmente começou a virar a nosso favor. E se a gente mantiver esse ritmo, o próximo trimestre vai ser o melhor da nossa história.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 14.23475
+    },
+    {
+      "number": 30,
+      "threshold": 0.35,
+      "text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Muita gente disse que a nossa ideia era grande demais, arriscada demais"
+        },
+        {
+          "start": 4.32,
+          "end": 6.56,
+          "text": " e impossível de sair do papel."
+        },
+        {
+          "start": 6.56,
+          "end": 10.68,
+          "text": " Pois bem, hoje nós estamos aqui para provar que eles estavam errados."
+        },
+        {
+          "start": 10.68,
+          "end": 13.64,
+          "text": " Vamos arregaçar as mangas e fazer acontecer!"
+        }
+      ],
+      "seconds": 3.4697338629999877,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6625
+    },
+    {
+      "number": 30,
+      "threshold": 0.5,
+      "text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Muita gente disse que a nossa ideia era grande demais, arriscada demais"
+        },
+        {
+          "start": 4.32,
+          "end": 6.56,
+          "text": " e impossível de sair do papel."
+        },
+        {
+          "start": 6.56,
+          "end": 10.68,
+          "text": " Pois bem, hoje nós estamos aqui para provar que eles estavam errados."
+        },
+        {
+          "start": 10.68,
+          "end": 13.64,
+          "text": " Vamos arregaçar as mangas e fazer acontecer!"
+        }
+      ],
+      "seconds": 3.569993388000057,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6625
+    },
+    {
+      "number": 30,
+      "threshold": 0.65,
+      "text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.32,
+          "text": " Muita gente disse que a nossa ideia era grande demais, arriscada demais"
+        },
+        {
+          "start": 4.32,
+          "end": 6.56,
+          "text": " e impossível de sair do papel."
+        },
+        {
+          "start": 6.56,
+          "end": 10.68,
+          "text": " Pois bem, hoje nós estamos aqui para provar que eles estavam errados."
+        },
+        {
+          "start": 10.68,
+          "end": 13.64,
+          "text": " Vamos arregaçar as mangas e fazer acontecer!"
+        }
+      ],
+      "seconds": 5.145550881999995,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Muita gente disse que a nossa ideia era grande demais, arriscada demais e impossível de sair do papel. Pois bem, hoje nós estamos aqui para provar que eles estavam errados. Vamos arregaçar as mangas e fazer acontecer!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 13.6625
+    },
+    {
+      "number": 31,
+      "threshold": 0.35,
+      "text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.16,
+          "text": " Meu Deus do céu, o que vocês estão fazendo todos aqui?"
+        },
+        {
+          "start": 4.36,
+          "end": 7.56,
+          "text": " Eu entrei achando que a luz tinha acabado e quase caí para trás."
+        },
+        {
+          "start": 8.08,
+          "end": 12.16,
+          "text": " Vocês são completamente malucos. Eu amei demais essa surpresa."
+        }
+      ],
+      "seconds": 4.459575438000002,
+      "script_wer": 0.08333333333333333,
+      "script_cer": 0.04838709677419355,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 12.4085
+    },
+    {
+      "number": 31,
+      "threshold": 0.5,
+      "text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.16,
+          "text": " Meu Deus do céu, o que vocês estão fazendo todos aqui?"
+        },
+        {
+          "start": 4.36,
+          "end": 7.56,
+          "text": " Eu entrei achando que a luz tinha acabado e quase caí para trás."
+        },
+        {
+          "start": 8.08,
+          "end": 12.16,
+          "text": " Vocês são completamente malucos. Eu amei demais essa surpresa."
+        }
+      ],
+      "seconds": 4.488650407999998,
+      "script_wer": 0.08333333333333333,
+      "script_cer": 0.04838709677419355,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 12.4085
+    },
+    {
+      "number": 31,
+      "threshold": 0.65,
+      "text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.16,
+          "text": " Meu Deus do céu, o que vocês estão fazendo todos aqui?"
+        },
+        {
+          "start": 4.36,
+          "end": 7.56,
+          "text": " Eu entrei achando que a luz tinha acabado e quase caí para trás."
+        },
+        {
+          "start": 8.08,
+          "end": 12.16,
+          "text": " Vocês são completamente malucos. Eu amei demais essa surpresa."
+        }
+      ],
+      "seconds": 4.408703895999992,
+      "script_wer": 0.08333333333333333,
+      "script_cer": 0.04838709677419355,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Meu Deus do céu, o que vocês estão fazendo todos aqui? Eu entrei achando que a luz tinha acabado e quase caí para trás. Vocês são completamente malucos. Eu amei demais essa surpresa.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 12.4085
+    },
+    {
+      "number": 36,
+      "threshold": 0.35,
+      "text": "Ha, ha, ha! Eu consegui o ingresso para o show do século! Espera, que data está escrita aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana. Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.3,
+          "text": " Ha, ha, ha! Eu consegui o ingresso para o show do século!"
+        },
+        {
+          "start": 3.84,
+          "end": 6.5,
+          "text": " Espera, que data está escrita aqui no comprovante?"
+        },
+        {
+          "start": 6.84,
+          "end": 10.94,
+          "text": " Não, não pode ser! É bem no dia da minha prova final na faculdade!"
+        },
+        {
+          "start": 11.84,
+          "end": 14.84,
+          "text": " Quer saber? Eu vou adiantar toda a matéria essa semana."
+        },
+        {
+          "start": 14.94,
+          "end": 18.54,
+          "text": " Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!"
+        }
+      ],
+      "seconds": 6.4094191769999895,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Ha, ha, ha! Eu consegui o ingresso para o show do século! Espera, que data está escrita aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana. Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.7334375
+    },
+    {
+      "number": 36,
+      "threshold": 0.5,
+      "text": "Ha, ha, ha! Eu consegui o ingresso para o show do século! Espera, que data está escrita aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana. Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.3,
+          "text": " Ha, ha, ha! Eu consegui o ingresso para o show do século!"
+        },
+        {
+          "start": 3.84,
+          "end": 6.5,
+          "text": " Espera, que data está escrita aqui no comprovante?"
+        },
+        {
+          "start": 6.84,
+          "end": 10.94,
+          "text": " Não, não pode ser! É bem no dia da minha prova final na faculdade!"
+        },
+        {
+          "start": 11.84,
+          "end": 14.84,
+          "text": " Quer saber? Eu vou adiantar toda a matéria essa semana."
+        },
+        {
+          "start": 14.94,
+          "end": 18.54,
+          "text": " Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!"
+        }
+      ],
+      "seconds": 6.827504662999999,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Ha, ha, ha! Eu consegui o ingresso para o show do século! Espera, que data está escrita aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana. Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.7334375
+    },
+    {
+      "number": 36,
+      "threshold": 0.65,
+      "text": "Ha ha ha! Eu consegui o ingresso para o show do século! Espera, que data tá escrito aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana! Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.3,
+          "text": " Ha ha ha! Eu consegui o ingresso para o show do século!"
+        },
+        {
+          "start": 3.84,
+          "end": 6.46,
+          "text": " Espera, que data tá escrito aqui no comprovante?"
+        },
+        {
+          "start": 6.84,
+          "end": 10.92,
+          "text": " Não, não pode ser! É bem no dia da minha prova final na faculdade!"
+        },
+        {
+          "start": 11.84,
+          "end": 14.8,
+          "text": " Quer saber? Eu vou adiantar toda a matéria essa semana!"
+        },
+        {
+          "start": 14.94,
+          "end": 18.52,
+          "text": " Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!"
+        }
+      ],
+      "seconds": 6.338103519000001,
+      "script_wer": 0.03389830508474576,
+      "script_cer": 0.01048951048951049,
+      "baseline_asr_word_distance": 2,
+      "baseline_asr_text": "Ha, ha, ha! Eu consegui o ingresso para o show do século! Espera, que data está escrita aqui no comprovante? Não, não pode ser! É bem no dia da minha prova final na faculdade! Quer saber? Eu vou adiantar toda a matéria essa semana. Vou fazer a prova em uma hora e ainda vou chegar a tempo na grade!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.4774375
+    },
+    {
+      "number": 37,
+      "threshold": 0.35,
+      "text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.4,
+          "text": " Eu ouvi a sua versão com muita atenção,"
+        },
+        {
+          "start": 2.4,
+          "end": 6.1,
+          "text": " respeitei o seu tempo de fala e tentei entender os seus motivos."
+        },
+        {
+          "start": 6.1,
+          "end": 8.6,
+          "text": " Mas sinceramente, tudo tem um limite!"
+        },
+        {
+          "start": 8.6,
+          "end": 13.1,
+          "text": " Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim!"
+        },
+        {
+          "start": 13.1,
+          "end": 15.1,
+          "text": " A nossa conversa acabou aqui!"
+        }
+      ],
+      "seconds": 5.4622704450000015,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.227875
+    },
+    {
+      "number": 37,
+      "threshold": 0.5,
+      "text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.4,
+          "text": " Eu ouvi a sua versão com muita atenção,"
+        },
+        {
+          "start": 2.4,
+          "end": 6.1,
+          "text": " respeitei o seu tempo de fala e tentei entender os seus motivos."
+        },
+        {
+          "start": 6.1,
+          "end": 8.6,
+          "text": " Mas sinceramente, tudo tem um limite!"
+        },
+        {
+          "start": 8.6,
+          "end": 13.1,
+          "text": " Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim!"
+        },
+        {
+          "start": 13.1,
+          "end": 15.1,
+          "text": " A nossa conversa acabou aqui!"
+        }
+      ],
+      "seconds": 5.315357352000007,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.227875
+    },
+    {
+      "number": 37,
+      "threshold": 0.65,
+      "text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2.4,
+          "text": " Eu ouvi a sua versão com muita atenção,"
+        },
+        {
+          "start": 2.4,
+          "end": 6.1,
+          "text": " respeitei o seu tempo de fala e tentei entender os seus motivos."
+        },
+        {
+          "start": 6.1,
+          "end": 8.6,
+          "text": " Mas sinceramente, tudo tem um limite!"
+        },
+        {
+          "start": 8.6,
+          "end": 13.1,
+          "text": " Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim!"
+        },
+        {
+          "start": 13.1,
+          "end": 15.1,
+          "text": " A nossa conversa acabou aqui!"
+        }
+      ],
+      "seconds": 5.341806573999989,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Eu ouvi a sua versão com muita atenção, respeitei o seu tempo de fala e tentei entender os seus motivos. Mas sinceramente, tudo tem um limite! Você mentiu olhando nos meus olhos e ainda quer jogar a culpa em cima de mim! A nossa conversa acabou aqui!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 15.227875
+    },
+    {
+      "number": 38,
+      "threshold": 0.35,
+      "text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.6,
+          "text": " Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto!"
+        },
+        {
+          "start": 6.6,
+          "end": 10.5,
+          "text": " O voo fecha em 15 minutos, eu vou perder a viagem inteira!"
+        },
+        {
+          "start": 10.5,
+          "end": 13.5,
+          "text": " Espera, o que é isso no bolso interno do meu casaco?"
+        },
+        {
+          "start": 13.5,
+          "end": 18.5,
+          "text": " Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!"
+        }
+      ],
+      "seconds": 6.964978619999997,
+      "script_wer": 0.07017543859649122,
+      "script_cer": 0.02768166089965398,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.8280625
+    },
+    {
+      "number": 38,
+      "threshold": 0.5,
+      "text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.6,
+          "text": " Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto!"
+        },
+        {
+          "start": 6.6,
+          "end": 10.5,
+          "text": " O voo fecha em 15 minutos, eu vou perder a viagem inteira!"
+        },
+        {
+          "start": 10.5,
+          "end": 13.5,
+          "text": " Espera, o que é isso no bolso interno do meu casaco?"
+        },
+        {
+          "start": 13.5,
+          "end": 18.5,
+          "text": " Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!"
+        }
+      ],
+      "seconds": 7.224437829999999,
+      "script_wer": 0.07017543859649122,
+      "script_cer": 0.02768166089965398,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.8280625
+    },
+    {
+      "number": 38,
+      "threshold": 0.65,
+      "text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 6.6,
+          "text": " Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto!"
+        },
+        {
+          "start": 6.6,
+          "end": 10.5,
+          "text": " O voo fecha em 15 minutos, eu vou perder a viagem inteira!"
+        },
+        {
+          "start": 10.5,
+          "end": 13.5,
+          "text": " Espera, o que é isso no bolso interno do meu casaco?"
+        },
+        {
+          "start": 13.5,
+          "end": 18.5,
+          "text": " Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!"
+        }
+      ],
+      "seconds": 6.994175240000004,
+      "script_wer": 0.07017543859649122,
+      "script_cer": 0.02768166089965398,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Cadê o meu passaporte? Eu revirei a mochila inteira, olhei embaixo do banco, eu perdi o passaporte no meio do aeroporto! O voo fecha em 15 minutos, eu vou perder a viagem inteira! Espera, o que é isso no bolso interno do meu casaco? Ufa, hahaha, estava aqui esse tempo todo, quase tive um treco!",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.8280625
+    },
+    {
+      "number": 39,
+      "threshold": 0.35,
+      "text": "Imagina, eu tô ótimo, dormindo três horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 7.9,
+          "text": " Imagina, eu tô ótimo, dormindo três horas por noite e vivendo a base de café, o sonho de qualquer pessoa!"
+        },
+        {
+          "start": 7.9,
+          "end": 14.16,
+          "text": " Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto!"
+        },
+        {
+          "start": 14.16,
+          "end": 18.66,
+          "text": " Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta."
+        }
+      ],
+      "seconds": 5.588236690000002,
+      "script_wer": 0.12,
+      "script_cer": 0.06844106463878327,
+      "baseline_asr_word_distance": 1,
+      "baseline_asr_text": "Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.5651875
+    },
+    {
+      "number": 39,
+      "threshold": 0.5,
+      "text": "Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa!"
+        },
+        {
+          "start": 8.0,
+          "end": 14.29,
+          "text": " Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto!"
+        },
+        {
+          "start": 14.29,
+          "end": 18.29,
+          "text": " Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta."
+        }
+      ],
+      "seconds": 5.487557108999994,
+      "script_wer": 0.14,
+      "script_cer": 0.08365019011406843,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.5331875
+    },
+    {
+      "number": 39,
+      "threshold": 0.65,
+      "text": "Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "text": " Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa!"
+        },
+        {
+          "start": 8.0,
+          "end": 14.29,
+          "text": " Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto!"
+        },
+        {
+          "start": 14.29,
+          "end": 18.29,
+          "text": " Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta."
+        }
+      ],
+      "seconds": 5.5514375770000015,
+      "script_wer": 0.14,
+      "script_cer": 0.08365019011406843,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Imagina, eu tô ótimo, dormindo 3 horas por noite e vivendo a base de café, o sonho de qualquer pessoa! Desculpa, eu fico fazendo piada pra disfarçar, mas a verdade é que eu tô exausto! Eu só preciso de ajuda, porque sozinho eu não estou mais dando conta.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 18.5331875
+    },
+    {
+      "number": 40,
+      "threshold": 0.35,
+      "text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou. E hoje eu finalmente estou pronto para recomeçar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.26,
+          "text": " Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar"
+        },
+        {
+          "start": 4.26,
+          "end": 7.89,
+          "text": " e que eu ia ficar preso naquele lugar para sempre."
+        },
+        {
+          "start": 7.89,
+          "end": 11.93,
+          "text": " Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto,"
+        },
+        {
+          "start": 11.93,
+          "end": 14.17,
+          "text": " alguma coisa mudou aqui dentro."
+        },
+        {
+          "start": 14.17,
+          "end": 17.17,
+          "text": " As cicatrizes ainda estão aqui, eu sei,"
+        },
+        {
+          "start": 17.17,
+          "end": 19.63,
+          "text": " mas elas não definem mais quem eu sou."
+        },
+        {
+          "start": 19.63,
+          "end": 23.17,
+          "text": " E hoje eu finalmente estou pronto para recomeçar."
+        }
+      ],
+      "seconds": 7.508646599000002,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou. E hoje eu finalmente estou pronto para recomeçar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 22.78875
+    },
+    {
+      "number": 40,
+      "threshold": 0.5,
+      "text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar, e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou, e hoje eu finalmente estou pronto para recomeçar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.26,
+          "text": " Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar,"
+        },
+        {
+          "start": 4.26,
+          "end": 7.92,
+          "text": " e que eu ia ficar preso naquele lugar para sempre."
+        },
+        {
+          "start": 7.92,
+          "end": 11.96,
+          "text": " Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto,"
+        },
+        {
+          "start": 11.96,
+          "end": 14.22,
+          "text": " alguma coisa mudou aqui dentro."
+        },
+        {
+          "start": 14.22,
+          "end": 17.2,
+          "text": " As cicatrizes ainda estão aqui, eu sei,"
+        },
+        {
+          "start": 17.2,
+          "end": 19.66,
+          "text": " mas elas não definem mais quem eu sou,"
+        },
+        {
+          "start": 19.66,
+          "end": 23.06,
+          "text": " e hoje eu finalmente estou pronto para recomeçar."
+        }
+      ],
+      "seconds": 7.121816236000001,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou. E hoje eu finalmente estou pronto para recomeçar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 22.69275
+    },
+    {
+      "number": 40,
+      "threshold": 0.65,
+      "text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou. E hoje eu finalmente estou pronto para recomeçar.",
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.28,
+          "text": " Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar"
+        },
+        {
+          "start": 4.28,
+          "end": 7.95,
+          "text": " e que eu ia ficar preso naquele lugar para sempre."
+        },
+        {
+          "start": 7.95,
+          "end": 11.99,
+          "text": " Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto,"
+        },
+        {
+          "start": 11.99,
+          "end": 14.23,
+          "text": " alguma coisa mudou aqui dentro."
+        },
+        {
+          "start": 14.23,
+          "end": 17.19,
+          "text": " As cicatrizes ainda estão aqui, eu sei,"
+        },
+        {
+          "start": 17.19,
+          "end": 19.67,
+          "text": " mas elas não definem mais quem eu sou."
+        },
+        {
+          "start": 19.67,
+          "end": 23.07,
+          "text": " E hoje eu finalmente estou pronto para recomeçar."
+        }
+      ],
+      "seconds": 6.855937826000002,
+      "script_wer": 0.0,
+      "script_cer": 0.0,
+      "baseline_asr_word_distance": 0,
+      "baseline_asr_text": "Durante muito tempo, eu acreditei que aquela tempestade nunca ia passar e que eu ia ficar preso naquele lugar para sempre. Mas hoje de manhã, quando eu abri a janela e senti o sol no rosto, alguma coisa mudou aqui dentro. As cicatrizes ainda estão aqui, eu sei, mas elas não definem mais quem eu sou. E hoje eu finalmente estou pronto para recomeçar.",
+      "script_reference_status": "source script, not human-verified literal audio",
+      "vad_speech_duration_seconds": 22.56475
+    }
+  ]
+}
