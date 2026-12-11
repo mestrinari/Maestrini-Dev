@@ -1688,6 +1688,83 @@ try
         "raw-list");
     Check(formattedPayloadText == "1. Primeiro\n2. Segundo",
         "FishAudioTtsService mantém o texto original quando a formatação automática está desativada");
+
+    var normalizedTagSample = FishAudioPromptFormatter.NormalizeFishTagsAndEmojis(
+        "[excited]Olá! 😊\n[angry][shouting]Chega!🌟\nPosso ajudar.[break]Vamos lá!");
+    Check(normalizedTagSample ==
+          "[excited] Olá!\n[angry][shouting] Chega!\nPosso ajudar. [break] Vamos lá!",
+        "NormalizeFishTagsAndEmojis corrige espaço após tags, separa [break] e remove emojis");
+
+    string? prosodyText = null;
+    bool? prosodyNormalize = null;
+    using var fishProsodyClient = new HttpClient(new FakeHandler(request =>
+    {
+        var body = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? "{}";
+        using var doc = JsonDocument.Parse(body);
+        prosodyText = doc.RootElement.GetProperty("text").GetString();
+        prosodyNormalize = doc.RootElement.GetProperty("prosody").GetProperty("normalize_loudness").GetBoolean();
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(syntheticMp3)
+        };
+    }));
+
+    await FishAudioTtsService.SynthesizeToFileAsync(
+        fishProsodyClient,
+        "[excited]Olá! 😊",
+        new FishAudioConfig
+        {
+            ApiKey = "test-key",
+            SaveDirectory = fishAudioDirectory.FullName,
+            EnablePromptFormatting = false
+        },
+        "prosody-default");
+    Check(prosodyText == "[excited] Olá!" && prosodyNormalize == false,
+        "FishAudioTtsService envia normalize_loudness=false por padrão e normaliza espaço/emoji");
+
+    await FishAudioTtsService.SynthesizeToFileAsync(
+        fishProsodyClient,
+        "Texto normal",
+        new FishAudioConfig
+        {
+            ApiKey = "test-key",
+            SaveDirectory = fishAudioDirectory.FullName,
+            NormalizeLoudness = true
+        },
+        "prosody-normalized");
+    Check(prosodyNormalize == true,
+        "FishAudioTtsService envia normalize_loudness=true quando configurado");
+
+    var directorPrompt = FishAudioEmotionDirectorService.BuildSystemPrompt(
+        new FishAudioConfig { ListIntensity = FishAudioListIntensity.Explosive });
+    Check(directorPrompt.Contains("[excited]", StringComparison.Ordinal) &&
+          directorPrompt.Contains("[sarcastic]", StringComparison.Ordinal) &&
+          directorPrompt.Contains("[whispering]", StringComparison.Ordinal) &&
+          directorPrompt.Contains("[laughing]", StringComparison.Ordinal) &&
+          directorPrompt.Contains("[long-break]", StringComparison.Ordinal) &&
+          directorPrompt.Contains("<whisper>", StringComparison.Ordinal) &&
+          directorPrompt.Contains("Explosive", StringComparison.Ordinal),
+        "FishAudioEmotionDirectorService inclui catálogo oficial da Fish Audio e regras de espaçamento/intensidade");
+
+    var llmContentJson = JsonSerializer.Serialize(new
+    {
+        directed_text = "[excited]Olá Maestro! 🌟[break][whispering]Segredo.",
+        notes = new[] { "Abertura empolgada", "Transição para sussurro com pausa" }
+    });
+    using var directorClient = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = OllamaReply(llmContentJson)
+    }));
+    var directedResult = await FishAudioEmotionDirectorService.DirectAsync(
+        directorClient,
+        "Olá Maestro! Segredo.",
+        PetChatConfiguration.Default,
+        new PetAiPipelineConfig { PrimaryModel = "llama3.1:8b" },
+        CancellationToken.None);
+    Check(directedResult.DirectedText == "[excited] Olá Maestro! [break] [whispering] Segredo." &&
+          directedResult.Notes.Length == 2 &&
+          directedResult.ModelUsed == "llama3.1:8b",
+        "FishAudioEmotionDirectorService analisa resposta do Ollama e normaliza tags/emojis no texto final");
 }
 finally
 {

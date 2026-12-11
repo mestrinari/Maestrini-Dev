@@ -64,6 +64,7 @@ public partial class PetAiConfigWindow : Window
         FishReferenceIdBox.Text = cfg.FishAudio.ReferenceId;
         FishSaveDirectoryBox.Text = FishAudioTtsService.ResolveSaveDirectory(cfg.FishAudio);
         FishEnablePromptFormatCheck.IsChecked = cfg.FishAudio.EnablePromptFormatting;
+        FishNormalizeLoudnessCheck.IsChecked = cfg.FishAudio.NormalizeLoudness;
         var intensityTag = cfg.FishAudio.ListIntensity.ToString();
         FishListIntensityCombo.SelectedItem = FishListIntensityCombo.Items
             .OfType<ComboBoxItem>()
@@ -317,6 +318,7 @@ public partial class PetAiConfigWindow : Window
                 Format = FishAudioTtsService.DefaultFormat,
                 SaveDirectory = FishSaveDirectoryBox.Text?.Trim() ?? string.Empty,
                 EnablePromptFormatting = FishEnablePromptFormatCheck.IsChecked == true,
+                NormalizeLoudness = FishNormalizeLoudnessCheck.IsChecked == true,
                 ListIntensity = Enum.TryParse<FishAudioListIntensity>(
                     (FishListIntensityCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(),
                     out var parsedIntensity)

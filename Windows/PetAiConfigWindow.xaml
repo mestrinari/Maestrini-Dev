@@ -451,6 +451,11 @@
                                   Foreground="#E2E8F0"
                                   Margin="0,4,0,6"/>
 
+                        <CheckBox x:Name="FishNormalizeLoudnessCheck"
+                                  Content="Normalizar volume na Fish Audio (desmarcado preserva mais contraste entre sussurro e grito)"
+                                  Foreground="#E2E8F0"
+                                  Margin="0,0,0,6"/>
+
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="125"/>

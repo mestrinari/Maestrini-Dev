@@ -24,7 +24,7 @@ public static partial class FishAudioPromptFormatter
     [GeneratedRegex(@"^\s*(\d+)[\.\)]\s+(?:\[[ xX]\]\s+)?(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex NumberedListItemRegex();
 
-    [GeneratedRegex(@"^\s*[-*•]\s+(?:\[[ xX]\]\s+)?(.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*[-*\u2022]\s+(?:\[[ xX]\]\s+)?(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex BulletListItemRegex();
 
     [GeneratedRegex(@"^\s*#{1,6}\s+(.+)$", RegexOptions.CultureInvariant)]
@@ -35,6 +35,21 @@ public static partial class FishAudioPromptFormatter
 
     [GeneratedRegex(@"\s{2,}", RegexOptions.CultureInvariant)]
     private static partial Regex MultiSpaceRegex();
+
+    [GeneratedRegex(@"[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF]|\u2B50|\uFE0F|\uFE0E|\u200D", RegexOptions.CultureInvariant)]
+    private static partial Regex EmojiAndPictographRegex();
+
+    [GeneratedRegex(@"(\[[a-zA-Z][a-zA-Z0-9\s_-]*\])(?=[^\s\[\]\.,!?;:\)\r\n])", RegexOptions.CultureInvariant)]
+    private static partial Regex TagWithoutTrailingSpaceRegex();
+
+    [GeneratedRegex(@"(?<=[^\s\[])(\[(?:long-)?break\])", RegexOptions.CultureInvariant)]
+    private static partial Regex BreakWithoutLeadingSpaceRegex();
+
+    [GeneratedRegex(@"(\[(?:long-)?break\])(?=[^\s\r\n])", RegexOptions.CultureInvariant)]
+    private static partial Regex BreakWithoutTrailingSpaceRegex();
+
+    [GeneratedRegex(@"[ \t]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex HorizontalMultiSpaceRegex();
 
     public static string[] GetPresetTags(FishAudioListIntensity intensity) => intensity switch
     {
@@ -64,6 +79,38 @@ public static partial class FishAudioPromptFormatter
         return GetPresetTags(config.ListIntensity);
     }
 
+    public static string NormalizeFishTagsAndEmojis(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        normalized = EmojiAndPictographRegex().Replace(normalized, string.Empty);
+        normalized = TagWithoutTrailingSpaceRegex().Replace(normalized, "$1 ");
+        normalized = BreakWithoutLeadingSpaceRegex().Replace(normalized, " $1");
+        normalized = BreakWithoutTrailingSpaceRegex().Replace(normalized, "$1 ");
+
+        var rawLines = normalized.Split('\n');
+        var cleanedLines = new List<string>(rawLines.Length);
+        foreach (var line in rawLines)
+        {
+            var trimmedLine = HorizontalMultiSpaceRegex().Replace(line, " ").Trim(' ', '\t');
+            if (trimmedLine.Length == 0)
+            {
+                if (cleanedLines.Count > 0 && cleanedLines[^1].Length > 0)
+                    cleanedLines.Add(string.Empty);
+                continue;
+            }
+
+            cleanedLines.Add(trimmedLine);
+        }
+
+        while (cleanedLines.Count > 0 && cleanedLines[^1].Length == 0)
+            cleanedLines.RemoveAt(cleanedLines.Count - 1);
+
+        return string.Join("\n", cleanedLines).Trim();
+    }
+
     public static string Format(string text, FishAudioConfig? config = null)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -73,7 +120,8 @@ public static partial class FishAudioPromptFormatter
             return text;
 
         var ladder = ResolveTagLadder(config);
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var normalizedInput = NormalizeFishTagsAndEmojis(text);
+        var lines = normalizedInput.Split('\n');
         var formattedLines = new List<string>(lines.Length);
 
         var listIndex = 0;
@@ -134,7 +182,7 @@ public static partial class FishAudioPromptFormatter
         while (formattedLines.Count > 0 && formattedLines[^1].Length == 0)
             formattedLines.RemoveAt(formattedLines.Count - 1);
 
-        return string.Join("\n", formattedLines).Trim();
+        return NormalizeFishTagsAndEmojis(string.Join("\n", formattedLines));
     }
 
     private static string FormatListItem(

@@ -65,6 +65,7 @@ public sealed class FishAudioConfig
     public bool EnablePromptFormatting { get; set; } = true;
     public FishAudioListIntensity ListIntensity { get; set; } = FishAudioListIntensity.Moderate;
     public string CustomListTags { get; set; } = string.Empty;
+    public bool NormalizeLoudness { get; set; } = false;
 }
 
 public sealed class PetAiPipelineConfig

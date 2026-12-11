@@ -59,7 +59,9 @@ public static class FishAudioTtsService
         ArgumentNullException.ThrowIfNull(httpClient);
         PetSpeechText.Validate(text);
 
-        var formattedText = FishAudioPromptFormatter.Format(text, config);
+        var formattedText = config is { EnablePromptFormatting: false }
+            ? FishAudioPromptFormatter.NormalizeFishTagsAndEmojis(text)
+            : FishAudioPromptFormatter.Format(text, config);
         PetSpeechText.Validate(formattedText);
 
         var apiKey = ResolveApiKey(config);
@@ -73,13 +75,18 @@ public static class FishAudioTtsService
         var referenceId = string.IsNullOrWhiteSpace(config?.ReferenceId) ? DefaultReferenceId : config.ReferenceId.Trim();
         var format = NormalizeFormat(config?.Format);
         var saveDirectory = ResolveSaveDirectory(config);
+        var normalizeLoudness = config?.NormalizeLoudness ?? false;
         Directory.CreateDirectory(saveDirectory);
 
         var payload = new
         {
             text = formattedText,
             reference_id = referenceId,
-            format
+            format,
+            prosody = new
+            {
+                normalize_loudness = normalizeLoudness
+            }
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);

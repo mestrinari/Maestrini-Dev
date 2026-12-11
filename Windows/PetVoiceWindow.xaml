@@ -84,6 +84,10 @@
                     <DockPanel Margin="0,8,0,0">
                         <Button x:Name="RetryOpenTaskButton" DockPanel.Dock="Right" Content="Abrir tarefa salva"
                                 Padding="8,3" Visibility="Collapsed" Click="RetryOpenTask_Click" />
+                        <Button x:Name="AiDirectFishButton" DockPanel.Dock="Right" Content="Direcionar IA (Fish)"
+                                Margin="6,0,0,0" Padding="8,3"
+                                ToolTip="Envia o texto atual para a IA analisar o conteúdo e inserir tags de emoção, pausas e tom conforme a documentação oficial da Fish Audio."
+                                Click="AiDirectFish_Click" />
                         <Button x:Name="FormatReplyForFishButton" DockPanel.Dock="Right" Content="Formatar p/ Fish"
                                 Margin="6,0,0,0" Padding="8,3"
                                 ToolTip="Aplica as tags de emoção progressiva da Fish Audio na resposta para você revisar/editar antes de ouvir."

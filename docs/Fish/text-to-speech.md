@@ -1,0 +1,493 @@
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.fish.audio/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.fish.audio/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Text to Speech
+
+> Turn text into lifelike speech
+
+Generate natural speech from text with the recommended `s3-pro` model, or with `s2.1-pro`, `drama-3`, `s2-pro`, and the deprecated `s1`, from the API directly, the Python library, or JavaScript.
+
+> [card] [Use it in the web app](https://fish.audio/app/text-to-speech)
+>
+> No code: type, pick a voice, generate.
+
+> [card] [API reference](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech.md)
+>
+> Every parameter for `POST /v1/tts`.
+
+> [card] [Cookbooks](https://docs.fish.audio/developer-guide/sdk-guide/cookbook/streaming-to-file.md)
+>
+> Ready-made recipes: streaming, telephony, and more.
+
+## When to use it
+
+> [card] Voiceovers & narration
+>
+> Audiobooks, explainers, ads, and video narration.
+
+> [card] Conversational AI
+>
+> Speak an assistant's replies. Pair with [streaming](https://docs.fish.audio/features/text-to-speech/realtime.md) for low latency.
+
+> [card] Accessibility & IVR
+>
+> Read content aloud, phone menus, notifications.
+
+> [card] Custom voices
+>
+> Speak in a [cloned voice](https://docs.fish.audio/features/voice-cloning.md) you own.
+
+## Quick start
+
+Send text, get back audio. Choose your implementation:
+
+Install the Python SDK first: `pip install fish-audio-sdk`.
+
+```python Python theme={null}
+from fishaudio import FishAudio
+from fishaudio.utils import save
+
+client = FishAudio()  # reads FISH_API_KEY
+audio = client.tts.convert(text="Hello from Fish Audio!", model="s3-pro")
+save(audio, "out.mp3")
+```
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s3-pro" \
+  --data '{ "text": "Hello from Fish Audio!", "format": "mp3" }' \
+  --output out.mp3
+```
+
+```javascript JavaScript theme={null}
+import { FishAudioClient } from "fish-audio";
+import { writeFile } from "fs/promises";
+
+const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
+
+const stream = await client.textToSpeech.convert(
+  { text: "Hello from Fish Audio!" },
+  "s3-pro"
+);
+
+const chunks = [];
+for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+await writeFile("hello.mp3", Buffer.concat(chunks));
+```
+
+## Use a specific voice
+
+Pass a **voice model id** (`reference_id`). Find ids in the [Voice Library](https://docs.fish.audio/overview/platform.md) or create your own via [Voice Cloning](https://docs.fish.audio/features/voice-cloning.md).
+
+```python Python theme={null}
+audio = client.tts.convert(
+    text="This uses a specific voice.",
+    reference_id="9a9cf47702da476aa4629e2506d4a857",
+    model="s3-pro",
+)
+```
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s3-pro" \
+  --data '{
+    "text": "This uses a specific voice.",
+    "reference_id": "9a9cf47702da476aa4629e2506d4a857",
+    "format": "mp3"
+  }' \
+  --output out.mp3
+```
+
+## Implementation details
+
+### Models
+
+* **`s3-pro`**: the recommended model. Tied for #1 overall on the Artificial Analysis Speech Arena, #1 on Artificial Analysis Pronunciation Robustness, and 100% accuracy on the Cekura TTS benchmark, with lower latency than S2.1-Pro. TTFA, DPA, and ZDR guarantees are available under an enterprise agreement. It has the same `[bracket]` natural-language control and multi-speaker dialogue as the S2 models, plus paired scoped tags such as `<whisper>…</whisper>`, as in Drama 3. See [S3 Pro benchmarks](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro.md#benchmarks).
+* **`s3-pro-free`**: the same model at \$0 for testing, prototyping, and development, under fair-use limits and without the TTFA, DPA, and ZDR guarantees available for `s3-pro` under an enterprise agreement.
+* **`s2.1-pro`**: improved quality, latency, and throughput over S2-Pro, with TTFA and DPA guarantees available under an enterprise agreement.
+* **`drama-3`**: model you direct in plain language, with sounds, pauses, and paired scoped tags for specific words, such as `<whisper>…</whisper>`. See [Drama 3](https://docs.fish.audio/features/text-to-speech/drama-3.md).
+* **`s2-pro`**: previous-generation S2 model with multi-speaker and natural-language expression control.
+* **`s1`**: previous generation, `(parenthesis)` emotion tags. S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s3-pro`. See [Migrate from S1](https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1.md).
+
+In the API, select with the `model` request header; requests without it use `s2.1-pro`. The current Python SDK client (`fishaudio`), JavaScript SDK and Go SDK default to `s3-pro`; the legacy Python `fish_audio_sdk.Session` sends `speech-1.5`, and earlier SDK versions default to other models, see [Default model by SDK version](https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1.md#default-model-by-sdk-version). See [Models Overview](https://docs.fish.audio/developer-guide/models-pricing/models-overview.md).
+
+### Output formats
+
+`mp3` (default), `wav`, `pcm`, `opus`. Set `format` (and optionally `mp3_bitrate`, `sample_rate`).
+
+```python Python theme={null}
+from fishaudio.types import TTSConfig
+
+audio = client.tts.convert(
+    text="High quality",
+    config=TTSConfig(format="wav", sample_rate=44100),
+    model="s3-pro",
+)
+```
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s3-pro" \
+  --data '{ "text": "High quality", "format": "wav", "sample_rate": 44100 }' \
+  --output out.wav
+```
+
+### Speed & prosody
+
+Adjust speech speed (0.5–2.0) and volume.
+
+```python Python theme={null}
+audio = client.tts.convert(text="Speaking faster.", speed=1.5, model="s3-pro")
+```
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s3-pro" \
+  --data '{ "text": "Speaking faster.", "prosody": { "speed": 1.5 } }' \
+  --output out.mp3
+```
+
+### Generation methods (Python)
+
+The Python SDK exposes these ways to generate, depending on whether you have the full text upfront, how you want to consume the audio, and whether you need word timings:
+
+| Method | Returns | Use it for |
+| - | - | - |
+| `tts.convert()` | complete audio `bytes` | most cases: you have the text, you want the file |
+| `tts.stream()` | `AudioStream` (iterate chunks, or `.collect()`) | memory-efficient transfer of large audio; write chunks to disk as they arrive |
+| `tts.stream_websocket()` | iterator of audio `bytes` | text arriving in real time (LLM tokens, live captions) |
+| `tts.convert_with_timestamps()` / `tts.stream_with_timestamps()` | audio with word timings | captions and word highlighting; see [Word timestamps](#word-timestamps) |
+
+```python theme={null}
+# Memory-efficient: write each chunk as it arrives instead of buffering
+audio_stream = client.tts.stream(text="A very long passage...")
+with open("out.mp3", "wb") as f:
+    for chunk in audio_stream:
+        f.write(chunk)
+```
+
+For real-time text streaming with `stream_websocket()`, see [Realtime Text to Speech](https://docs.fish.audio/features/text-to-speech/realtime.md).
+
+### Word timestamps
+
+`tts.convert_with_timestamps()` returns the audio together with the time each word is spoken, for captions, highlighting words during playback, or editing on a timeline. It needs `fish-audio-sdk` 1.6.0 or later (`pip install -U fish-audio-sdk`), takes the same arguments as `convert()`, and calls [`POST /v1/tts/stream/with-timestamp`](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech-stream-with-timestamps).
+
+```python theme={null}
+from fishaudio import FishAudio
+from fishaudio.utils import save
+
+client = FishAudio()
+result = client.tts.convert_with_timestamps(text="Hello! Welcome to Fish Audio.")
+save(result.audio, "hello.mp3")
+
+for segment in result.segments:
+    print(f"{segment.start:.2f}-{segment.end:.2f}  {segment.text}")
+if result.duration is not None:
+    print(f"{result.duration:.2f} seconds")
+```
+
+```text theme={null}
+0.00-0.56  Hello
+0.96-1.44  Welcome
+1.44-1.60  to
+1.60-1.92  Fish
+1.92-2.56  Audio
+2.69 seconds
+```
+
+* `start` and `end` are seconds from the start of `result.audio`, also for long text that is generated in several chunks.
+* A segment is usually one word without punctuation. Text written without spaces, such as Chinese, comes back one character per segment, and numbers follow the spoken reading after [normalization](#language): `$42.50` gives the segments `42` and `50`. Don't expect segments to match your input text.
+* When the API can't time the text, for example text that is only punctuation or a sound tag such as `[sigh]`, the audio is still complete, but `segments` is `[]` and `duration` is `None`. In a long text, only some parts can lack timings: `segments` then has the timed words, and `duration` is `None` if the end of the audio has no timings. `duration` is the length the API reports, not one measured from the audio.
+
+To use audio and timings while they arrive, call `tts.stream_with_timestamps()`. Each event carries the next piece of audio in `event.audio`, which can be empty, and `stream.segments` holds the timings received so far on the timeline of the complete audio:
+
+```python theme={null}
+with client.tts.stream_with_timestamps(text="A long passage...", format="opus") as stream:
+    with open("out.opus", "wb") as f:
+        for event in stream:
+            f.write(event.audio)
+            if stream.segments:
+                latest = stream.segments[-1]
+                print(f"timed up to {latest.end:.2f}s: {latest.text}")
+```
+
+* Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries.
+* Leaving the `with` block closes the connection, so you can stop early with `break`. Without `with`, call `stream.close()`.
+* `stream.collect()` returns the same result as `convert_with_timestamps()`. Call it instead of iterating, not after: once iteration has started it raises `RuntimeError`.
+* With `AsyncFishAudio`, await both methods and iterate with `async with await client.tts.stream_with_timestamps(...) as stream:` and `async for event in stream:`.
+
+`stream_websocket()` doesn't return timestamps; for timestamps over a WebSocket, use the [WebSocket endpoint](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech-live-with-timestamps.md) directly. To write captions from the segments, see [Generate speech with SRT/VTT captions](https://docs.fish.audio/developer-guide/sdk-guide/cookbook/speech-with-captions.md).
+
+### Instant voice cloning (reference audio)
+
+Instead of a saved `reference_id`, pass raw audio plus its transcript to clone a voice on the fly, with no training step. Best with a clean 10–30s sample.
+
+```python theme={null}
+from fishaudio.types import ReferenceAudio
+
+with open("sample.wav", "rb") as f:
+    audio = client.tts.convert(
+        text="Spoken in the reference voice.",
+        references=[ReferenceAudio(audio=f.read(), text="Transcript of the sample.")],
+    )
+```
+
+To reuse a voice across many requests, [clone it once](https://docs.fish.audio/features/voice-cloning.md) and pass the resulting `reference_id` instead.
+
+### Format & bitrate
+
+Pick a format for your delivery channel, and tune bitrate to trade size against quality:
+
+| Format | Notes |
+| - | - |
+| `mp3` (default) | good size/quality balance; set `mp3_bitrate` to `64`, `128`, or `192` |
+| `wav` | uncompressed, highest quality; set `sample_rate` (e.g. `44100`) |
+| `pcm` | raw samples, no container; for low-latency playback and telephony pipelines |
+| `opus` | efficient for streaming; bitrate is automatic (`opus_bitrate=-1000`) |
+
+```python theme={null}
+from fishaudio.types import TTSConfig
+
+audio = client.tts.convert(
+    text="Smaller file, lower bitrate.",
+    config=TTSConfig(format="mp3", mp3_bitrate=64),
+)
+```
+
+### Latency & chunk length
+
+`latency` trades stability for speed; `chunk_length` controls how much text the engine batches before it starts generating.
+
+* `latency="balanced"` (default): lower time-to-first-audio. Good for interactive use. For the measured time to first audio on `s3-pro` with `balanced` and `low`, see [S3 Pro benchmarks](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro.md#benchmarks).
+* `latency="normal"`: most stable output, at higher latency. On `s3-pro`, you receive no audio until the whole first chunk of text has been turned into audio, so time to first audio grows with the length of that chunk: a long first chunk can delay the first audio by several seconds (3–5 seconds measured at the inference service for a first chunk of about 400–600 characters). If time to first audio matters, use `balanced` or `low`.
+* `latency="low"`: lowest latency. Send it in the API request body, with the JavaScript SDK, or with the Python SDK: `TTSConfig(latency="low")` and the `LatencyMode` type accept it from `fish-audio-sdk` 1.8.1; in 1.8.0, `latency="low"` passed directly to a method is already sent, while `TTSConfig` rejects it. `latency: "low"` is not available on `s3-pro-free`.
+* `chunk_length` (`100`–`300`): smaller chunks start audio sooner; larger chunks are more efficient for long text. The API default is `300`; the Python SDK's `TTSConfig` sends `200` unless you set it. On `s3-pro`, chunking is managed automatically by the service.
+
+```python Python theme={null}
+from fishaudio.types import TTSConfig
+
+audio = client.tts.convert(
+    text="Quick, responsive output.",
+    config=TTSConfig(latency="balanced", chunk_length=150),
+)
+```
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s2.1-pro" \
+  --data '{ "text": "Quick, responsive output.", "latency": "balanced", "chunk_length": 150 }' \
+  --output out.mp3
+```
+
+### Direct API (MessagePack)
+
+`POST /v1/tts` also accepts a MessagePack body (`Content-Type: application/msgpack`), the path the [API reference](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech.md) is built around. Use it to send binary reference audio in the request without base64 overhead, or when you don't want the SDK.
+
+```python theme={null}
+import os
+import httpx
+import ormsgpack
+
+payload = {"text": "Hello from the direct API.", "reference_id": "YOUR_VOICE_ID", "format": "mp3"}
+
+resp = httpx.post(
+    "https://api.fish.audio/v1/tts",
+    content=ormsgpack.packb(payload),
+    headers={
+        "Authorization": f"Bearer {os.environ['FISH_API_KEY']}",
+        "Content-Type": "application/msgpack",
+        "model": "s3-pro",
+    },
+)
+with open("out.mp3", "wb") as f:
+    f.write(resp.content)
+```
+
+If the `model` header is omitted or set to an unrecognized value, the request falls back to `s2.1-pro`. JSON and MessagePack accept the same fields.
+
+### Advanced generation tuning
+
+For finer control, `TTSConfig` exposes the model's sampling parameters. The defaults are well-tuned. Reach for these only when you need to dial in determinism or curb artifacts.
+
+```python theme={null}
+from fishaudio.types import TTSConfig, Prosody
+
+config = TTSConfig(
+    prosody=Prosody(speed=1.1, volume=0),
+    temperature=0.7,            # lower = more deterministic
+    top_p=0.7,
+    repetition_penalty=1.2,     # >1.0 curbs repeated sounds
+    max_new_tokens=1024,        # cap audio length per chunk
+    normalize=True,             # expand numbers/dates for natural reading
+)
+
+audio = client.tts.convert(text="Carefully tuned output.", config=config)
+```
+
+On `s3-pro`, sampling and chunking parameters are managed automatically by the service.
+
+Define a `TTSConfig` once and pass it to many `convert()` calls. See the [full field list](https://docs.fish.audio/api-reference/sdk/python/types.md#ttsconfig-objects) for every parameter and default.
+
+### Language
+
+`language` is an optional BCP-47 tag for the language of your text, such as `en`, `es-MX`, `zh-CN`, or `zh-TW`. It is case-insensitive, and `_` is read as `-`.
+
+It is used only by text normalization (how numbers, dates, units, and symbols are spelled out before synthesis) and by word-timestamp alignment. It is not passed to the speech model and does not change the voice, accent, or audio quality. A wrong tag only changes how those tokens are spelled out.
+
+The Python, JavaScript, and Go SDKs send it as `language`. The Python SDK has it from `fish-audio-sdk` 1.9.0, on every `tts` method and on `TTSConfig`; the JavaScript SDK declares the field from `fish-audio` 0.4.0, and the Go SDK has it from v1.3.0.
+
+```bash API (curl) theme={null}
+curl --request POST https://api.fish.audio/v1/tts \
+  --header "Authorization: Bearer $FISH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "model: s2.1-pro" \
+  --data '{ "text": "La entrada cuesta $300.", "language": "es-MX" }' \
+  --output out.mp3
+```
+
+```python Python theme={null}
+from fishaudio import FishAudio
+from fishaudio.utils import save
+
+client = FishAudio()  # reads FISH_API_KEY
+
+audio = client.tts.convert(
+    text="La entrada cuesta $300.", language="es-MX", model="s2.1-pro"
+)
+save(audio, "out.mp3")
+```
+
+```javascript JavaScript theme={null}
+import { FishAudioClient } from "fish-audio";
+import { writeFile } from "node:fs/promises";
+
+const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
+
+const audio = await client.textToSpeech.convert(
+  { text: "La entrada cuesta $300.", language: "es-MX" },
+  "s2.1-pro"
+);
+await writeFile("out.mp3", audio);
+```
+
+```go Go theme={null}
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	fishaudio "github.com/fishaudio/fish-audio-go"
+)
+
+func main() {
+	client := fishaudio.NewClient() // reads FISH_API_KEY
+
+	audio, err := client.TTS.Convert(context.Background(), &fishaudio.ConvertParams{
+		Text:     "La entrada cuesta $300.",
+		Language: "es-MX",
+		Model:    "s2.1-pro",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile("out.mp3", audio, 0o644); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+* **Default**: omit `language`, or send `"auto"` or an empty string, and the language is detected for each text chunk. This is the same behavior as before the field was added.
+* **Regional conventions** (`s2.1-pro`, `s2-pro`, `s1`): Spanish without a region follows Spain conventions, so `$300` becomes "trescientos dólares" and decimals use a comma. Send `es-MX` for Mexican readings ("pesos", "punto"). For Traditional Chinese, send `zh-TW`, which uses its own rules. Portuguese follows Brazilian conventions, with or without the `BR` region.
+* **Tags without rules**: a tag with no dedicated normalization rules skips normalization instead of failing. See [Supported normalization languages](#supported-normalization-languages).
+* **Mixed-language text**: leave `language` unset.
+* **`s3-pro`**: regional tags are normalized with their base language. See [S3 Pro normalization](#s3-pro-normalization).
+* **`normalize: false`**: `language` then only affects word timestamps.
+* **Validation**: values longer than 35 characters, or containing anything other than letters, digits, `-`, and `_`, are rejected with HTTP 400.
+
+The same field is accepted by `POST /v1/tts` (JSON and MessagePack), the with-timestamps HTTP and SSE routes, and the [WebSocket](https://docs.fish.audio/api-reference/endpoint/websocket/tts-live.md) start event as `request.language`. On WebSocket, it applies to the whole session.
+
+### Supported normalization languages
+
+#### S3 Pro normalization
+
+On the hosted API, `s3-pro` uses context-aware text normalization: it reads numbers, dates, currencies, units, abbreviations, and symbols the way the surrounding text calls for. It covers 11 languages today, and the list is actively growing: English (`en`), Chinese (`zh`), Japanese (`ja`), Korean (`ko`), Spanish (`es`), French (`fr`), German (`de`), Portuguese (`pt`), Russian (`ru`), Arabic (`ar`), and Hindi (`hi`).
+
+* It rewrites dates, times, numbers and ordinals, currency amounts, units and percentages, ranges and scores, fractions and math, phone numbers and other digit strings, codes and version numbers, URLs and email addresses, abbreviations and acronyms, Roman numerals, and symbols. The rest of the text is kept as written.
+* `[bracket]` directions, speaker tags such as `<|speaker:0|>`, and phoneme markers are kept as written. So are scoped tags such as `<whisper>` and `</whisper>`, but the words between them are still normalized.
+* `normalize: false` turns it off.
+* Regional tags work: `es-MX` is normalized as Spanish and `zh-TW` as Chinese.
+* Without `language`, the language is identified from the text. Text with kana is normalized as Japanese, text with Chinese characters and no kana as Chinese, and text in Hangul as Korean. Japanese written only in kanji, with no kana, is therefore normalized as Chinese: send `language: "ja"` for Japanese text.
+* Text in any other language is read by S3 Pro as written, with no error, and no other language's rules are applied to it.
+
+#### Other models
+
+> [accordion] Normalization rules for s2.1-pro, s2-pro, and s1
+>
+> These models use dedicated rules for the languages below. Tags match case-insensitively, and `_` is read as `-`.
+>
+> | Language | `language` tags |
+> | - | - |
+> | English | `en`, `en-US`, `en-GB`, `en-AU`, `en-CA`, `en-IE`, `en-NZ` |
+> | Chinese (Simplified) | `zh`, `zh-CN`, `zh-SG`, `zh-Hans`, `zh-Hans-CN`, `zh-Hans-SG` |
+> | Chinese (Traditional) | `zh-TW`, `zh-Hant`, `zh-Hant-TW` |
+> | Japanese | `ja`, `ja-JP` |
+> | Korean | `ko`, `ko-KR` |
+> | Spanish (Spain) | `es`, `es-ES` |
+> | Spanish (Mexico) | `es-MX` |
+> | French | `fr`, `fr-FR`, `fr-CA`, `fr-BE`, `fr-CH` |
+> | German | `de`, `de-DE`, `de-AT`, `de-CH` |
+> | Italian | `it`, `it-IT`, `it-CH` |
+> | Portuguese (Brazil) | `pt`, `pt-BR` |
+> | Russian | `ru`, `ru-RU` |
+> | Arabic | `ar`, `ar-SA`, `ar-AE`, `ar-EG` |
+> | Turkish | `tr`, `tr-TR` |
+> | Tagalog (Filipino) | `tl`, `tl-PH`, `fil`, `fil-PH` |
+> | Swedish | `sv`, `sv-SE`, `sv-FI` |
+> | Malay | `ms`, `ms-MY` |
+>
+> Each row has its own rules, so the tag you pick changes the readings. For example, with `es` or `es-ES`, `$300` is read as "trescientos dólares" and the `0.9` in `0.9%` as "cero coma nueve". With `es-MX`, they are read as "trescientos pesos" and "cero punto nueve". In the same way, `zh-TW` uses Traditional Chinese rules, not the Simplified Chinese ones.
+>
+> * Any other tag skips normalization, with no error, and the text is still synthesized as written. Today that includes `zh-HK`, `yue`, `pt-PT`, `es-419`, `es-US`, and `id`.
+> * With `language` unset, the language of each chunk is auto-detected among the languages in this table. Chinese written mostly in Traditional characters uses the Traditional Chinese rules. Portuguese, Turkish, Tagalog, and Malay are detected only when the detection is confident, so set `language` for short texts in these languages. Malay is close to Indonesian, so many longer Malay sentences are missed as well, and a missed sentence can have its numbers read with another language's rules; for text entirely in Malay, set `language` to `ms` regardless of length. Chunks whose language can't be detected are synthesized without normalization.
+
+## Going further
+
+> [card] [Stream as it generates](https://docs.fish.audio/features/text-to-speech/realtime.md)
+>
+> Lowest latency for conversational and live apps.
+
+> [card] [Emotion & expression](https://docs.fish.audio/developer-guide/core-features/emotions.md)
+>
+> Direct delivery with tags and prosody.
+
+> [card] [Full API parameters](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech.md)
+>
+> Every field, type, and default.
+
+> [card] [Python reference](https://docs.fish.audio/api-reference/sdk/python/resources.md)
+>
+> `tts.convert` / `stream` / `stream_websocket`.
+
+
+This documentation is built and hosted on [Mintlify](https://mintlify.com), a developer documentation platform.

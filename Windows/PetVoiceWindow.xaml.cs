@@ -178,6 +178,8 @@ public partial class PetVoiceWindow : Window
         SpeakButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         if (FormatReplyForFishButton != null)
             FormatReplyForFishButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
+        if (AiDirectFishButton != null)
+            AiDirectFishButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Reply.Text);
         ReadTranscriptButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
@@ -1144,6 +1146,51 @@ public partial class PetVoiceWindow : Window
 
         Reply.Text = FishAudioPromptFormatter.Format(Reply.Text, previewConfig);
         Status.Text = "Texto formatado para Fish Audio. Edite se quiser e clique em Ouvir.";
+    }
+
+    private async void AiDirectFish_Click(object sender, RoutedEventArgs e)
+    {
+        var currentText = Reply.Text;
+        if (!CanStartRecording || string.IsNullOrWhiteSpace(currentText))
+            return;
+
+        using var operation = new CancellationTokenSource();
+        _operation = operation;
+        UpdateButtons();
+        Status.Text = "Direcionando emoções para Fish Audio com IA…";
+
+        try
+        {
+            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            var result = await FishAudioEmotionDirectorService.DirectAsync(
+                currentText,
+                _pipelineConfig,
+                operation.Token);
+
+            if (_closeRequested)
+                return;
+
+            Reply.Text = result.DirectedText;
+            Status.Text = result.Notes.Length > 0
+                ? $"IA aplicou emoções ({result.ModelUsed}): {string.Join(" · ", result.Notes.Take(2))}"
+                : $"Emoções Fish Audio aplicadas pela IA ({result.ModelUsed}). Revise e clique em Ouvir.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closeRequested)
+                Status.Text = "Direcionamento de emoções cancelado.";
+        }
+        catch (Exception ex)
+        {
+            if (!_closeRequested)
+                Status.Text = $"Não foi possível direcionar emoções com a IA. {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
     }
 
     private async void Speak_Click(object sender, RoutedEventArgs e)
