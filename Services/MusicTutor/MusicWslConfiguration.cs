@@ -184,31 +184,6 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return start;
     }
 
-    internal Dictionary<string, string> DescribeAnalysisCacheParameters(MusicAnalysisOptions options)
-    {
-        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["distro"] = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu",
-            ["mode"] = options.Mode.ToString(),
-            ["engines"] = options.Engines is { Count: > 0 } ? string.Join(",", options.Engines) : ""
-        };
-        if (options.Mode == MusicAnalysisMode.PianoTranscribe)
-        {
-            parameters["python"] = Read("MAESTRINI_PIANO_PYTHON") ?? Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
-            parameters["checkpoint"] = Read("MAESTRINI_PIANO_CHECKPOINT_WSL") ?? "";
-            if (options.HasCustomPianoConfig)
-                parameters["config"] = options.Piano!.ToCanonicalJson();
-        }
-        else
-        {
-            parameters["python"] = Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython;
-            parameters["btc_checkpoint"] = Read("MAESTRINI_BTC_CHECKPOINT_WSL") ?? DefaultBtcCheckpoint;
-            if (options.HasCustomMusicConfig)
-                parameters["config"] = MusicAiParameterProfile.BuildMusicConfigJson(options);
-        }
-        return parameters;
-    }
-
     internal Dictionary<string, string> DescribeStemsCacheParameters(string model, string outputWindowsDir, DemucsParameters? parameters = null)
     {
         var dict = new Dictionary<string, string>(StringComparer.Ordinal)

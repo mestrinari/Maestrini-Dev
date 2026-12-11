@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MaestriniDev.Services.PetAi.Knowledge;
@@ -21,10 +22,27 @@ public sealed record ProofreadResult(
     string[] ChangesSummary,
     string[] AmbiguousTerms,
     string ModelUsed,
-    IReadOnlyList<PetKnowledgeHit>? RagHits = null);
+    IReadOnlyList<PetKnowledgeHit>? RagHits = null,
+    string? KnowledgeWarning = null,
+    string? ProtectedContentWarning = null);
 
-internal static class TranscriptProofreaderService
+internal static partial class TranscriptProofreaderService
 {
+    [GeneratedRegex(@"(?<![\p{L}\p{N}_])[-+−]?\d+(?:[.,:/-]\d+)*\b|\b(?:n[aã]o|nem|nunca|jamais|sem)\b|\b[\p{L}\p{N}]+(?:_[\p{L}\p{N}]+)+\b|\bC(?:#|\+\+)|\.NET\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
+    private static partial Regex ProtectedTokens();
+
+    internal static string? AuditProtectedContent(string original, string corrected)
+    {
+        var tokens = ProtectedTokens();
+        static string NormalizeToken(Match match) =>
+            match.Value.Equals("nao", StringComparison.OrdinalIgnoreCase) ? "não" : match.Value;
+        var before = tokens.Matches(original).Select(NormalizeToken);
+        var after = tokens.Matches(corrected).Select(NormalizeToken);
+        return before.SequenceEqual(after, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : "A revisão alterou números, negações ou identificadores técnicos. O texto original foi preservado.";
+    }
     private const int MaximumInputBytes = 12 * 1024;
     private const int MaximumResponseBytes = 256 * 1024;
 
@@ -83,18 +101,11 @@ internal static class TranscriptProofreaderService
         var baseConfig = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
         var pipeline = pipelineConfig ?? PetAiPipelineConfigStore.Load();
 
-        IReadOnlyList<PetKnowledgeHit> ragHits = Array.Empty<PetKnowledgeHit>();
-        try
-        {
-            var db = PetKnowledgeStore.Load();
-            ragHits = PetKnowledgeStore.Search(db, rawTranscript, [PetKnowledgeCollections.Glossary], topK: 4);
-        }
-        catch
-        {
-        }
-
+        var (ragHits, warning) = await PetKnowledgeStore.RetrieveAsync(rawTranscript,
+            [PetKnowledgeCollections.Glossary], pipeline.AllowKnowledgeFallback, cancellationToken).ConfigureAwait(false);
         await OllamaRuntimeService.EnsureRunningAsync(baseConfig.Port, cancellationToken).ConfigureAwait(false);
-        return await ProofreadAsync(Client, rawTranscript, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
+        var result = await ProofreadAsync(Client, rawTranscript, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
+        return result with { KnowledgeWarning = warning };
     }
 
     internal static async Task<ProofreadResult> ProofreadAsync(
@@ -231,7 +242,8 @@ internal static class TranscriptProofreaderService
             var changes = dto.ChangesSummary?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
             var ambiguous = dto.AmbiguousTerms?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
 
-            return new ProofreadResult(originalText, corrected, changes, ambiguous, model, ragHits);
+            return new ProofreadResult(originalText, corrected, changes, ambiguous, model, ragHits,
+                ProtectedContentWarning: AuditProtectedContent(originalText, corrected));
         }
         catch (HttpRequestException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {

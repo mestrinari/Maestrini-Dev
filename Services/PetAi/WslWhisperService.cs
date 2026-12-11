@@ -1,101 +1,101 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace MaestriniDev.Services.PetAi;
 
 internal static class WslWhisperService
 {
-    private const int MissingModelExitCode = 74;
-    private const int MissingRuntimeExitCode = 75;
-    private const int MissingTokenizerExitCode = 76;
-    private const int TranscriptLimitExitCode = 77;
-
-    private static readonly string PythonCode = $$"""
-        import os, shutil, stat, sys, tempfile
-
-        os.environ["HF_HUB_OFFLINE"] = "1"
-
-        try:
-            from faster_whisper import WhisperModel, download_model
-            from huggingface_hub.utils import LocalEntryNotFoundError
-        except ImportError:
-            sys.exit({{MissingRuntimeExitCode}})
-
-        cache = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("HF_HUB_CACHE",
-            "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/HuggingFace")
-        try:
-            model_path = download_model(sys.argv[1], cache_dir=cache, local_files_only=True)
-        except LocalEntryNotFoundError:
-            sys.exit({{MissingModelExitCode}})
-
-        # The engine can fetch a tokenizer separately when the local file is missing.
-        try:
-            tokenizer = os.stat(os.path.join(model_path, "tokenizer.json"))
-        except OSError:
-            sys.exit({{MissingTokenizerExitCode}})
-        if not stat.S_ISREG(tokenizer.st_mode) or tokenizer.st_size == 0:
-            sys.exit({{MissingTokenizerExitCode}})
-
-        model = WhisperModel(model_path, device="cpu", compute_type="int8", cpu_threads=8, local_files_only=True)
-
-        with tempfile.TemporaryFile() as audio:
-            shutil.copyfileobj(sys.stdin.buffer, audio)
-            audio.seek(0)
-            segments, _ = model.transcribe(audio, language="pt", beam_size=5, vad_filter=True)
-            remaining = {{WhisperTranscript.MaximumBytes}}
-            separator = ""
-            for segment in segments:
-                text = segment.text.strip()
-                if not text:
-                    continue
-                chunk = (separator + text).encode("utf-8")
-                if len(chunk) > remaining:
-                    sys.exit({{TranscriptLimitExitCode}})
-                sys.stdout.buffer.write(chunk)
-                remaining -= len(chunk)
-                separator = " "
-        """;
-
-    public static async Task<string> TranscribeAsync(string wavPath, string model, CancellationToken cancellationToken)
+    private static readonly Lazy<(string Code, string Sha256)> Worker = new(() =>
     {
-        if (model is not ("small" or "medium"))
-            throw new ArgumentException("Selecione small ou medium.", nameof(model));
+        using var reader = new StreamReader(AsrProfile.OpenBundled("asr.py"));
+        var code = reader.ReadToEnd();
+        return (code, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code))));
+    });
 
-        var start = new PetWslConfiguration().Whisper(PythonCode, model);
-        using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
-        return await RunTranscriptionAsync(start, wav, model, cancellationToken).ConfigureAwait(false);
-    }
+    public static Task<string> TranscribeAsync(string wavPath, string model, CancellationToken cancellationToken,
+        string? runsDirectory = null) =>
+        new AsrRun("faster-whisper", model, runsDirectory).ExecuteAsync(async run =>
+        {
+            if (model is not ("small" or "medium"))
+                throw new ArgumentException("Selecione small ou medium.", nameof(model));
+            var profile = run.ResolveProfile();
+            var worker = Worker.Value;
+            var start = new PetWslConfiguration().Whisper(worker.Code, model, JsonSerializer.Serialize(profile, AsrProfile.JsonOptions));
+            start.ArgumentList.Add("--worker-sha256=" + worker.Sha256);
+            using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
+            run.AudioSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(wav, cancellationToken).ConfigureAwait(false));
+            wav.Position = 0;
+            return await RunTranscriptionAsync(start, wav, model, cancellationToken, run).ConfigureAwait(false);
+        });
 
     internal static async Task<string> RunTranscriptionAsync(
-        ProcessStartInfo start, Stream wav, string model, CancellationToken cancellationToken)
+        ProcessStartInfo start, Stream wav, string model, CancellationToken cancellationToken, AsrRun? run = null)
     {
+        // JSON may expand a single UTF-8 control byte to six escape characters.
+        const int maxOutput = 6 * WhisperTranscript.MaximumBytes + 64 * 1024;
         using var output = new MemoryStream();
         try
         {
-            await PetProcessRunner.RunAsync(start, wav, output, WhisperTranscript.MaximumBytes, "faster-whisper no WSL",
+            await PetProcessRunner.RunAsync(start, wav, output, maxOutput, "faster-whisper no WSL",
                 TimeSpan.FromMinutes(10), cancellationToken, retainErrorTailOnly: true).ConfigureAwait(false);
         }
-        catch (PetProcessExitException error) when (error.ExitCode == MissingModelExitCode)
+        catch (PetProcessExitException error)
         {
-            throw new InvalidOperationException(
-                $"O modelo {model} não foi encontrado no cache local do faster-whisper. Confira a pasta no WSL e MAESTRINI_WHISPER_CACHE.", error);
-        }
-        catch (PetProcessExitException error) when (error.ExitCode == MissingRuntimeExitCode)
-        {
-            throw new InvalidOperationException(
-                "Não foi possível importar o faster-whisper ou suas dependências no WSL. Confira MAESTRINI_WHISPER_PYTHON.", error);
-        }
-        catch (PetProcessExitException error) when (error.ExitCode == MissingTokenizerExitCode)
-        {
-            throw new InvalidOperationException(
-                $"O tokenizer.json do modelo {model} está ausente, vazio ou inacessível. Confira o cache local do faster-whisper.", error);
-        }
-        catch (PetProcessExitException error) when (error.ExitCode == TranscriptLimitExitCode)
-        {
-            throw WhisperTranscript.LimitExceeded("faster-whisper", error);
+            if (run is not null)
+            {
+                try { run.Observation = ReadResult(output); }
+                catch (InvalidDataException) { }
+            }
+            switch (error.ExitCode)
+            {
+                case 74:
+                    throw new InvalidOperationException(
+                        $"O modelo {model} não foi encontrado no cache local do faster-whisper. Confira a pasta no WSL e MAESTRINI_WHISPER_CACHE.", error);
+                case 75:
+                    throw new InvalidOperationException(
+                        "Não foi possível importar o faster-whisper ou suas dependências no WSL. Confira MAESTRINI_WHISPER_PYTHON.", error);
+                case 76:
+                    throw new InvalidOperationException(
+                        $"O tokenizer.json do modelo {model} está ausente, vazio ou inacessível. Confira o cache local do faster-whisper.", error);
+                case 77:
+                    throw WhisperTranscript.LimitExceeded("faster-whisper", error);
+                case 78:
+                    throw new InvalidDataException("O faster-whisper rejeitou o WAV de entrada.", error);
+                case 2 when run?.Observation?.ErrorCode == "invalidProfile":
+                    throw new InvalidDataException("O faster-whisper rejeitou o perfil ASR.", error);
+                default:
+                    throw;
+            }
         }
 
-        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();
+        var result = ReadResult(output);
+        if (result.Transcript is null || result.ErrorCode is not null ||
+            result.EffectiveConfiguration?.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("O faster-whisper retornou uma transcrição incompleta.");
+        if (Encoding.UTF8.GetByteCount(result.Transcript) > WhisperTranscript.MaximumBytes)
+            throw WhisperTranscript.LimitExceeded("faster-whisper");
+        if (run is not null)
+        {
+            if (result.AudioSha256 != run.AudioSha256)
+                throw new InvalidDataException("O faster-whisper recebeu bytes diferentes do WAV preparado.");
+            run.Observation = result;
+        }
+        return result.Transcript.TrimStart('\uFEFF').Trim();
+    }
+
+    private static AsrWorkerResult ReadResult(MemoryStream output)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AsrWorkerResult>(output.GetBuffer().AsSpan(0, (int)output.Length), AsrProfile.JsonOptions)
+                ?? throw new JsonException();
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("O faster-whisper retornou um resultado ASR inválido.", error);
+        }
     }
 }

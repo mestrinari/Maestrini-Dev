@@ -26,6 +26,12 @@ internal static class Program
 
         try
         {
+            if (args is ["--pet-voice-checks"])
+            {
+                TestPetVoiceFlows();
+                Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+                return 0;
+            }
             TestApplicationExitHonorsCloseCancellation(app);
             TestApplicationExitOverIpc(app);
             TestApplicationExitWaitsForStemMixer(app);
@@ -69,11 +75,7 @@ internal static class Program
             Test32_ClipboardPackEditingKeepsHistoryIntact();
             Test33_QuickClipboardRefreshesOnlyTheActiveSource();
             Test34_ClipboardHonorsWindowsPrivacyFormats();
-            Test35_PetVoiceHonorsCloseCancellation();
-            Test36_PetVoiceUsesTranscriptSelection();
-            Test37_PetVoiceReleasesPendingQuery();
-            Test38_PetVoiceClosesDuringPendingQuery();
-            Test39_PetVoiceRetriesOpeningSavedTask();
+            TestPetVoiceFlows();
             HttpFlowWindowChecks.Run(_tempRoot, Check);
             GuitarTutorWindowChecks.Run(Check, WaitForDispatcherTask);
             NotesEditorBaseline.Run(Check);
@@ -102,6 +104,57 @@ internal static class Program
             try { app.Shutdown(); } catch { }
             try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true); } catch { }
         }
+    }
+
+    private static void TestPetVoiceFlows()
+    {
+        Test35_PetVoiceHonorsCloseCancellation();
+        Test36_PetVoiceUsesTranscriptSelection();
+        Test37_PetVoiceReleasesPendingQuery();
+        Test38_PetVoiceClosesDuringPendingQuery();
+        Test39_PetVoiceRetriesOpeningSavedTask();
+        TestPetProofreadingPreservesEdits();
+    }
+
+    private static void TestPetProofreadingPreservesEdits()
+    {
+        var pending = new TaskCompletionSource<ProofreadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var voice = new PetVoiceWindow((_, _) => throw new InvalidOperationException("Unexpected chat request"),
+            proofread: (_, _, _) => pending.Task);
+        var transcript = (System.Windows.Controls.TextBox)voice.FindName("Transcript");
+        var status = (System.Windows.Controls.TextBlock)voice.FindName("Status");
+        try
+        {
+            WaitForDispatcherTask(voice.Dispatcher.InvokeAsync(async () =>
+            {
+                transcript.Text = "transcrição inicial";
+                var operation = voice.ProofreadCurrentTranscriptAsync();
+                transcript.Text = "edição mais recente";
+                pending.SetResult(new("transcrição inicial", "revisão atrasada", [], [], "teste"));
+                await operation;
+                Check(transcript.Text == "edição mais recente" && status.Text.Contains("preservado"),
+                    "A revisão atrasada preserva uma edição feita após o envio.");
+
+                pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                transcript.Text = "Executar 2 testes.";
+                operation = voice.ProofreadCurrentTranscriptAsync();
+                pending.SetResult(new("Executar 2 testes.", "Executar 3 testes.", [], [], "teste",
+                    ProtectedContentWarning: TranscriptProofreaderService.AuditProtectedContent("Executar 2 testes.", "Executar 3 testes.")));
+                await operation;
+                Check(transcript.Text == "Executar 2 testes." && status.Text.Contains("números"),
+                    "A revisão que altera conteúdo protegido preserva a transcrição.");
+
+                pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                transcript.Text = "texto para revisão";
+                operation = voice.ProofreadCurrentTranscriptAsync();
+                pending.SetResult(new("texto para revisão", "Texto revisado.", [], [], "teste",
+                    KnowledgeWarning: "Base de conhecimento indisponível."));
+                await operation;
+                Check(transcript.Text == "Texto revisado." && status.Text.Contains("Base de conhecimento indisponível"),
+                    "Uma revisão válida permanece aplicável e informa recuperação de contexto degradada.");
+            }).Task.Unwrap());
+        }
+        finally { voice.Close(); }
     }
 
     private static void Test35_PetVoiceHonorsCloseCancellation()

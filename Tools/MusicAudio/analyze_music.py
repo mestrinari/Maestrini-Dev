@@ -8,11 +8,14 @@ recebendo áudio WAV via stdin (ou --wav) e emitindo um único objeto JSON (sche
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
+import hashlib
 import io
 import json
 import math
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -20,6 +23,14 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+# Checkpoints BTC locais inspecionados na baseline. Apenas esses pesos precisam do escalar
+# NumPy legado e recebem a extensão da lista restrita de tipos durante a leitura.
+TRUSTED_LEGACY_BTC_SHA256 = frozenset({
+    "71c2c5db17e8c43b8a9a9da5db36ef2d667158c07a214eba16344c154c00bf54",
+    "1673d23f8f9a55ae7f9e8b80a51da616debb22675b8d8b67ea6ce0ef37b0ab51",
+})
+MAXIMUM_INPUT_BYTES = 256 * 1024 * 1024
 
 # =============================================================================
 # 01. CONFIGURAÇÕES GERAIS DE EXECUÇÃO
@@ -841,6 +852,8 @@ def aplicar_configuracao_json(raw_json: str) -> None:
     if not raw_json or not raw_json.strip():
         return
     cfg = json.loads(raw_json)
+    if not isinstance(cfg, dict):
+        raise ValueError("A configuração dos motores deve ser um objeto JSON.")
     global ATIVAR_FILTRO_PASSA_ALTAS, FREQUENCIA_CORTE_PASSA_ALTAS_HZ, ORDEM_FILTRO_PASSA_ALTAS
     global FREQUENCIA_MINIMA_PITCH_HZ, FREQUENCIA_MAXIMA_PITCH_HZ, CONFIANCA_MINIMA_SWIFTF0, CONFIANCA_MINIMA_PESTO
     global IDENTIFICADOR_SAIDA_CHORDINO, UNIFICAR_ACORDES_CONSECUTIVOS, VOCABULARIO_BTC, TOLERANCIA_FINAL_BTC_EM_FRAMES
@@ -885,9 +898,15 @@ def aplicar_configuracao_json(raw_json: str) -> None:
 
 
 def resolve_requested_engines(mode: str, engines_arg: str) -> set[str]:
-    if engines_arg.strip():
-        return {part.strip().lower() for part in engines_arg.split(",") if part.strip()}
-    return set(MOTORES_POR_MODO.get(mode, ()))
+    requested = ({part.strip().lower() for part in engines_arg.split(",") if part.strip()}
+                 if engines_arg.strip() else set(MOTORES_POR_MODO.get(mode, ())))
+    supported = set().union(*MOTORES_POR_MODO.values())
+    unknown = requested - supported
+    if unknown:
+        raise ValueError(f"Motores desconhecidos: {', '.join(sorted(unknown))}.")
+    if not requested:
+        raise ValueError("Escolha pelo menos um motor para análise.")
+    return requested
 
 
 def check_health(args: argparse.Namespace) -> dict[str, Any]:
@@ -1150,6 +1169,29 @@ def run_chordino(wav_path: str, total_duration: float, sonic_bin: str, vamp_path
     }
 
 
+def load_btc_checkpoint(path: Path, torch: Any, np: Any) -> dict[str, Any]:
+    with path.open("rb") as checkpoint:
+        digest = hashlib.file_digest(checkpoint, "sha256").hexdigest()
+        checkpoint.seek(0)
+        try:
+            if digest in TRUSTED_LEGACY_BTC_SHA256:
+                # Load the exact bytes that were verified even if the open file is modified in place.
+                verified = checkpoint.read(16 * 1024 * 1024 + 1)
+                if hashlib.sha256(verified).hexdigest() != digest:
+                    raise ValueError("O checkpoint BTC foi alterado durante a verificação.")
+                multiarray = getattr(getattr(np, "_core", None), "multiarray", None)
+                if multiarray is None:
+                    multiarray = np.core.multiarray
+                types = [(multiarray.scalar, "numpy.core.multiarray.scalar"),
+                         np.dtype, type(np.dtype(np.float64))]
+                with torch.serialization.safe_globals(types):
+                    return torch.load(io.BytesIO(verified), map_location=DISPOSITIVO_BTC, weights_only=True)
+            return torch.load(checkpoint, map_location=DISPOSITIVO_BTC, weights_only=True)
+        except (pickle.UnpicklingError, RuntimeError) as exc:
+            raise ValueError("O checkpoint BTC foi rejeitado pelo carregamento restrito. "
+                             "Use os pesos verificados do Panda ou um checkpoint compatível.") from exc
+
+
 def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint: str) -> dict[str, Any]:
     started = time.perf_counter()
     import librosa
@@ -1191,9 +1233,13 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
         config.model["num_chords"] = QUANTIDADE_ACORDES_BTC_REDUZIDO
         idx_map = idx2chord
 
-    checkpoint = torch.load(btc_checkpoint, map_location=DISPOSITIVO_BTC, weights_only=False)
-    mean = checkpoint["mean"]
-    std = checkpoint["std"]
+    checkpoint = load_btc_checkpoint(Path(btc_checkpoint), torch, np)
+    if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model"), dict):
+        raise ValueError("O checkpoint BTC não contém os pesos do modelo.")
+    mean = float(checkpoint["mean"])
+    std = float(checkpoint["std"])
+    if not math.isfinite(mean) or not math.isfinite(std) or std <= 0:
+        raise ValueError("O checkpoint BTC contém estatísticas de normalização inválidas.")
 
     model = BTC_model(config=config.model).to(DISPOSITIVO_BTC)
     model.load_state_dict(checkpoint["model"])
@@ -1296,72 +1342,87 @@ def run_basic_pitch(wav_path: str) -> dict[str, Any]:
 
 def main() -> int:
     args = parse_args()
-    aplicar_configuracao_json(args.config_json)
-    if LIMITE_FRAMES_PITCH_JSON < 0 or LIMITE_NOTAS_BASIC_PITCH_JSON < 0:
-        raise ValueError("Limites de saida devem ser nao negativos.")
-    if UNIDADE_TEMPO_PESTO not in ("auto", "ms", "s"):
-        raise ValueError("Unidade de tempo PESTO invalida.")
-    if VOCABULARIO_BTC not in ("auto", "25", "170"):
-        raise ValueError("Vocabulario BTC invalido.")
+    try:
+        aplicar_configuracao_json(args.config_json)
+        if LIMITE_FRAMES_PITCH_JSON < 0 or LIMITE_NOTAS_BASIC_PITCH_JSON < 0:
+            raise ValueError("Limites de saida devem ser nao negativos.")
+        if UNIDADE_TEMPO_PESTO not in ("auto", "ms", "s"):
+            raise ValueError("Unidade de tempo PESTO invalida.")
+        if VOCABULARIO_BTC not in ("auto", "25", "170"):
+            raise ValueError("Vocabulario BTC invalido.")
+        requested = resolve_requested_engines(args.mode, args.engines) if args.mode != "health" else set()
+    except (ValueError, TypeError, OverflowError) as exc:
+        return report_analysis_failure("InvalidConfiguration", str(exc), exit_code=2)
 
     if args.mode == "health":
-        print(json.dumps(check_health(args), ensure_ascii=False))
+        with contextlib.redirect_stdout(sys.stderr):
+            health = check_health(args)
+        print(json.dumps(health, ensure_ascii=False))
         return 0
 
-    requested = resolve_requested_engines(args.mode, args.engines)
     temp_wav: str | None = None
     try:
         if args.wav:
             wav_path = args.wav
         else:
-            wav_bytes = sys.stdin.buffer.read()
-            if not wav_bytes:
-                raise ValueError("Nenhum byte WAV recebido em stdin.")
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
-                handle.write(wav_bytes)
                 temp_wav = handle.name
+                received = 0
+                while chunk := sys.stdin.buffer.read(64 * 1024):
+                    received += len(chunk)
+                    if received > MAXIMUM_INPUT_BYTES:
+                        raise ValueError("O WAV recebido excede 256 MiB.")
+                    handle.write(chunk)
+            if received == 0:
+                raise ValueError("Nenhum byte WAV recebido em stdin.")
             wav_path = temp_wav
 
-        mono, sr, duration = load_mono_audio(wav_path)
-        filtered = highpass_filter(mono, sr)
+        with contextlib.redirect_stdout(sys.stderr):
+            mono, sr, duration = load_mono_audio(wav_path)
+            filtered = highpass_filter(mono, sr)
 
         warnings: list[str] = []
         pitch_engines: dict[str, Any] = {}
         chord_engines: dict[str, Any] = {}
         transcription_result: dict[str, Any] | None = None
+        engine_status: dict[str, str] = {}
 
-        if "swiftf0" in requested:
+        for name, label, group, run in (
+            ("swiftf0", "SwiftF0", pitch_engines, lambda: run_swiftf0(filtered, sr)),
+            ("pesto", "PESTO", pitch_engines, lambda: run_pesto(filtered, sr)),
+            ("chordino", "Chordino", chord_engines,
+             lambda: run_chordino(wav_path, duration, args.sonic_annotator, args.vamp_path)),
+            ("btc", "BTC", chord_engines, lambda: run_btc(wav_path, duration, args.btc_repo, args.btc_checkpoint)),
+            ("basic_pitch", "Basic Pitch", None, lambda: run_basic_pitch(wav_path)),
+        ):
+            if name not in requested:
+                continue
             try:
-                pitch_engines["swiftf0"] = run_swiftf0(filtered, sr)
+                with contextlib.redirect_stdout(sys.stderr):
+                    result = run()
+                if group is None:
+                    transcription_result = result
+                else:
+                    group[name] = result
+                engine_status[name] = "Completed"
             except Exception as exc:
-                warnings.append(f"SwiftF0 falhou: {exc}")
+                engine_status[name] = "MissingDependency" if isinstance(exc, (ImportError, FileNotFoundError)) else "Failed"
+                warnings.append(f"{label} falhou: {exc}")
 
-        if "pesto" in requested:
-            try:
-                pitch_engines["pesto"] = run_pesto(filtered, sr)
-            except Exception as exc:
-                warnings.append(f"PESTO falhou: {exc}")
-
-        if "chordino" in requested:
-            try:
-                chord_engines["chordino"] = run_chordino(wav_path, duration, args.sonic_annotator, args.vamp_path)
-            except Exception as exc:
-                warnings.append(f"Chordino falhou: {exc}")
-
-        if "btc" in requested:
-            try:
-                chord_engines["btc"] = run_btc(wav_path, duration, args.btc_repo, args.btc_checkpoint)
-            except Exception as exc:
-                warnings.append(f"BTC falhou: {exc}")
-
-        if "basic_pitch" in requested:
-            try:
-                transcription_result = run_basic_pitch(wav_path)
-            except Exception as exc:
-                warnings.append(f"Basic Pitch falhou: {exc}")
+        completed = sum(status == "Completed" for status in engine_status.values())
+        if completed == len(requested):
+            status = "Completed"
+        elif completed:
+            status = "PartialSuccess"
+        elif all(status == "MissingDependency" for status in engine_status.values()):
+            status = "MissingDependency"
+        else:
+            status = "Failed"
 
         payload = {
             "schema_version": VERSAO_ESQUEMA_JSON,
+            "status": status,
+            "engine_status": engine_status,
             "sample_rate": sr,
             "duration_s": round(duration, CASAS_DECIMAIS_DURACAO_AUDIO),
             "tuner": {"engines": pitch_engines} if pitch_engines else None,
@@ -1370,13 +1431,27 @@ def main() -> int:
             "warnings": warnings,
         }
         print(json.dumps(payload, ensure_ascii=False))
-        return 0
+        return 0 if completed else 1
+    except ImportError as exc:
+        return report_analysis_failure("MissingDependency", f"Dependência de áudio indisponível: {exc}")
+    except (ValueError, OSError, RuntimeError) as exc:
+        return report_analysis_failure("Failed", f"Não foi possível preparar o áudio: {exc}")
     finally:
         if temp_wav and os.path.exists(temp_wav):
             try:
                 os.unlink(temp_wav)
             except OSError:
                 pass
+
+
+def report_analysis_failure(status: str, warning: str, exit_code: int = 1) -> int:
+    print(json.dumps({
+        "schema_version": VERSAO_ESQUEMA_JSON,
+        "status": status,
+        "engine_status": {},
+        "warnings": [warning],
+    }, ensure_ascii=False))
+    return exit_code
 
 
 if __name__ == "__main__":

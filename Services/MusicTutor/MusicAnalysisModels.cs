@@ -108,7 +108,14 @@ public sealed record MusicAnalysisResult(
     [property: JsonPropertyName("tuner")] TunerComparisonResult? Tuner,
     [property: JsonPropertyName("chords")] ChordsComparisonResult? Chords,
     [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
-    [property: JsonPropertyName("transcription")] TranscriptionResult? Transcription = null);
+    [property: JsonPropertyName("transcription")] TranscriptionResult? Transcription = null)
+{
+    [JsonPropertyName("status"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Status { get; init; }
+
+    [JsonPropertyName("engine_status"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? EngineStatus { get; init; }
+}
 
 public sealed record GuitarStringTarget(string Name, double TargetHz);
 

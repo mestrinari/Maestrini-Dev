@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "panda-default",
+  "language": "pt",
+  "fasterWhisper": {
+    "device": "cpu",
+    "computeType": "int8",
+    "cpuThreads": 8,
+    "numWorkers": 1,
+    "beamSize": 5,
+    "bestOf": 5,
+    "patience": 1.0,
+    "temperatures": [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+    "conditionOnPreviousText": true,
+    "compressionRatioThreshold": 2.4,
+    "logProbThreshold": -1.0,
+    "noSpeechThreshold": 0.6,
+    "initialPrompt": null,
+    "wordTimestamps": false,
+    "randomSeed": null,
+    "vadEnabled": true,
+    "vadThreshold": null,
+    "minSpeechDurationMs": null,
+    "minSilenceDurationMs": null,
+    "speechPadMs": null
+  },
+  "whisperNet": {
+    "cpuThreads": null,
+    "initialPrompt": "Transcrição em português brasileiro com termos técnicos como C#, WPF, .NET, SQL Server, Visual Studio, Ollama, Whisper e Pet."
+  }
+}

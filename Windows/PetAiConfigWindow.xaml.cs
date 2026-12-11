@@ -17,8 +17,9 @@ public partial class PetAiConfigWindow : Window
 {
     private readonly ObservableCollection<TriggerFormatRule> _formatRules = new();
     private bool _loadingRule;
+    private PetAiPipelineConfig _loadedConfig = null!;
 
-    public bool Saved { get; private set; }
+    internal PetAiPipelineConfig? SavedConfig { get; private set; }
 
     public PetAiConfigWindow()
     {
@@ -29,7 +30,7 @@ public partial class PetAiConfigWindow : Window
 
     private void LoadConfig()
     {
-        var cfg = PetAiPipelineConfigStore.Load();
+        var cfg = _loadedConfig = PetAiPipelineConfigStore.Load();
         PrimaryModelCombo.Text = cfg.PrimaryModel;
         KeepAliveCombo.Text = cfg.KeepAlive;
 
@@ -59,7 +60,7 @@ public partial class PetAiConfigWindow : Window
         EnableInlineRulesCheck.IsChecked = cfg.EnableInlineFormattingRules;
         InlineRulesBox.Text = VoiceFormattingRuleEngine.FormatRulesToLines(cfg.InlineFormatRules);
 
-        FishApiKeyBox.Text = cfg.FishAudio.ApiKey;
+        FishApiKeyBox.Password = cfg.FishAudio.ApiKey;
         FishModelBox.Text = cfg.FishAudio.Model;
         FishReferenceIdBox.Text = cfg.FishAudio.ReferenceId;
         FishSaveDirectoryBox.Text = FishAudioTtsService.ResolveSaveDirectory(cfg.FishAudio);
@@ -280,8 +281,12 @@ public partial class PetAiConfigWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (!double.TryParse(TemperatureBox.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var temp))
-            temp = 0.1;
+        if (!double.TryParse(TemperatureBox.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var temp) ||
+            !double.IsFinite(temp) || temp is < 0 or > 1)
+        {
+            FeedbackText.Text = "Informe uma temperatura entre 0 e 1.";
+            return;
+        }
 
         var style = (StyleCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "Conservative"
             ? ProofreadStyle.Conservative
@@ -295,6 +300,8 @@ public partial class PetAiConfigWindow : Window
 
         var config = new PetAiPipelineConfig
         {
+            FileSnapshot = _loadedConfig.FileSnapshot,
+            AllowKnowledgeFallback = _loadedConfig.AllowKnowledgeFallback,
             PrimaryModel = PrimaryModelCombo.Text?.Trim() ?? string.Empty,
             KeepAlive = string.IsNullOrWhiteSpace(KeepAliveCombo.Text) ? "10m" : KeepAliveCombo.Text.Trim(),
             Proofreader = new ProofreaderStageConfig
@@ -302,7 +309,7 @@ public partial class PetAiConfigWindow : Window
                 Enabled = EnabledCheck.IsChecked == true,
                 AutoRunAfterTranscription = AutoRunCheck.IsChecked == true,
                 Model = ProofreaderModelCombo.Text?.Trim() ?? string.Empty,
-                Temperature = Math.Clamp(temp, 0.0, 1.0),
+                Temperature = temp,
                 KeepAlive = string.IsNullOrWhiteSpace(KeepAliveCombo.Text) ? "10m" : KeepAliveCombo.Text.Trim(),
                 Style = style,
                 CustomSystemPrompt = PromptBox.Text?.Trim() ?? string.Empty,
@@ -312,10 +319,10 @@ public partial class PetAiConfigWindow : Window
             InlineFormatRules = VoiceFormattingRuleEngine.ParseRulesFromLines(InlineRulesBox.Text),
             FishAudio = new FishAudioConfig
             {
-                ApiKey = FishApiKeyBox.Text?.Trim() ?? string.Empty,
+                ApiKey = FishApiKeyBox.Password.Trim(),
                 Model = string.IsNullOrWhiteSpace(FishModelBox.Text) ? FishAudioTtsService.DefaultModel : FishModelBox.Text.Trim(),
                 ReferenceId = string.IsNullOrWhiteSpace(FishReferenceIdBox.Text) ? FishAudioTtsService.DefaultReferenceId : FishReferenceIdBox.Text.Trim(),
-                Format = FishAudioTtsService.DefaultFormat,
+                Format = _loadedConfig.FishAudio.Format,
                 SaveDirectory = FishSaveDirectoryBox.Text?.Trim() ?? string.Empty,
                 EnablePromptFormatting = FishEnablePromptFormatCheck.IsChecked == true,
                 NormalizeLoudness = FishNormalizeLoudnessCheck.IsChecked == true,
@@ -338,9 +345,17 @@ public partial class PetAiConfigWindow : Window
                 .ToList()
         };
 
-        PetAiPipelineConfigStore.Save(config);
-        Saved = true;
-        FeedbackText.Text = "Configurações das IAs salvas.";
+        try
+        {
+            PetAiPipelineConfigStore.Save(config);
+            _loadedConfig = config;
+            SavedConfig = config;
+            FeedbackText.Text = "Configurações das IAs salvas.";
+        }
+        catch (PetAiConfigurationException error)
+        {
+            FeedbackText.Text = error.Message;
+        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

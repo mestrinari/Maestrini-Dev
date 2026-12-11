@@ -399,7 +399,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="API Key:" VerticalAlignment="Center" Foreground="#CBD5E1"/>
-                            <TextBox x:Name="FishApiKeyBox"
+                            <PasswordBox x:Name="FishApiKeyBox"
                                      Grid.Column="1"
                                      Padding="6,4"
                                      ToolTip="Bearer token da Fish Audio API (salvo apenas localmente neste PC)."

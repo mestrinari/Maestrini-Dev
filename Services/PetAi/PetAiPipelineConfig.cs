@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -70,10 +73,13 @@ public sealed class FishAudioConfig
 
 public sealed class PetAiPipelineConfig
 {
+    internal (string Path, string? Version)? FileSnapshot { get; set; }
+
     public string PrimaryModel { get; set; } = string.Empty;
     public string KeepAlive { get; set; } = "10m";
     public ProofreaderStageConfig Proofreader { get; set; } = new();
     public FishAudioConfig FishAudio { get; set; } = new();
+    public bool AllowKnowledgeFallback { get; set; } = true;
     public bool EnableInlineFormattingRules { get; set; } = true;
     public List<VoiceInlineFormatRule> InlineFormatRules { get; set; } = CreateDefaultInlineRules();
     public List<TriggerFormatRule> FormatRules { get; set; } = CreateDefaultFormatRules();
@@ -142,11 +148,16 @@ public sealed class PetAiPipelineConfig
     ];
 }
 
+public sealed class PetAiConfigurationException(string message, Exception? inner = null) : IOException(message, inner);
+
 public static class PetAiPipelineConfigStore
 {
+    private const int CurrentSchemaVersion = 1;
+    private const string ProtectedKeyProperty = "FishApiKeyProtected";
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
+        AllowDuplicateProperties = false
     };
 
     public static string DefaultPath => Path.Combine(
@@ -157,33 +168,135 @@ public static class PetAiPipelineConfigStore
 
     public static PetAiPipelineConfig Load(string? path = null)
     {
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
+        var target = ResolvePath(path);
+        (byte[] Bytes, string Version) file;
         try
         {
-            if (!File.Exists(target))
-                return Normalize(new PetAiPipelineConfig());
-
-            var json = File.ReadAllText(target);
-            var loaded = JsonSerializer.Deserialize<PetAiPipelineConfig>(json, JsonOptions);
-            return Normalize(loaded ?? new PetAiPipelineConfig());
+            file = NoteFileStore.Read(target);
         }
-        catch
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return Normalize(new PetAiPipelineConfig());
+            return new PetAiPipelineConfig { FileSnapshot = (target, null) };
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            throw new PetAiConfigurationException("Acesso negado ao ler a configuração do Panda AI.", error);
+        }
+        catch (IOException error)
+        {
+            throw new PetAiConfigurationException("Não foi possível ler a configuração do Panda AI.", error);
+        }
+
+        try
+        {
+            using var input = new MemoryStream(file.Bytes, writable: false);
+            using var reader = new StreamReader(input, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            using var document = JsonDocument.Parse(reader.ReadToEnd(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new JsonException();
+            var versioned = root.TryGetProperty("SchemaVersion", out var version);
+            if (versioned && (version.ValueKind != JsonValueKind.Number ||
+                              !version.TryGetInt32(out var number) || number != CurrentSchemaVersion))
+                throw new PetAiConfigurationException("Versão da configuração do Panda AI incompatível. Use uma versão do aplicativo que possa migrá-la.");
+
+            var loaded = root.Deserialize<PetAiPipelineConfig>(JsonOptions) ?? throw new JsonException();
+            if (versioned)
+            {
+                if (!string.IsNullOrWhiteSpace(loaded.FishAudio?.ApiKey))
+                    throw new PetAiConfigurationException("A configuração atual requer uma chave Fish Audio protegida.");
+                if (root.TryGetProperty(ProtectedKeyProperty, out var protectedKey))
+                {
+                    if (protectedKey.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(protectedKey.GetString()))
+                        throw new JsonException();
+                    loaded.FishAudio ??= new FishAudioConfig();
+                    loaded.FishAudio.ApiKey = UnprotectKey(protectedKey.GetBytesFromBase64());
+                }
+            }
+            Validate(loaded);
+            loaded.FileSnapshot = (target, file.Version);
+            return Normalize(loaded);
+        }
+        catch (Exception error) when (error is JsonException or DecoderFallbackException or FormatException)
+        {
+            throw new PetAiConfigurationException("A configuração do Panda AI está corrompida. Restaure uma cópia válida ou mova o arquivo antes de criar outra.", error);
         }
     }
 
     public static void Save(PetAiPipelineConfig config, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
-        var dir = Path.GetDirectoryName(target);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+        var target = ResolvePath(path);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var expectedVersion = config.FileSnapshot is { } snapshot && string.Equals(snapshot.Path, target, comparison)
+            ? snapshot.Version
+            : Load(target).FileSnapshot?.Version;
 
         var normalized = Normalize(config);
-        var json = JsonSerializer.Serialize(normalized, JsonOptions);
-        File.WriteAllText(target, json);
+        Validate(normalized);
+        var json = JsonSerializer.SerializeToNode(normalized, JsonOptions)!.AsObject();
+        json[nameof(PetAiPipelineConfig.FishAudio)]!.AsObject().Remove(nameof(FishAudioConfig.ApiKey));
+        json["SchemaVersion"] = CurrentSchemaVersion;
+        if (normalized.FishAudio.ApiKey.Length > 0)
+            json[ProtectedKeyProperty] = Convert.ToBase64String(ProtectKey(normalized.FishAudio.ApiKey));
+
+        try
+        {
+            var store = new NoteFileStore(Path.GetDirectoryName(target), "pet-ai-config-write");
+            var version = store.Save(target, expectedVersion, stream => JsonSerializer.Serialize(stream, json, JsonOptions));
+            config.FileSnapshot = (target, version);
+        }
+        catch (NoteFileConflictException error)
+        {
+            throw new PetAiConfigurationException("A configuração do Panda AI mudou desde a abertura. Reabra a configuração antes de salvar.", error);
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            throw new PetAiConfigurationException("Acesso negado ao salvar a configuração do Panda AI.", error);
+        }
+        catch (IOException error)
+        {
+            throw new PetAiConfigurationException("Não foi possível salvar a configuração do Panda AI. Tente novamente.", error);
+        }
+    }
+
+    private static string ResolvePath(string? path) =>
+        Path.GetFullPath(string.IsNullOrWhiteSpace(path) ? DefaultPath : path);
+
+    private static void Validate(PetAiPipelineConfig config)
+    {
+        if (config.Proofreader is { } proofreader &&
+            (!double.IsFinite(proofreader.Temperature) || proofreader.Temperature is < 0 or > 1))
+            throw new PetAiConfigurationException("A temperatura do revisor deve estar entre 0 e 1.");
+        if (config.Proofreader is { } stage && !Enum.IsDefined(stage.Style))
+            throw new PetAiConfigurationException("Estilo de revisão inválido na configuração do Panda AI.");
+    }
+
+    private static byte[] ProtectKey(string key)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PetAiConfigurationException("A proteção da chave Fish Audio requer o Windows.");
+        var bytes = Encoding.UTF8.GetBytes(key);
+        try { return ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser); }
+        catch (CryptographicException error)
+        {
+            throw new PetAiConfigurationException("Não foi possível proteger a chave Fish Audio nesta conta do Windows.", error);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static string UnprotectKey(byte[] ciphertext)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PetAiConfigurationException("A leitura da chave Fish Audio protegida requer o Windows.");
+        byte[] bytes;
+        try { bytes = ProtectedData.Unprotect(ciphertext, null, DataProtectionScope.CurrentUser); }
+        catch (CryptographicException error)
+        {
+            throw new PetAiConfigurationException("Não foi possível abrir a chave Fish Audio protegida nesta conta do Windows.", error);
+        }
+        try { return Encoding.UTF8.GetString(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
     private static PetAiPipelineConfig Normalize(PetAiPipelineConfig config)
@@ -205,7 +318,7 @@ public static class PetAiPipelineConfigStore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        config.FormatRules ??= new List<TriggerFormatRule>();
+        config.FormatRules ??= PetAiPipelineConfig.CreateDefaultFormatRules();
         config.FormatRules = config.FormatRules
             .Where(r => r != null && !string.IsNullOrWhiteSpace(r.TriggerPhrase))
             .Select(r => new TriggerFormatRule
@@ -217,10 +330,7 @@ public static class PetAiPipelineConfigStore
             })
             .ToList();
 
-        if (config.FormatRules.Count == 0)
-            config.FormatRules = PetAiPipelineConfig.CreateDefaultFormatRules();
-
-        config.InlineFormatRules ??= new List<VoiceInlineFormatRule>();
+        config.InlineFormatRules ??= PetAiPipelineConfig.CreateDefaultInlineRules();
         config.InlineFormatRules = config.InlineFormatRules
             .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Triggers) && !string.IsNullOrWhiteSpace(r.OutputFormat))
             .Select(r => new VoiceInlineFormatRule
@@ -229,9 +339,6 @@ public static class PetAiPipelineConfigStore
                 OutputFormat = r.OutputFormat.Trim()
             })
             .ToList();
-
-        if (config.InlineFormatRules.Count == 0)
-            config.InlineFormatRules = PetAiPipelineConfig.CreateDefaultInlineRules();
 
         config.FishAudio ??= new FishAudioConfig();
         config.FishAudio.ApiKey = config.FishAudio.ApiKey?.Trim() ?? string.Empty;

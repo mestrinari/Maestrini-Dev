@@ -78,7 +78,7 @@ def separate(path, output, repo, checkpoint, references, start, duration, backen
     if not 1 <= threads <= 8 or hop not in (1.5, 3):
         raise ValueError("BANQUET requer de 1 a 8 threads e salto de 1,5 ou 3 s.")
     _configure_runtime_env(threads)
-    np, sf, check_ranges, _read_frames = _load_audio_deps()
+    np, sf, check_ranges, read_frames = _load_audio_deps()
     if not (repo / "train.py").is_file() or not (repo / "expt/bandit-everything-test.yml").is_file():
         raise ValueError("Repositório BANQUET ausente ou incompatível. Confira MAESTRINI_BANQUET_REPO.")
     if not checkpoint.is_file():

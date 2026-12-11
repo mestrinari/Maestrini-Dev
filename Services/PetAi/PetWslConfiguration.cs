@@ -7,12 +7,18 @@ internal sealed class PetWslConfiguration(Func<string, string?>? environment = n
 {
     private readonly Func<string, string?> _environment = environment ?? Environment.GetEnvironmentVariable;
 
-    public ProcessStartInfo Whisper(string script, string model)
+    public ProcessStartInfo Whisper(string script, string model, string profileJson)
     {
         const string cacheVariable = "MAESTRINI_WHISPER_CACHE";
         var cache = Read(cacheVariable);
-        string[] arguments = cache is null ? [model] : [model, WslDirectory(cacheVariable, cache)];
-        return Create("MAESTRINI_WHISPER_PYTHON", "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", script, arguments);
+        var start = Create("MAESTRINI_WHISPER_PYTHON", "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", script,
+            "--model", model, "--profile-json=" + profileJson);
+        if (cache is not null)
+        {
+            start.ArgumentList.Add("--cache-dir");
+            start.ArgumentList.Add(WslDirectory(cacheVariable, cache));
+        }
+        return start;
     }
 
     public string PiperWindowsModelsDirectory()

@@ -22,6 +22,7 @@ public partial class PetVoiceWindow : Window
 
     private readonly AudioRecorderService _recorder = new();
     private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
+    private readonly Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>> _proofread;
     private readonly Action<Guid, string, TaskNoteStore> _openTask;
     private WhisperTranscriptionService? _whisper;
     private CancellationTokenSource? _operation;
@@ -39,6 +40,7 @@ public partial class PetVoiceWindow : Window
     private string? _recordingSlotKey;
     private bool _syncingDraftFields;
     private PetAiPipelineConfig _pipelineConfig = new();
+    private bool _updatingAutoProofread;
     private readonly LiveDraftSession _liveDraft = new();
     private readonly ObservableCollection<DraftFieldItem> _draftFields = new();
     private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
@@ -56,9 +58,11 @@ public partial class PetVoiceWindow : Window
     }
 
     internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama,
-        Action<Guid, string, TaskNoteStore>? openTask = null)
+        Action<Guid, string, TaskNoteStore>? openTask = null,
+        Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>>? proofread = null)
     {
         _askOllama = askOllama;
+        _proofread = proofread ?? TranscriptProofreaderService.ProofreadAsync;
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
         _speechTimer.Tick += UpdateSpeechAnimation;
@@ -71,12 +75,38 @@ public partial class PetVoiceWindow : Window
         VoiceRegion.SelectedIndex = 0;
         if (PiperModel.Items.Count > 0)
             VoiceEngine.SelectedIndex = 1;
-        _pipelineConfig = PetAiPipelineConfigStore.Load();
-        if (AutoProofreadCheck != null)
-            AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
+        var configurationWarning = ReloadPipelineConfig();
+        if (configurationWarning is not null)
+            _pipelineConfig.Proofreader.AutoRunAfterTranscription = false;
+        UpdateAutoProofreadCheck();
         InitializeDraftFields();
         RefreshLiveDraftUi();
         RefreshMicrophones();
+        if (configurationWarning is not null)
+            Status.Text = configurationWarning;
+    }
+
+    private string? ReloadPipelineConfig()
+    {
+        try
+        {
+            _pipelineConfig = PetAiPipelineConfigStore.Load();
+            return null;
+        }
+        catch (PetAiConfigurationException error)
+        {
+            return error.Message;
+        }
+    }
+
+    private void UpdateAutoProofreadCheck()
+    {
+        _updatingAutoProofread = true;
+        try
+        {
+            AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
+        }
+        finally { _updatingAutoProofread = false; }
     }
 
     private static string PetDataPath(params string[] parts) =>
@@ -634,34 +664,47 @@ public partial class PetVoiceWindow : Window
 
     private void AutoProofread_Changed(object sender, RoutedEventArgs e)
     {
-        if (AutoProofreadCheck == null || !IsLoaded)
+        if (AutoProofreadCheck == null || !IsLoaded || _updatingAutoProofread)
             return;
 
+        var previous = _pipelineConfig.Proofreader.AutoRunAfterTranscription;
         _pipelineConfig.Proofreader.AutoRunAfterTranscription = AutoProofreadCheck.IsChecked == true;
         try { PetAiPipelineConfigStore.Save(_pipelineConfig); }
-        catch { }
+        catch (PetAiConfigurationException error)
+        {
+            _pipelineConfig.Proofreader.AutoRunAfterTranscription = previous;
+            UpdateAutoProofreadCheck();
+            Status.Text = error.Message;
+        }
     }
 
     private void ConfigAi_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new PetAiConfigWindow { Owner = this };
-        dialog.ShowDialog();
-        if (dialog.Saved)
+        try
         {
-            _pipelineConfig = PetAiPipelineConfigStore.Load();
-            if (AutoProofreadCheck != null)
-                AutoProofreadCheck.IsChecked = _pipelineConfig.Proofreader.Enabled && _pipelineConfig.Proofreader.AutoRunAfterTranscription;
-            Status.Text = "Configurações de IAs atualizadas.";
-            UpdateButtons();
+            var dialog = new PetAiConfigWindow { Owner = this };
+            dialog.ShowDialog();
+            if (dialog.SavedConfig is { } config)
+            {
+                _pipelineConfig = config;
+                UpdateAutoProofreadCheck();
+                Status.Text = "Configurações de IAs atualizadas.";
+                UpdateButtons();
+            }
+        }
+        catch (PetAiConfigurationException error)
+        {
+            Status.Text = error.Message;
         }
     }
 
-    private async Task ProofreadCurrentTranscriptAsync()
+    internal async Task ProofreadCurrentTranscriptAsync()
     {
         var raw = Transcript.Text?.Trim();
         if (string.IsNullOrWhiteSpace(raw) || !CanStartRecording)
             return;
 
+        var revision = _transcriptRevision;
         _lastRawTranscript ??= Transcript.Text;
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
@@ -670,7 +713,15 @@ public partial class PetVoiceWindow : Window
 
         try
         {
-            var result = await TranscriptProofreaderService.ProofreadAsync(raw, _pipelineConfig, cancellation.Token);
+            var result = await _proofread(raw, _pipelineConfig, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!CanApplyProofreading(revision))
+                return;
+            if (result.ProtectedContentWarning is { } protectedWarning)
+            {
+                Status.Text = protectedWarning;
+                return;
+            }
             var finalText = _pipelineConfig.EnableInlineFormattingRules
                 ? VoiceFormattingRuleEngine.Apply(result.CorrectedText, _pipelineConfig.InlineFormatRules)
                 : result.CorrectedText;
@@ -679,6 +730,8 @@ public partial class PetVoiceWindow : Window
                 ? $" ({string.Join("; ", result.ChangesSummary)})"
                 : string.Empty;
             Status.Text = $"Revisão PT-BR concluída via {result.ModelUsed}{details}.";
+            if (result.KnowledgeWarning is { } warning)
+                Status.Text += " " + warning;
         }
         catch (OperationCanceledException)
         {
@@ -694,6 +747,17 @@ public partial class PetVoiceWindow : Window
             UpdateButtons();
             FinishDeferredClose();
         }
+    }
+
+    private bool CanApplyProofreading(long revision)
+    {
+        if (revision != _transcriptRevision)
+        {
+            Status.Text = "A revisão terminou. O texto editado durante a operação foi preservado.";
+            return false;
+        }
+
+        return true;
     }
 
     private async Task TranscribeAsync()
@@ -715,8 +779,7 @@ public partial class PetVoiceWindow : Window
             {
                 var model = ((ComboBoxItem)UbuntuModel.SelectedItem).Tag.ToString()!;
                 Status.Text = $"Transcrevendo com faster-whisper {model} no WSL…";
-                transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token),
-                    cancellation.Token);
+                transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token));
             }
             else
                 transcript = await TranscribeLocallyAsync(audioPath, cancellation);
@@ -737,14 +800,25 @@ public partial class PetVoiceWindow : Window
             _lastRawTranscript = transcript;
             Transcript.Text = transcript;
 
+            string? knowledgeWarning = null;
+            string? reviewWarning = null;
             var shouldAutoProofread = AutoProofreadCheck?.IsChecked == true && _pipelineConfig.Proofreader.Enabled;
             if (shouldAutoProofread)
             {
+                var reviewRevision = _transcriptRevision;
                 Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revisando português e sintaxe…";
                 try
                 {
-                    var proof = await TranscriptProofreaderService.ProofreadAsync(transcript, _pipelineConfig, cancellation.Token);
-                    if (!cancellation.Token.IsCancellationRequested)
+                    var proof = await _proofread(transcript, _pipelineConfig, cancellation.Token);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (!CanApplyProofreading(reviewRevision))
+                        return;
+                    if (proof.ProtectedContentWarning is { } protectedWarning)
+                    {
+                        reviewWarning = protectedWarning;
+                        Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s.";
+                    }
+                    else
                     {
                         Transcript.Text = proof.CorrectedText;
                         var changes = proof.ChangesSummary.Length > 0
@@ -758,6 +832,7 @@ public partial class PetVoiceWindow : Window
                             ragHits: proof.RagHits,
                             patches: null);
                     }
+                    knowledgeWarning = proof.KnowledgeWarning;
                 }
                 catch (OperationCanceledException)
                 {
@@ -765,6 +840,8 @@ public partial class PetVoiceWindow : Window
                 }
                 catch (Exception proofEx)
                 {
+                    if (!CanApplyProofreading(reviewRevision))
+                        return;
                     Status.Text = $"Transcrição concluída ({started.Elapsed.TotalSeconds:F1} s); revisão PT-BR indisponível: {proofEx.Message}";
                 }
             }
@@ -796,12 +873,13 @@ public partial class PetVoiceWindow : Window
                     Status.Text = $"Campo '{slotLabel}' preenchido sem alterar os demais!";
                 }
             }
+            if (reviewWarning is not null)
+                Status.Text = reviewWarning + " " + Status.Text;
+            if (knowledgeWarning is not null)
+                Status.Text += " " + knowledgeWarning;
         }
         catch (OperationCanceledException)
         {
-            _recordingSlotKey = null;
-            foreach (var item in _draftFields)
-                item.IsRecording = false;
             Status.Text = "Transcrição cancelada.";
         }
         catch (TimeoutException error)
@@ -814,32 +892,29 @@ public partial class PetVoiceWindow : Window
         }
         finally
         {
+            if (_recordingSlotKey is not null)
+            {
+                _recordingSlotKey = null;
+                foreach (var item in _draftFields)
+                    item.IsRecording = false;
+            }
             _operation = null;
             UpdateButtons();
             FinishDeferredClose();
         }
     }
 
-    private Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
+    private async Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
     {
         var modelPath = _modelPath ?? throw new InvalidOperationException("Selecione um modelo GGML local.");
         var whisper = _whisper ??= new WhisperTranscriptionService();
-        return PetOperationDeadline.RunAsync(async token =>
+        var progress = new Progress<string>(message =>
         {
-            var progress = new Progress<string>(message =>
-            {
-                if (_operation == cancellation && !token.IsCancellationRequested)
-                    Status.Text = message;
-            });
-            var report = await Task.Run(async () =>
-            {
-                _ = WhisperLocalModel.Read(modelPath);
-                using var temporary = PreparedWaveInput.PrepareForWhisper(audioPath, token);
-                token.ThrowIfCancellationRequested();
-                return await whisper.TranscribeWithModelAsync(temporary.Path, BaseModel, modelPath, progress, token);
-            }, token);
-            return report.Transcript;
-        }, TimeSpan.FromMinutes(10), "A transcrição com o Whisper no Windows excedeu 10 minutos.", cancellation.Token);
+            if (_operation == cancellation && !cancellation.IsCancellationRequested)
+                Status.Text = message;
+        });
+        var report = await Task.Run(() => whisper.TranscribeWavAsync(audioPath, BaseModel, modelPath, progress, cancellation.Token));
+        return report.Transcript;
     }
 
     private async void Ask_Click(object sender, RoutedEventArgs e) => await AskAsync();
@@ -943,6 +1018,8 @@ public partial class PetVoiceWindow : Window
                 Status.Text = turn.MissingRequiredSlots.Count == 0
                     ? "Campo Vivo completo! Diga 'finaliza' ou adicione mais detalhes."
                     : $"Campo Vivo atualizado (faltam {turn.MissingRequiredSlots.Count} campo(s) obrigatório(s)).";
+                if (turn.KnowledgeWarning is { } warning)
+                    Status.Text += " " + warning;
                 UpdateXray(
                     rawText: _lastRawTranscript ?? text,
                     revisedText: text,
@@ -1124,7 +1201,11 @@ public partial class PetVoiceWindow : Window
         if (string.IsNullOrWhiteSpace(Reply.Text))
             return;
 
-        _pipelineConfig = PetAiPipelineConfigStore.Load();
+        if (ReloadPipelineConfig() is { } warning)
+        {
+            Status.Text = warning;
+            return;
+        }
         if (_pipelineConfig.FishAudio.ListIntensity == FishAudioListIntensity.Off &&
             string.IsNullOrWhiteSpace(_pipelineConfig.FishAudio.CustomListTags))
         {

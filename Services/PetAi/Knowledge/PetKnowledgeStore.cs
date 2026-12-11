@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -90,6 +91,28 @@ public static class PetKnowledgeStore
 
     private static InvalidDataException InvalidIndex(Exception? inner = null) =>
         new("O índice RAG do Pet está inválido ou usa uma versão incompatível. Restaure uma cópia válida antes de atualizar.", inner);
+
+    internal static async Task<(IReadOnlyList<PetKnowledgeHit> Hits, string? Warning)> RetrieveAsync(
+        string query, IReadOnlyCollection<string> collections, bool allowFallback, CancellationToken token, string? path = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(query))
+            return ([], null);
+
+        try
+        {
+            var hits = await Task.Run(() => Search(Load(path), query, collections, topK: 4), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return (hits, null);
+        }
+        catch (Exception error) when (allowFallback && (error is IOException or InvalidDataException or UnauthorizedAccessException))
+        {
+            token.ThrowIfCancellationRequested();
+            const string warning = "Base de conhecimento indisponível. A resposta foi gerada sem esse contexto.";
+            Trace.TraceWarning("Panda AI: falha ao recuperar contexto do índice ({0}).", error.GetType().Name);
+            return ([], warning);
+        }
+    }
 
     public static void UpsertSourceChunks(
         PetKnowledgeDatabase db,

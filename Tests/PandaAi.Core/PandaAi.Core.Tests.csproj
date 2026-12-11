@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <Compile Include="../../Models/TaskNoteDocument.cs" />
     <Compile Include="../../Services/TaskNoteStore.cs" />
     <Compile Include="../../Services/PetAi/PetChatService.cs" />
@@ -39,6 +40,9 @@
     <Compile Include="../../Services/PetAi/FishAudioTtsService.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
     <Compile Include="../../Services/PetAi/WslWhisperService.cs" />
+    <Compile Include="../../Services/PetAi/AsrProfile.cs" />
+    <Compile Include="../../Services/PetAi/AsrRun.cs" />
+    <EmbeddedResource Include="../../Tools/Asr/asr.py;../../Tools/Asr/default-profile.json" LogicalName="Panda.Asr.%(Filename)%(Extension)" />
     <Compile Include="../../Services/PetAi/WhisperLocalModel.cs" />
     <Compile Include="../../Services/PetAi/WhisperTranscript.cs" />
     <Compile Include="../../Services/PetAi/WhisperFactoryCache.cs" />

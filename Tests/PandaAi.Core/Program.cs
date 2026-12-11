@@ -10,6 +10,19 @@ using MaestriniDev.Services.PetAi;
 using MaestriniDev.Services.PetAi.Knowledge;
 using NAudio.Wave;
 
+if (args is ["--asr-smoke", var audioPath, var model, var runDirectory])
+{
+    Console.OutputEncoding = Encoding.UTF8;
+    Console.WriteLine(await WslWhisperService.TranscribeAsync(audioPath, model, default, runDirectory));
+    return;
+}
+
+if (args is ["--pipeline-config-checks"])
+{
+    PipelineConfigChecks.Run(Check);
+    return;
+}
+
 if (args is ["--child", var mode])
 {
     using var input = Console.OpenStandardInput();
@@ -20,6 +33,11 @@ if (args is ["--child", var mode])
         case "echo":
             await errors.WriteAsync(new byte[32 * 1024]);
             await input.CopyToAsync(output);
+            return;
+        case "asr-result":
+            await output.WriteAsync(Encoding.UTF8.GetBytes("""
+                {"transcript":" transcrição de teste ","effectiveConfiguration":{"language":"pt"},"runtime":null,"audioSha256":null,"modelSha256":null,"modelRevision":null,"audioSeconds":null}
+                """));
             return;
         case "overflow":
             await output.WriteAsync(new byte[8192]);
@@ -64,7 +82,7 @@ if (args is ["--child", var mode])
 }
 
 var defaultWsl = new PetWslConfiguration(_ => null);
-var defaultWhisper = defaultWsl.Whisper("script sintético", "small");
+var defaultWhisper = defaultWsl.Whisper("script sintético", "small", "{}");
 var defaultPiper = defaultWsl.Piper("script sintético", "Brasil", "voz");
 Check(defaultWhisper.ArgumentList[1] == "Ubuntu" && defaultWhisper.ArgumentList[3] == "mestrinari" &&
       defaultWhisper.ArgumentList[5] == "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python" &&
@@ -82,13 +100,13 @@ var options = new Dictionary<string, string>
     ["MAESTRINI_PIPER_PYTHON"] = "/home/panda/ambiente de voz/bin/python"
 };
 var configuredWsl = new PetWslConfiguration(name => options.GetValueOrDefault(name));
-var configuredWhisper = configuredWsl.Whisper("script sintético", "medium");
+var configuredWhisper = configuredWsl.Whisper("script sintético", "medium", "{}");
 options["MAESTRINI_PIPER_MODELS_WSL"] = "/modelos de voz/";
 var configuredPiper = configuredWsl.Piper("script sintético", "Sul", "voz de teste");
 Check(configuredWhisper.ArgumentList.SequenceEqual(new[]
     {
         "-d", "Ubuntu Teste", "-u", "panda", "--exec", options["MAESTRINI_WHISPER_PYTHON"],
-        "-X", "utf8", "-c", "script sintético", "medium"
+        "-X", "utf8", "-c", "script sintético", "--model", "medium", "--profile-json={}"
     }) && configuredPiper.ArgumentList[5] == options["MAESTRINI_PIPER_PYTHON"] &&
     configuredPiper.ArgumentList.Count == 11 &&
     configuredPiper.ArgumentList[^1] == "/modelos de voz/Sul/voz de teste.onnx" &&
@@ -101,8 +119,8 @@ Check(configuredWsl.PiperWindowsModelsDirectory() == windowsModelDirectory,
     "a configuração preserva a pasta absoluta usada para listar as vozes");
 
 options["MAESTRINI_WHISPER_CACHE"] = "/modelos de transcrição";
-var whisperWithCache = configuredWsl.Whisper("script sintético", "medium");
-Check(whisperWithCache.ArgumentList.SequenceEqual(configuredWhisper.ArgumentList.Append("/modelos de transcrição")),
+var whisperWithCache = configuredWsl.Whisper("script sintético", "medium", "{}");
+Check(whisperWithCache.ArgumentList.SequenceEqual(configuredWhisper.ArgumentList.Concat(["--cache-dir", "/modelos de transcrição"])),
     "a pasta de cache do faster-whisper segue como um argumento separado após o modelo");
 
 options["MAESTRINI_PIPER_MODELS_WINDOWS"] = "modelos/voz";
@@ -111,16 +129,16 @@ await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWs
 options["MAESTRINI_PIPER_MODELS_WSL"] = "modelos/voz";
 await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "Brasil", "voz")),
     "MAESTRINI_PIPER_MODELS_WSL", "uma pasta relativa para a síntese é rejeitada");
-Check(configuredWsl.Whisper("script sintético", "medium").ArgumentList.SequenceEqual(whisperWithCache.ArgumentList),
+Check(configuredWsl.Whisper("script sintético", "medium", "{}").ArgumentList.SequenceEqual(whisperWithCache.ArgumentList),
     "a configuração do Piper é independente da transcrição");
 options["MAESTRINI_WHISPER_CACHE"] = "modelos/transcrição";
-await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small")),
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small", "{}")),
     "MAESTRINI_WHISPER_CACHE", "uma pasta de cache relativa é rejeitada");
 options.Remove("MAESTRINI_WHISPER_CACHE");
 options.Remove("MAESTRINI_PIPER_MODELS_WSL");
 
 options["MAESTRINI_WHISPER_PYTHON"] = "python";
-await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small")),
+await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Whisper("script", "small", "{}")),
     "MAESTRINI_WHISPER_PYTHON", "um executável sem caminho absoluto é rejeitado antes de iniciar o WSL");
 options["MAESTRINI_WSL_DISTRO"] = "--help";
 await CheckFailure<InvalidOperationException>(() => Task.FromResult(configuredWsl.Piper("script", "Brasil", "voz")),
@@ -179,6 +197,7 @@ try
             GlossaryHints = ["C#", "c#", "WPF", " "]
         }
     };
+    PipelineConfigChecks.Run(Check);
     PetAiPipelineConfigStore.Save(customCfg, cfgPath);
     var loadedCfg = PetAiPipelineConfigStore.Load(cfgPath);
     Check(loadedCfg.PrimaryModel == "qwen3:8b" &&
@@ -912,12 +931,12 @@ await CheckFailure<InvalidDataException>(
 await CheckFailure<PetProcessExitException>(
     () => WslWhisperService.RunTranscriptionAsync(StartChild("exit-error"), Stream.Null, "small", default),
     "código 73", "outros erros do faster-whisper preservam o código de saída");
-using (var wav = new MemoryStream(Encoding.UTF8.GetBytes("\uFEFF transcrição de teste\r\n")))
 {
-    var text = await WslWhisperService.RunTranscriptionAsync(StartChild("echo"), wav, "small", default);
+    var text = await WslWhisperService.RunTranscriptionAsync(StartChild("asr-result"), Stream.Null, "small", default);
     Check(text == "transcrição de teste", "o faster-whisper continua devolvendo o texto UTF-8 sem bordas em branco");
 }
 
+await AsrProfileChecks.RunAsync(Check);
 var blankTranscript = new WhisperTranscript();
 Check(blankTranscript.TryAppend(null) && blankTranscript.TryAppend(" \t ") && blankTranscript.ToString() == "",
     "o acumulador do Whisper mantém vazia uma transcrição sem fala");
@@ -1497,7 +1516,7 @@ try
     {
         FishAudio = new FishAudioConfig
         {
-            ApiKey = "test-key-123",
+            ApiKey = OperatingSystem.IsWindows() ? "test-key-123" : "",
             Model = "s3-pro-free",
             ReferenceId = "ref-abc",
             Format = ".MP3",
@@ -1508,7 +1527,7 @@ try
         }
     }, fishConfigPath);
     var reloadedFishConfig = PetAiPipelineConfigStore.Load(fishConfigPath);
-    Check(reloadedFishConfig.FishAudio.ApiKey == "test-key-123" &&
+    Check(reloadedFishConfig.FishAudio.ApiKey == (OperatingSystem.IsWindows() ? "test-key-123" : "") &&
           reloadedFishConfig.FishAudio.Model == "s3-pro-free" &&
           reloadedFishConfig.FishAudio.ReferenceId == "ref-abc" &&
           reloadedFishConfig.FishAudio.Format == "mp3" &&
@@ -1517,6 +1536,7 @@ try
           reloadedFishConfig.FishAudio.ListIntensity == FishAudioListIntensity.Explosive &&
           reloadedFishConfig.FishAudio.CustomListTags == "[calm], serious",
         "a configuração da Fish Audio é normalizada e persistida corretamente");
+    reloadedFishConfig.FishAudio.ApiKey = "test-key-123";
 
     var previousEnvKey = Environment.GetEnvironmentVariable(FishAudioTtsService.ApiKeyEnvironmentVariable);
     try

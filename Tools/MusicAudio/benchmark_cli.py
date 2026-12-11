@@ -183,9 +183,16 @@ def invoke_analyzer(mode: str, wav_path: Path, engines: str = "", use_stdin: boo
         cmd.extend(["--wav", str(wav_path)])
         proc = subprocess.run(cmd, capture_output=True, timeout=300)
 
+    try:
+        result = json.loads(proc.stdout.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        if proc.returncode == 0:
+            raise
+        raise RuntimeError(f"analyze_music.py falhou ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace')}") from exc
     if proc.returncode != 0:
-        raise RuntimeError(f"analyze_music.py falhou ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace')}")
-    return json.loads(proc.stdout.decode("utf-8"))
+        detail = " | ".join(result.get("warnings", []))
+        raise RuntimeError(f"analyze_music.py falhou ({proc.returncode}): {detail or proc.stderr.decode('utf-8', 'replace')}")
+    return result
 
 
 def format_segments(segments: list[dict[str, Any]]) -> tuple[str, int, int]:

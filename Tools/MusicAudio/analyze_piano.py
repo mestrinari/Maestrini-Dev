@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import importlib.metadata
 import io
 import json
@@ -86,7 +87,7 @@ NOMES_NOTAS_MIDI = ('C','C#','D','D#','E','F','F#','G','G#','A','A#','B')
 
 def argumentos():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--mode', choices=('health','transcribe','full'), default=MODO_PADRAO)
+    p.add_argument('--mode', choices=('health','transcribe','full','identity'), default=MODO_PADRAO)
     p.add_argument('--wav', default=CAMINHO_WAV_PADRAO)
     p.add_argument('--midi', default=CAMINHO_MIDI_PADRAO)
     p.add_argument('--checkpoint', default=CAMINHO_CHECKPOINT)
@@ -257,13 +258,24 @@ def analisar(args):
             'warnings': avisos}
 
 
+def identidade(args):
+    with Path(__file__).open('rb') as script, Path(args.checkpoint).expanduser().open('rb') as checkpoint:
+        return {'ok': True, 'script_sha256': hashlib.file_digest(script, 'sha256').hexdigest(),
+                'checkpoint_sha256': hashlib.file_digest(checkpoint, 'sha256').hexdigest()}
+
+
 def main():
     args = argumentos()
-    aplicar_config(args.config_json)
     try:
+        aplicar_config(args.config_json)
         # Bibliotecas podem imprimir mensagens; stdout fica reservado ao JSON.
         with contextlib.redirect_stdout(sys.stderr):
-            payload = health(args) if args.mode == 'health' else analisar(args)
+            if args.mode == 'health':
+                payload = health(args)
+            elif args.mode == 'identity':
+                payload = identidade(args)
+            else:
+                payload = analisar(args)
         codigo = 0 if payload['ok'] else 1
     except Exception as exc:
         payload = {'schema_version': VERSAO_ESQUEMA_JSON, 'ok': False,

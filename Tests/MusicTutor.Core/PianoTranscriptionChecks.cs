@@ -129,6 +129,17 @@ internal static class PianoTranscriptionChecks
             var store = new StageArtifactStore(Path.Combine(cacheDir.FullName, "artifacts"));
             var wav = Path.Combine(cacheDir.FullName, "sample.wav");
             File.WriteAllBytes(wav, [1, 2, 3, 4]);
+            var worker = Path.Combine(cacheDir.FullName, "override.py");
+            var checkpoint = Path.Combine(cacheDir.FullName, "piano.pth");
+            File.WriteAllText(worker, "initial worker");
+            File.WriteAllText(checkpoint, "first checkpoint");
+            string ToWorkerPath(string path) => OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(path) : path;
+            var cacheConfig = new MusicWslConfiguration(name => name switch
+            {
+                "MAESTRINI_MUSIC_ANALYZER_Piano_WSL" => ToWorkerPath(worker),
+                "MAESTRINI_PIANO_CHECKPOINT_WSL" => ToWorkerPath(checkpoint),
+                _ => null
+            });
             var analysisRuns = 0;
             Task<MusicAnalysisResult> FakeAnalyze(string _, MusicWslConfiguration __, MusicAnalysisOptions ___, CancellationToken ____)
             {
@@ -136,10 +147,70 @@ internal static class PianoTranscriptionChecks
                 return Task.FromResult(piano);
             }
             var opts = new MusicAnalysisOptions(Mode: MusicAnalysisMode.PianoTranscribe);
-            var first = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, configuration, opts, FakeAnalyze).GetAwaiter().GetResult();
-            var second = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, configuration, opts, FakeAnalyze).GetAwaiter().GetResult();
+            var first = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, cacheConfig, opts, FakeAnalyze).GetAwaiter().GetResult();
+            var second = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, cacheConfig, opts, FakeAnalyze).GetAwaiter().GetResult();
             check(analysisRuns == 1 && first.Transcription?.TotalNotes == second.Transcription?.TotalNotes,
                 "Analysis cache reuses stored MusicAnalysisResult on matching WAV and configuration");
+            File.WriteAllText(checkpoint, "replacement checkpoint");
+            _ = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, cacheConfig, opts, FakeAnalyze).GetAwaiter().GetResult();
+            File.WriteAllText(worker, "replacement worker");
+            _ = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, cacheConfig, opts, FakeAnalyze).GetAwaiter().GetResult();
+            check(analysisRuns == 3, "Analysis cache invalidates when the configured worker or checkpoint bytes change");
+
+            File.WriteAllText(checkpoint, "checkpoint before concurrent change");
+            Task<MusicAnalysisResult> ChangeWorkerDuringRun(string _, MusicWslConfiguration __, MusicAnalysisOptions ___, CancellationToken ____)
+            {
+                File.WriteAllText(worker, "worker changed during analysis");
+                return Task.FromResult(piano);
+            }
+            try
+            {
+                _ = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, cacheConfig, opts, ChangeWorkerDuringRun)
+                    .GetAwaiter().GetResult();
+                check(false, "The analysis must reject a worker that changed during execution");
+            }
+            catch (IOException error)
+            {
+                check(error.Message.Contains("mudaram durante a análise"),
+                    "Changing an analysis worker in flight prevents publication with the old identity");
+            }
+
+            var musicConfig = new MusicWslConfiguration(name => name == "MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL"
+                ? ToWorkerPath(worker) : null);
+            var musicOpts = new MusicAnalysisOptions(Mode: MusicAnalysisMode.Tuner);
+            var attempts = 0;
+            Task<MusicAnalysisResult> AnalyzeWithFailure(string _, MusicWslConfiguration __, MusicAnalysisOptions ___, CancellationToken ____)
+            {
+                attempts++;
+                var result = new MusicAnalysisResult("1.0", 16000, 1, null, null, ["Falha simulada."]);
+                if (attempts == 1)
+                    return Task.FromResult(result with { Status = "Failed" });
+                if (attempts == 2)
+                    return Task.FromResult(result); // Legacy override with exit code zero and no outputs.
+                return Task.FromResult(result with
+                {
+                    Status = attempts == 3 ? "PartialSuccess" : "Completed",
+                    Tuner = new(new Dictionary<string, PitchEngineResult> { ["swiftf0"] = new("swiftf0", null, 0, 1, []) })
+                });
+            }
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                try
+                {
+                    _ = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, musicConfig, musicOpts, AnalyzeWithFailure)
+                        .GetAwaiter().GetResult();
+                    check(false, "A total worker failure must yield an error");
+                }
+                catch (InvalidDataException error)
+                {
+                    check(error.Message.Contains("Falha simulada"), "A total worker failure preserves its diagnostic");
+                }
+            }
+            var partial = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, musicConfig, musicOpts, AnalyzeWithFailure).GetAwaiter().GetResult();
+            var complete = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, musicConfig, musicOpts, AnalyzeWithFailure).GetAwaiter().GetResult();
+            _ = WslMusicAnalysisService.AnalyzeWavCachedAsync(wav, store, musicConfig, musicOpts, AnalyzeWithFailure).GetAwaiter().GetResult();
+            check(partial.Status == "PartialSuccess" && complete.Status == "Completed" && attempts == 4,
+                "Failed and partial music results leave subsequent analysis attempts available");
 
             var stemOut = Path.Combine(cacheDir.FullName, "stems");
             Directory.CreateDirectory(stemOut);

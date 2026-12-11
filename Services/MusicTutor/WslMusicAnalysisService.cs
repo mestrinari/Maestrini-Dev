@@ -1,9 +1,11 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MaestriniDev.Services.MusicTutor.Rhythm;
@@ -18,6 +20,7 @@ public static class WslMusicAnalysisService
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan DefaultHealthTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan CheckpointIdentityTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DefaultAnalysisTimeout = TimeSpan.FromMinutes(5);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -25,6 +28,10 @@ public static class WslMusicAnalysisService
         AllowDuplicateProperties = false,
         PropertyNameCaseInsensitive = false
     };
+
+    private sealed record PianoIdentity(
+        [property: JsonPropertyName("script_sha256")] string Script,
+        [property: JsonPropertyName("checkpoint_sha256")] string Checkpoint);
 
     public static Task<MusicHealthReport> RunHealthCheckAsync(CancellationToken cancellationToken = default) =>
         RunHealthCheckAsync(new MusicWslConfiguration(), cancellationToken);
@@ -99,27 +106,148 @@ public static class WslMusicAnalysisService
         ArgumentNullException.ThrowIfNull(store);
         configuration ??= new MusicWslConfiguration();
         options ??= new MusicAnalysisOptions();
-        producer ??= AnalyzeWavAsync;
+        var start = configuration.BuildAnalysisStartInfo(options);
+        var parameterHashes = await IdentifyAnalysisAsync(start, options, cancellationToken).ConfigureAwait(false);
+        if (parameterHashes is null)
+            return await Produce(cancellationToken).ConfigureAwait(false);
+
+        async Task<MusicAnalysisResult> Produce(CancellationToken token)
+        {
+            var result = await (producer is null
+                ? ExecuteAnalysisAsync(wavPath, start, options, token)
+                : producer(wavPath, configuration, options, token)).ConfigureAwait(false);
+            return ValidateAnalysisResult(result, options.Mode);
+        }
+
+        async Task<MusicAnalysisResult> ReadCached(string path, CancellationToken token)
+        {
+            var json = await File.ReadAllTextAsync(path, Encoding.UTF8, token).ConfigureAwait(false);
+            return ValidateAnalysisResult(JsonSerializer.Deserialize<MusicAnalysisResult>(json, JsonOptions)
+                ?? throw new InvalidDataException("Cache de análise musical retornou JSON nulo."), options.Mode);
+        }
+
+        MusicAnalysisResult? reused = null;
+        async Task<bool> IsReusable(string path, CancellationToken token)
+        {
+            try
+            {
+                var cached = await ReadCached(path, token).ConfigureAwait(false);
+                if (cached.Status == "PartialSuccess" || (cached.Status is null && cached.Warnings.Count > 0 &&
+                    options.Mode != MusicAnalysisMode.PianoTranscribe))
+                    return false;
+                reused = cached;
+                return true;
+            }
+            catch (Exception error) when (error is JsonException or InvalidDataException)
+            {
+                return false;
+            }
+        }
 
         var audioHash = await StageArtifactStore.HashFileAsync(wavPath, cancellationToken).ConfigureAwait(false);
-        var parameters = configuration.DescribeAnalysisCacheParameters(options);
-        var scriptName = options.Mode == MusicAnalysisMode.PianoTranscribe ? "analyze_piano.py" : "analyze_music.py";
-        var scriptPath = Path.Combine(AppContext.BaseDirectory, "Tools", "MusicAudio", scriptName);
-        if (File.Exists(scriptPath))
-            parameters["script_sha256"] = await StageArtifactStore.HashFileAsync(scriptPath, cancellationToken).ConfigureAwait(false);
-
         var stageName = options.Mode == MusicAnalysisMode.PianoTranscribe ? "music-piano" : "music-analysis";
-        var key = StageArtifactStore.StageKey(audioHash, stageName, "1", options.Mode.ToString(), parameters);
+        var key = StageArtifactStore.StageKey(audioHash, stageName, "2", options.Mode.ToString(), parameterHashes);
         var artifact = await store.GetOrCreateAsync(key, async (outputPath, token) =>
         {
-            var result = await producer(wavPath, configuration, options, token).ConfigureAwait(false);
+            var result = await Produce(token).ConfigureAwait(false);
+            var after = await IdentifyAnalysisAsync(start, options, token).ConfigureAwait(false);
+            if (after is null || !parameterHashes.SequenceEqual(after) ||
+                audioHash != await StageArtifactStore.HashFileAsync(wavPath, token).ConfigureAwait(false))
+                throw new IOException("O áudio ou os arquivos do analisador mudaram durante a análise. Execute novamente.");
             await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(result), Encoding.UTF8, token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken, IsReusable).ConfigureAwait(false);
 
-        var json = await File.ReadAllTextAsync(artifact.Path, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<MusicAnalysisResult>(json, JsonOptions)
-            ?? throw new InvalidDataException("Cache de análise musical retornou JSON nulo.");
+        return reused ?? await ReadCached(artifact.Path, cancellationToken).ConfigureAwait(false);
     }
+
+    private static async Task<Dictionary<string, string>?> IdentifyAnalysisAsync(
+        ProcessStartInfo start, MusicAnalysisOptions options, CancellationToken token)
+    {
+        var args = start.ArgumentList;
+        var identity = new Dictionary<string, string> { ["command"] = JsonSerializer.Serialize(args) };
+        var files = new Dictionary<string, string> { ["script"] = args[args.IndexOf("--mode") - 1] };
+        if (options.Mode == MusicAnalysisMode.PianoTranscribe)
+        {
+            var checkpoint = args.IndexOf("--checkpoint");
+            if (checkpoint < 0)
+            {
+                // The worker resolves the default checkpoint under the WSL user's actual home.
+                var resolved = await ReadPianoIdentityAsync(start, token).ConfigureAwait(false);
+                if (resolved is null)
+                    return null;
+                identity["script_sha256"] = resolved.Script;
+                identity["checkpoint_sha256"] = resolved.Checkpoint;
+                return identity;
+            }
+            files["checkpoint"] = args[checkpoint + 1];
+        }
+        else if (options.Engines is { Count: > 0 }
+            ? options.Engines.SelectMany(engine => engine.Split(',')).Any(engine => engine.Trim().Equals("btc", StringComparison.OrdinalIgnoreCase))
+            : options.Mode is MusicAnalysisMode.Full or MusicAnalysisMode.Chords)
+        {
+            files["checkpoint"] = args[args.IndexOf("--btc-checkpoint") + 1];
+            var repo = args[args.IndexOf("--btc-repo") + 1].TrimEnd('/');
+            files["btc_config"] = repo + "/run_config.yaml";
+            files["btc_model"] = repo + "/btc_model.py";
+        }
+
+        try
+        {
+            foreach (var (role, wslPath) in files)
+            {
+                var path = wslPath;
+                if (OperatingSystem.IsWindows())
+                {
+                    path = MusicWslConfiguration.ConvertWslPathToWindows(wslPath);
+                    if (path == wslPath)
+                    {
+                        var distro = args[args.IndexOf("-d") + 1];
+                        if (distro.IndexOfAny(['\\', '/', ':']) >= 0)
+                            return null;
+                        path = $@"\\wsl.localhost\{distro}{wslPath.Replace('/', '\\')}";
+                    }
+                }
+                identity[role + "_sha256"] = await StageArtifactStore.HashFileAsync(path, token).ConfigureAwait(false);
+            }
+            return identity;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    private static async Task<PianoIdentity?> ReadPianoIdentityAsync(ProcessStartInfo start, CancellationToken token)
+    {
+        var probe = new ProcessStartInfo(start.FileName)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in start.ArgumentList)
+            probe.ArgumentList.Add(argument);
+        probe.ArgumentList[probe.ArgumentList.IndexOf("--mode") + 1] = "identity";
+        using var output = new MemoryStream();
+        try
+        {
+            await PetProcessRunner.RunAsync(probe, Stream.Null, output, 8 * 1024,
+                "Identidade dos artefatos de piano", CheckpointIdentityTimeout, token, retainErrorTailOnly: true).ConfigureAwait(false);
+            var identity = DeserializeJson<PianoIdentity>(output, "Identidade dos artefatos de piano");
+            return IsSha256(identity.Script) && IsSha256(identity.Checkpoint) ? identity : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or Win32Exception or TimeoutException or PetProcessExitException)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    private static bool IsSha256(string? value) =>
+        value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     public static Task<MusicAnalysisResult> AnalyzeWavAsync(
         string wavPath,
@@ -127,7 +255,7 @@ public static class WslMusicAnalysisService
         CancellationToken cancellationToken = default) =>
         AnalyzeWavAsync(wavPath, new MusicWslConfiguration(), options, cancellationToken);
 
-    internal static async Task<MusicAnalysisResult> AnalyzeWavAsync(
+    internal static Task<MusicAnalysisResult> AnalyzeWavAsync(
         string wavPath,
         MusicWslConfiguration configuration,
         MusicAnalysisOptions? options = null,
@@ -135,29 +263,62 @@ public static class WslMusicAnalysisService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wavPath);
         options ??= new MusicAnalysisOptions();
+        return ExecuteAnalysisAsync(wavPath, configuration.BuildAnalysisStartInfo(options), options, cancellationToken);
+    }
 
+    private static async Task<MusicAnalysisResult> ExecuteAnalysisAsync(
+        string wavPath, ProcessStartInfo start, MusicAnalysisOptions options, CancellationToken cancellationToken)
+    {
         var piano = options.Mode == MusicAnalysisMode.PianoTranscribe;
         var timeout = options.Timeout ?? (piano ? TimeSpan.FromMinutes(20) : DefaultAnalysisTimeout);
         var provider = piano ? "Transcrição de piano no WSL" : "MusicAudio no WSL";
-        var start = configuration.BuildAnalysisStartInfo(options);
         using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
         using var output = new MemoryStream();
 
-        await PetProcessRunner.RunAsync(
-            start,
-            wav,
-            output,
-            piano ? 16 * 1024 * 1024 : MaximumOutputBytes,
-            provider,
-            timeout,
-            cancellationToken,
-            includeErrorDetail: piano,
-            retainErrorTailOnly: true).ConfigureAwait(false);
+        try
+        {
+            await PetProcessRunner.RunAsync(
+                start, wav, output, piano ? 16 * 1024 * 1024 : MaximumOutputBytes, provider, timeout,
+                cancellationToken, includeErrorDetail: piano, retainErrorTailOnly: true).ConfigureAwait(false);
+        }
+        catch (PetProcessExitException error) when (!piano && TryReadWorkerFailure(output, provider) is { } message)
+        {
+            throw new InvalidDataException(message, error);
+        }
 
-        var result = DeserializeJson<MusicAnalysisResult>(output, provider);
-        if (piano && result.Transcription is not { Engine: TranscriptionResult.PianoEngine, Notes: not null })
+        return ValidateAnalysisResult(DeserializeJson<MusicAnalysisResult>(output, provider), options.Mode);
+    }
+
+    private static string? TryReadWorkerFailure(MemoryStream output, string provider)
+    {
+        try
+        {
+            var result = DeserializeJson<MusicAnalysisResult>(output, provider);
+            return result.Status is "Failed" or "MissingDependency" or "InvalidConfiguration" ? FailureMessage(result) : null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static string FailureMessage(MusicAnalysisResult result)
+    {
+        var detail = result.Warnings?.FirstOrDefault();
+        return string.IsNullOrWhiteSpace(detail)
+            ? "A análise musical falhou. Nenhum motor retornou um resultado válido."
+            : $"A análise musical falhou. {detail}";
+    }
+
+    private static MusicAnalysisResult ValidateAnalysisResult(MusicAnalysisResult result, MusicAnalysisMode mode)
+    {
+        if (mode == MusicAnalysisMode.PianoTranscribe &&
+            result.Transcription is not { Engine: TranscriptionResult.PianoEngine, Notes: not null })
             throw new InvalidDataException("O worker de piano não retornou uma transcrição válida.");
-
+        if (result.Status is not (null or "Completed" or "PartialSuccess") || result.Warnings is null ||
+            (result.Tuner?.Engines is not { Count: > 0 } && result.Chords?.Engines is not { Count: > 0 } &&
+             result.Transcription?.Notes is null))
+            throw new InvalidDataException(FailureMessage(result));
         return result;
     }
 

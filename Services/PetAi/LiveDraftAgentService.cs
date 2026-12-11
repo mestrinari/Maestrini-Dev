@@ -20,7 +20,8 @@ public sealed record LiveDraftTurnResult(
     IReadOnlyList<DraftPatchOp> AppliedPatches,
     IReadOnlyList<TemplateSlotDefinition> MissingRequiredSlots,
     string RenderedMarkdown,
-    IReadOnlyList<PetKnowledgeHit>? RagHits = null);
+    IReadOnlyList<PetKnowledgeHit>? RagHits = null,
+    string? KnowledgeWarning = null);
 
 internal static class LiveDraftAgentService
 {
@@ -50,25 +51,12 @@ internal static class LiveDraftAgentService
         var baseConfig = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
         var pipeline = pipelineConfig ?? PetAiPipelineConfigStore.Load();
 
-        IReadOnlyList<PetKnowledgeHit> ragHits = Array.Empty<PetKnowledgeHit>();
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(userText))
-            {
-                var db = PetKnowledgeStore.Load();
-                ragHits = PetKnowledgeStore.Search(
-                    db,
-                    userText,
-                    [PetKnowledgeCollections.Templates, PetKnowledgeCollections.WorkspaceDocs],
-                    topK: 4);
-            }
-        }
-        catch
-        {
-        }
-
+        var (ragHits, warning) = await PetKnowledgeStore.RetrieveAsync(userText,
+            [PetKnowledgeCollections.Templates, PetKnowledgeCollections.WorkspaceDocs],
+            pipeline.AllowKnowledgeFallback, cancellationToken).ConfigureAwait(false);
         await OllamaRuntimeService.EnsureRunningAsync(baseConfig.Port, cancellationToken).ConfigureAwait(false);
-        return await ProcessTurnAsync(Client, session, userText, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
+        var result = await ProcessTurnAsync(Client, session, userText, baseConfig, pipeline, cancellationToken, ragHits).ConfigureAwait(false);
+        return result with { KnowledgeWarning = warning };
     }
 
     internal static async Task<LiveDraftTurnResult> ProcessTurnAsync(

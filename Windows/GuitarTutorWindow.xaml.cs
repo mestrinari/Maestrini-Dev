@@ -529,13 +529,20 @@ public partial class GuitarTutorWindow : Window
             if (!ReferenceEquals(audioRevision, _rhythmAudioRevision)) return;
             if (mode is MusicAnalysisMode.Transcribe or MusicAnalysisMode.PianoTranscribe)
                 MainTabs.SelectedItem = TranscriptionTab;
-            StatusText.Text = (analysis.Warnings.Count > 0
-                ? $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas."
-                : $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz).") + indexWarning;
+            StatusText.Text = (analysis.Status switch
+            {
+                "PartialSuccess" => $"Análise parcial. Alguns motores falharam ({analysis.Warnings.Count} aviso(s)). Veja os detalhes nas abas.",
+                _ when analysis.Warnings.Count > 0 => $"Análise concluída com {analysis.Warnings.Count} aviso(s). Veja os detalhes nas abas.",
+                _ => $"Análise concluída ({analysis.DurationSeconds:F1} s, {analysis.SampleRate} Hz)."
+            }) + indexWarning;
         }
         catch (OperationCanceledException)
         {
             StatusText.Text = "Análise cancelada.";
+        }
+        catch (TimeoutException error)
+        {
+            StatusText.Text = error.Message;
         }
         catch (Exception ex)
         {
