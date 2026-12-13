@@ -160,12 +160,8 @@ internal static class FishAudioEmotionDirectorService
             using var response = await OllamaClient.SendAsync(client, request, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
-            {
-                if (response.StatusCode == HttpStatusCode.NotFound)
-                    throw new InvalidOperationException($"O Ollama não encontrou o modelo '{model}' para direcionar as emoções.");
-                throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode} ao direcionar emoções.");
-            }
+            await OllamaClient.EnsureSuccessAsync(response, model, MaximumResponseBytes, "direcionar emoções", cancellationToken)
+                .ConfigureAwait(false);
 
             using var envelope = await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
                 "A resposta do Ollama excedeu o limite permitido.", cancellationToken).ConfigureAwait(false);

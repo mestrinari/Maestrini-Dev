@@ -60,6 +60,18 @@ internal static class InferenceAdapterChecks
         await operation;
         check(InferenceRun.RecentEvents().Contains("5 tokens") && InferenceRun.RecentEvents().Contains("ms/token"),
             "o monitor conserva métricas finais de tokens e tempo por token");
+
+        InferenceRun.ClearEvents();
+        await new InferenceRun("fishSpeech", "speechSynthesis", "Panda", Path.Combine(Path.GetTempPath(), "panda-run-noop-" + Guid.NewGuid().ToString("N")))
+            .ExecuteAsync(run =>
+            {
+                run.Details["frames"] = 26;
+                run.Metrics.AudioSeconds = 1.21;
+                return Task.FromResult(true);
+            }, default, local: false);
+        var fishLog = InferenceRun.RecentEvents();
+        check(fishLog.Contains("26 quadros") && !fishLog.Contains("tokens indisponíveis"),
+            "o monitor exibe quadros/áudio sem reportar tokens indisponíveis para síntese de voz");
         CheckPiperReleases(check);
         var root = Directory.CreateTempSubdirectory("panda-model-test-");
         try

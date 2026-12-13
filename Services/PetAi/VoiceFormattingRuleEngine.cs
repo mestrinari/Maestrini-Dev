@@ -164,16 +164,26 @@ public static class VoiceFormattingRuleEngine
         if (tokens.Length == 0)
             return string.Empty;
 
+        var hasNumber = false;
         var parts = new List<string>(tokens.Length);
         foreach (var token in tokens)
         {
             if (string.Equals(token, "{n}", StringComparison.OrdinalIgnoreCase))
+            {
+                hasNumber = true;
                 parts.Add($@"(?<num>{NumberPattern})");
+            }
             else
+            {
                 parts.Add(BuildAccentTolerantToken(token));
+            }
         }
 
-        return @"(?<!\p{L})" + string.Join(@"\s+", parts) + @"(?!\p{L})";
+        var core = string.Join(@"\s+", parts);
+        if (!hasNumber && tokens.Length == 1)
+            return @"(?:(?:^|(?<=[\r\n.!?;]\s*))(?<!\p{L})" + core + @"(?!\p{L})|(?<!\p{L})" + core + @"(?=\s*[:—–]))";
+
+        return @"(?<!\p{L})" + core + @"(?!\p{L})";
     }
 
     private static string BuildAccentTolerantToken(string token)

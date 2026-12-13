@@ -32,7 +32,7 @@ internal sealed class InferenceScheduler(int maximumParallel, int maximumQueued,
             "reject" => true,
             _ => throw new InvalidOperationException("MAESTRINI_INFERENCE_QUEUE_POLICY deve ser wait ou reject.")
         };
-        return new(Number("MAESTRINI_INFERENCE_MAX_PARALLEL", 2, 1, 16),
+        return new(Number("MAESTRINI_INFERENCE_MAX_PARALLEL", 1, 1, 16),
             Number("MAESTRINI_INFERENCE_MAX_QUEUED", 16, 0, 128), reject,
             Number("MAESTRINI_INFERENCE_MIN_FREE_MIB", 0, 0, 1048576) * 1024L * 1024, InferenceRun.AvailableMemoryBytes);
     }

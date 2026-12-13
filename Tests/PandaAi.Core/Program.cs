@@ -739,6 +739,67 @@ Check(multiSteps.Replace("\r\n", "\n") == expectedMulti.Replace("\r\n", "\n"),
 
 Check(VoiceFormattingRuleEngine.Apply("observação não esquecer do backup", defaultInlineRules) == "> **Observação:** Não esquecer do backup",
     "formata gatilho de observação");
+Check(VoiceFormattingRuleEngine.Apply("Presta atenção no título desse item da nota fiscal", defaultInlineRules) == "Presta atenção no título desse item da nota fiscal",
+    "regras inline de palavra única não corrompem frases cotidianas");
+
+var safeSession = new LiveDraftSession();
+safeSession.StartTaskTemplate();
+safeSession.ApplyPatches([
+    new DraftPatchOp("set_field", "titulo", "Teste Seguro"),
+    new DraftPatchOp("set_field", "campo_alucinado", "Valor inválido")
+]);
+Check(!safeSession.Fields.ContainsKey("campo_alucinado") && safeSession.Fields["titulo"] == "Teste Seguro",
+    "ApplyPatches ignora campos desconhecidos fora dos slots ativos");
+var addedPasso4 = safeSession.AddDynamicSlot();
+safeSession.SetFieldDirect(addedPasso4!.Key, "Quarto passo extra");
+var taskTemplate = PetAiPipelineConfig.CreateDefaultFormatRules().First(r => r.TargetMode == "Task").OutputTemplate;
+Check(safeSession.RenderWithTemplate(taskTemplate).Contains("Quarto passo extra", StringComparison.Ordinal),
+    "RenderWithTemplate inclui slots dinâmicos adicionados pelo usuário");
+
+var snapshotSession = new LiveDraftSession();
+snapshotSession.StartTicketTemplate();
+using (var computeClient = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+{
+    Content = new StringContent(agentJson1)
+})))
+{
+    var computed = await LiveDraftAgentService.ComputeTurnAsync(computeClient, snapshotSession, "bug no print", defaultOllama, pipelineCfg, default);
+    Check(computed.AppliedPatches.Count > 0 && !snapshotSession.Fields.ContainsKey("titulo"),
+        "ComputeTurnAsync não muta a sessão original em background antes da validação da UI");
+    LiveDraftAgentService.ApplyComputedTurn(snapshotSession, "bug no print", computed);
+    Check(snapshotSession.Fields["titulo"] == "Bug no Print",
+        "ApplyComputedTurn aplica os patches na sessão na thread da UI");
+}
+
+using (var keepAliveClient = new HttpClient(new FakeHandler(request =>
+{
+    var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+    Check(body.Contains("\"keep_alive\":\"20m\"", StringComparison.Ordinal),
+        "PetChatService envia keep_alive configurado no payload");
+    return new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(new
+        {
+            message = new { content = """{"action":"chat","reply":"Ok!","title":"","steps":[]}""" }
+        }))
+    };
+})))
+{
+    await PetChatService.AskAsync(keepAliveClient, "Oi", defaultOllama, default, "20m");
+}
+
+{
+    var waveStream = new MemoryStream();
+    using (var w = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(waveStream), new WaveFormat(8000, 16, 1)))
+        w.Write(new byte[320], 0, 320);
+    waveStream.Position = 0;
+    var player = new FakeWavePlayer(() => true);
+    var playbackSession = PiperPlaybackSession.Start(player, PiperPlaybackAudio.Prepare(waveStream, default));
+    player.SignalStopped();
+    await playbackSession.Completion;
+    Check(playbackSession.GetLevel() == 0, "GetLevel após encerramento retorna 0 sem exceção");
+    playbackSession.RequestStop();
+}
 
 var serializedRules = VoiceFormattingRuleEngine.FormatRulesToLines(defaultInlineRules);
 var parsedBack = VoiceFormattingRuleEngine.ParseRulesFromLines(serializedRules);

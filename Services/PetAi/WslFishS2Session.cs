@@ -67,10 +67,28 @@ internal sealed class WslFishS2Session : IDisposable
             if (size == -2) throw new FishRequestException("O Fish S2 não conseguiu ler o WAV ou a transcrição de referência.");
             if (size is <= 44 or > MaximumWaveBytes)
                 throw new InvalidDataException("O Fish S2 retornou um WAV com tamanho inválido.");
-            var wav = new byte[size];
-            await output.ReadExactlyAsync(wav, stop.Token).ConfigureAwait(false);
-            stop.Token.ThrowIfCancellationRequested();
-            return new MemoryStream(wav, writable: false);
+            var wav = PetSpeechArtifact.CreateBuffer(size);
+            try
+            {
+                var buffer = new byte[Math.Min(65536, size)];
+                var remaining = size;
+                while (remaining > 0)
+                {
+                    var read = await output.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)), stop.Token).ConfigureAwait(false);
+                    if (read == 0)
+                        throw new EndOfStreamException("O Fish S2 encerrou antes de entregar todo o áudio WAV.");
+                    await wav.WriteAsync(buffer.AsMemory(0, read), stop.Token).ConfigureAwait(false);
+                    remaining -= read;
+                }
+                stop.Token.ThrowIfCancellationRequested();
+                wav.Position = 0;
+                return wav;
+            }
+            catch
+            {
+                wav.Dispose();
+                throw;
+            }
         }
         catch (FishRequestException) { throw; }
         catch (Exception error)

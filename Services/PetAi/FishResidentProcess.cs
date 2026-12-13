@@ -18,7 +18,7 @@ internal sealed class FishResidentProcess(string name, bool usesInput = false) :
         get
         {
             try { return Current?.Id; }
-            catch (InvalidOperationException) { return null; }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception) { return null; }
         }
     }
     internal string? LastDiagnostic { get; private set; }
@@ -111,7 +111,7 @@ internal sealed class FishResidentProcess(string name, bool usesInput = false) :
     private static bool IsAlive(Process process)
     {
         try { return !process.HasExited; }
-        catch (InvalidOperationException) { return false; }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception) { return false; }
     }
 
     public void Dispose()

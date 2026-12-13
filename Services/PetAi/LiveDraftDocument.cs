@@ -419,6 +419,8 @@ public sealed class LiveDraftSession
         PushUndoSnapshot();
         _redoStack.Clear();
 
+        var allowedFields = new HashSet<string>(ActiveSlots.Select(s => s.Key), StringComparer.OrdinalIgnoreCase);
+
         foreach (var patch in opList)
         {
             var op = patch.Op.Trim().ToLowerInvariant();
@@ -427,11 +429,11 @@ public sealed class LiveDraftSession
 
             switch (op)
             {
-                case "set_field" when !string.IsNullOrEmpty(field) && !string.IsNullOrEmpty(value):
+                case "set_field" when !string.IsNullOrEmpty(field) && !string.IsNullOrEmpty(value) && allowedFields.Contains(field):
                     Fields[field] = value;
                     break;
 
-                case "append_field" when !string.IsNullOrEmpty(field) && !string.IsNullOrEmpty(value):
+                case "append_field" when !string.IsNullOrEmpty(field) && !string.IsNullOrEmpty(value) && allowedFields.Contains(field):
                     if (Fields.TryGetValue(field, out var existing) && !string.IsNullOrWhiteSpace(existing))
                         Fields[field] = $"{existing}\n{value}";
                     else
@@ -554,15 +556,45 @@ public sealed class LiveDraftSession
             return RenderMarkdown();
 
         var rendered = customTemplate;
+        var extraFilled = new List<(TemplateSlotDefinition Slot, string Value)>();
         foreach (var slot in ActiveSlots)
         {
-            var val = Fields.TryGetValue(slot.Key, out var found) && !string.IsNullOrWhiteSpace(found)
-                ? found
-                : (slot.DefaultValue ?? "_(não informado)_");
-            rendered = rendered.Replace("{" + slot.Key + "}", val, StringComparison.OrdinalIgnoreCase);
+            var placeholder = "{" + slot.Key + "}";
+            var hasValue = Fields.TryGetValue(slot.Key, out var found) && !string.IsNullOrWhiteSpace(found);
+            if (rendered.Contains(placeholder, StringComparison.OrdinalIgnoreCase))
+            {
+                var val = hasValue ? found! : (slot.DefaultValue ?? "_(não informado)_");
+                rendered = rendered.Replace(placeholder, val, StringComparison.OrdinalIgnoreCase);
+            }
+            else if (hasValue)
+            {
+                extraFilled.Add((slot, found!));
+            }
         }
 
         var sb = new StringBuilder(rendered.TrimEnd());
+        if (extraFilled.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine();
+            foreach (var (slot, value) in extraFilled)
+            {
+                if (Mode == LiveDraftMode.Task && slot.Key.StartsWith("passo_", StringComparison.OrdinalIgnoreCase))
+                {
+                    var num = slot.Key["passo_".Length..];
+                    sb.AppendLine($"{num}. [ ] {value}");
+                }
+                else if (Mode == LiveDraftMode.FreeText && slot.Key.StartsWith("paragrafo_", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.AppendLine(value);
+                    sb.AppendLine();
+                }
+                else
+                {
+                    sb.AppendLine($"**{slot.Label}:** {value}");
+                }
+            }
+        }
         AppendItemsAndNotes(sb);
         return sb.ToString().TrimEnd();
     }

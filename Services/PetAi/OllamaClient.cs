@@ -146,8 +146,14 @@ internal static class OllamaClient
             var chunk = document.RootElement;
             if (completed || chunk.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("O Ollama retornou uma sequência de resposta inválida.");
-            if (chunk.TryGetProperty("error", out _))
-                throw new InvalidOperationException("O Ollama retornou um erro durante a geração.");
+            if (chunk.TryGetProperty("error", out var streamError))
+            {
+                var detail = streamError.ValueKind == JsonValueKind.String ? streamError.GetString()?.Trim() : null;
+                if (detail?.Length > 300) detail = detail[..300] + "…";
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(detail)
+                    ? "O Ollama retornou um erro durante a geração."
+                    : $"O Ollama retornou um erro durante a geração: {detail}");
+            }
             if (!chunk.TryGetProperty("done", out var done) ||
                 done.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("O Ollama retornou um indicador de conclusão inválido.");
@@ -282,6 +288,30 @@ internal static class OllamaClient
             token.ThrowIfCancellationRequested();
             return null;
         }
+    }
+
+    internal static async Task EnsureSuccessAsync(HttpResponseMessage response, string model, int maxErrorBytes,
+        string operationLabel, CancellationToken token)
+    {
+        if (response.IsSuccessStatusCode)
+            return;
+
+        if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.ServiceUnavailable)
+        {
+            var message = await ReadErrorAsync(response.Content, maxErrorBytes, token).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound && IsMissingModel(message, model))
+                throw new InvalidOperationException(
+                    $"O Ollama não encontrou o modelo '{model}' para {operationLabel}. Confira os modelos instalados e a configuração.");
+            if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable &&
+                message is "server busy, please try again.  maximum pending requests exceeded"
+                    or "server busy, please try again. maximum pending requests exceeded")
+                throw new InvalidOperationException(
+                    "A fila de consultas do Ollama está cheia (HTTP 503). Aguarde um momento e tente novamente.");
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new InvalidOperationException($"O Ollama não encontrou o modelo '{model}' para {operationLabel}.");
+        throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode} em {operationLabel}.");
     }
 
     internal static bool IsMissingModel(string? message, string model)

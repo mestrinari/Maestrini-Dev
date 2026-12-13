@@ -36,6 +36,8 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private static readonly AsyncLocal<Guid?> Pipeline = new();
     private static readonly ConcurrentDictionary<Guid, (string Name, InferenceRun Run)> Running = new();
     private static readonly Queue<string> Events = new();
+    private volatile bool _isLocal;
+    internal static bool HasActiveLocalInference => Running.Values.Any(item => item.Run._isLocal);
     internal static string[] RunningOperations() => Running.Values
         .Select(item => $"{item.Name} · {item.Run.Stage} · {item.Run.Elapsed.Elapsed.TotalSeconds:F1} s{item.Run.ProgressText}").ToArray();
     internal static string RecentEvents() { lock (Events) return string.Join(Environment.NewLine, Events); }
@@ -134,6 +136,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         var status = "Completed";
         var pipelineId = Pipeline.Value;
         var availableBefore = AvailableMemoryBytes();
+        _isLocal = local;
         Running[id] = ($"{engine} · {operation} · {model ?? "padrão"}", this);
         Event($"{engine} · {operation} · {model ?? "padrão"} · iniciada");
         try
@@ -175,12 +178,8 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         finally
         {
             Running.TryRemove(id, out _);
-            var tokenInfo = Metrics.OutputTokens is > 0 && Metrics.InferenceMs is > 0
-                ? $" · entrada {Metrics.InputTokens?.ToString() ?? "indisponível"} tokens · saída {Metrics.OutputTokens} tokens" +
-                  $" · {Metrics.InferenceMs.Value / Metrics.OutputTokens.Value:F1} ms/token" +
-                  $" · {Metrics.OutputTokensPerSecond:F2} tokens/s"
-                : " · tokens indisponíveis";
-            Event($"{engine} · {operation} · {model} · {status} · {watch.Elapsed.TotalSeconds:F1} s{tokenInfo}" +
+            var summaryInfo = FormatCompletionMetrics();
+            Event($"{engine} · {operation} · {model ?? "padrão"} · {status} · {watch.Elapsed.TotalSeconds:F1} s{summaryInfo}" +
                   (ErrorCode is null ? "" : $" · {ErrorCode}"));
             Active.Value = parent;
             if (local) Metrics.QueueMs ??= watch.Elapsed.TotalMilliseconds;
@@ -189,6 +188,36 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
                 Environment.WorkingSet) { Details = Details };
             await WriteAsync(directory ?? DefaultDirectory, record).ConfigureAwait(false);
         }
+    }
+
+    private string FormatCompletionMetrics()
+    {
+        if (Metrics.OutputTokens is > 0 && Metrics.InferenceMs is > 0)
+        {
+            return $" · entrada {Metrics.InputTokens?.ToString() ?? "indisponível"} tokens · saída {Metrics.OutputTokens} tokens" +
+                   $" · {Metrics.InferenceMs.Value / Metrics.OutputTokens.Value:F1} ms/token" +
+                   $" · {Metrics.OutputTokensPerSecond:F2} tokens/s";
+        }
+
+        if (Metrics.Segments is > 0)
+        {
+            var audioPart = Metrics.AudioSeconds is > 0 ? $" · áudio {Metrics.AudioSeconds.Value:F1} s" : "";
+            return $" · {Metrics.Segments} segmentos{audioPart}";
+        }
+
+        if (Details.TryGetValue("frames", out var frames) && frames is int frameCount && frameCount > 0)
+        {
+            var audioPart = Metrics.AudioSeconds is > 0 ? $" · áudio {Metrics.AudioSeconds.Value:F2} s" : "";
+            var decodePart = Details.TryGetValue("decodeMs", out var dec) && dec is double decodeMs
+                ? $" · decode {decodeMs / 1000.0:F2} s"
+                : "";
+            return $" · {frameCount} quadros{audioPart}{decodePart}";
+        }
+
+        if (Metrics.AudioSeconds is > 0)
+            return $" · áudio {Metrics.AudioSeconds.Value:F2} s";
+
+        return engine == "ollama" ? " · tokens indisponíveis" : string.Empty;
     }
 
     private static async Task WriteAsync(string directory, Record record)

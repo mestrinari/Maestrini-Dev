@@ -25,67 +25,8 @@ internal static class WslFishVoice
 
     internal static async Task<Stream> SynthesizeVulkanAsync(string text, string voice, CancellationToken token)
     {
-        var configuration = new PetWslConfiguration();
-        if (!ListVoices(configuration).Contains(voice, StringComparer.Ordinal))
-            throw new InvalidOperationException("Selecione uma voz Fish com referência e transcrição disponíveis.");
-        const string root = @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\FishSpeech\gpu-s2";
-        var reference = Path.Combine(configuration.FishWindowsReferencesDirectory(), voice);
-        var start = new ProcessStartInfo(Path.Combine(root, "vulkan-build", "s2.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardErrorEncoding = Encoding.UTF8,
-            StandardOutputEncoding = Encoding.UTF8
-        };
-        var temporary = Path.Combine(Path.GetTempPath(), $"panda-vulkan-{Guid.NewGuid():N}.wav");
-        var hardware = FishVulkanHardware.Resolve(FishVulkanHardware.Default);
-        hardware.Apply(start);
-        foreach (var argument in new[]
-        {
-            "--model", Path.Combine(root, "s2-pro-q4_k_m.gguf"), "--tokenizer", Path.Combine(root, "tokenizer.json"),
-            "--prompt-audio", Path.Combine(reference, "reference.wav"),
-            "--prompt-text", File.ReadAllText(Path.Combine(reference, "reference.lab"), Encoding.UTF8),
-            "--text", text, "--output", temporary
-        })
-            start.ArgumentList.Add(argument);
-
-        try
-        {
-            return await new InferenceRun("fishSpeech", "speechSynthesis", voice).ExecuteAsync<Stream>(async run =>
-            {
-                run.Details["modelVersion"] = "S2 Pro Q4";
-                run.Details["device"] = "Vulkan 0, 36 camadas, codec Vulkan solicitado";
-                await PetProcessRunner.RunAsync(start, Stream.Null, Stream.Null, 4 * 1024 * 1024,
-                    "Fish S2 Vulkan", TimeSpan.FromMinutes(50), token, includeErrorDetail: true,
-                    retainErrorTailOnly: true, monitorStandardOutput: true);
-                var file = new FileInfo(temporary);
-                if (!file.Exists || file.Length is <= 44 or > 64 * 1024 * 1024)
-                    throw new InvalidDataException("O Fish S2 Vulkan não gerou um WAV válido.");
-                using var input = new WaveFileReader(temporary);
-                var converted = new MemoryStream();
-                try
-                {
-                    WaveFileWriter.WriteWavFileToStream(new NAudio.Utils.IgnoreDisposeStream(converted),
-                        new SampleToWaveProvider16(input.ToSampleProvider()));
-                    token.ThrowIfCancellationRequested();
-                    converted.Position = 0;
-                    return converted;
-                }
-                catch
-                {
-                    converted.Dispose();
-                    throw;
-                }
-            }, token).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
-        }
+        using var session = new FishVulkanSession();
+        return await session.SynthesizeAsync(text, voice, token).ConfigureAwait(false);
     }
 
     internal static string[] ListVoices(PetWslConfiguration? configuration = null)

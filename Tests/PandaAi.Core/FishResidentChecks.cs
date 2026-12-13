@@ -9,9 +9,44 @@ internal static class FishResidentChecks
         var hybrid = FishVulkanHardware.Resolve(FishVulkanProfile.Hybrid);
         var start = new ProcessStartInfo();
         maximum.Apply(start);
+        var streamStart = new ProcessStartInfo();
+        maximum.Apply(streamStart, streaming: true);
         check(maximum.GpuLayers == 36 && maximum.Threads == Environment.ProcessorCount &&
-              start.ArgumentList.Contains("--codec-follow-backend") && hybrid.GpuLayers == 24 && !hybrid.GpuCodec,
-            "os perfis Máximo e Híbrido mantêm camadas, threads e política de codec");
+              start.ArgumentList.Contains("--codec-follow-backend") &&
+              start.ArgumentList.Contains("--stream-decode-stride") &&
+              !streamStart.ArgumentList.Contains("--stream-decode-stride") &&
+              hybrid.GpuLayers == 24 && !hybrid.GpuCodec,
+            "os perfis Máximo e Híbrido mantêm camadas, threads, stride offline e política de codec");
+
+        var prevVulkanDevice = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE");
+        try
+        {
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE", "1");
+            check(FishVulkanHardware.ResolveDeviceIndex() == 1, "MAESTRINI_FISH_VULKAN_DEVICE seleciona o índice Vulkan configurado");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE", prevVulkanDevice);
+        }
+
+        var shortParams = FishVulkanSession.BuildGenerateParamsJson("Olá, Panda.");
+        var longParams = FishVulkanSession.BuildGenerateParamsJson(new string('a', 220));
+        check(shortParams.Contains("\"segment_sentences\":false", StringComparison.Ordinal) &&
+              longParams.Contains("\"segment_sentences\":true", StringComparison.Ordinal),
+            "parâmetros adaptativos do Vulkan ajustam segmentação e limite de tokens pelo tamanho do texto");
+
+        using (var vulkanGate = new FishVulkanSession())
+        {
+            try
+            {
+                await vulkanGate.SynthesizeAsync(new string('a', 6001), "Panda", default);
+                check(false, "Vulkan deve rejeitar texto acima de 6000 caracteres antes do worker");
+            }
+            catch (ArgumentException)
+            {
+                check(true, "Vulkan rejeita texto acima de 6000 caracteres antes de iniciar o worker");
+            }
+        }
         var root = Directory.CreateTempSubdirectory("panda-fish-cache-");
         try
         {

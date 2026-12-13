@@ -31,16 +31,61 @@ internal static partial class TranscriptProofreaderService
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
     private static partial Regex ProtectedTokens();
 
-    internal static string? AuditProtectedContent(string original, string corrected)
+    internal static string? AuditProtectedContent(string original, string corrected, IEnumerable<string>? glossaryHints = null)
     {
         var tokens = ProtectedTokens();
         static string NormalizeToken(Match match) =>
             match.Value.Equals("nao", StringComparison.OrdinalIgnoreCase) ? "não" : match.Value;
-        var before = tokens.Matches(original).Select(NormalizeToken);
-        var after = tokens.Matches(corrected).Select(NormalizeToken);
-        return before.SequenceEqual(after, StringComparer.OrdinalIgnoreCase)
-            ? null
-            : "A revisão alterou números, negações ou identificadores técnicos. O texto original foi preservado.";
+        static bool IsNegation(string token) => token.ToLowerInvariant() is "não" or "nao" or "nem" or "nunca" or "jamais" or "sem";
+
+        var before = tokens.Matches(original).Select(NormalizeToken).ToArray();
+        var after = tokens.Matches(corrected).Select(NormalizeToken).ToArray();
+
+        var allowedGlossaryTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (glossaryHints is not null)
+        {
+            foreach (var hint in glossaryHints)
+            {
+                if (string.IsNullOrWhiteSpace(hint)) continue;
+                var candidates = hint.Contains("->", StringComparison.Ordinal)
+                    ? new[] { hint.Split("->", 2)[1].Trim(), hint.Trim() }
+                    : hint.Contains("=>", StringComparison.Ordinal)
+                        ? new[] { hint.Split("=>", 2)[1].Trim(), hint.Trim() }
+                        : new[] { hint.Trim() };
+                foreach (var candidate in candidates)
+                {
+                    foreach (Match match in tokens.Matches(candidate))
+                    {
+                        var normalized = NormalizeToken(match);
+                        if (!IsNegation(normalized))
+                            allowedGlossaryTokens.Add(normalized);
+                    }
+                }
+            }
+        }
+
+        var afterIndex = 0;
+        foreach (var expected in before)
+        {
+            while (afterIndex < after.Length && !string.Equals(after[afterIndex], expected, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!allowedGlossaryTokens.Contains(after[afterIndex]))
+                    return "A revisão alterou números, negações ou identificadores técnicos. O texto original foi preservado.";
+                afterIndex++;
+            }
+            if (afterIndex >= after.Length)
+                return "A revisão alterou números, negações ou identificadores técnicos. O texto original foi preservado.";
+            afterIndex++;
+        }
+
+        while (afterIndex < after.Length)
+        {
+            if (!allowedGlossaryTokens.Contains(after[afterIndex]))
+                return "A revisão alterou números, negações ou identificadores técnicos. O texto original foi preservado.";
+            afterIndex++;
+        }
+
+        return null;
     }
     private const int MaximumInputBytes = 12 * 1024;
     private const int MaximumResponseBytes = 256 * 1024;
@@ -136,7 +181,8 @@ internal static partial class TranscriptProofreaderService
 
         var combinedHints = stage.GlossaryHints
             .Concat((ragHits ?? Array.Empty<PetKnowledgeHit>()).Select(h => h.Chunk.Text))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
         var systemPrompt = !string.IsNullOrWhiteSpace(stage.CustomSystemPrompt)
             ? AppendGlossary(stage.CustomSystemPrompt.Trim(), combinedHints)
@@ -172,7 +218,7 @@ internal static partial class TranscriptProofreaderService
         using var request = OllamaClient.Post(configuration.Endpoint, model, payload);
 
         return await OllamaClient.RunAsync(client, request, "proofreading",
-            token => SendAsync(client, request, trimmed, model, ragHits ?? Array.Empty<PetKnowledgeHit>(), token),
+            token => SendAsync(client, request, trimmed, model, ragHits ?? Array.Empty<PetKnowledgeHit>(), combinedHints, token),
             configuration.Timeout,
             "A revisão de texto no Ollama excedeu o tempo limite.",
             cancellationToken).ConfigureAwait(false);
@@ -184,6 +230,7 @@ internal static partial class TranscriptProofreaderService
         string originalText,
         string model,
         IReadOnlyList<PetKnowledgeHit> ragHits,
+        IReadOnlyList<string> glossaryHints,
         CancellationToken cancellationToken)
     {
         try
@@ -191,12 +238,8 @@ internal static partial class TranscriptProofreaderService
             using var response = await OllamaClient.SendAsync(client, request, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
-            {
-                if (response.StatusCode == HttpStatusCode.NotFound)
-                    throw new InvalidOperationException($"O Ollama não encontrou o modelo '{model}' para a IA Revisora.");
-                throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode} na revisão.");
-            }
+            await OllamaClient.EnsureSuccessAsync(response, model, MaximumResponseBytes, "revisão", cancellationToken)
+                .ConfigureAwait(false);
 
             using var envelope = await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
                 "A resposta do Ollama excedeu o limite permitido.", cancellationToken).ConfigureAwait(false);
@@ -210,7 +253,7 @@ internal static partial class TranscriptProofreaderService
             var ambiguous = dto.AmbiguousTerms?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
 
             return new ProofreadResult(originalText, corrected, changes, ambiguous, model, ragHits,
-                ProtectedContentWarning: AuditProtectedContent(originalText, corrected));
+                ProtectedContentWarning: AuditProtectedContent(originalText, corrected, glossaryHints));
         }
         catch (HttpRequestException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {

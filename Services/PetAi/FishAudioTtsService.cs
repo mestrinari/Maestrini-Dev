@@ -113,8 +113,7 @@ public static class FishAudioTtsService
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var summary = errorBody.Length > 400 ? errorBody[..400] + "…" : errorBody;
+            var summary = await ReadLimitedErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException(
                 $"Fish Audio API retornou {(int)response.StatusCode} ({response.ReasonPhrase}). {summary}".Trim());
         }
@@ -161,6 +160,27 @@ public static class FishAudioTtsService
             baseName = $"tts_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
 
         return $"{baseName}.{normalizedFormat}";
+    }
+
+    private static async Task<string> ReadLimitedErrorAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            const int maxBytes = 64 * 1024;
+            using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[4096];
+            int read;
+            while (buffer.Length < maxBytes &&
+                   (read = await stream.ReadAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, maxBytes - buffer.Length)), cancellationToken).ConfigureAwait(false)) > 0)
+                buffer.Write(chunk, 0, read);
+            var text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length).Trim();
+            return text.Length > 400 ? text[..400] + "…" : text;
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException)
+        {
+            return string.Empty;
+        }
     }
 
     private static string NormalizeFormat(string? format) =>

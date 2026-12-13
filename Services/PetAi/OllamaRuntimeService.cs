@@ -44,7 +44,7 @@ internal static class OllamaRuntimeService
 
             try
             {
-                Process.Start(startInfo);
+                using var started = Process.Start(startInfo);
             }
             catch
             {

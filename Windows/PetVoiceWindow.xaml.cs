@@ -32,7 +32,10 @@ public partial class PetVoiceWindow : Window
     private bool _playingNativeSpeech;
     private readonly WslFishS2Session _fishS2 = new();
     private readonly FishVulkanSession _fishVulkan = new();
-    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private CancellationTokenSource _monitorCts = new();
+    private CancellationTokenSource? _vulkanWarmupCts;
+    private DateTime _lastHardwareSampleAt = DateTime.MinValue;
     private TimeSpan _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
     private DateTime _lastHardwareCheck = DateTime.UtcNow;
     private string _gpuMonitor = "GPU · aguardando medição";
@@ -666,14 +669,37 @@ public partial class PetVoiceWindow : Window
                 _liveDraft.SetFieldDirect(item.Key, item.Value);
         }
 
-        var (title, steps) = _liveDraft.BuildTaskProposalData();
-        var proposal = PetTaskProposal.Create(
-            new PetReply("create_task", string.Empty, title, steps),
-            RenderConsolidatedDraft(),
-            TranscriptRequestRevision);
+        using var pipeline = _turn.EnterPipeline();
+        using var operation = _turn.BeginOperation();
+        UpdateButtons();
+        try
+        {
+            var (title, steps) = _liveDraft.BuildTaskProposalData();
+            var proposal = PetTaskProposal.Create(
+                new PetReply("create_task", string.Empty, title, steps),
+                RenderConsolidatedDraft(),
+                TranscriptRequestRevision);
 
-        Reply.Text = await ConfirmAndCreateTaskAsync(proposal, CancellationToken.None);
-        Status.Text = "Fluxo de Lista de Tarefas concluído.";
+            Reply.Text = await ConfirmAndCreateTaskAsync(proposal, operation.Token);
+            if (!_closeRequested)
+                Status.Text = "Fluxo de Lista de Tarefas concluído.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closeRequested)
+                Status.Text = "Criação da tarefa cancelada.";
+        }
+        catch (Exception ex)
+        {
+            if (!_closeRequested)
+                Status.Text = $"Não foi possível criar a tarefa. {ex.Message}";
+        }
+        finally
+        {
+            _turn.EndOperation(operation);
+            UpdateButtons();
+            FinishDeferredClose();
+        }
     }
 
     private void UndoDraft_Click(object sender, RoutedEventArgs e)
@@ -696,8 +722,18 @@ public partial class PetVoiceWindow : Window
 
     private void CopyDraft_Click(object sender, RoutedEventArgs e)
     {
-        Clipboard.SetText(RenderConsolidatedDraft());
-        Status.Text = "Chamado copiado para a área de transferência.";
+        var text = RenderConsolidatedDraft();
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        try
+        {
+            Clipboard.SetText(text);
+            Status.Text = "Chamado copiado para a área de transferência.";
+        }
+        catch (COMException error)
+        {
+            Status.Text = $"Não foi possível copiar para a área de transferência. {error.Message}";
+        }
     }
 
     private void OpenDraftInEditor_Click(object sender, RoutedEventArgs e)
@@ -1040,28 +1076,56 @@ public partial class PetVoiceWindow : Window
 
             if (isStartTrigger || _liveDraft.IsActive)
             {
-                if (trigger.MatchedRule != null)
-                    _liveDraft.StartFromRule(trigger.MatchedRule);
-                else if (trigger.Kind == TriggerKind.StartTicketTemplate)
-                    _liveDraft.StartTicketTemplate();
-                else if (trigger.Kind == TriggerKind.StartTaskTemplate)
-                    _liveDraft.StartTaskTemplate();
-                else if (trigger.Kind == TriggerKind.StartTextTemplate)
-                    _liveDraft.StartTextTemplate();
+                LiveDraftSession targetSession;
+                if (isStartTrigger)
+                {
+                    targetSession = new LiveDraftSession();
+                    if (trigger.MatchedRule != null)
+                        targetSession.StartFromRule(trigger.MatchedRule);
+                    else if (trigger.Kind == TriggerKind.StartTaskTemplate)
+                        targetSession.StartTaskTemplate();
+                    else if (trigger.Kind == TriggerKind.StartTextTemplate)
+                        targetSession.StartTextTemplate();
+                    else
+                        targetSession.StartTicketTemplate();
+                }
+                else
+                {
+                    targetSession = _liveDraft;
+                }
 
-                var turn = await _turn.ReadReplyAsync(LiveDraftAgentService.ProcessTurnAsync(
-                    _liveDraft, isStartTrigger ? trigger.RemainderText : text,
-                    _pipelineConfig, cancellation.Token), cancellation);
+                var turnInput = isStartTrigger ? trigger.RemainderText : text;
+                var turn = await _turn.ReadReplyAsync(LiveDraftAgentService.ComputeTurnAsync(
+                    targetSession, turnInput, _pipelineConfig, cancellation.Token), cancellation);
 
                 if (turn is null)
                     return;
 
                 cancellation.Token.ThrowIfCancellationRequested();
+                if (revision != TranscriptRequestRevision)
+                {
+                    Status.Text = TranscriptChangedStatus;
+                    return;
+                }
 
-                // Fallback determinístico: se o usuário respondeu objetivamente após uma pergunta e a IA não emitiu patch,
-                // preenche diretamente o primeiro campo obrigatório pendente para não repetir a pergunta em loop.
-                if (turn.AppliedPatches.Count == 0 && !string.IsNullOrWhiteSpace(text) && !isStartTrigger &&
-                    _liveDraft.TryExtractStructuredFields(text) == 0)
+                if (isStartTrigger)
+                {
+                    if (trigger.MatchedRule != null)
+                        _liveDraft.StartFromRule(trigger.MatchedRule);
+                    else if (trigger.Kind == TriggerKind.StartTaskTemplate)
+                        _liveDraft.StartTaskTemplate();
+                    else if (trigger.Kind == TriggerKind.StartTextTemplate)
+                        _liveDraft.StartTextTemplate();
+                    else
+                        _liveDraft.StartTicketTemplate();
+                }
+
+                LiveDraftAgentService.ApplyComputedTurn(_liveDraft, turnInput, turn);
+
+                // Fallback determinístico: somente quando a IA não emitiu patch nem resposta, e a fala não parece uma pergunta.
+                if (!turn.UsedStructuredExtraction && turn.AppliedPatches.Count == 0 && !isStartTrigger &&
+                    !string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(turn.AssistantReply) &&
+                    !LooksLikeQuestionOrCommand(text))
                 {
                     var nextMissing = _liveDraft.GetMissingRequiredSlots().FirstOrDefault();
                     if (nextMissing != null)
@@ -1137,6 +1201,26 @@ public partial class PetVoiceWindow : Window
         }
     }
 
+    private static bool LooksLikeQuestionOrCommand(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.EndsWith('?'))
+            return true;
+
+        var normalized = CommandTriggerDetector.NormalizeForMatch(trimmed);
+        return normalized.StartsWith("qual ", StringComparison.Ordinal) ||
+               normalized.StartsWith("quais ", StringComparison.Ordinal) ||
+               normalized.StartsWith("como ", StringComparison.Ordinal) ||
+               normalized.StartsWith("o que ", StringComparison.Ordinal) ||
+               normalized.StartsWith("onde ", StringComparison.Ordinal) ||
+               normalized.StartsWith("quando ", StringComparison.Ordinal) ||
+               normalized.StartsWith("por que ", StringComparison.Ordinal) ||
+               normalized.StartsWith("quanto ", StringComparison.Ordinal) ||
+               normalized.StartsWith("falta ", StringComparison.Ordinal) ||
+               normalized.StartsWith("mostra ", StringComparison.Ordinal) ||
+               normalized.StartsWith("resuma ", StringComparison.Ordinal);
+    }
+
     private async Task<string> ConfirmAndCreateTaskAsync(PetTaskProposal proposal, CancellationToken cancellationToken)
     {
         Reply.Text = proposal.Preview;
@@ -1210,6 +1294,8 @@ public partial class PetVoiceWindow : Window
 
     private void VoiceSelection_Changed(object sender, SelectionChangedEventArgs e) => RefreshVoices();
 
+    private void VulkanHardware_Changed(object sender, SelectionChangedEventArgs e) => TriggerVulkanWarmup();
+
     private void RefreshVoices_Click(object sender, RoutedEventArgs e) => RefreshVoices();
 
     private readonly Dictionary<string, string> _lastVoiceByCatalog = new();
@@ -1246,6 +1332,7 @@ public partial class PetVoiceWindow : Window
             PiperModel.ItemsSource = voices;
             PiperModel.SelectedValue = voices.FirstOrDefault(voice => voice.Id == previous)?.Id ?? voices.FirstOrDefault()?.Id;
             VoiceAvailability.Text = definition?.Availability(_pipelineConfig.FishAudio, voices.Length > 0) ?? "";
+            TriggerVulkanWarmup();
         }
         catch (Exception ex)
         {
@@ -1253,6 +1340,24 @@ public partial class PetVoiceWindow : Window
             VoiceAvailability.Text = $"Não foi possível listar as vozes. {ex.Message}";
         }
     }
+
+    private void TriggerVulkanWarmup()
+    {
+        if (!IsLoaded || !IsVisible || _closeRequested || !CanStartRecording)
+            return;
+        if (SelectedVoiceDefinition?.Id != PetVoiceEngine.FishS2Vulkan)
+            return;
+        if (PiperModel.SelectedItem is not PetLocalVoice voice || string.IsNullOrWhiteSpace(voice.ModelKey))
+            return;
+
+        _vulkanWarmupCts?.Cancel();
+        _vulkanWarmupCts?.Dispose();
+        var cts = _vulkanWarmupCts = CancellationTokenSource.CreateLinkedTokenSource(_monitorCts.Token);
+        var profile = VulkanFullHardware.SelectedValue is FishVulkanProfile hardware ? hardware : FishVulkanHardware.Default;
+        _ = _fishVulkan.WarmupAsync(voice.ModelKey, profile, cts.Token);
+    }
+
+    private void HardwareMonitorExpander_Expanded(object sender, RoutedEventArgs e) => HardwareMonitor_Tick(sender, e);
 
     private void FishReferenceName_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
 
@@ -1277,9 +1382,10 @@ public partial class PetVoiceWindow : Window
     {
         if (_turn.LastFishOutput is not { } last || _turn.Speech is not null || _closeRequested)
             return;
-        Stream? pending = last.OpenWave();
+        Stream? pending = null;
         try
         {
+            pending = last.OpenWave();
             StopSpeaking();
             if (_turn.Playback is { } previous)
                 await previous.Completion;
@@ -1291,7 +1397,7 @@ public partial class PetVoiceWindow : Window
                     return Task.FromResult<(Stream, PetSpeechIdentity?)>((wave, null));
                 }, default);
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException)
+        catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException)
         {
             if (!_closeRequested) Status.Text = $"Não foi possível reproduzir o áudio. {error.Message}";
         }
@@ -1311,15 +1417,22 @@ public partial class PetVoiceWindow : Window
 
     private void HardwareMonitor_Tick(object? sender, EventArgs e)
     {
-        if (!_gpuMonitorPending && DateTime.UtcNow - _lastGpuPoll >= TimeSpan.FromSeconds(5))
+        if (_isClosed || !IsVisible || HardwareMonitorExpander is { IsExpanded: false })
+            return;
+
+        var monitorToken = _monitorCts.Token;
+        if (!InferenceRun.HasActiveLocalInference)
         {
-            _lastGpuPoll = DateTime.UtcNow;
-            _ = UpdateGpuMonitorAsync();
-        }
-        if (!_wslMonitorPending && DateTime.UtcNow - _lastWslPoll >= TimeSpan.FromSeconds(5))
-        {
-            _lastWslPoll = DateTime.UtcNow;
-            _ = UpdateWslMonitorAsync();
+            if (!_gpuMonitorPending && DateTime.UtcNow - _lastGpuPoll >= TimeSpan.FromSeconds(5))
+            {
+                _lastGpuPoll = DateTime.UtcNow;
+                _ = UpdateGpuMonitorAsync(monitorToken);
+            }
+            if (!_wslMonitorPending && DateTime.UtcNow - _lastWslPoll >= TimeSpan.FromSeconds(5))
+            {
+                _lastWslPoll = DateTime.UtcNow;
+                _ = UpdateWslMonitorAsync(monitorToken);
+            }
         }
         using var process = Process.GetCurrentProcess();
         var now = DateTime.UtcNow;
@@ -1351,8 +1464,6 @@ public partial class PetVoiceWindow : Window
             }
         }
         var operations = InferenceRun.RunningOperations();
-        foreach (var operation in operations)
-            InferenceRun.Event(operation);
         var workers = PetProcessRunner.RunningWorkers().ToList();
         if (_fishVulkan.ProcessId is { } vulkanId)
             workers.Add((vulkanId, "Fish S2 Vulkan residente"));
@@ -1373,6 +1484,9 @@ public partial class PetVoiceWindow : Window
         }
         foreach (var id in _workerCpu.Keys.Except(workers.Select(item => item.Id)).ToArray())
             _workerCpu.Remove(id);
+        var sampleAge = _lastHardwareSampleAt == DateTime.MinValue
+            ? "aguardando"
+            : $"há {(now - _lastHardwareSampleAt).TotalSeconds:F0} s";
         HardwareMonitorText.Text = $"Sistema · CPU {systemCpu} · RAM {memoryText}\n" +
             $"Processadores lógicos {Environment.ProcessorCount} · RAM livre {memory.AvailablePhysical / 1073741824.0:F1} GiB\n" +
             $"App · CPU {usage:F1}% · RAM {process.WorkingSet64 / 1048576.0:F0} MiB\n" +
@@ -1380,7 +1494,7 @@ public partial class PetVoiceWindow : Window
             $"Etapa · {Status.Text}\n" +
             $"Inferências ativas · {(operations.Length > 0 ? string.Join("\n", operations) : "nenhuma")}\n" +
             $"Processos · {(workerDetails.Count > 0 ? string.Join("\n", workerDetails) : "nenhum processo temporário")}\n" +
-            "Fish S2 residente no WSL · CPU e RAM nos registros abaixo\n" +
+            $"Sensores externos ({sampleAge}) · Fish S2 residente no WSL nos registros abaixo\n" +
             $"{_wslMonitor}\n" +
             $"{_gpuMonitor}\nTemperaturas · sensores indisponíveis";
         if (!HardwareLogText.IsVisible) return;
@@ -1398,7 +1512,7 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async Task UpdateWslMonitorAsync()
+    private async Task UpdateWslMonitorAsync(CancellationToken cancellationToken)
     {
         _wslMonitorPending = true;
         const string script = """
@@ -1432,10 +1546,10 @@ public partial class PetVoiceWindow : Window
             var start = new PetWslConfiguration().Monitoring(script);
             start.StandardOutputEncoding = Encoding.UTF8;
             using var child = Process.Start(start) ?? throw new InvalidOperationException("Consulta WSL indisponível.");
-            var output = child.StandardOutput.ReadToEndAsync();
-            var errors = child.StandardError.ReadToEndAsync();
-            try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)); }
-            catch (TimeoutException)
+            var output = child.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errors = child.StandardError.ReadToEndAsync(cancellationToken);
+            try { await child.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(12), cancellationToken); }
+            catch (Exception error) when (error is TimeoutException or OperationCanceledException)
             {
                 try { child.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                 throw;
@@ -1444,7 +1558,9 @@ public partial class PetVoiceWindow : Window
             var result = await output;
             _wslMonitor = child.ExitCode == 0 && !string.IsNullOrWhiteSpace(result)
                 ? result.Trim() : "WSL · métricas indisponíveis";
+            _lastHardwareSampleAt = DateTime.UtcNow;
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException or TimeoutException)
         {
             _wslMonitor = "WSL · métricas indisponíveis";
@@ -1452,7 +1568,7 @@ public partial class PetVoiceWindow : Window
         finally { _wslMonitorPending = false; }
     }
 
-    private async Task UpdateGpuMonitorAsync()
+    private async Task UpdateGpuMonitorAsync(CancellationToken cancellationToken)
     {
         _gpuMonitorPending = true;
         const string script = """
@@ -1483,10 +1599,10 @@ public partial class PetVoiceWindow : Window
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script })
                 start.ArgumentList.Add(argument);
             using var child = Process.Start(start) ?? throw new InvalidOperationException("Consulta GPU indisponível.");
-            var output = child.StandardOutput.ReadToEndAsync();
-            var errors = child.StandardError.ReadToEndAsync();
-            try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)); }
-            catch (TimeoutException)
+            var output = child.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errors = child.StandardError.ReadToEndAsync(cancellationToken);
+            try { await child.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(12), cancellationToken); }
+            catch (Exception error) when (error is TimeoutException or OperationCanceledException)
             {
                 try { child.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                 throw;
@@ -1495,7 +1611,9 @@ public partial class PetVoiceWindow : Window
             var result = await output;
             _gpuMonitor = child.ExitCode == 0 && !string.IsNullOrWhiteSpace(result)
                 ? result.Trim() : "GPU · contadores indisponíveis";
+            _lastHardwareSampleAt = DateTime.UtcNow;
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException or TimeoutException)
         {
             _gpuMonitor = "GPU · contadores indisponíveis";
@@ -1506,8 +1624,16 @@ public partial class PetVoiceWindow : Window
     private async void SaveFishAudio_Click(object sender, RoutedEventArgs e)
     {
         if (_turn.LastFishOutput is not { } output) return;
-        using var wave = output.OpenWave();
-        await SaveFishExportAsync("fish-audio.wav", "Áudio WAV|*.wav", path => PetSpeechExport.WriteWaveAsync(path, wave));
+        try
+        {
+            using var wave = output.OpenWave();
+            await SaveFishExportAsync("fish-audio.wav", "Áudio WAV|*.wav", path => PetSpeechExport.WriteWaveAsync(path, wave));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            if (!_closeRequested)
+                Status.Text = $"Não foi possível abrir o áudio para salvar. {error.Message}";
+        }
     }
 
     private async void SaveFishPrompt_Click(object sender, RoutedEventArgs e)
@@ -1978,6 +2104,10 @@ public partial class PetVoiceWindow : Window
         {
             if (!TryCancelPendingQuery(status: null))
                 _turn.Operation?.Cancel();
+            _monitorCts.Cancel();
+            _monitorCts.Dispose();
+            _vulkanWarmupCts?.Cancel();
+            _vulkanWarmupCts?.Dispose();
             _audioInput.Dispose();
             _transcription.Dispose();
             _fishS2.Dispose();

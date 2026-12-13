@@ -72,8 +72,10 @@ internal static class PipelineConfigChecks
                   TranscriptProofreaderService.AuditProtectedContent("nao execute", "Não execute.") is null &&
                   TranscriptProofreaderService.AuditProtectedContent(original, "Altere item_id na linha 2. Teste em C#!") is not null &&
                   TranscriptProofreaderService.AuditProtectedContent(original, "Não altere item_id na linha 3, teste em C#.") is not null &&
-                  TranscriptProofreaderService.AuditProtectedContent(original, "Não altere ref_id na linha 2, teste em C#.") is not null,
-                "a auditoria determinística detecta remoção de negações e alterações de números ou identificadores");
+                  TranscriptProofreaderService.AuditProtectedContent(original, "Não altere ref_id na linha 2, teste em C#.") is not null &&
+                  TranscriptProofreaderService.AuditProtectedContent("ola pessoal em se charp e dot net", "Olá, pessoal, em C# e .NET.", ["se charp -> C#", ".NET"]) is null &&
+                  TranscriptProofreaderService.AuditProtectedContent("ola pessoal", "Olá, pessoal em C#.", ["WPF"]) is not null,
+                "a auditoria determinística detecta remoção de negações e alterações de números ou identificadores, respeitando o glossário");
         }
         finally
         {

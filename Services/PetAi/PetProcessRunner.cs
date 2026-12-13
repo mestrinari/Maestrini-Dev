@@ -18,7 +18,7 @@ internal static class PetProcessRunner
     private const int MaximumErrorBytes = 64 * 1024;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> Workers = new();
     internal static (int Id, string Name)[] RunningWorkers() => Workers.Select(item => (item.Key, item.Value)).ToArray();
-    private sealed class DiagnosticLines(string provider)
+    private sealed class DiagnosticLines(string provider, InferenceRun? telemetry = null)
     {
         private readonly StringBuilder _line = new();
         internal void Add(ReadOnlySpan<char> chars)
@@ -36,7 +36,9 @@ internal static class PetProcessRunner
         internal void Flush()
         {
             if (_line.Length == 0) return;
-            InferenceRun.Event($"{provider} · {_line}");
+            var line = _line.ToString();
+            InferenceRun.Event($"{provider} · {line}");
+            telemetry?.ObserveProgress(line);
             _line.Clear();
         }
     }
@@ -213,7 +215,7 @@ internal static class PetProcessRunner
     {
         var buffer = new byte[8192];
         var decoder = Encoding.UTF8.GetDecoder();
-        var lines = new DiagnosticLines(provider);
+        var lines = new DiagnosticLines(provider, telemetry);
         var chars = new char[8192];
         byte[]? tail = destination is not null && maximumTailBytes > 0 ? new byte[maximumTailBytes] : null;
         var head = 0;
@@ -228,9 +230,7 @@ internal static class PetProcessRunner
                 var decoded = decoder.GetChars(buffer, 0, read, chars, 0);
                 if (decoded > 0)
                 {
-                    var message = new string(chars, 0, decoded);
-                    lines.Add(message);
-                    telemetry?.ObserveProgress(message);
+                    lines.Add(chars.AsSpan(0, decoded));
                 }
                 if (tail is null)
                     continue;

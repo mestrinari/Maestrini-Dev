@@ -30,12 +30,25 @@ internal static class PetChatService
     public static async Task<PetReply> AskAsync(string text, CancellationToken cancellationToken)
     {
         var configuration = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        string? keepAlive = null;
+        try
+        {
+            var pipeline = PetAiPipelineConfigStore.Load();
+            if (!string.IsNullOrWhiteSpace(pipeline.PrimaryModel))
+                configuration = configuration with { Model = pipeline.PrimaryModel };
+            keepAlive = pipeline.KeepAlive;
+        }
+        catch (PetAiConfigurationException)
+        {
+            // Keep environment defaults if the user's pipeline config is unreadable.
+        }
         await OllamaRuntimeService.EnsureRunningAsync(configuration.Endpoint.Port, cancellationToken).ConfigureAwait(false);
-        return await AskAsync(Client, text, configuration, cancellationToken).ConfigureAwait(false);
+        return await AskAsync(Client, text, configuration, cancellationToken, keepAlive).ConfigureAwait(false);
     }
 
     internal static async Task<PetReply> AskAsync(
-        HttpClient client, string text, PetChatConfiguration configuration, CancellationToken cancellationToken)
+        HttpClient client, string text, PetChatConfiguration configuration, CancellationToken cancellationToken,
+        string? keepAlive = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaximumInputBytes || Encoding.UTF8.GetByteCount(text) > MaximumInputBytes)
@@ -44,12 +57,14 @@ internal static class PetChatService
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Escreva uma pergunta ou envie um trecho da transcrição.", nameof(text));
 
+        var resolvedKeepAlive = string.IsNullOrWhiteSpace(keepAlive) ? "10m" : keepAlive.Trim();
         var payload = new
         {
             model = configuration.Model,
             stream = true,
             logprobs = true,
             think = false,
+            keep_alive = resolvedKeepAlive,
             options = new { temperature = 0 },
             format = new
             {

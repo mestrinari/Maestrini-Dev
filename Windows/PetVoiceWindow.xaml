@@ -83,7 +83,8 @@
                                 ToolTip="Salva o texto enviado na última síntese Fish local. Antes da primeira síntese, usa a resposta editável."
                                 Click="SaveFishPrompt_Click" />
                         <ComboBox x:Name="VulkanFullHardware" SelectedValuePath="Tag" Visibility="Collapsed" Margin="10,0,0,0"
-                                  AutomationProperties.Name="Perfil de processamento Vulkan">
+                                  AutomationProperties.Name="Perfil de processamento Vulkan"
+                                  SelectionChanged="VulkanHardware_Changed">
                         </ComboBox>
                         <CheckBox x:Name="FishGpuCodec" Content="GPU no codec S2, se disponível" Margin="10,0,0,0"
                                   IsChecked="True" VerticalAlignment="Center"
@@ -160,7 +161,8 @@
                     </WrapPanel>
                     </Expander>
 
-                    <Expander DockPanel.Dock="Bottom" Header="Monitor de IA e hardware" Margin="0,6,0,0">
+                    <Expander x:Name="HardwareMonitorExpander" DockPanel.Dock="Bottom" Header="Monitor de IA e hardware" Margin="0,6,0,0"
+                              Expanded="HardwareMonitorExpander_Expanded">
                         <Grid x:Name="HardwarePanelGrid" Height="320" MinHeight="120">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*" MinHeight="48" />
@@ -171,7 +173,7 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,25,0,0">
                                 <TextBlock x:Name="HardwareMonitorText" TextWrapping="Wrap" FontSize="11" />
                             </ScrollViewer>
-                            <TextBlock Text="Atividade das IAs · atualização a cada segundo" VerticalAlignment="Top" />
+                            <TextBlock Text="Atividade das IAs · atualização a cada segundo quando aberto" VerticalAlignment="Top" />
                             <Button Grid.Row="0" Content="Limpar log" HorizontalAlignment="Right" VerticalAlignment="Top"
                                     Click="ClearHardwareLog_Click" />
                             <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />

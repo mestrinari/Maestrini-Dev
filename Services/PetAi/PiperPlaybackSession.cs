@@ -46,16 +46,21 @@ internal sealed class PiperPlaybackSession
 
     public void RequestStop()
     {
-        if (StopRequested || Completion.IsCompleted)
+        if (StopRequested || Completion.IsCompleted || Volatile.Read(ref _finishing) != 0)
             return;
 
         StopRequested = true;
-        _output.Stop();
+        try { _output.Stop(); }
+        catch (Exception error) when (error is InvalidOperationException or NAudio.MmException) { }
     }
 
-    public double GetLevel() => _output is IWavePosition position && !Completion.IsCompleted
-        ? _meter?.GetLevel(position.GetPosition()) ?? 0
-        : 0;
+    public double GetLevel()
+    {
+        if (_output is not IWavePosition position || Completion.IsCompleted || Volatile.Read(ref _finishing) != 0)
+            return 0;
+        try { return _meter?.GetLevel(position.GetPosition()) ?? 0; }
+        catch (Exception error) when (error is InvalidOperationException or NAudio.MmException) { return 0; }
+    }
 
     internal async Task<TimeSpan?> FirstAudioAsync(long requestedAt)
     {
