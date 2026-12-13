@@ -2,7 +2,8 @@ using System.IO;
 
 namespace MaestriniDev.Services.PetAi;
 
-internal sealed record VoiceSynthesisRequest(PetVoiceEngine Engine, string VoiceId, string Text);
+internal sealed record VoiceSynthesisRequest(PetVoiceEngine Engine, string VoiceId, string Text,
+    bool WslGpuCodec = false, FishVulkanProfile VulkanProfile = FishVulkanProfile.MaximumVulkan);
 
 internal interface IVoiceSynthesisAdapter
 {

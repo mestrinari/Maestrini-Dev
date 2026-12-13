@@ -86,18 +86,23 @@ internal sealed class PetVoiceTurn
         if (Speech == owner) Speech = null;
     }
 
-    internal async Task<PiperPlaybackSession> SynthesizeAndPlayAsync(Func<CancellationToken, Task<Stream>> synthesize,
-        CancellationTokenSource owner, string? prompt, Func<IWavePlayer> openDevice)
+    internal Task<PiperPlaybackSession> SynthesizeAndPlayAsync(Func<CancellationToken, Task<Stream>> synthesize,
+        CancellationTokenSource owner, string? prompt, Func<IWavePlayer> openDevice) =>
+        SynthesizeAndPlayAsync(async token => (await synthesize(token), prompt), owner, openDevice);
+
+    internal async Task<PiperPlaybackSession> SynthesizeAndPlayAsync(
+        Func<CancellationToken, Task<(Stream Audio, string? ReplayPrompt)>> synthesize,
+        CancellationTokenSource owner, Func<IWavePlayer> openDevice)
     {
         var token = owner.Token;
-        var (prepared, wave) = await Task.Run(async () =>
+        var (prepared, wave, prompt) = await Task.Run(async () =>
         {
-            var stream = await synthesize(token);
+            var (stream, effectivePrompt) = await synthesize(token);
             var audio = PiperPlaybackAudio.Prepare(stream, token);
             try
             {
-                var copy = prompt is null ? null : await audio.CopyWaveBeforePlaybackAsync(token);
-                return (audio, copy);
+                var copy = effectivePrompt is null ? null : await audio.CopyWaveBeforePlaybackAsync(token);
+                return (audio, copy, effectivePrompt);
             }
             catch { audio.Dispose(); throw; }
         }, token);

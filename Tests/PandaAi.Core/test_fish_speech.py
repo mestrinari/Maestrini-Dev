@@ -72,6 +72,24 @@ class FishReferenceTests(unittest.TestCase):
         self.assertEqual(codec.to.call_args_list, [call("cuda"), call("cpu")])
         self.assertEqual(convert.call_args_list, [call("cuda"), call("cpu")])
 
+    def test_fish_15_reports_actual_prompt_without_modifying_wav(self):
+        self.write_wave(2)
+        self.transcript.write_text("Olá.", encoding="utf-8")
+        output = io.BytesIO()
+        with (
+            patch.object(sys, "argv", ["worker", "repo", "checkpoint", str(self.root), self.profile.name, "--report-prompt"]),
+            patch.object(sys, "stdin", Mock(buffer=io.BytesIO("[sad] Olá!".encode()))),
+            patch.object(sys, "stdout", Mock(buffer=output)),
+            patch.object(fish, "synthesize", return_value=(8000, b"\x00\x01")) as synthesize,
+        ):
+            fish.main()
+        data = output.getvalue()
+        size, = struct.unpack("<I", data[-4:])
+        self.assertEqual(data[-size - 4:-4].decode(), "Olá!")
+        self.assertEqual(synthesize.call_args.args[-3:], ("Olá!", False, False))
+        with wave.open(io.BytesIO(data[:-size - 4]), "rb") as wav:
+            self.assertEqual(wav.readframes(1), b"\x00\x01")
+
     def test_preload_reads_weights_only_with_ram_reserve(self):
         weights = self.root / "pesos"
         weights.write_bytes(b"teste")

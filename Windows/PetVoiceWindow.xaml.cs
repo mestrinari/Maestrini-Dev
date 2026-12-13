@@ -29,8 +29,11 @@ public partial class PetVoiceWindow : Window
     private readonly PetVoiceTurn _turn = new();
     private readonly IVoiceSynthesisAdapter _piperSynthesis;
     private readonly Func<IWavePlayer> _openLocalAudioDevice;
-    private object? _speechVoice;
-    private WaveOutEvent? _fishOutput;
+    private readonly IVoiceSynthesisAdapter _windowsSynthesis;
+    private readonly IVoiceSynthesisAdapter _localFishSynthesis;
+    private readonly Func<FishAudioConfig, IVoiceSynthesisAdapter> _fishApiSynthesis;
+    private bool _playingNativeSpeech;
+    private IWavePlayer? _fishOutput;
     private MediaFoundationReader? _fishReader;
     private readonly WslFishS2Session _fishS2 = new();
     private readonly FishVulkanSession _fishVulkan = new();
@@ -83,11 +86,15 @@ public partial class PetVoiceWindow : Window
     internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama,
         Action<Guid, string, TaskNoteStore>? openTask = null,
         Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>>? proofread = null,
-        IVoiceSynthesisAdapter? piperSynthesis = null, Func<IWavePlayer>? openLocalAudioDevice = null)
+        IVoiceSynthesisAdapter? piperSynthesis = null, Func<IWavePlayer>? openLocalAudioDevice = null,
+        IVoiceSynthesisAdapter? windowsSynthesis = null, Func<FishAudioConfig, IVoiceSynthesisAdapter>? fishApiSynthesis = null)
     {
         _askOllama = askOllama;
         _proofread = proofread ?? TranscriptProofreaderService.ProofreadAsync;
         _piperSynthesis = piperSynthesis ?? new PiperVoiceSynthesisAdapter();
+        _windowsSynthesis = windowsSynthesis ?? new WindowsVoiceSynthesisAdapter();
+        _localFishSynthesis = new FishLocalSynthesisAdapter(_fishS2, _fishVulkan);
+        _fishApiSynthesis = fishApiSynthesis ?? (config => new FishApiSynthesisAdapter(config));
         _openLocalAudioDevice = openLocalAudioDevice ?? (() => new WaveOutEvent());
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
@@ -1298,7 +1305,7 @@ public partial class PetVoiceWindow : Window
             if (_turn.Playback is { } previous)
                 await previous.Completion;
             if (!_closeRequested)
-                await SpeakWithLocalVoiceAsync("áudio salvo", _ => Task.FromResult<Stream>(new MemoryStream(last.Wave, false)), default);
+                await SpeakWithLocalVoiceAsync("áudio salvo", _ => Task.FromResult<(Stream, string?)>((new MemoryStream(last.Wave, false), null)), default);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException)
         {
@@ -1707,70 +1714,39 @@ public partial class PetVoiceWindow : Window
                     return;
             }
 
-            var engine = SelectedEngine;
+            var engine = SelectedEngine ?? throw new InvalidOperationException("Selecione um motor de voz disponível.");
+            if (engine == PetVoiceEngine.WindowsSpeech)
+            {
+                await SpeakWithWindowsAsync(new(engine, WindowsVoiceSynthesisAdapter.DefaultVoiceId, text), cancellationToken);
+                return;
+            }
+
             if (engine == PetVoiceEngine.FishApi)
             {
-                await SpeakWithFishAudioAsync(text, cancellationToken);
+                SetPipelineConfig(PetAiPipelineConfigStore.Load());
+                var config = _pipelineConfig.FishAudio;
+                await SpeakWithFishAudioAsync(_fishApiSynthesis(config),
+                    new(engine, FishApiSynthesisAdapter.VoiceId(config), text), cancellationToken);
                 return;
             }
 
-            if (UsesFishReference(engine))
-            {
-                if (PiperModel.SelectedItem is not PetLocalVoice { Region: null, ModelKey: var fishVoice })
-                    throw new InvalidOperationException("Selecione uma voz Fish Speech local.");
-                var s2 = engine == PetVoiceEngine.FishS2Wsl;
-                var vulkan = engine == PetVoiceEngine.FishS2Vulkan;
-                var gpuCodec = s2 && FishGpuCodec.IsChecked == true;
-                var hardware = VulkanFullHardware.SelectedValue is FishVulkanProfile profile ? profile : FishVulkanProfile.MaximumVulkan;
-                await SpeakWithLocalVoiceAsync(fishVoice,
-                    token => vulkan ? _fishVulkan.SynthesizeAsync(text, fishVoice, token, hardware)
-                        : s2 ? _fishS2.SynthesizeAsync(text, fishVoice, token, gpuCodec)
-                        : WslFishVoice.SynthesizeAsync(text, fishVoice, token),
-                    cancellationToken, text);
-                return;
-            }
+            var fish = UsesFishReference(engine);
+            if (PiperModel.SelectedItem is not PetLocalVoice selection || fish != (selection.Region is null))
+                throw new InvalidOperationException(fish ? "Selecione uma voz Fish Speech local."
+                    : "Selecione uma região com um modelo instalado.");
 
-            if (engine == PetVoiceEngine.PiperWsl)
+            var hardware = VulkanFullHardware.SelectedValue is FishVulkanProfile profile ? profile : FishVulkanProfile.MaximumVulkan;
+            var request = new VoiceSynthesisRequest(engine, selection.Id, text,
+                engine == PetVoiceEngine.FishS2Wsl && FishGpuCodec.IsChecked == true, hardware);
+            var adapter = fish ? _localFishSynthesis : _piperSynthesis;
+            await SpeakWithLocalVoiceAsync(selection.DisplayName, async token =>
             {
-                if (PiperModel.SelectedItem is not PetLocalVoice { Region: not null } voiceSelection)
-                    throw new InvalidOperationException("Selecione uma região com um modelo instalado.");
-                var request = new VoiceSynthesisRequest(PetVoiceEngine.PiperWsl, voiceSelection.Id, text);
-                await SpeakWithLocalVoiceAsync(voiceSelection.DisplayName, async token =>
-                {
-                    var result = await _piperSynthesis.SynthesizeAsync(request, token);
-                    if (result is not VoiceSynthesisResult.PcmWave wave)
-                        throw new InvalidDataException("O adaptador Piper deve entregar um WAV PCM.");
-                    InferenceRun.Event($"Síntese local · {wave.Engine} · {wave.VoiceId} · WAV PCM");
-                    return wave.Audio;
-                }, cancellationToken);
-                return;
-            }
-
-            if (engine != PetVoiceEngine.WindowsSpeech)
-                throw new InvalidOperationException("Selecione um motor de voz disponível.");
-            if (_speechVoice is null)
-            {
-                var voiceType = Type.GetTypeFromProgID("SAPI.SpVoice")
-                    ?? throw new InvalidOperationException("A síntese de voz do Windows está indisponível.");
-                _speechVoice = Activator.CreateInstance(voiceType)
-                    ?? throw new InvalidOperationException("Não foi possível iniciar a síntese de voz.");
-            }
-
-            dynamic voice = _speechVoice;
-            dynamic voices = voice.GetVoices("Language=416", "");
-            try
-            {
-                if (voices.Count == 0)
-                    throw new InvalidOperationException("Nenhuma voz de desktop em português do Brasil foi encontrada.");
-
-                object token = voices.Item(0);
-                try { voice.Voice = token; }
-                finally { Marshal.ReleaseComObject(token); }
-                const int asyncPurgePlainText = 1 | 2 | 16;
-                voice.Speak(text, asyncPurgePlainText);
-                BeginSpeechAnimation();
-            }
-            finally { Marshal.ReleaseComObject(voices); }
+                var result = await adapter.SynthesizeAsync(request, token);
+                if (result is not VoiceSynthesisResult.PcmWave wave)
+                    throw new InvalidDataException("O motor local deve entregar um WAV PCM.");
+                InferenceRun.Event($"Síntese local · {wave.Engine} · {wave.VoiceId} · WAV PCM");
+                return (wave.Audio, fish ? wave.EffectivePrompt : null);
+            }, cancellationToken);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -1786,8 +1762,8 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async Task SpeakWithLocalVoiceAsync(string model, Func<CancellationToken, Task<Stream>> synthesize,
-        CancellationToken cancellationToken, string? fishPrompt = null)
+    private async Task SpeakWithLocalVoiceAsync(string model, Func<CancellationToken, Task<(Stream Audio, string? ReplayPrompt)>> synthesize,
+        CancellationToken cancellationToken)
     {
         using var pipeline = _turn.EnterPipeline();
         using var cancellation = _turn.BeginSpeech(cancellationToken);
@@ -1796,7 +1772,7 @@ public partial class PetVoiceWindow : Window
         var requestedAt = Stopwatch.GetTimestamp();
         try
         {
-            var playback = await _turn.SynthesizeAndPlayAsync(synthesize, cancellation, fishPrompt, _openLocalAudioDevice);
+            var playback = await _turn.SynthesizeAndPlayAsync(synthesize, cancellation, _openLocalAudioDevice);
             InferenceRun.Event($"Reprodução local · {model} · Play solicitado após {Stopwatch.GetElapsedTime(requestedAt).TotalSeconds:F2} s");
             _ = ObservePiperPlaybackAsync(playback);
             if (playback.Completion.IsCompleted)
@@ -1837,7 +1813,33 @@ public partial class PetVoiceWindow : Window
         FinishDeferredClose();
     }
 
-    private async Task SpeakWithFishAudioAsync(string text, CancellationToken cancellationToken)
+    private async Task SpeakWithWindowsAsync(VoiceSynthesisRequest request, CancellationToken cancellationToken)
+    {
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginSpeech(cancellationToken);
+        UpdateButtons();
+        try
+        {
+            if (await _windowsSynthesis.SynthesizeAsync(request, cancellation.Token) is not VoiceSynthesisResult.NativeSpeech speech)
+                throw new InvalidDataException("O adaptador do Windows deve entregar reprodução nativa.");
+            cancellation.Token.ThrowIfCancellationRequested();
+            var completion = speech.PlayAsync(cancellation.Token);
+            _playingNativeSpeech = true;
+            BeginSpeechAnimation();
+            Status.Text = "Falando com a voz do Windows.";
+            await completion;
+            if (!_closeRequested) Status.Text = "Leitura finalizada.";
+        }
+        finally
+        {
+            _playingNativeSpeech = false;
+            EndSpeechAnimation();
+            _turn.EndSpeech(cancellation);
+        }
+    }
+
+    private async Task SpeakWithFishAudioAsync(IVoiceSynthesisAdapter adapter, VoiceSynthesisRequest request,
+        CancellationToken cancellationToken)
     {
         using var pipeline = _turn.EnterPipeline();
         using var cancellation = _turn.BeginSpeech(cancellationToken);
@@ -1845,24 +1847,23 @@ public partial class PetVoiceWindow : Window
         Status.Text = "Gerando áudio na Fish Audio…";
         try
         {
-            SetPipelineConfig(PetAiPipelineConfigStore.Load());
-            var audioPath = await FishAudioTtsService.SynthesizeToFileAsync(
-                text,
-                _pipelineConfig.FishAudio,
-                cancellationToken: cancellation.Token);
+            if (await adapter.SynthesizeAsync(request, cancellation.Token) is not VoiceSynthesisResult.SavedAudio result)
+                throw new InvalidDataException("O adaptador Fish Audio API deve entregar um arquivo de áudio.");
+            var audioPath = result.Path;
             cancellation.Token.ThrowIfCancellationRequested();
             if (_closeRequested)
                 return;
 
             var reader = new MediaFoundationReader(audioPath);
-            var output = new WaveOutEvent();
+            IWavePlayer? output = null;
             try
             {
+                output = _openLocalAudioDevice();
                 output.Init(reader);
             }
             catch
             {
-                output.Dispose();
+                output?.Dispose();
                 reader.Dispose();
                 throw;
             }
@@ -1922,10 +1923,6 @@ public partial class PetVoiceWindow : Window
         EndSpeechAnimation();
         _turn.StopSpeech();
         DisposeFishPlayback();
-        if (_speechVoice is null)
-            return;
-        dynamic voice = _speechVoice;
-        voice.Speak("", 1 | 2 | 16);
     }
 
     private void BeginSpeechAnimation()
@@ -1955,7 +1952,7 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
-            if (_speechVoice is { } speechVoice && !((dynamic)speechVoice).WaitUntilDone(0))
+            if (_playingNativeSpeech)
             {
                 _speakingPet?.SetSpeechLevel(0.32 + 0.27 * Math.Sin(_windowsSpeechFrame++ * 0.55));
                 return;
@@ -2055,13 +2052,7 @@ public partial class PetVoiceWindow : Window
             _transcription.Dispose();
             _fishS2.Dispose();
             _fishVulkan.Dispose();
-            try { StopSpeaking(); }
-            catch (COMException) { }
-            finally
-            {
-                if (_speechVoice is not null)
-                    Marshal.ReleaseComObject(_speechVoice);
-            }
+            StopSpeaking();
             base.OnClosed(e);
         }
         finally

@@ -63,6 +63,27 @@ internal static class Program
                 Console.WriteLine($"PASS: {_checks} checks completed successfully.");
                 return 0;
             }
+            if (args is ["--pet-speech-wsl"])
+            {
+                WaitForDispatcherTask(app.Dispatcher.InvokeAsync(TestWslFishVoicesAsync).Task.Unwrap(), TimeSpan.FromMinutes(10));
+                return 0;
+            }
+            if (args is ["--pet-speech-windows"])
+            {
+                WaitForDispatcherTask(app.Dispatcher.InvokeAsync(async () =>
+                {
+                    var window = new PetVoiceWindow();
+                    try
+                    {
+                        ((System.Windows.Controls.ComboBox)window.FindName("VoiceEngine")).SelectedValue = PetVoiceEngine.WindowsSpeech;
+                        ((System.Windows.Controls.TextBox)window.FindName("Reply")).Text = "Olá, Panda.";
+                        await ClickAndWaitForSpeechAsync(window, "SpeakButton");
+                        Check(true, "Ouvir conclui a reprodução nativa do Windows");
+                    }
+                    finally { await window.RequestCloseAsync(); }
+                }).Task.Unwrap());
+                return 0;
+            }
             TestApplicationExitHonorsCloseCancellation(app);
             TestApplicationExitOverIpc(app);
             TestApplicationExitWaitsForStemMixer(app);
@@ -140,6 +161,7 @@ internal static class Program
     private static void TestPetVoiceFlows()
     {
         WaitForDispatcherTask(Dispatcher.CurrentDispatcher.InvokeAsync(TestSpeechEntryPointsAsync).Task.Unwrap());
+        WaitForDispatcherTask(Dispatcher.CurrentDispatcher.InvokeAsync(TestApiAndNativeSpeechAsync).Task.Unwrap());
         TestPetVoiceIds();
         Test35_PetVoiceHonorsCloseCancellation();
         Test36_PetVoiceUsesTranscriptSelection();
@@ -184,6 +206,22 @@ internal static class Program
                 Check(adapter.Requests.All(request => request.Engine == PetVoiceEngine.PiperWsl &&
                     request.VoiceId == $"piper/Brasil/{model}") && played.Count == 4,
                     "as quatro ações levam o mesmo motor e ID ao adaptador e reproduzem o PCM devolvido");
+
+                var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                adapter.Delay = finish.Task;
+                adapter.Entered = entered;
+                var listen = (System.Windows.Controls.Button)window.FindName("SpeakButton");
+                var stop = (System.Windows.Controls.Button)window.FindName("StopSpeakingButton");
+                listen.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                stop.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                finish.SetResult();
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                while (!listen.IsEnabled && started.Elapsed < TimeSpan.FromSeconds(5))
+                    await Task.Delay(20);
+                Check(listen.IsEnabled && adapter.LastToken.IsCancellationRequested && played.Count == 4,
+                    "Parar voz cancela o adaptador e descarta PCM tardio antes do player");
             }
             finally { await window.RequestCloseAsync(); }
         }
@@ -213,17 +251,111 @@ internal static class Program
             Check(!played[0].SequenceEqual(played[1]), "as duas versões produzem áudio distinto para a mesma frase");
 
             SelectPetVoice(window, PetVoiceEngine.FishS2Vulkan, "fish/reference/Panda");
-            InferenceRun.ClearEvents();
-            await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(1));
-            Check(InferenceRun.RecentEvents().Contains("Fish S2 Vulkan") && played.Count == 3,
-                "Ouvir continua roteando Panda para Fish S2 Vulkan");
+            var profiles = (System.Windows.Controls.ComboBox)window.FindName("VulkanFullHardware");
+            foreach (var (profile, log) in new[]
+            {
+                (FishVulkanProfile.MaximumVulkan, "36/36 camadas na GPU · codec solicitado Vulkan"),
+                (FishVulkanProfile.Hybrid, "24/36 camadas na GPU · codec solicitado CPU")
+            })
+            {
+                profiles.SelectedValue = profile;
+                InferenceRun.ClearEvents();
+                await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(1));
+                Check(InferenceRun.RecentEvents().Contains(log) && played[^1].Length > 4000,
+                    $"Ouvir sintetiza Panda no Vulkan com o perfil {profile}");
+            }
             InferenceRun.ClearEvents();
             await ClickAndWaitForSpeechAsync(window, "ReplayFishButton");
-            Check(played.Count == 4 && played[2].SequenceEqual(played[3]) &&
+            Check(played.Count == 5 && played[3].SequenceEqual(played[4]) &&
                   !InferenceRun.RecentEvents().Contains("speechSynthesis"),
                 "replay entrega o mesmo PCM do Vulkan sem solicitar nova síntese");
         }
         finally { await window.RequestCloseAsync(); }
+    }
+
+    private static async Task TestWslFishVoicesAsync()
+    {
+        var played = new List<byte[]>();
+        var window = new PetVoiceWindow((_, _) => throw new InvalidOperationException(),
+            openLocalAudioDevice: () => new CapturingVoicePlayer(played.Add));
+        try
+        {
+            ((System.Windows.Controls.TextBox)window.FindName("Reply")).Text = "[happy] Olá, Panda.";
+            foreach (var engine in new[] { PetVoiceEngine.Fish15Wsl, PetVoiceEngine.FishS2Wsl })
+            {
+                SelectPetVoice(window, engine, "fish/reference/Panda");
+                InferenceRun.ClearEvents();
+                await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(7));
+                Check(played[^1].Length > 4000 &&
+                      InferenceRun.RecentEvents().Contains($"Síntese local · {engine} · fish/reference/Panda · WAV PCM"),
+                    $"Ouvir usa o motor real {engine} e entrega PCM ao player");
+            }
+        }
+        finally { await window.RequestCloseAsync(); }
+    }
+
+    private static async Task TestApiAndNativeSpeechAsync()
+    {
+        var directory = NewTestDir("speech-api");
+        using var wave = new MemoryStream();
+        using (var writer = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(wave), new WaveFormat(16000, 16, 1)))
+            writer.Write(new byte[3200], 0, 3200);
+        var handler = new SpeechApiHandler(wave.ToArray());
+        using var mock = new System.Net.Http.HttpClient(handler);
+        var played = new List<byte[]>();
+        var native = new RecordingNativeAdapter();
+        string? reference = null;
+        var window = new PetVoiceWindow((_, _) => throw new InvalidOperationException(),
+            openLocalAudioDevice: () => new CapturingVoicePlayer(played.Add), windowsSynthesis: native,
+            fishApiSynthesis: selected => new FishApiSynthesisAdapter(new FishAudioConfig
+            {
+                ApiKey = "test-key", SaveDirectory = directory, Format = "wav", Model = "s3-pro-free",
+                ReferenceId = reference = FishApiSynthesisAdapter.VoiceId(selected), EnablePromptFormatting = false
+            }, mock));
+        try
+        {
+            var engine = (System.Windows.Controls.ComboBox)window.FindName("VoiceEngine");
+            var reply = (System.Windows.Controls.TextBox)window.FindName("Reply");
+            reply.Text = "Olá, Panda.";
+            engine.SelectedValue = PetVoiceEngine.WindowsSpeech;
+            await ClickAndWaitForSpeechAsync(window, "SpeakButton");
+            Check(native.Played && native.Request == new VoiceSynthesisRequest(PetVoiceEngine.WindowsSpeech,
+                WindowsVoiceSynthesisAdapter.DefaultVoiceId, reply.Text), "Ouvir executa o resultado nativo do adaptador Windows");
+            engine.SelectedValue = PetVoiceEngine.FishApi;
+            reply.Text = "[happy]Olá, Panda. 🐼";
+            await ClickAndWaitForSpeechAsync(window, "SpeakButton", savedFile: true);
+            using var json = JsonDocument.Parse(handler.Body!);
+            Check(handler.Model == "s3-pro-free" && json.RootElement.GetProperty("reference_id").GetString() == reference &&
+                  json.RootElement.GetProperty("text").GetString() == "[happy] Olá, Panda." && played.Count == 1 &&
+                  Directory.GetFiles(directory, "*.wav").Length == 1,
+                "Ouvir envia modelo, voz e prompt pela API simulada, toca o áudio e mantém o arquivo");
+        }
+        finally { await window.RequestCloseAsync(); }
+    }
+
+    private sealed class RecordingNativeAdapter : IVoiceSynthesisAdapter
+    {
+        internal VoiceSynthesisRequest? Request { get; private set; }
+        internal bool Played { get; private set; }
+        public Task<VoiceSynthesisResult> SynthesizeAsync(VoiceSynthesisRequest request, CancellationToken token)
+        {
+            Request = request;
+            return Task.FromResult<VoiceSynthesisResult>(new VoiceSynthesisResult.NativeSpeech(
+                request.Engine, request.VoiceId, request.Text, _ => { Played = true; return Task.CompletedTask; }));
+        }
+    }
+
+    private sealed class SpeechApiHandler(byte[] wave) : System.Net.Http.HttpMessageHandler
+    {
+        internal string? Body { get; private set; }
+        internal string? Model { get; private set; }
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            Body = await request.Content!.ReadAsStringAsync(token);
+            Model = request.Headers.GetValues("model").Single();
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.ByteArrayContent(wave) };
+        }
     }
 
     private static void SelectPetVoice(PetVoiceWindow window, PetVoiceEngine engine, string voiceId)
@@ -235,14 +367,15 @@ internal static class Program
             throw new InvalidOperationException($"Voz indisponível para o teste: {voiceId}.");
     }
 
-    private static async Task ClickAndWaitForSpeechAsync(PetVoiceWindow window, string buttonName, TimeSpan? timeout = null)
+    private static async Task ClickAndWaitForSpeechAsync(PetVoiceWindow window, string buttonName, TimeSpan? timeout = null,
+        bool savedFile = false)
     {
         var button = (System.Windows.Controls.Button)window.FindName(buttonName);
         if (!button.IsEnabled) throw new InvalidOperationException($"Botão indisponível: {buttonName}.");
         var status = (System.Windows.Controls.TextBlock)window.FindName("Status");
         button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         var started = System.Diagnostics.Stopwatch.StartNew();
-        while (status.Text != "Leitura finalizada.")
+        while (savedFile ? !status.Text.StartsWith("Áudio concluído", StringComparison.Ordinal) : status.Text != "Leitura finalizada.")
         {
             if (status.Text.StartsWith("Não foi possível", StringComparison.Ordinal))
                 throw new InvalidOperationException(status.Text);
@@ -255,16 +388,21 @@ internal static class Program
     private sealed class RecordingSpeechAdapter : IVoiceSynthesisAdapter
     {
         internal List<VoiceSynthesisRequest> Requests { get; } = [];
+        internal Task Delay { get; set; } = Task.CompletedTask;
+        internal TaskCompletionSource? Entered { get; set; }
+        internal CancellationToken LastToken { get; private set; }
 
-        public Task<VoiceSynthesisResult> SynthesizeAsync(VoiceSynthesisRequest request, CancellationToken token)
+        public async Task<VoiceSynthesisResult> SynthesizeAsync(VoiceSynthesisRequest request, CancellationToken token)
         {
             Requests.Add(request);
+            LastToken = token;
+            Entered?.TrySetResult();
+            await Delay.ConfigureAwait(false);
             var stream = new MemoryStream();
             using (var writer = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(stream), new WaveFormat(16000, 16, 1)))
                 writer.Write(new byte[320], 0, 320);
             stream.Position = 0;
-            VoiceSynthesisResult result = new VoiceSynthesisResult.PcmWave(request.Engine, request.VoiceId, request.Text, stream);
-            return Task.FromResult(result);
+            return new VoiceSynthesisResult.PcmWave(request.Engine, request.VoiceId, request.Text, stream);
         }
     }
 

@@ -149,8 +149,39 @@ internal static class WslFishVoice
         }
     }
 
+    internal static async Task<(Stream Audio, string Prompt)> SynthesizeWithPromptAsync(string text, string voice, CancellationToken token)
+    {
+        var audio = await CaptureAsync(text, voice, token, reportPrompt: true).ConfigureAwait(false);
+        try
+        {
+            var footer = new byte[sizeof(int)];
+            audio.Position = audio.Length - footer.Length;
+            await audio.ReadExactlyAsync(footer, token).ConfigureAwait(false);
+            var size = BinaryPrimitives.ReadInt32LittleEndian(footer);
+            if (size is <= 0 or > MaximumPromptBytes || size > audio.Length - footer.Length - 44)
+                throw new InvalidDataException("Fish 1.5 retornou um prompt inválido.");
+            var bytes = new byte[size];
+            var waveLength = audio.Length - footer.Length - size;
+            if (waveLength > MaximumWaveBytes)
+                throw new InvalidDataException("O WAV do Fish 1.5 excede 64 MiB.");
+            audio.Position = waveLength;
+            await audio.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            audio.SetLength(waveLength);
+            audio.Position = 0;
+            return (audio, new UTF8Encoding(false, true).GetString(bytes));
+        }
+        catch { audio.Dispose(); throw; }
+    }
+
+    private const int MaximumPromptBytes = 6000 * 4;
+    private const int MaximumWaveBytes = 64 * 1024 * 1024;
+
     internal static async Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token,
-        bool s2 = false, bool gpuCodec = false)
+        bool s2 = false, bool gpuCodec = false) =>
+        await CaptureAsync(text, voice, token, s2, gpuCodec).ConfigureAwait(false);
+
+    private static async Task<FileStream> CaptureAsync(string text, string voice, CancellationToken token,
+        bool s2 = false, bool gpuCodec = false, bool reportPrompt = false)
     {
         token.ThrowIfCancellationRequested();
         var configuration = new PetWslConfiguration();
@@ -158,6 +189,7 @@ internal static class WslFishVoice
             throw new InvalidOperationException("Selecione uma voz Fish com referência e transcrição disponíveis.");
 
         var start = s2 ? configuration.FishS2(WorkerCode, voice, gpuCodec) : configuration.Fish(WorkerCode, voice);
+        if (reportPrompt) start.ArgumentList.Add("--report-prompt");
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         return await new InferenceRun("fishSpeech", "speechSynthesis", voice)
             .ExecuteAsync(run =>
@@ -166,7 +198,7 @@ internal static class WslFishVoice
                 run.Details["device"] = "cpu";
                 if (s2)
                     run.Details["gpuCodecRequested"] = gpuCodec;
-                return WslWaveCapture.RunAsync(start, input, 64 * 1024 * 1024, "Fish Speech no WSL",
+                return WslWaveCapture.RunAsync(start, input, MaximumWaveBytes + (reportPrompt ? MaximumPromptBytes + sizeof(int) : 0), "Fish Speech no WSL",
                     TimeSpan.FromMinutes(50), token, includeErrorDetail: true);
             }, token).ConfigureAwait(false);
     }

@@ -42,16 +42,25 @@ public static class FishAudioTtsService
         return string.IsNullOrWhiteSpace(env) ? string.Empty : env.Trim();
     }
 
-    public static Task<string> SynthesizeToFileAsync(
+    public static async Task<string> SynthesizeToFileAsync(
         string text,
         FishAudioConfig? config,
         string? fileNameWithoutExtension = null,
         CancellationToken cancellationToken = default) =>
+        (await SynthesizeOutputAsync(text, config, fileNameWithoutExtension, cancellationToken).ConfigureAwait(false)).Path;
+
+    internal static Task<(string Path, string Prompt)> SynthesizeOutputAsync(
+        string text, FishAudioConfig? config, string? fileNameWithoutExtension, CancellationToken token, HttpClient? client = null) =>
         new InferenceRun("fish-audio", "speechSynthesis", string.IsNullOrWhiteSpace(config?.Model) ? DefaultModel : config.Model.Trim())
-            .ExecuteAsync(_ => SynthesizeToFileAsync(SharedHttpClient, text, config, fileNameWithoutExtension, cancellationToken),
-                cancellationToken, local: false);
+            .ExecuteAsync(_ => SynthesizeCoreAsync(client ?? SharedHttpClient, text, config, fileNameWithoutExtension, token),
+                token, local: false);
 
     internal static async Task<string> SynthesizeToFileAsync(
+        HttpClient httpClient, string text, FishAudioConfig? config, string? fileNameWithoutExtension = null,
+        CancellationToken cancellationToken = default) =>
+        (await SynthesizeCoreAsync(httpClient, text, config, fileNameWithoutExtension, cancellationToken).ConfigureAwait(false)).Path;
+
+    private static async Task<(string Path, string Prompt)> SynthesizeCoreAsync(
         HttpClient httpClient,
         string text,
         FishAudioConfig? config,
@@ -127,7 +136,7 @@ public static class FishAudioTtsService
         var outputPath = Path.Combine(saveDirectory, BuildOutputFileName(fileNameWithoutExtension, format));
         if (run is not null) run.Stage = "publishing";
         await File.WriteAllBytesAsync(outputPath, received.GetBuffer().AsMemory(0, checked((int)received.Length)), cancellationToken).ConfigureAwait(false);
-        return outputPath;
+        return (outputPath, formattedText);
     }
 
     internal static string BuildOutputFileName(string? fileNameWithoutExtension, string format)

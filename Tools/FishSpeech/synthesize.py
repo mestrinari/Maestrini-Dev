@@ -310,9 +310,10 @@ def main():
             sys.stderr.flush()
             os._exit(1)
         return
-    if mode not in ([], ["s2"], ["s2", "--gpu-codec"]):
+    report_prompt = mode == ["--report-prompt"]
+    if not report_prompt and mode not in ([], ["s2"], ["s2", "--gpu-codec"]):
         raise ValueError("Versão Fish inválida.")
-    s2 = bool(mode)
+    s2 = "s2" in mode
     text = validate_text(sys.stdin.buffer.read(MAX_TEXT_CHARS * 4 + 1).decode("utf-8"))
     if not s2:
         text = strip_fish_cues(text)
@@ -322,6 +323,11 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         sample_rate, pcm = synthesize(Path(repo), Path(checkpoint), audio, prompt, text, s2, "--gpu-codec" in mode)
     write_wave(sys.stdout.buffer, sample_rate, pcm)
+    if report_prompt:
+        # Keep the WAV header unchanged and append the actual prompt for the desktop adapter.
+        encoded = text.encode("utf-8")
+        sys.stdout.buffer.write(encoded)
+        sys.stdout.buffer.write(struct.pack("<I", len(encoded)))
 
 
 if __name__ == "__main__":

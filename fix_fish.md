@@ -1,6 +1,6 @@
 # Plano de execução do fluxo de voz do Panda
 
-**Próxima entrega: Etapa 04, adaptadores de síntese.** A ordem proposta é estabilizar o caminho que escolhe e executa cada voz, consolidar o ciclo de vida dos motores residentes e, então, trabalhar na espera até ouvir a primeira palavra. Cada etapa abaixo cabe em entregas menores, com um critério observável para decidir se a próxima pode começar.
+**Próxima entrega — Etapa 04.4, catálogo de capacidades.** Os motores da janela já usam o contrato de síntese. A ordem proposta é consolidar o catálogo que informa a disponibilidade e as capacidades de cada motor, estabilizar as sessões residentes e, então, trabalhar na espera até ouvir a primeira palavra.
 
 ## Ponto de partida
 
@@ -26,7 +26,7 @@ Na última validação da Etapa 03, passaram 343 verificações do núcleo e 32 
 
 1. **04.1 — Caracterizar o comportamento atual.** Criar testes para leitura da transcrição inteira, trecho selecionado, resposta automática do Pet, leitura manual e replay. Para cada caminho, registrar motor, voz, prompt efetivo e origem do áudio. Usar transporte HTTP simulado nos testes da API.
 2. **04.2 — Definir o contrato mínimo.** O pedido leva ID de motor, ID de voz, texto e cancelamento. O resultado identifica o motor e o prompt efetivo e declara quem encerra a reprodução e quem libera o áudio. A voz do Windows usa reprodução nativa; Piper e Fish local entregam WAV; Fish API pode entregar arquivo em outro formato. Expressar essas diferenças no contrato.
-3. **04.3 — Migrar um motor por entrega.** Primeiro Windows e Piper, depois Fish API e Fish 1.5, em seguida S2 WSL e, por último, S2 Vulkan. Reaproveitar os serviços existentes. Manter a preparação de tags específica do motor e validar os limites antes de adquirir o worker. Incluir Unicode, texto vazio e limite excedido.
+3. **04.3 — Migrar um motor por entrega.** Com o Piper integrado, seguir com Windows, Fish API e Fish 1.5, depois S2 WSL e, por último, S2 Vulkan. Reaproveitar os serviços existentes. Manter a preparação de tags específica do motor e validar os limites antes de adquirir o worker. Incluir Unicode, texto vazio e limite excedido.
 4. **04.4 — Reduzir a janela ao despacho por ID.** O catálogo deve informar se o motor usa região, referência, GPU, tags e exportação. O botão Ouvir, a leitura automática e o seletor devem consultar a mesma definição. A seleção de Fish API conserva o modelo e o ID remoto configurados, inclusive `s3-pro-free`.
 
 **Teste decisivo:** reordenar motores, selecionar a v2, alternar para Vulkan com Acolhimento e voltar. Conferir qual modelo ou referência chegou ao adaptador em cada chamada. Cancelar antes do primeiro byte e depois da síntese; a resposta antiga não pode falar nem substituir o replay. **Reversão:** retornar o despacho daquele ID ao serviço anterior, mantendo a seleção e os arquivos do usuário.
@@ -92,4 +92,9 @@ dotnet run --project Tests/PandaAi.Core/PandaAi.Core.Tests.csproj -- --ollama-st
 
 Para captura e ASR, a suíte WPF aceita `--pet-capture-integration` e `--pet-asr-integration <wav-inicial> <wav-substituto> <modelo-ggml>`. Usar duas gravações diferentes. Registrar separadamente testes aprovados, falhos e pulados por ausência de microfone, dispositivo de saída ou modelo. Mudanças no worker também exigem a suíte Python em `Tests/PandaAi.Core`, incluindo a integração Piper/eSpeak no ambiente que a disponibiliza. Antes da liberação, executar a validação do repositório em [Tests/Run-Validation.ps1](Tests/Run-Validation.ps1).
 
-**Primeiro PR sugerido:** implementar 04.1 e o contrato de 04.2 com um único adaptador Piper. Demonstrar o caminho completo pelo botão Ouvir para v1 e v2. Manter otimização do Vulkan em uma entrega posterior, para que uma mudança de qualidade ou latência possa ser atribuída a uma alteração específica.
+As etapas 04.1 a 04.3 podem ser verificadas pelos seguintes comandos da suíte WPF:
+
+- `--pet-voice-checks` cobre leitura, seleção, resposta automática, cancelamento e Fish Audio API com HTTP simulado.
+- `--pet-speech-integration` aciona **Ouvir** com Piper v1, Piper v2 e Fish S2 Vulkan nos perfis Máximo e Híbrido. Um player de teste consome o PCM e compara as amostras da síntese e do replay.
+- `--pet-speech-wsl` aciona **Ouvir** com os modelos reais Fish 1.5 e Fish S2 no WSL.
+- `--pet-speech-windows` aciona **Ouvir** usando a voz nativa em português do Windows.
