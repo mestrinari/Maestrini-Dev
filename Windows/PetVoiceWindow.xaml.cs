@@ -36,6 +36,7 @@ public partial class PetVoiceWindow : Window
     private CancellationTokenSource _monitorCts = new();
     private CancellationTokenSource? _vulkanWarmupCts;
     private DateTime _lastHardwareSampleAt = DateTime.MinValue;
+    private InferenceEventCategory _logCategory = InferenceEventCategory.Voice;
     private TimeSpan _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
     private DateTime _lastHardwareCheck = DateTime.UtcNow;
     private string _gpuMonitor = "GPU · aguardando medição";
@@ -1294,7 +1295,12 @@ public partial class PetVoiceWindow : Window
 
     private void VoiceSelection_Changed(object sender, SelectionChangedEventArgs e) => RefreshVoices();
 
-    private void VulkanHardware_Changed(object sender, SelectionChangedEventArgs e) => TriggerVulkanWarmup();
+    private void VulkanHardware_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        TriggerVulkanWarmup();
+        if (HardwareMonitorExpander is { IsExpanded: true })
+            UpdateVoiceDiagnosticsCard([]);
+    }
 
     private void RefreshVoices_Click(object sender, RoutedEventArgs e) => RefreshVoices();
 
@@ -1333,6 +1339,8 @@ public partial class PetVoiceWindow : Window
             PiperModel.SelectedValue = voices.FirstOrDefault(voice => voice.Id == previous)?.Id ?? voices.FirstOrDefault()?.Id;
             VoiceAvailability.Text = definition?.Availability(_pipelineConfig.FishAudio, voices.Length > 0) ?? "";
             TriggerVulkanWarmup();
+            if (HardwareMonitorExpander is { IsExpanded: true })
+                UpdateVoiceDiagnosticsCard([]);
         }
         catch (Exception ex)
         {
@@ -1358,6 +1366,38 @@ public partial class PetVoiceWindow : Window
     }
 
     private void HardwareMonitorExpander_Expanded(object sender, RoutedEventArgs e) => HardwareMonitor_Tick(sender, e);
+
+    private void LogFilter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (LogFilterVoice is null || LogFilterLlm is null || LogFilterAll is null)
+            return;
+        _logCategory = LogFilterVoice.IsChecked == true
+            ? InferenceEventCategory.Voice
+            : LogFilterLlm.IsChecked == true
+                ? InferenceEventCategory.LlmAsr
+                : InferenceEventCategory.All;
+        if (HardwareLogText is not null)
+        {
+            HardwareLogText.Text = InferenceRun.RecentEvents(_logCategory);
+            HardwareLogText.ScrollToEnd();
+        }
+    }
+
+    private void CopyHardwareLog_Click(object sender, RoutedEventArgs e)
+    {
+        var text = HardwareLogText?.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        try
+        {
+            Clipboard.SetText(text);
+            Status.Text = "Logs de diagnóstico copiados para a área de transferência.";
+        }
+        catch (COMException error)
+        {
+            Status.Text = $"Não foi possível copiar os logs. {error.Message}";
+        }
+    }
 
     private void FishReferenceName_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
 
@@ -1421,7 +1461,7 @@ public partial class PetVoiceWindow : Window
             return;
 
         var monitorToken = _monitorCts.Token;
-        if (!InferenceRun.HasActiveLocalInference)
+        if (!InferenceRun.HasActiveLocalInference && !_fishVulkan.IsSynthesizing)
         {
             if (!_gpuMonitorPending && DateTime.UtcNow - _lastGpuPoll >= TimeSpan.FromSeconds(5))
             {
@@ -1478,27 +1518,31 @@ public partial class PetVoiceWindow : Window
                     ? $"{(currentCpu - previous.Cpu).TotalSeconds / (now - previous.Time).TotalSeconds / Environment.ProcessorCount * 100:F1}%"
                     : "calculando";
                 _workerCpu[worker.Id] = (currentCpu, now);
-                workerDetails.Add($"{worker.Name} · PID {worker.Id} · CPU Windows {childCpu} · RAM Windows {child.WorkingSet64 / 1048576.0:F0} MiB");
+                workerDetails.Add($"{worker.Name} (PID {worker.Id}) · CPU {childCpu} · RAM {child.WorkingSet64 / 1048576.0:F0} MiB");
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { }
         }
         foreach (var id in _workerCpu.Keys.Except(workers.Select(item => item.Id)).ToArray())
             _workerCpu.Remove(id);
-        var sampleAge = _lastHardwareSampleAt == DateTime.MinValue
-            ? "aguardando"
-            : $"há {(now - _lastHardwareSampleAt).TotalSeconds:F0} s";
-        HardwareMonitorText.Text = $"Sistema · CPU {systemCpu} · RAM {memoryText}\n" +
-            $"Processadores lógicos {Environment.ProcessorCount} · RAM livre {memory.AvailablePhysical / 1073741824.0:F1} GiB\n" +
-            $"App · CPU {usage:F1}% · RAM {process.WorkingSet64 / 1048576.0:F0} MiB\n" +
-            $"Ollama (processos Windows) · RAM {ollamaMemory / 1048576.0:F0} MiB\n" +
-            $"Etapa · {Status.Text}\n" +
-            $"Inferências ativas · {(operations.Length > 0 ? string.Join("\n", operations) : "nenhuma")}\n" +
-            $"Processos · {(workerDetails.Count > 0 ? string.Join("\n", workerDetails) : "nenhum processo temporário")}\n" +
-            $"Sensores externos ({sampleAge}) · Fish S2 residente no WSL nos registros abaixo\n" +
-            $"{_wslMonitor}\n" +
-            $"{_gpuMonitor}\nTemperaturas · sensores indisponíveis";
+        var sampleAge = _fishVulkan.IsSynthesizing
+            ? "sensores pausados (Vulkan Full)"
+            : _lastHardwareSampleAt == DateTime.MinValue
+                ? "aguardando"
+                : $"há {(now - _lastHardwareSampleAt).TotalSeconds:F0} s";
+
+        UpdateVoiceDiagnosticsCard(operations);
+
+        HardwareSensorsAgeText.Text = sampleAge;
+        HardwareGpuText.Text = _fishVulkan.IsSynthesizing
+            ? "GPU · leitura externa pausada durante geração Vulkan (modo máximo)"
+            : _gpuMonitor;
+        HardwareCpuText.Text = $"Sistema {systemCpu} · {Environment.ProcessorCount} threads lógicas · App {usage:F1}%";
+        HardwareRamText.Text =
+            $"RAM {memoryText} (livre {memory.AvailablePhysical / 1073741824.0:F1} GiB) · App {process.WorkingSet64 / 1048576.0:F0} MiB · Ollama {ollamaMemory / 1048576.0:F0} MiB\n" +
+            $"Processos: {(workerDetails.Count > 0 ? string.Join(" | ", workerDetails) : "nenhum ativo")} · WSL: {_wslMonitor}";
+
         if (!HardwareLogText.IsVisible) return;
-        var logs = InferenceRun.RecentEvents();
+        var logs = InferenceRun.RecentEvents(_logCategory);
         if (!string.Equals(HardwareLogText.Text, logs, StringComparison.Ordinal))
         {
             var offset = HardwareLogText.VerticalOffset;
@@ -1509,6 +1553,77 @@ public partial class PetVoiceWindow : Window
                 HardwareLogText.Text = logs;
             if (atBottom) HardwareLogText.ScrollToEnd();
             else HardwareLogText.ScrollToVerticalOffset(offset);
+        }
+    }
+
+    private void UpdateVoiceDiagnosticsCard(string[] operations)
+    {
+        if (VoiceDiagEngine is null)
+            return;
+
+        var def = SelectedVoiceDefinition;
+        var voice = PiperModel.SelectedItem as PetLocalVoice;
+        var diag = _fishVulkan.SnapshotDiagnostics();
+
+        VoiceDiagEngine.Text = def?.Label ?? "Nenhum selecionado";
+        VoiceDiagVoice.Text = def?.Id == PetVoiceEngine.FishApi
+            ? $"API ({_pipelineConfig.FishAudio.Model} · ref {FishApiSynthesisAdapter.VoiceId(_pipelineConfig.FishAudio)})"
+            : voice?.DisplayName ?? (def?.Id == PetVoiceEngine.WindowsSpeech ? "Voz padrão Windows pt-BR" : "—");
+
+        if (def?.Id == PetVoiceEngine.FishS2Vulkan)
+        {
+            var profile = VulkanFullHardware.SelectedValue is FishVulkanProfile p ? p : FishVulkanHardware.Default;
+            var hw = FishVulkanHardware.Resolve(profile);
+            var codecText = diag.CodecBackend ?? (hw.GpuCodec ? "Vulkan (solicitado)" : "CPU");
+            VoiceDiagHardware.Text = $"Vulkan {FishVulkanHardware.ResolveDeviceIndex()} · {hw.GpuLayers}/36 camadas GPU · Codec {codecText} · {hw.Threads} threads";
+            VoiceDiagWorker.Text = diag.ProcessId is { } pid
+                ? $"PID {pid} · {(diag.IsReady ? "Residente pronto" : "Inicializando")} · Ref {(diag.LastReferenceCached ? "Cacheada" : "Nova")} · Reuso {(diag.LastWorkerReused ? "Sim" : "Não")}"
+                : "Offline (inicia sob demanda ou no pré-aquecimento)";
+        }
+        else if (def?.Id == PetVoiceEngine.FishS2Wsl)
+        {
+            VoiceDiagHardware.Text = FishGpuCodec.IsChecked == true ? "WSL2 CPU + Codec GPU (se disponível)" : "WSL2 CPU";
+            VoiceDiagWorker.Text = "Sessão residente WSL2";
+        }
+        else
+        {
+            VoiceDiagHardware.Text = def?.Id == PetVoiceEngine.WindowsSpeech ? "SAPI Windows nativo" : "WSL2 / Local";
+            VoiceDiagWorker.Text = "Sob demanda";
+        }
+
+        if (diag.LastTotalSeconds is { } totalSec && def?.Id == PetVoiceEngine.FishS2Vulkan)
+        {
+            var perFrame = diag.LastFrames is > 0 && diag.LastInferenceMs is > 0
+                ? $" ({diag.LastInferenceMs.Value / diag.LastFrames.Value:F0} ms/q)"
+                : "";
+            var prefill = diag.LastPrefillMs is > 0 ? $" · prefill {diag.LastPrefillMs.Value / 1000.0:F2} s" : "";
+            var decode = diag.LastDecodeMs is > 0 ? $" · decode {diag.LastDecodeMs.Value / 1000.0:F2} s" : "";
+            var audio = diag.LastAudioSeconds is > 0 ? $" · áudio {diag.LastAudioSeconds.Value:F2} s" : "";
+            var framesText = diag.LastFrames is > 0 ? $" · {diag.LastFrames} quadros{perFrame}" : "";
+            VoiceDiagMetrics.Text = $"{totalSec:F2} s total{framesText}{prefill}{decode}{audio}";
+        }
+        else
+        {
+            VoiceDiagMetrics.Text = "Aguardando primeira síntese nesta sessão";
+        }
+
+        var activeOp = operations.FirstOrDefault(o =>
+            o.Contains("fish", StringComparison.OrdinalIgnoreCase) ||
+            o.Contains("piper", StringComparison.OrdinalIgnoreCase));
+        if (diag.IsSynthesizing)
+        {
+            VoiceDiagBadge.Text = "Gerando";
+            VoiceDiagStage.Text = activeOp ?? $"Etapa: {diag.LastStage ?? "inference"}";
+        }
+        else if (_turn.Playback is { StopRequested: false })
+        {
+            VoiceDiagBadge.Text = "Falando";
+            VoiceDiagStage.Text = "Reproduzindo áudio no dispositivo Windows";
+        }
+        else
+        {
+            VoiceDiagBadge.Text = diag.IsReady && def?.Id == PetVoiceEngine.FishS2Vulkan ? "Pronto (Residente)" : "Pronto";
+            VoiceDiagStage.Text = string.IsNullOrWhiteSpace(Status.Text) ? "Ocioso" : Status.Text;
         }
     }
 

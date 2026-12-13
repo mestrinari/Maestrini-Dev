@@ -72,6 +72,15 @@ internal static class InferenceAdapterChecks
         var fishLog = InferenceRun.RecentEvents();
         check(fishLog.Contains("26 quadros") && !fishLog.Contains("tokens indisponíveis"),
             "o monitor exibe quadros/áudio sem reportar tokens indisponíveis para síntese de voz");
+
+        InferenceRun.ClearEvents();
+        InferenceRun.Event("Fish S2 Vulkan · servidor pronto");
+        InferenceRun.Event("ollama · chat · qwen3:4b · iniciada");
+        var voiceOnly = InferenceRun.RecentEvents(InferenceEventCategory.Voice);
+        var llmOnly = InferenceRun.RecentEvents(InferenceEventCategory.LlmAsr);
+        check(voiceOnly.Contains("Fish S2 Vulkan", StringComparison.Ordinal) && !voiceOnly.Contains("ollama", StringComparison.Ordinal) &&
+              llmOnly.Contains("ollama", StringComparison.Ordinal) && !llmOnly.Contains("Fish S2 Vulkan", StringComparison.Ordinal),
+            "o filtro de logs separa eventos da IA de Voz dos eventos de Ollama/ASR");
         CheckPiperReleases(check);
         var root = Directory.CreateTempSubdirectory("panda-model-test-");
         try

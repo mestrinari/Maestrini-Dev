@@ -314,6 +314,67 @@ internal static class OllamaClient
         throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode} em {operationLabel}.");
     }
 
+    internal static async Task<int> UnloadGpuModelsAsync(CancellationToken token)
+    {
+        if (Environment.GetEnvironmentVariable("MAESTRINI_VULKAN_KEEP_OLLAMA_VRAM") == "1")
+            return 0;
+
+        int port;
+        try { port = PetChatConfiguration.Read(Environment.GetEnvironmentVariable).Port; }
+        catch (InvalidOperationException) { port = PetChatConfiguration.Default.Port; }
+
+        var unloaded = 0;
+        try
+        {
+            using var psTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            psTimeout.CancelAfter(TimeSpan.FromMilliseconds(600));
+            using var psResponse = await Shared.GetAsync($"http://127.0.0.1:{port}/api/ps", psTimeout.Token).ConfigureAwait(false);
+            if (!psResponse.IsSuccessStatusCode)
+                return 0;
+
+            using var doc = await ReadJsonAsync(psResponse.Content, 512 * 1024, "Resposta /api/ps acima do limite.", psTimeout.Token).ConfigureAwait(false);
+            if (!doc.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
+                return 0;
+
+            foreach (var entry in models.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object)
+                    continue;
+                var sizeVram = entry.TryGetProperty("size_vram", out var vramProp) && vramProp.ValueKind == JsonValueKind.Number &&
+                               vramProp.TryGetInt64(out var vram) ? vram : 0;
+                if (sizeVram <= 0)
+                    continue;
+                var name = entry.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
+                    ? nameProp.GetString()
+                    : entry.TryGetProperty("model", out var modelProp) && modelProp.ValueKind == JsonValueKind.String
+                        ? modelProp.GetString()
+                        : null;
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                using var unloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                unloadTimeout.CancelAfter(TimeSpan.FromMilliseconds(1500));
+                using var unloadReq = Post(new Uri($"http://127.0.0.1:{port}/api/generate"), name, new { model = name, keep_alive = 0 });
+                using var unloadResp = await Shared.SendAsync(unloadReq, HttpCompletionOption.ResponseHeadersRead, unloadTimeout.Token).ConfigureAwait(false);
+                if (unloadResp.IsSuccessStatusCode)
+                    unloaded++;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Ignore when Ollama is offline or timed out; Vulkan will proceed normally.
+        }
+
+        if (unloaded > 0)
+            InferenceRun.Event($"Vulkan · VRAM liberada do Ollama ({unloaded} modelo(s))");
+
+        return unloaded;
+    }
+
     internal static bool IsMissingModel(string? message, string model)
     {
         const string legacyHint = ", try pulling it first";

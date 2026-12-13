@@ -13,27 +13,42 @@ internal static class FishResidentChecks
         maximum.Apply(streamStart, streaming: true);
         check(maximum.GpuLayers == 36 && maximum.Threads == Environment.ProcessorCount &&
               start.ArgumentList.Contains("--codec-follow-backend") &&
-              start.ArgumentList.Contains("--stream-decode-stride") &&
+              !start.ArgumentList.Contains("--stream-decode-stride") &&
+              !start.ArgumentList.Contains("--codec-context-frames") &&
               !streamStart.ArgumentList.Contains("--stream-decode-stride") &&
               hybrid.GpuLayers == 24 && !hybrid.GpuCodec,
-            "os perfis Máximo e Híbrido mantêm camadas, threads, stride offline e política de codec");
+            "os perfis Máximo e Híbrido mantêm camadas, threads, modo full sem estrangulamento e política de codec");
 
         var prevVulkanDevice = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE");
+        var prevVulkanStride = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_STRIDE");
+        var prevVulkanContext = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_CODEC_CONTEXT");
         try
         {
             Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE", "1");
-            check(FishVulkanHardware.ResolveDeviceIndex() == 1, "MAESTRINI_FISH_VULKAN_DEVICE seleciona o índice Vulkan configurado");
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_STRIDE", "8");
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_CODEC_CONTEXT", "64");
+            var overrideStart = new ProcessStartInfo();
+            maximum.Apply(overrideStart);
+            check(FishVulkanHardware.ResolveDeviceIndex() == 1 &&
+                  overrideStart.ArgumentList.Contains("--stream-decode-stride") &&
+                  overrideStart.ArgumentList.Contains("8") &&
+                  overrideStart.ArgumentList.Contains("--codec-context-frames") &&
+                  overrideStart.ArgumentList.Contains("64"),
+                "variáveis MAESTRINI_FISH_VULKAN_* aplicam dispositivo, stride e contexto quando definidas");
         }
         finally
         {
             Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_DEVICE", prevVulkanDevice);
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_STRIDE", prevVulkanStride);
+            Environment.SetEnvironmentVariable("MAESTRINI_FISH_VULKAN_CODEC_CONTEXT", prevVulkanContext);
         }
 
-        var shortParams = FishVulkanSession.BuildGenerateParamsJson("Olá, Panda.");
-        var longParams = FishVulkanSession.BuildGenerateParamsJson(new string('a', 220));
-        check(shortParams.Contains("\"segment_sentences\":false", StringComparison.Ordinal) &&
+        var shortParams = FishVulkanSession.BuildGenerateParamsJson("Olá! Tudo bem?");
+        var longParams = FishVulkanSession.BuildGenerateParamsJson(new string('a', 460));
+        check(shortParams is null &&
+              longParams is not null &&
               longParams.Contains("\"segment_sentences\":true", StringComparison.Ordinal),
-            "parâmetros adaptativos do Vulkan ajustam segmentação e limite de tokens pelo tamanho do texto");
+            "textos curtos rodam em passada única nativa e textos longos (>= 450 chars) ativam segmentação");
 
         using (var vulkanGate = new FishVulkanSession())
         {

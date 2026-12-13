@@ -26,7 +26,7 @@ internal sealed class FishResidentProcess(string name, bool usesInput = false) :
     internal string RecentLogs { get { lock (_sync) return string.Join(Environment.NewLine, _logs); } }
     internal void ClearLogs() { lock (_sync) _logs.Clear(); }
 
-    internal Process Start(ProcessStartInfo start, Action<string> observe)
+    internal Process Start(ProcessStartInfo start, Action<string> observe, bool highPriority = false)
     {
         Stop();
         lock (_sync)
@@ -35,6 +35,15 @@ internal sealed class FishResidentProcess(string name, bool usesInput = false) :
             LastDiagnostic = null;
             Codec = null;
             var process = Process.Start(start) ?? throw new InvalidOperationException($"Não foi possível iniciar {name}.");
+            if (highPriority)
+            {
+                try
+                {
+                    process.PriorityClass = ProcessPriorityClass.High;
+                    process.PriorityBoostEnabled = true;
+                }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException) { }
+            }
             _process = process;
             Record($"processo iniciado · PID {process.Id}");
 

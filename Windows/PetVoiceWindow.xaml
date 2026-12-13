@@ -163,22 +163,102 @@
 
                     <Expander x:Name="HardwareMonitorExpander" DockPanel.Dock="Bottom" Header="Monitor de IA e hardware" Margin="0,6,0,0"
                               Expanded="HardwareMonitorExpander_Expanded">
-                        <Grid x:Name="HardwarePanelGrid" Height="320" MinHeight="120">
+                        <Grid x:Name="HardwarePanelGrid" Height="380" MinHeight="160">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="*" MinHeight="48" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="6" />
-                                <RowDefinition Height="2*" MinHeight="50" />
+                                <RowDefinition Height="*" MinHeight="80" />
                                 <RowDefinition Height="8" />
                             </Grid.RowDefinitions>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,25,0,0">
-                                <TextBlock x:Name="HardwareMonitorText" TextWrapping="Wrap" FontSize="11" />
+                            <ScrollViewer Grid.Row="0" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,2,0,4">
+                                    <!-- Card 1: Diagnóstico · IA de Voz -->
+                                    <Border Background="#131922" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <TextBlock x:Name="VoiceDiagBadge" DockPanel.Dock="Right" Text="Pronto" FontSize="11"
+                                                           FontWeight="SemiBold" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                                <TextBlock Text="IA de Voz · Diagnóstico" FontWeight="SemiBold" FontSize="12" Foreground="#F8FAFC" />
+                                            </DockPanel>
+                                            <Grid TextElement.FontSize="11">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="96" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Motor:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="VoiceDiagEngine" Text="—" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Voz / Perfil:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="VoiceDiagVoice" Text="—" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Hardware:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="VoiceDiagHardware" Text="—" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Worker / Cache:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="VoiceDiagWorker" Text="—" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Desempenho:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="4" Grid.Column="1" x:Name="VoiceDiagMetrics" Text="—" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Etapa:" Opacity="0.72" />
+                                                <TextBlock Grid.Row="5" Grid.Column="1" x:Name="VoiceDiagStage" Text="—" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 2: Recursos · GPU / CPU / RAM -->
+                                    <Border Background="#131922" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,5">
+                                                <TextBlock x:Name="HardwareSensorsAgeText" DockPanel.Dock="Right" Text="aguardando" FontSize="10.5" Opacity="0.7" VerticalAlignment="Center" />
+                                                <TextBlock Text="Recursos · GPU / CPU / RAM" FontWeight="SemiBold" FontSize="12" Foreground="#F8FAFC" />
+                                            </DockPanel>
+                                            <Grid TextElement.FontSize="11">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="96" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="GPU / VRAM:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="HardwareGpuText" Text="aguardando medição" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="CPU / Threads:" Opacity="0.72" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="HardwareCpuText" Text="aguardando medição" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="RAM / Processos:" Opacity="0.72" />
+                                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="HardwareRamText" Text="aguardando medição" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
                             </ScrollViewer>
-                            <TextBlock Text="Atividade das IAs · atualização a cada segundo quando aberto" VerticalAlignment="Top" />
-                            <Button Grid.Row="0" Content="Limpar log" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                    Click="ClearHardwareLog_Click" />
+
                             <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
-                            <TextBox Grid.Row="2" x:Name="HardwareLogText" IsReadOnly="True" AcceptsReturn="True"
-                                     IsUndoEnabled="False" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
+
+                            <DockPanel Grid.Row="2">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="Copiar log" Padding="6,2" Margin="0,0,4,0" FontSize="11" Click="CopyHardwareLog_Click" />
+                                        <Button Content="Limpar" Padding="6,2" FontSize="11" Click="ClearHardwareLog_Click" />
+                                    </StackPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <RadioButton x:Name="LogFilterVoice" Content="IA de Voz" GroupName="LogFilter" IsChecked="True"
+                                                     Margin="0,0,8,0" FontSize="11" Checked="LogFilter_Changed" />
+                                        <RadioButton x:Name="LogFilterLlm" Content="Ollama / ASR" GroupName="LogFilter"
+                                                     Margin="0,0,8,0" FontSize="11" Checked="LogFilter_Changed" />
+                                        <RadioButton x:Name="LogFilterAll" Content="Todos" GroupName="LogFilter"
+                                                     FontSize="11" Checked="LogFilter_Changed" />
+                                    </WrapPanel>
+                                </DockPanel>
+                                <TextBox x:Name="HardwareLogText" IsReadOnly="True" AcceptsReturn="True"
+                                         IsUndoEnabled="False" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
+                            </DockPanel>
+
                             <Thumb Grid.Row="3" Cursor="SizeNS" Background="#475569"
                                    DragDelta="HardwareMonitorResize_DragDelta" />
                         </Grid>

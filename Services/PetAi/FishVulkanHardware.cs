@@ -6,7 +6,7 @@ namespace MaestriniDev.Services.PetAi;
 public enum FishVulkanProfile { FullGpu, Hybrid, LimitedCpu, MaximumVulkan }
 
 internal sealed record FishVulkanHardware(FishVulkanProfile Id, string Label, int GpuLayers, bool GpuCodec, int? ThreadLimit = null,
-    int StreamDecodeStride = 16, int? CodecContextFrames = null)
+    int? StreamDecodeStride = null, int? CodecContextFrames = null)
 {
     internal const FishVulkanProfile Default = FishVulkanProfile.MaximumVulkan;
     internal static IReadOnlyList<FishVulkanHardware> Profiles { get; } =
@@ -30,7 +30,7 @@ internal sealed record FishVulkanHardware(FishVulkanProfile Id, string Label, in
         return index;
     }
 
-    internal int ResolveStreamDecodeStride()
+    internal int? ResolveStreamDecodeStride()
     {
         var raw = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_STRIDE");
         if (string.IsNullOrWhiteSpace(raw))
@@ -38,6 +38,16 @@ internal sealed record FishVulkanHardware(FishVulkanProfile Id, string Label, in
         if (!int.TryParse(raw.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var stride) || stride is < 1 or > 64)
             throw new InvalidOperationException("MAESTRINI_FISH_VULKAN_STRIDE deve estar entre 1 e 64.");
         return stride;
+    }
+
+    internal int? ResolveCodecContextFrames()
+    {
+        var raw = Environment.GetEnvironmentVariable("MAESTRINI_FISH_VULKAN_CODEC_CONTEXT");
+        if (string.IsNullOrWhiteSpace(raw))
+            return CodecContextFrames;
+        if (!int.TryParse(raw.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var frames) || frames is < 16 or > 512)
+            throw new InvalidOperationException("MAESTRINI_FISH_VULKAN_CODEC_CONTEXT deve estar entre 16 e 512.");
+        return frames;
     }
 
     internal void Apply(ProcessStartInfo start) => Apply(start, streaming: false);
@@ -51,19 +61,15 @@ internal sealed record FishVulkanHardware(FishVulkanProfile Id, string Label, in
         start.ArgumentList.Add(GpuCodec ? "--codec-follow-backend" : "--codec-cpu");
         start.ArgumentList.Add("--threads");
         start.ArgumentList.Add(Threads.ToString(CultureInfo.InvariantCulture));
-        if (!streaming)
+        if (!streaming && ResolveStreamDecodeStride() is { } stride and > 0)
         {
-            var stride = ResolveStreamDecodeStride();
-            if (stride > 0)
-            {
-                start.ArgumentList.Add("--stream-decode-stride");
-                start.ArgumentList.Add(stride.ToString(CultureInfo.InvariantCulture));
-            }
+            start.ArgumentList.Add("--stream-decode-stride");
+            start.ArgumentList.Add(stride.ToString(CultureInfo.InvariantCulture));
         }
-        if (CodecContextFrames is > 0)
+        if (ResolveCodecContextFrames() is { } codecContextFrames and > 0)
         {
             start.ArgumentList.Add("--codec-context-frames");
-            start.ArgumentList.Add(CodecContextFrames.Value.ToString(CultureInfo.InvariantCulture));
+            start.ArgumentList.Add(codecContextFrames.ToString(CultureInfo.InvariantCulture));
         }
     }
 }

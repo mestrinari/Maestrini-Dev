@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 
 namespace MaestriniDev.Services.PetAi;
 
+internal enum InferenceEventCategory { All, Voice, LlmAsr }
+
 internal sealed class InferenceMetrics
 {
     public double? QueueMs { get; set; }
@@ -35,20 +37,61 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private static readonly AsyncLocal<InferenceRun?> Active = new();
     private static readonly AsyncLocal<Guid?> Pipeline = new();
     private static readonly ConcurrentDictionary<Guid, (string Name, InferenceRun Run)> Running = new();
-    private static readonly Queue<string> Events = new();
+    private static readonly Queue<(InferenceEventCategory Category, string Line)> Events = new();
     private volatile bool _isLocal;
     internal static bool HasActiveLocalInference => Running.Values.Any(item => item.Run._isLocal);
     internal static string[] RunningOperations() => Running.Values
         .Select(item => $"{item.Name} · {item.Run.Stage} · {item.Run.Elapsed.Elapsed.TotalSeconds:F1} s{item.Run.ProgressText}").ToArray();
-    internal static string RecentEvents() { lock (Events) return string.Join(Environment.NewLine, Events); }
-    internal static void ClearEvents() { lock (Events) Events.Clear(); }
-    internal static void Event(string message)
+    internal static string RecentEvents() => RecentEvents(InferenceEventCategory.All);
+    internal static string RecentEvents(InferenceEventCategory category)
     {
         lock (Events)
         {
-            Events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} · {message}");
+            if (category == InferenceEventCategory.All)
+                return string.Join(Environment.NewLine, Events.Select(e => e.Line));
+            return string.Join(Environment.NewLine, Events.Where(e => e.Category == category).Select(e => e.Line));
+        }
+    }
+    internal static void ClearEvents() { lock (Events) Events.Clear(); }
+    internal static void Event(string message)
+    {
+        var category = ClassifyEvent(message);
+        var line = $"{DateTime.Now:HH:mm:ss.fff} · {message}";
+        lock (Events)
+        {
+            Events.Enqueue((category, line));
             while (Events.Count > 500) Events.Dequeue();
         }
+    }
+
+    private static InferenceEventCategory ClassifyEvent(string message)
+    {
+        if (message.Contains("Fish", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("Piper", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("speechSynthesis", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("Síntese", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("Reprodução", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("leitura", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("voz", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("áudio", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[Codec]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[Metrics]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[Generate]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[Model]", StringComparison.OrdinalIgnoreCase))
+            return InferenceEventCategory.Voice;
+
+        if (message.Contains("ollama", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("whisper", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("ASR", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("transcription", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("proofreading", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("liveDraft", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("emotionDirection", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("chat", StringComparison.OrdinalIgnoreCase))
+            return InferenceEventCategory.LlmAsr;
+
+        return InferenceEventCategory.All;
     }
     private static string DefaultDirectory => Environment.GetEnvironmentVariable("MAESTRINI_INFERENCE_LOG_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
