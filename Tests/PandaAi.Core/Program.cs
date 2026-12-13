@@ -1642,6 +1642,23 @@ try
         "a confirmação libera o dispositivo antes de eliminar o WAV e é tratada uma única vez");
 
     using var failedWave = new MemoryStream(originalBytes);
+    var voiceTurn = new PetVoiceTurn();
+    using (var speech = voiceTurn.BeginSpeech(default))
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playback = voiceTurn.SynthesizeAndPlayAsync(_ => { entered.SetResult(); return delayed.Task; },
+            speech, "fala cancelada", () => throw new InvalidOperationException("dispositivo aberto após cancelar"));
+        await entered.Task;
+        voiceTurn.StopSpeech();
+        using var late = new MemoryStream(originalBytes);
+        delayed.SetResult(late);
+        try { await playback; throw new InvalidOperationException("fala cancelada foi aceita"); }
+        catch (OperationCanceledException) when (speech.IsCancellationRequested) { }
+        Check(!late.CanRead && voiceTurn.Playback is null && voiceTurn.LastFishOutput is null,
+            "áudio tardio após cancelar é liberado sem tocar nem substituir o replay");
+        voiceTurn.EndSpeech(speech);
+    }
     var failedOutput = new FakeWavePlayer(() => failedWave.CanRead) { FailToStart = true };
     await CheckFailure<InvalidOperationException>(() => Task.FromResult(
         PiperPlaybackSession.Start(failedOutput, PiperPlaybackAudio.Prepare(failedWave, default))),

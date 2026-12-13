@@ -26,15 +26,15 @@ public partial class PetVoiceWindow : Window
     private readonly Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>> _proofread;
     private readonly Action<Guid, string, TaskNoteStore> _openTask;
     private readonly PetAudioTranscription _transcription = new();
-    private CancellationTokenSource? _operation;
+    private readonly PetVoiceTurn _turn = new();
+    private readonly IVoiceSynthesisAdapter _piperSynthesis;
+    private readonly Func<IWavePlayer> _openLocalAudioDevice;
     private object? _speechVoice;
-    private CancellationTokenSource? _speechSynthesis;
-    private PiperPlaybackSession? _piperPlayback;
     private WaveOutEvent? _fishOutput;
     private MediaFoundationReader? _fishReader;
     private readonly WslFishS2Session _fishS2 = new();
     private readonly FishVulkanSession _fishVulkan = new();
-    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private TimeSpan _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
     private DateTime _lastHardwareCheck = DateTime.UtcNow;
     private string _gpuMonitor = "GPU · aguardando medição";
@@ -57,13 +57,11 @@ public partial class PetVoiceWindow : Window
         public ulong TotalPhysical, AvailablePhysical, TotalPageFile, AvailablePageFile;
         public ulong TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
     }
-    private (byte[] Wave, string Prompt)? _lastLocalFishOutput;
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
     private bool _hasTranscriptForCurrentAudio;
     private string? _modelPath;
-    private string? _lastRawTranscript;
     private string? _recordingSlotKey;
     private bool _syncingDraftFields;
     private PetAiPipelineConfig _pipelineConfig = new();
@@ -71,10 +69,8 @@ public partial class PetVoiceWindow : Window
     private readonly LiveDraftSession _liveDraft = new();
     private readonly ObservableCollection<DraftFieldItem> _draftFields = new();
     private (Guid Id, string Path, string Title, TaskNoteStore Store)? _taskToOpen;
-    private long _transcriptRevision;
     private (int Start, int Length) _transcriptSelection;
     private bool _recording;
-    private bool _awaitingOllama;
     private bool _finalizing;
     private bool _closeRequested;
     private bool _isClosed;
@@ -86,10 +82,13 @@ public partial class PetVoiceWindow : Window
 
     internal PetVoiceWindow(Func<string, CancellationToken, Task<PetReply>> askOllama,
         Action<Guid, string, TaskNoteStore>? openTask = null,
-        Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>>? proofread = null)
+        Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>>? proofread = null,
+        IVoiceSynthesisAdapter? piperSynthesis = null, Func<IWavePlayer>? openLocalAudioDevice = null)
     {
         _askOllama = askOllama;
         _proofread = proofread ?? TranscriptProofreaderService.ProofreadAsync;
+        _piperSynthesis = piperSynthesis ?? new PiperVoiceSynthesisAdapter();
+        _openLocalAudioDevice = openLocalAudioDevice ?? (() => new WaveOutEvent());
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
         StatusTextDescriptor.AddValueChanged(Status, LogVoiceStatus);
@@ -169,8 +168,7 @@ public partial class PetVoiceWindow : Window
 
     private void Transcript_Changed(object sender, TextChangedEventArgs e)
     {
-        _transcriptRevision++;
-        TranscriptRequestRevision++;
+        _turn.TextChanged();
         TryCancelPendingQuery(TranscriptChangedStatus);
         UpdateButtons();
     }
@@ -185,21 +183,18 @@ public partial class PetVoiceWindow : Window
             return;
 
         _transcriptSelection = selection;
-        TranscriptRequestRevision++;
+        _turn.SelectionChanged();
         TryCancelPendingQuery(TranscriptChangedStatus);
         UpdateButtons();
     }
 
     private bool TryCancelPendingQuery(string? status)
     {
-        if (!_awaitingOllama || _operation is not { } pending)
+        if (!_turn.CancelPendingReply())
             return false;
 
-        _awaitingOllama = false;
-        _operation = null;
         if (status is not null)
             Status.Text = status;
-        pending.Cancel();
         return true;
     }
 
@@ -242,15 +237,15 @@ public partial class PetVoiceWindow : Window
             ProofreadButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         if (RestoreRawButton != null)
         {
-            RestoreRawButton.Visibility = !string.IsNullOrEmpty(_lastRawTranscript) &&
-                                          !string.Equals(Transcript.Text, _lastRawTranscript, StringComparison.Ordinal)
+            RestoreRawButton.Visibility = !string.IsNullOrEmpty(_turn.RawTranscript) &&
+                                          !string.Equals(Transcript.Text, _turn.RawTranscript, StringComparison.Ordinal)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             RestoreRawButton.IsEnabled = idle;
         }
         if (ConfigAiButton != null)
             ConfigAiButton.IsEnabled = idle;
-        CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
+        CancelButton.IsEnabled = _turn.Operation is { IsCancellationRequested: false };
         AskButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
         RetryOpenTaskButton.Visibility = _taskToOpen is null ? Visibility.Collapsed : Visibility.Visible;
         RetryOpenTaskButton.IsEnabled = idle && _taskToOpen is not null;
@@ -264,14 +259,14 @@ public partial class PetVoiceWindow : Window
             SaveFishReferenceButton.IsEnabled = idle && _hasTranscriptForCurrentAudio &&
                 !string.IsNullOrWhiteSpace(Transcript.Text) && !string.IsNullOrWhiteSpace(FishReferenceName.Text);
         if (SaveFishAudioButton is not null)
-            SaveFishAudioButton.IsEnabled = _lastLocalFishOutput is not null;
+            SaveFishAudioButton.IsEnabled = _turn.LastFishOutput is not null;
         if (ReplayFishButton is not null)
-            ReplayFishButton.IsEnabled = idle && _lastLocalFishOutput is not null;
+            ReplayFishButton.IsEnabled = idle && _turn.LastFishOutput is not null;
         if (SaveFishPromptButton is not null)
-            SaveFishPromptButton.IsEnabled = !string.IsNullOrWhiteSpace(_lastLocalFishOutput?.Prompt ?? Reply.Text);
+            SaveFishPromptButton.IsEnabled = !string.IsNullOrWhiteSpace(_turn.LastFishOutput?.Prompt ?? Reply.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
-            (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
-             _piperPlayback is { StopRequested: false } || _fishOutput is not null);
+            (_speechTimer.IsEnabled || _turn.Speech is { IsCancellationRequested: false } ||
+             _turn.Playback is { StopRequested: false } || _fishOutput is not null);
         if (UndoDraftButton != null) UndoDraftButton.IsEnabled = idle && _liveDraft.CanUndo;
         if (RedoDraftButton != null) RedoDraftButton.IsEnabled = idle && _liveDraft.CanRedo;
         if (AddSlotButton != null)
@@ -288,7 +283,7 @@ public partial class PetVoiceWindow : Window
     }
 
     internal bool CanStartRecording =>
-        !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested;
+        !_recording && !_finalizing && _turn.Operation is null && _turn.Speech is null && !_closeRequested;
 
     private void Record_Click(object sender, RoutedEventArgs e) => StartRecording();
 
@@ -386,7 +381,7 @@ public partial class PetVoiceWindow : Window
     private void SelectAudio(string path)
     {
         _audioInput.Import(path);
-        _transcriptRevision++;
+        _turn.SelectAudio();
         _hasTranscriptForCurrentAudio = false;
         AudioLabel.Text = $"Áudio: {Path.GetFileName(path)}";
         Status.Text = "Áudio selecionado. Clique em Transcrever para gerar o texto.";
@@ -718,10 +713,10 @@ public partial class PetVoiceWindow : Window
 
     private void RestoreRaw_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_lastRawTranscript))
+        if (string.IsNullOrEmpty(_turn.RawTranscript))
             return;
 
-        Transcript.Text = _lastRawTranscript;
+        Transcript.Text = _turn.RawTranscript;
         Status.Text = "Transcrição bruta original restaurada.";
         UpdateButtons();
     }
@@ -768,10 +763,10 @@ public partial class PetVoiceWindow : Window
         if (string.IsNullOrWhiteSpace(raw) || !CanStartRecording)
             return;
 
-        var revision = _transcriptRevision;
-        _lastRawTranscript ??= Transcript.Text;
-        using var cancellation = new CancellationTokenSource();
-        _operation = cancellation;
+        var revision = _turn.TextRevision;
+        _turn.RawTranscript ??= Transcript.Text;
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginOperation();
         UpdateButtons();
         Status.Text = "Revisando português, sintaxe e sentido…";
 
@@ -807,7 +802,7 @@ public partial class PetVoiceWindow : Window
         }
         finally
         {
-            _operation = null;
+            _turn.EndOperation(cancellation);
             UpdateButtons();
             FinishDeferredClose();
         }
@@ -815,7 +810,7 @@ public partial class PetVoiceWindow : Window
 
     private bool CanApplyProofreading(long revision)
     {
-        if (revision != _transcriptRevision)
+        if (revision != _turn.TextRevision)
         {
             Status.Text = "A revisão terminou. O texto editado durante a operação foi preservado.";
             return false;
@@ -829,29 +824,28 @@ public partial class PetVoiceWindow : Window
         if (_audioInput.SelectedPath is not { } audioPath || !CanStartRecording)
             return;
 
-        using var pipeline = InferenceRun.BeginPipeline();
-        var revision = _transcriptRevision;
-        using var cancellation = new CancellationTokenSource();
-        _operation = cancellation;
+        var revision = _turn.TextRevision;
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginOperation();
         UpdateButtons();
         Status.Text = "Preparando áudio…";
 
         try
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            string transcript;
+            Task<string> pending;
             if (UseUbuntu.IsChecked == true)
             {
                 var model = (UbuntuModel.SelectedItem as AsrModelDefinition)?.Id
                     ?? throw new InvalidOperationException("Selecione um modelo do catálogo para o WSL.");
                 Status.Text = $"Transcrevendo com faster-whisper {model} no WSL…";
-                transcript = await _transcription.WslAsync(audioPath, model, cancellation.Token);
+                pending = _transcription.WslAsync(audioPath, model, cancellation.Token);
             }
             else
-                transcript = await TranscribeLocallyAsync(audioPath, cancellation);
+                pending = TranscribeLocallyAsync(audioPath, cancellation);
 
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (revision != _transcriptRevision)
+            var transcript = await _turn.ReadTranscriptAsync(pending, cancellation, revision);
+            if (transcript is null)
             {
                 Status.Text = "A transcrição terminou. O texto editado durante a operação foi preservado.";
                 return;
@@ -863,7 +857,6 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
-            _lastRawTranscript = transcript;
             Transcript.Text = transcript;
             _hasTranscriptForCurrentAudio = true;
 
@@ -872,7 +865,7 @@ public partial class PetVoiceWindow : Window
             var shouldAutoProofread = AutoProofreadCheck?.IsChecked == true && _pipelineConfig.Proofreader.Enabled;
             if (shouldAutoProofread)
             {
-                var reviewRevision = _transcriptRevision;
+                var reviewRevision = _turn.TextRevision;
                 Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revisando português e sintaxe…";
                 try
                 {
@@ -965,7 +958,7 @@ public partial class PetVoiceWindow : Window
                 foreach (var item in _draftFields)
                     item.IsRecording = false;
             }
-            _operation = null;
+            _turn.EndOperation(cancellation);
             UpdateButtons();
             FinishDeferredClose();
         }
@@ -976,7 +969,7 @@ public partial class PetVoiceWindow : Window
         var modelPath = _modelPath ?? throw new InvalidOperationException("Selecione um modelo GGML local.");
         var progress = new Progress<string>(message =>
         {
-            if (_operation == cancellation && !cancellation.IsCancellationRequested)
+            if (_turn.Operation == cancellation && !cancellation.IsCancellationRequested)
                 Status.Text = message;
         });
         return _transcription.WindowsAsync(audioPath, modelPath, _defaultModel, progress, cancellation.Token);
@@ -1026,9 +1019,8 @@ public partial class PetVoiceWindow : Window
             return;
         }
 
-        using var cancellation = new CancellationTokenSource();
-        _operation = cancellation;
-        _awaitingOllama = true;
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginOperation(awaitReply: true);
         UpdateButtons();
         Status.Text = "Consultando o Ollama…";
         try
@@ -1048,14 +1040,13 @@ public partial class PetVoiceWindow : Window
                 else if (trigger.Kind == TriggerKind.StartTextTemplate)
                     _liveDraft.StartTextTemplate();
 
-                var turn = await LiveDraftAgentService.ProcessTurnAsync(
+                var turn = await _turn.ReadReplyAsync(LiveDraftAgentService.ProcessTurnAsync(
                     _liveDraft, isStartTrigger ? trigger.RemainderText : text,
-                    _pipelineConfig, cancellation.Token);
+                    _pipelineConfig, cancellation.Token), cancellation);
 
-                if (_operation != cancellation)
+                if (turn is null)
                     return;
 
-                _awaitingOllama = false;
                 cancellation.Token.ThrowIfCancellationRequested();
 
                 // Fallback determinístico: se o usuário respondeu objetivamente após uma pergunta e a IA não emitiu patch,
@@ -1086,22 +1077,20 @@ public partial class PetVoiceWindow : Window
                 if (turn.KnowledgeWarning is { } warning)
                     Status.Text += " " + warning;
                 UpdateXray(
-                    rawText: _lastRawTranscript ?? text,
+                    rawText: _turn.RawTranscript ?? text,
                     revisedText: text,
                     triggerLabel: trigger.Kind == TriggerKind.None ? "Campo Vivo Ativo" : trigger.Kind.ToString(),
                     ragHits: turn.RagHits,
                     patches: turn.AppliedPatches);
 
-                if (!cancellation.IsCancellationRequested && SpeakAutomatically.IsChecked == true)
-                    await SpeakTextAsync(Reply.Text, cancellation.Token);
+                await _turn.SpeakReplyAsync(Reply.Text, SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
                 return;
             }
 
-            var reply = await _askOllama(text, cancellation.Token);
-            if (_operation != cancellation)
+            var reply = await _turn.ReadReplyAsync(_askOllama(text, cancellation.Token), cancellation);
+            if (reply is null)
                 return;
 
-            _awaitingOllama = false;
             cancellation.Token.ThrowIfCancellationRequested();
             if (revision != TranscriptRequestRevision)
             {
@@ -1114,27 +1103,25 @@ public partial class PetVoiceWindow : Window
                 ? await ConfirmAndCreateTaskAsync(PetTaskProposal.Create(reply, text, revision), cancellation.Token)
                 : reply.Reply;
             Status.Text = "Resposta recebida.";
-            if (!cancellation.IsCancellationRequested && SpeakAutomatically.IsChecked == true)
-                await SpeakTextAsync(Reply.Text, cancellation.Token);
+            await _turn.SpeakReplyAsync(Reply.Text, SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
             if (!createsTask)
                 cancellation.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (_operation == cancellation)
+            if (_turn.Operation == cancellation)
                 Status.Text = "Consulta cancelada.";
         }
         catch (Exception ex)
         {
-            if (_operation == cancellation)
+            if (_turn.Operation == cancellation)
                 Status.Text = $"Não foi possível concluir o pedido. {ex.Message}";
         }
         finally
         {
-            if (_operation == cancellation)
+            if (_turn.Operation == cancellation)
             {
-                _awaitingOllama = false;
-                _operation = null;
+                _turn.EndOperation(cancellation);
                 UpdateButtons();
                 FinishDeferredClose();
             }
@@ -1303,12 +1290,12 @@ public partial class PetVoiceWindow : Window
 
     private async void ReplayFish_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastLocalFishOutput is not { } last || _speechSynthesis is not null || _closeRequested)
+        if (_turn.LastFishOutput is not { } last || _turn.Speech is not null || _closeRequested)
             return;
         try
         {
             StopSpeaking();
-            if (_piperPlayback is { } previous)
+            if (_turn.Playback is { } previous)
                 await previous.Completion;
             if (!_closeRequested)
                 await SpeakWithLocalVoiceAsync("áudio salvo", _ => Task.FromResult<Stream>(new MemoryStream(last.Wave, false)), default);
@@ -1526,13 +1513,13 @@ public partial class PetVoiceWindow : Window
 
     private async void SaveFishAudio_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastLocalFishOutput is { } output)
+        if (_turn.LastFishOutput is { } output)
             await SaveFishExportAsync("fish-audio.wav", "Áudio WAV|*.wav", output.Wave);
     }
 
     private async void SaveFishPrompt_Click(object sender, RoutedEventArgs e)
     {
-        var prompt = _lastLocalFishOutput?.Prompt ?? Reply.Text;
+        var prompt = _turn.LastFishOutput?.Prompt ?? Reply.Text;
         if (!string.IsNullOrWhiteSpace(prompt))
             await SaveFishExportAsync("fish-prompt.txt", "Texto UTF-8|*.txt", Encoding.UTF8.GetBytes(prompt));
     }
@@ -1632,8 +1619,8 @@ public partial class PetVoiceWindow : Window
         if (!CanStartRecording || string.IsNullOrWhiteSpace(currentText))
             return;
 
-        using var operation = new CancellationTokenSource();
-        _operation = operation;
+        using var pipeline = _turn.EnterPipeline();
+        using var operation = _turn.BeginOperation();
         UpdateButtons();
         Status.Text = "Direcionando emoções para Fish Audio com IA…";
 
@@ -1648,6 +1635,12 @@ public partial class PetVoiceWindow : Window
             if (_closeRequested)
                 return;
 
+            operation.Token.ThrowIfCancellationRequested();
+            if (Reply.Text != currentText)
+            {
+                Status.Text = "Direcionamento concluído. O texto editado foi preservado.";
+                return;
+            }
             Reply.Text = result.DirectedText;
             Status.Text = result.Notes.Length > 0
                 ? $"IA aplicou emoções ({result.ModelUsed}): {string.Join(" · ", result.Notes.Take(2))}"
@@ -1665,7 +1658,7 @@ public partial class PetVoiceWindow : Window
         }
         finally
         {
-            _operation = null;
+            _turn.EndOperation(operation);
             UpdateButtons();
             FinishDeferredClose();
         }
@@ -1678,7 +1671,7 @@ public partial class PetVoiceWindow : Window
     }
 
     internal string TranscriptExcerpt => Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text;
-    internal long TranscriptRequestRevision { get; private set; }
+    internal long TranscriptRequestRevision => _turn.RequestRevision;
 
     private async void ReadTranscript_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(TranscriptExcerpt);
 
@@ -1695,7 +1688,7 @@ public partial class PetVoiceWindow : Window
 
     private async Task SpeakTextAsync(string text, CancellationToken cancellationToken = default)
     {
-        if (_closeRequested || _speechSynthesis is not null || string.IsNullOrWhiteSpace(text))
+        if (_closeRequested || _turn.Speech is not null || string.IsNullOrWhiteSpace(text))
             return;
 
         try
@@ -1703,13 +1696,12 @@ public partial class PetVoiceWindow : Window
             cancellationToken.ThrowIfCancellationRequested();
             PetSpeechText.Validate(text);
             StopSpeaking();
-            if (_piperPlayback is { } previousPlayback)
+            if (_turn.Playback is { } previousPlayback)
             {
-                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                _speechSynthesis = waiting;
+                using var waiting = _turn.BeginSpeech(cancellationToken);
                 UpdateButtons();
                 try { await previousPlayback.Completion.WaitAsync(waiting.Token); }
-                finally { _speechSynthesis = null; }
+                finally { _turn.EndSpeech(waiting); }
                 waiting.Token.ThrowIfCancellationRequested();
                 if (_closeRequested)
                     return;
@@ -1729,7 +1721,7 @@ public partial class PetVoiceWindow : Window
                 var s2 = engine == PetVoiceEngine.FishS2Wsl;
                 var vulkan = engine == PetVoiceEngine.FishS2Vulkan;
                 var gpuCodec = s2 && FishGpuCodec.IsChecked == true;
-                var hardware = VulkanFullHardware.SelectedValue is FishVulkanProfile profile ? profile : FishVulkanProfile.FullGpu;
+                var hardware = VulkanFullHardware.SelectedValue is FishVulkanProfile profile ? profile : FishVulkanProfile.MaximumVulkan;
                 await SpeakWithLocalVoiceAsync(fishVoice,
                     token => vulkan ? _fishVulkan.SynthesizeAsync(text, fishVoice, token, hardware)
                         : s2 ? _fishS2.SynthesizeAsync(text, fishVoice, token, gpuCodec)
@@ -1740,10 +1732,17 @@ public partial class PetVoiceWindow : Window
 
             if (engine == PetVoiceEngine.PiperWsl)
             {
-                if (PiperModel.SelectedItem is not PetLocalVoice { Region: string region, ModelKey: var model })
+                if (PiperModel.SelectedItem is not PetLocalVoice { Region: not null } voiceSelection)
                     throw new InvalidOperationException("Selecione uma região com um modelo instalado.");
-                await SpeakWithLocalVoiceAsync(model, async token => await WslPiperVoice.SynthesizeAsync(text, region, model, token),
-                    cancellationToken);
+                var request = new VoiceSynthesisRequest(PetVoiceEngine.PiperWsl, voiceSelection.Id, text);
+                await SpeakWithLocalVoiceAsync(voiceSelection.DisplayName, async token =>
+                {
+                    var result = await _piperSynthesis.SynthesizeAsync(request, token);
+                    if (result is not VoiceSynthesisResult.PcmWave wave)
+                        throw new InvalidDataException("O adaptador Piper deve entregar um WAV PCM.");
+                    InferenceRun.Event($"Síntese local · {wave.Engine} · {wave.VoiceId} · WAV PCM");
+                    return wave.Audio;
+                }, cancellationToken);
                 return;
             }
 
@@ -1790,40 +1789,14 @@ public partial class PetVoiceWindow : Window
     private async Task SpeakWithLocalVoiceAsync(string model, Func<CancellationToken, Task<Stream>> synthesize,
         CancellationToken cancellationToken, string? fishPrompt = null)
     {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _speechSynthesis = cancellation;
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginSpeech(cancellationToken);
         UpdateButtons();
         Status.Text = $"Preparando áudio local · {model}…";
         var requestedAt = Stopwatch.GetTimestamp();
-        PiperPlaybackAudio? prepared = null;
         try
         {
-            var token = cancellation.Token;
-            (prepared, var wave) = await Task.Run(async () =>
-            {
-                var audio = await synthesize(token);
-                var playbackAudio = PiperPlaybackAudio.Prepare(audio, token);
-                try
-                {
-                    var copy = fishPrompt is null ? null : await playbackAudio.CopyWaveBeforePlaybackAsync(token);
-                    return (playbackAudio, copy);
-                }
-                catch
-                {
-                    playbackAudio.Dispose();
-                    throw;
-                }
-            }, token);
-            token.ThrowIfCancellationRequested();
-            if (_closeRequested)
-                return;
-            if (fishPrompt is not null && wave is not null)
-                _lastLocalFishOutput = (wave, fishPrompt);
-
-            var output = new WaveOutEvent();
-            var audio = prepared;
-            prepared = null;
-            var playback = _piperPlayback = PiperPlaybackSession.Start(output, audio);
+            var playback = await _turn.SynthesizeAndPlayAsync(synthesize, cancellation, fishPrompt, _openLocalAudioDevice);
             InferenceRun.Event($"Reprodução local · {model} · Play solicitado após {Stopwatch.GetElapsedTime(requestedAt).TotalSeconds:F2} s");
             _ = ObservePiperPlaybackAsync(playback);
             if (playback.Completion.IsCompleted)
@@ -1834,24 +1807,22 @@ public partial class PetVoiceWindow : Window
         }
         catch
         {
-            _piperPlayback?.RequestStop();
+            _turn.Playback?.RequestStop();
             cancellation.Token.ThrowIfCancellationRequested();
             throw;
         }
         finally
         {
-            prepared?.Dispose();
-            _speechSynthesis = null;
+            _turn.EndSpeech(cancellation);
         }
     }
 
     private async Task ObservePiperPlaybackAsync(PiperPlaybackSession playback)
     {
         var error = await playback.Completion;
-        if (_piperPlayback != playback)
+        if (!_turn.EndPlayback(playback))
             return;
 
-        _piperPlayback = null;
         if (!_closeRequested)
         {
             if (!playback.StopRequested)
@@ -1868,8 +1839,8 @@ public partial class PetVoiceWindow : Window
 
     private async Task SpeakWithFishAudioAsync(string text, CancellationToken cancellationToken)
     {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _speechSynthesis = cancellation;
+        using var pipeline = _turn.EnterPipeline();
+        using var cancellation = _turn.BeginSpeech(cancellationToken);
         UpdateButtons();
         Status.Text = "Gerando áudio na Fish Audio…";
         try
@@ -1927,7 +1898,7 @@ public partial class PetVoiceWindow : Window
         }
         finally
         {
-            _speechSynthesis = null;
+            _turn.EndSpeech(cancellation);
         }
     }
 
@@ -1949,8 +1920,7 @@ public partial class PetVoiceWindow : Window
     private void StopSpeaking()
     {
         EndSpeechAnimation();
-        _speechSynthesis?.Cancel();
-        _piperPlayback?.RequestStop();
+        _turn.StopSpeech();
         DisposeFishPlayback();
         if (_speechVoice is null)
             return;
@@ -1973,7 +1943,7 @@ public partial class PetVoiceWindow : Window
     {
         try
         {
-            if (_piperPlayback is { StopRequested: false } playback)
+            if (_turn.Playback is { StopRequested: false } playback)
             {
                 _speakingPet?.SetSpeechLevel(playback.GetLevel());
                 return;
@@ -2019,10 +1989,10 @@ public partial class PetVoiceWindow : Window
             return;
         }
 
-        if (_operation is null)
+        if (_turn.Operation is null)
             return;
 
-        _operation.Cancel();
+        _turn.Operation.Cancel();
         Status.Text = "Cancelando operação…";
         UpdateButtons();
     }
@@ -2055,7 +2025,7 @@ public partial class PetVoiceWindow : Window
     }
 
     private bool CanClose =>
-        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null && _fishOutput is null;
+        _turn.Operation is null && !_finalizing && !_recording && _turn.Speech is null && _turn.Playback is null && _fishOutput is null;
 
     private void StopWorkForClose()
     {
@@ -2080,7 +2050,7 @@ public partial class PetVoiceWindow : Window
         try
         {
             if (!TryCancelPendingQuery(status: null))
-                _operation?.Cancel();
+                _turn.Operation?.Cancel();
             _audioInput.Dispose();
             _transcription.Dispose();
             _fishS2.Dispose();

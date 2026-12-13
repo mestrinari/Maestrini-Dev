@@ -92,7 +92,8 @@
                                 Click="SaveFishPrompt_Click" />
                         <ComboBox x:Name="VulkanFullHardware" SelectedValuePath="Tag" Visibility="Collapsed" Margin="10,0,0,0"
                                   AutomationProperties.Name="Perfil de processamento Vulkan">
-                            <ComboBoxItem IsSelected="True" Tag="{x:Static pet:FishVulkanProfile.FullGpu}" Content="36 camadas na GPU · CPU completa no codec" />
+                            <ComboBoxItem IsSelected="True" Tag="{x:Static pet:FishVulkanProfile.MaximumVulkan}" Content="Máximo Vulkan · 36 camadas e codec na GPU · todos os threads" />
+                            <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.FullGpu}" Content="36 camadas na GPU · CPU completa no codec" />
                             <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.Hybrid}" Content="Híbrido · 24 camadas na GPU, 12 na CPU · todos os threads" />
                             <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.LimitedCpu}" Content="36 camadas na GPU · até 12 threads de CPU" />
                         </ComboBox>

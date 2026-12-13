@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
+using NAudio.Wave;
 using MaestriniDev.Models;
 using MaestriniDev.Services;
 using MaestriniDev.Services.MusicTutor;
@@ -52,6 +53,13 @@ internal static class Program
             if (args is ["--pet-voice-checks"])
             {
                 TestPetVoiceFlows();
+                Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+                return 0;
+            }
+            if (args is ["--pet-speech-integration"])
+            {
+                WaitForDispatcherTask(app.Dispatcher.InvokeAsync(TestInstalledVoicesAsync).Task.Unwrap(),
+                    TimeSpan.FromMinutes(3));
                 Console.WriteLine($"PASS: {_checks} checks completed successfully.");
                 return 0;
             }
@@ -131,6 +139,7 @@ internal static class Program
 
     private static void TestPetVoiceFlows()
     {
+        WaitForDispatcherTask(Dispatcher.CurrentDispatcher.InvokeAsync(TestSpeechEntryPointsAsync).Task.Unwrap());
         TestPetVoiceIds();
         Test35_PetVoiceHonorsCloseCancellation();
         Test36_PetVoiceUsesTranscriptSelection();
@@ -138,6 +147,153 @@ internal static class Program
         Test38_PetVoiceClosesDuringPendingQuery();
         Test39_PetVoiceRetriesOpeningSavedTask();
         TestPetProofreadingPreservesEdits();
+    }
+
+    private static async Task TestSpeechEntryPointsAsync()
+    {
+        const string piperEnv = "MAESTRINI_PIPER_MODELS_WINDOWS";
+        var previous = Environment.GetEnvironmentVariable(piperEnv);
+        var folder = Directory.CreateDirectory(Path.Combine(NewTestDir("speech-adapter"), "Brasil"));
+        const string model = "pt_BR-panda-experimental";
+        File.WriteAllBytes(Path.Combine(folder.FullName, model + ".onnx"), []);
+        File.WriteAllText(Path.Combine(folder.FullName, model + ".onnx.json"), "{}");
+        Environment.SetEnvironmentVariable(piperEnv, folder.Parent!.FullName);
+        var adapter = new RecordingSpeechAdapter();
+        var played = new List<byte[]>();
+        try
+        {
+            var window = new PetVoiceWindow((_, _) => Task.FromResult(new PetReply("chat", "Resposta do Panda.", "", [])),
+                piperSynthesis: adapter, openLocalAudioDevice: () => new CapturingVoicePlayer(played.Add));
+            try
+            {
+                SelectPetVoice(window, PetVoiceEngine.PiperWsl, $"piper/Brasil/{model}");
+                var transcript = (System.Windows.Controls.TextBox)window.FindName("Transcript");
+                var reply = (System.Windows.Controls.TextBox)window.FindName("Reply");
+                transcript.Text = "Frase inteira com acentuação.";
+                await ClickAndWaitForSpeechAsync(window, "ReadTranscriptButton");
+                transcript.Select(6, 7);
+                await ClickAndWaitForSpeechAsync(window, "ReadTranscriptButton");
+                reply.Text = "Ouvir só a seleção.";
+                reply.Select(9, 9);
+                await ClickAndWaitForSpeechAsync(window, "SpeakButton");
+                ((System.Windows.Controls.CheckBox)window.FindName("SpeakAutomatically")).IsChecked = true;
+                await ClickAndWaitForSpeechAsync(window, "AskButton");
+                Check(adapter.Requests.Select(request => request.Text).SequenceEqual(
+                    ["Frase inteira com acentuação.", "inteira", "a seleção", "Resposta do Panda."]),
+                    "leitura inteira, trecho, Ouvir e resposta automática passam o texto escolhido");
+                Check(adapter.Requests.All(request => request.Engine == PetVoiceEngine.PiperWsl &&
+                    request.VoiceId == $"piper/Brasil/{model}") && played.Count == 4,
+                    "as quatro ações levam o mesmo motor e ID ao adaptador e reproduzem o PCM devolvido");
+            }
+            finally { await window.RequestCloseAsync(); }
+        }
+        finally { Environment.SetEnvironmentVariable(piperEnv, previous); }
+    }
+
+    private static async Task TestInstalledVoicesAsync()
+    {
+        var played = new List<byte[]>();
+        var window = new PetVoiceWindow((_, _) => throw new InvalidOperationException("O teste usa o botão Ouvir."),
+            openLocalAudioDevice: () => new CapturingVoicePlayer(played.Add));
+        try
+        {
+            var reply = (System.Windows.Controls.TextBox)window.FindName("Reply");
+            reply.Text = "Olá, aqui é o Panda.";
+            foreach (var model in new[] { "pt_BR-panda-experimental", "pt_BR-panda-v2" })
+            {
+                var id = $"piper/Brasil/{model}";
+                SelectPetVoice(window, PetVoiceEngine.PiperWsl, id);
+                InferenceRun.ClearEvents();
+                await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(1));
+                var events = InferenceRun.RecentEvents();
+                Check(events.Contains($"piper · speechSynthesis · {model}") &&
+                      events.Contains($"Síntese local · PiperWsl · {id} · WAV PCM") && played[^1].Length > 4000,
+                    $"Ouvir executa o Piper no WSL para {model} e entrega PCM ao player");
+            }
+            Check(!played[0].SequenceEqual(played[1]), "as duas versões produzem áudio distinto para a mesma frase");
+
+            SelectPetVoice(window, PetVoiceEngine.FishS2Vulkan, "fish/reference/Panda");
+            InferenceRun.ClearEvents();
+            await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(1));
+            Check(InferenceRun.RecentEvents().Contains("Fish S2 Vulkan") && played.Count == 3,
+                "Ouvir continua roteando Panda para Fish S2 Vulkan");
+            InferenceRun.ClearEvents();
+            await ClickAndWaitForSpeechAsync(window, "ReplayFishButton");
+            Check(played.Count == 4 && played[2].SequenceEqual(played[3]) &&
+                  !InferenceRun.RecentEvents().Contains("speechSynthesis"),
+                "replay entrega o mesmo PCM do Vulkan sem solicitar nova síntese");
+        }
+        finally { await window.RequestCloseAsync(); }
+    }
+
+    private static void SelectPetVoice(PetVoiceWindow window, PetVoiceEngine engine, string voiceId)
+    {
+        ((System.Windows.Controls.ComboBox)window.FindName("VoiceEngine")).SelectedValue = engine;
+        var voices = (System.Windows.Controls.ComboBox)window.FindName("PiperModel");
+        voices.SelectedValue = voiceId;
+        if (!Equals(voices.SelectedValue, voiceId))
+            throw new InvalidOperationException($"Voz indisponível para o teste: {voiceId}.");
+    }
+
+    private static async Task ClickAndWaitForSpeechAsync(PetVoiceWindow window, string buttonName, TimeSpan? timeout = null)
+    {
+        var button = (System.Windows.Controls.Button)window.FindName(buttonName);
+        if (!button.IsEnabled) throw new InvalidOperationException($"Botão indisponível: {buttonName}.");
+        var status = (System.Windows.Controls.TextBlock)window.FindName("Status");
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        while (status.Text != "Leitura finalizada.")
+        {
+            if (status.Text.StartsWith("Não foi possível", StringComparison.Ordinal))
+                throw new InvalidOperationException(status.Text);
+            if (started.Elapsed > (timeout ?? TimeSpan.FromSeconds(5)))
+                throw new TimeoutException($"A leitura não acabou. Estado: {status.Text}");
+            await Task.Delay(20);
+        }
+    }
+
+    private sealed class RecordingSpeechAdapter : IVoiceSynthesisAdapter
+    {
+        internal List<VoiceSynthesisRequest> Requests { get; } = [];
+
+        public Task<VoiceSynthesisResult> SynthesizeAsync(VoiceSynthesisRequest request, CancellationToken token)
+        {
+            Requests.Add(request);
+            var stream = new MemoryStream();
+            using (var writer = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(stream), new WaveFormat(16000, 16, 1)))
+                writer.Write(new byte[320], 0, 320);
+            stream.Position = 0;
+            VoiceSynthesisResult result = new VoiceSynthesisResult.PcmWave(request.Engine, request.VoiceId, request.Text, stream);
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class CapturingVoicePlayer(Action<byte[]> capture) : IWavePlayer
+    {
+        private IWaveProvider _source = null!;
+        public event EventHandler<StoppedEventArgs>? PlaybackStopped;
+        public float Volume { get; set; }
+        public PlaybackState PlaybackState { get; private set; }
+        public WaveFormat OutputWaveFormat => _source.WaveFormat;
+        public void Init(IWaveProvider waveProvider) => _source = waveProvider;
+        public void Pause() => PlaybackState = PlaybackState.Paused;
+        public void Stop()
+        {
+            PlaybackState = PlaybackState.Stopped;
+            PlaybackStopped?.Invoke(this, new StoppedEventArgs());
+        }
+        public void Play()
+        {
+            PlaybackState = PlaybackState.Playing;
+            using var pcm = new MemoryStream();
+            var buffer = new byte[4096];
+            int count;
+            while ((count = _source.Read(buffer, 0, buffer.Length)) > 0)
+                pcm.Write(buffer, 0, count);
+            capture(pcm.ToArray());
+            Dispatcher.CurrentDispatcher.BeginInvoke(Stop);
+        }
+        public void Dispose() { }
     }
 
     private static async Task TestPetAsrAsync(string wav, string nextWav, string model)
@@ -1877,13 +2033,15 @@ internal static class Program
             writes == 1 && note.IsDirty && store.Load(path).Notes == "Versão que será gravada";
     }
 
-    private static void WaitForDispatcherTask(Task task)
+    private static void WaitForDispatcherTask(Task task) => WaitForDispatcherTask(task, TimeSpan.FromSeconds(15));
+
+    private static void WaitForDispatcherTask(Task task, TimeSpan limit)
     {
         if (!task.IsCompleted)
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
             var frame = new DispatcherFrame();
-            var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            var timeout = new DispatcherTimer { Interval = limit };
             timeout.Tick += (_, _) => frame.Continue = false;
             _ = task.ContinueWith(_ => dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
             timeout.Start();

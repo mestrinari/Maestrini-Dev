@@ -188,6 +188,7 @@ internal static class LiveDraftAgentService
                 ?? throw new InvalidDataException("JSON inválido retornado pelo agente de Campo Vivo.");
 
             var patches = dto.Patches?.Select(p => new DraftPatchOp(p.Op, p.Field, p.Value, p.Index)).ToArray() ?? [];
+            cancellationToken.ThrowIfCancellationRequested();
             session.ApplyPatches(patches);
 
             var missing = session.GetMissingRequiredSlots();

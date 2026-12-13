@@ -50,7 +50,7 @@ internal static class WslFishVoice
         foreach (var argument in new[]
         {
             "--model", Path.Combine(root, "s2-pro-q4_k_m.gguf"), "--tokenizer", Path.Combine(root, "tokenizer.json"),
-            "--vulkan", "0", "--gpu-layers", "18", "--codec-cpu", "--threads", "12",
+            "--vulkan", "0", "--gpu-layers", "36", "--codec-follow-backend", "--threads", Environment.ProcessorCount.ToString(),
             "--prompt-audio", Path.Combine(reference, "reference.wav"),
             "--prompt-text", File.ReadAllText(Path.Combine(reference, "reference.lab"), Encoding.UTF8),
             "--text", text, "--output", temporary
@@ -62,7 +62,7 @@ internal static class WslFishVoice
             return await new InferenceRun("fishSpeech", "speechSynthesis", voice).ExecuteAsync<Stream>(async run =>
             {
                 run.Details["modelVersion"] = "S2 Pro Q4";
-                run.Details["device"] = "Vulkan 0, 18 camadas";
+                run.Details["device"] = "Vulkan 0, 36 camadas, codec Vulkan solicitado";
                 await PetProcessRunner.RunAsync(start, Stream.Null, Stream.Null, 4 * 1024 * 1024,
                     "Fish S2 Vulkan", TimeSpan.FromMinutes(50), token, includeErrorDetail: true,
                     retainErrorTailOnly: true, monitorStandardOutput: true);
@@ -172,7 +172,7 @@ internal static class WslFishVoice
     }
 }
 
-public enum FishVulkanProfile { FullGpu, Hybrid, LimitedCpu }
+public enum FishVulkanProfile { FullGpu, Hybrid, LimitedCpu, MaximumVulkan }
 
 internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisposable
 {
@@ -200,7 +200,7 @@ internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisp
     }
     internal void ClearLogs() { lock (_logLock) _logs.Clear(); }
 
-    internal Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token, FishVulkanProfile hardware = FishVulkanProfile.FullGpu)
+    internal Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token, FishVulkanProfile hardware = FishVulkanProfile.MaximumVulkan)
     {
         var config = new PetWslConfiguration();
         if (!WslFishVoice.ListVoices(config).Contains(voice, StringComparer.Ordinal))
@@ -239,19 +239,21 @@ internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisp
             var reused = _process is { HasExited: false } && _hardware == hardware;
             var layers = hardware == FishVulkanProfile.Hybrid ? 24 : 36;
             var threads = hardware == FishVulkanProfile.LimitedCpu ? Math.Min(12, Environment.ProcessorCount) : Environment.ProcessorCount;
+            var gpuCodec = hardware == FishVulkanProfile.MaximumVulkan;
             _activeRun = run;
             run.Details["modelVersion"] = "S2 Pro Q4";
             run.Details["device"] = $"Vulkan 0, {layers} camadas";
             run.Details["cpuThreads"] = threads;
+            run.Details["gpuCodecRequested"] = gpuCodec;
             run.Details["workerReused"] = reused;
             run.Details["referenceCached"] = cached;
             InferenceRun.Event($"Fish S2 Vulkan · {voice} · {(reused ? "modelo residente" : "iniciando modelo")} · " +
                 (cached ? "referência verificada" : "preparando referência"));
             run.Stage = "worker";
-            InferenceRun.Event($"Fish S2 Vulkan · {layers}/36 camadas na GPU · codec CPU · {threads} threads configuradas");
+            InferenceRun.Event($"Fish S2 Vulkan · {layers}/36 camadas na GPU · codec solicitado {(gpuCodec ? "Vulkan" : "CPU")} · {threads} threads configuradas");
             if (!reused)
             {
-                StartWorker(audioPath, transcript, profile, layers, threads);
+                StartWorker(audioPath, transcript, profile, layers, threads, gpuCodec);
                 _hardware = hardware;
             }
             var process = _process!;
@@ -323,7 +325,7 @@ internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisp
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private void StartWorker(string audioPath, string transcript, string profile, int layers, int threads)
+    private void StartWorker(string audioPath, string transcript, string profile, int layers, int threads, bool gpuCodec)
     {
         StopWorker();
         _lastDiagnostic = null;
@@ -337,7 +339,7 @@ internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisp
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var arg in new[] { "--model", Path.Combine(Root, "s2-pro-q4_k_m.gguf"), "--tokenizer", Path.Combine(Root, "tokenizer.json"),
-            "--vulkan", "0", "--gpu-layers", layers.ToString(), "--codec-cpu", "--threads", threads.ToString(), "--server", "--host", "127.0.0.1", "--port", _port.ToString(),
+            "--vulkan", "0", "--gpu-layers", layers.ToString(), gpuCodec ? "--codec-follow-backend" : "--codec-cpu", "--threads", threads.ToString(), "--server", "--host", "127.0.0.1", "--port", _port.ToString(),
             "--save-voice", "--voice", profile, "--voice-dir", _profiles, "--prompt-audio", audioPath, "--prompt-text", transcript })
             start.ArgumentList.Add(arg);
         var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível iniciar o Fish S2 Vulkan.");

@@ -122,7 +122,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     internal Dictionary<string, object?> Details { get; } = new();
     internal int? HttpStatus { get; set; }
     internal int? ExitCode { get; set; }
-    internal static IDisposable BeginPipeline() => new PipelineScope();
+    internal static IDisposable BeginPipeline(Guid? id = null) => new PipelineScope(id);
 
     internal async Task<T> ExecuteAsync<T>(Func<InferenceRun, Task<T>> execute, CancellationToken token,
         InferenceScheduler? scheduler = null, bool local = true)
@@ -225,7 +225,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private sealed class PipelineScope : IDisposable
     {
         private readonly Guid? _previous = Pipeline.Value;
-        public PipelineScope() => Pipeline.Value ??= Guid.NewGuid();
+        public PipelineScope(Guid? id) => Pipeline.Value = id ?? _previous ?? Guid.NewGuid();
         public void Dispose() => Pipeline.Value = _previous;
     }
 
