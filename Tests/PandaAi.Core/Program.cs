@@ -35,6 +35,65 @@ if (args is ["--fish-smoke", var fishVoice, var fishOutput])
     return;
 }
 
+if (args is ["--fish-s2-resident-smoke", var residentVoice, var outputPrefix])
+{
+    using var session = new WslFishS2Session();
+    var waves = new List<byte[]>();
+    for (var attempt = 1; attempt <= 2; attempt++)
+    {
+        var watch = Stopwatch.StartNew();
+        using var audio = await session.SynthesizeAsync("[happy] Oi, Panda.", residentVoice, default, gpuCodec: true);
+        watch.Stop();
+        using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
+        {
+            Check(wav.TotalTime.TotalSeconds is > 0.25 and < 10 && wav.WaveFormat.BitsPerSample == 16,
+                $"a síntese S2 residente {attempt} gera um WAV PCM válido");
+            Console.WriteLine($"S2 {attempt}: {watch.Elapsed.TotalSeconds:F2} s de execução, {wav.TotalTime.TotalSeconds:F2} s de áudio");
+        }
+        audio.Position = 0;
+        using var buffer = new MemoryStream();
+        await audio.CopyToAsync(buffer);
+        var bytes = buffer.ToArray();
+        waves.Add(bytes);
+        await File.WriteAllBytesAsync($"{outputPrefix}-{attempt}.wav", bytes);
+    }
+    Check(waves[0].SequenceEqual(waves[1]), "mesmo pedido gera o mesmo WAV após reutilizar o modelo");
+    return;
+}
+
+if (args is ["--fish-s2-long-smoke", var longVoice, var longOutput])
+{
+    using var session = new WslFishS2Session();
+    using (var warmup = await session.SynthesizeAsync("Olá.", longVoice, default, gpuCodec: true)) { }
+    Console.WriteLine("Modelo carregado; iniciando texto longo.");
+    var watch = Stopwatch.StartNew();
+    using var audio = await session.SynthesizeAsync(
+        "[sad] Às vezes a caminhada parece difícil, e precisamos respirar e seguir com calma. [happy] Mas cada pequeno passo é uma conquista, e juntos podemos celebrar tudo que aprendemos!",
+        longVoice, default, gpuCodec: true);
+    watch.Stop();
+    using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
+    {
+        Check(wav.TotalTime.TotalSeconds > 2, "o texto longo gera áudio");
+        Console.WriteLine($"Fala longa: {watch.Elapsed.TotalSeconds:F2} s; áudio {wav.TotalTime.TotalSeconds:F2} s.");
+    }
+    audio.Position = 0;
+    using var file = File.Create(longOutput);
+    await audio.CopyToAsync(file);
+    return;
+}
+
+if (args is ["--fish-vulkan-smoke", var vulkanVoice, var vulkanOutput])
+{
+    using var audio = await WslFishVoice.SynthesizeVulkanAsync("[happy] Olá, aqui é o Panda.", vulkanVoice, default);
+    using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
+        Check(wav.TotalTime.TotalSeconds > 0.2 && wav.WaveFormat.BitsPerSample == 16,
+            "a integração Vulkan gera um WAV PCM válido");
+    audio.Position = 0;
+    using var file = File.Create(vulkanOutput);
+    await audio.CopyToAsync(file);
+    return;
+}
+
 if (args is ["--pipeline-config-checks"])
 {
     PipelineConfigChecks.Run(Check);
@@ -1406,8 +1465,14 @@ try
     Check(speechStream.Length == originalBytes.Length && speechStream.Position == 0,
         "a captura do Piper entrega o WAV em disco, inteiro e rebobinado");
     using (var playback = PiperPlaybackAudio.Prepare(speechStream, default))
+    {
+        var position = speechStream.Position;
+        var exported = await playback.CopyWaveBeforePlaybackAsync(default);
+        Check(exported.SequenceEqual(originalBytes) && speechStream.Position == position,
+            "a exportação preserva o arquivo WAV completo e a posição para reprodução");
         Check(playback.Read(new byte[32], 0, 32) == 32 && playback.GetLevel(0) == 0 && speechStream.CanRead,
             "o WAV em disco é reproduzido com nível zero para silêncio");
+    }
     Check(!speechStream.CanRead && !File.Exists(speechPath),
         "finalizar a reprodução fecha o leitor e remove o WAV temporário");
 

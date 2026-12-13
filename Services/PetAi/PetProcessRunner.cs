@@ -16,6 +16,18 @@ internal sealed class PetProcessExitException(string provider, int exitCode, str
 internal static class PetProcessRunner
 {
     private const int MaximumErrorBytes = 64 * 1024;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> Workers = new();
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> Diagnostics = new();
+    internal static (int Id, string Name)[] RunningWorkers() => Workers.Select(item => (item.Key, item.Value)).ToArray();
+    internal static string RecentDiagnostics() => string.Join(Environment.NewLine, Diagnostics.ToArray());
+    internal static void ClearDiagnostics() => Diagnostics.Clear();
+    private static void RecordDiagnostic(string provider, string message)
+    {
+        message = message.Trim();
+        if (message.Length == 0) return;
+        Diagnostics.Enqueue($"{provider} · {message}");
+        while (Diagnostics.Count > 100) Diagnostics.TryDequeue(out _);
+    }
 
     internal static Task RunInferenceAsync(ProcessStartInfo start, Stream input, Stream output, int maximumOutputBytes,
         string provider, TimeSpan timeout, CancellationToken token, bool includeErrorDetail = false,
@@ -29,7 +41,7 @@ internal static class PetProcessRunner
 
     public static async Task RunAsync(ProcessStartInfo start, Stream input, Stream output,
         int maximumOutputBytes, string provider, TimeSpan timeout, CancellationToken cancellationToken,
-        bool includeErrorDetail = false, bool retainErrorTailOnly = false)
+        bool includeErrorDetail = false, bool retainErrorTailOnly = false, bool monitorStandardOutput = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
@@ -38,6 +50,7 @@ internal static class PetProcessRunner
         if (telemetry is not null) telemetry.Stage = "runtimeStartup";
         var started = Stopwatch.GetTimestamp();
         using var process = StartProcess(start, provider);
+        Workers[process.Id] = provider;
         if (telemetry is not null)
         {
             telemetry.Metrics.RuntimeStartupMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -56,9 +69,9 @@ internal static class PetProcessRunner
         try
         {
             var write = WriteInputAsync(process.StandardInput.BaseStream, input, provider, stop.Token, StopForStreamFailure);
-            var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure);
+            var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure, monitorStandardOutput);
             var errors = retainErrorTailOnly
-                ? DrainErrorTailAsync(process.StandardError.BaseStream, standardError, MaximumErrorBytes, stop.Token, StopForStreamFailure)
+                ? DrainErrorTailAsync(process.StandardError.BaseStream, standardError, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure)
                 : DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
             var exit = process.WaitForExitAsync(stop.Token);
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
@@ -87,6 +100,7 @@ internal static class PetProcessRunner
         }
         finally
         {
+            Workers.TryRemove(process.Id, out _);
             await StopProcessAsync(process).ConfigureAwait(false);
             if (telemetry is not null)
                 telemetry.Metrics.ProviderTotalMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -146,9 +160,11 @@ internal static class PetProcessRunner
     }
 
     private static async Task DrainAsync(Stream pipe, Stream destination, int maximumBytes, string provider,
-        CancellationToken cancellationToken, Action<Exception> onFailure)
+        CancellationToken cancellationToken, Action<Exception> onFailure, bool monitor = false)
     {
         var buffer = new byte[8192];
+        var decoder = monitor ? Encoding.UTF8.GetDecoder() : null;
+        var chars = monitor ? new char[8192] : null;
         var remaining = maximumBytes;
         try
         {
@@ -161,6 +177,11 @@ internal static class PetProcessRunner
                     throw new InvalidDataException($"{provider} excedeu o limite de saída.");
 
                 remaining -= read;
+                if (decoder is not null && chars is not null)
+                {
+                    var length = decoder.GetChars(buffer, 0, read, chars, 0);
+                    RecordDiagnostic(provider, new string(chars, 0, length));
+                }
                 await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -171,10 +192,12 @@ internal static class PetProcessRunner
         }
     }
 
-    private static async Task DrainErrorTailAsync(Stream pipe, MemoryStream? destination, int maximumTailBytes,
+    private static async Task DrainErrorTailAsync(Stream pipe, MemoryStream? destination, int maximumTailBytes, string provider,
         CancellationToken cancellationToken, Action<Exception> onFailure)
     {
         var buffer = new byte[8192];
+        var decoder = Encoding.UTF8.GetDecoder();
+        var chars = new char[8192];
         byte[]? tail = destination is not null && maximumTailBytes > 0 ? new byte[maximumTailBytes] : null;
         var head = 0;
         var count = 0;
@@ -185,6 +208,11 @@ internal static class PetProcessRunner
                 int read = await pipe.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     break;
+                var decoded = decoder.GetChars(buffer, 0, read, chars, 0);
+                if (decoded > 0)
+                {
+                    RecordDiagnostic(provider, new string(chars, 0, decoded));
+                }
                 if (tail is null)
                     continue;
 

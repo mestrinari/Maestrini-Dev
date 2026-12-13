@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -12,7 +13,9 @@ internal static class WslPythonProcess
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var value in new[] { "-d", distro, "-u", user, "--exec", python, "-X", "utf8" })
             start.ArgumentList.Add(value);

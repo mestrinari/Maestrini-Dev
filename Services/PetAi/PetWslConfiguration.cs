@@ -59,14 +59,25 @@ internal sealed class PetWslConfiguration(Func<string, string?>? environment = n
             FishDirectory("MAESTRINI_FISH_REFERENCES_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias"),
             voice);
 
-    public ProcessStartInfo FishS2(string script, string voice) =>
-        Create("MAESTRINI_FISH_S2_PYTHON", "/home/mestrinari/AI-LAB/venvs/fish-speech-s2/bin/python", script,
+    public ProcessStartInfo FishS2(string script, string voice, bool gpuCodec = false)
+    {
+        const string cpuPython = "MAESTRINI_FISH_S2_PYTHON";
+        const string gpuPython = "MAESTRINI_FISH_S2_GPU_PYTHON";
+        var pythonVariable = gpuCodec && Read(gpuPython) is not null ? gpuPython : cpuPython;
+        var start = Create(pythonVariable, "/home/mestrinari/AI-LAB/venvs/fish-speech-s2/bin/python", script,
             FishDirectory("MAESTRINI_FISH_S2_SOURCE_WSL", "/home/mestrinari/AI-LAB/repos/fish-speech-v2"),
             FishDirectory("MAESTRINI_FISH_S2_CHECKPOINT_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/checkpoints/s2-pro"),
             FishDirectory("MAESTRINI_FISH_REFERENCES_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias"),
             voice, "s2");
+        if (gpuCodec)
+            start.ArgumentList.Add("--gpu-codec");
+        return start;
+    }
 
     private string FishDirectory(string variable, string fallback) => WslDirectory(variable, Read(variable) ?? fallback);
+
+    public ProcessStartInfo Monitoring(string script) =>
+        Create("MAESTRINI_WHISPER_PYTHON", "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python", script);
 
     private ProcessStartInfo Create(string pythonVariable, string defaultPython, string script, params string[] arguments)
     {

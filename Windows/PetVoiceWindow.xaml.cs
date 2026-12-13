@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -30,6 +32,28 @@ public partial class PetVoiceWindow : Window
     private PiperPlaybackSession? _piperPlayback;
     private WaveOutEvent? _fishOutput;
     private MediaFoundationReader? _fishReader;
+    private readonly WslFishS2Session _fishS2 = new();
+    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private TimeSpan _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
+    private DateTime _lastHardwareCheck = DateTime.UtcNow;
+    private string _gpuMonitor = "GPU · aguardando medição";
+    private bool _gpuMonitorPending;
+    private string _wslMonitor = "WSL · aguardando medição";
+    private bool _wslMonitorPending;
+    private ulong _lastSystemIdle;
+    private ulong _lastSystemTotal;
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length, MemoryLoad;
+        public ulong TotalPhysical, AvailablePhysical, TotalPageFile, AvailablePageFile;
+        public ulong TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
+    }
+    private (byte[] Wave, string Prompt)? _lastLocalFishOutput;
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
@@ -65,6 +89,8 @@ public partial class PetVoiceWindow : Window
         _proofread = proofread ?? TranscriptProofreaderService.ProofreadAsync;
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
+        _hardwareTimer.Tick += HardwareMonitor_Tick;
+        _hardwareTimer.Start();
         _speechTimer.Tick += UpdateSpeechAnimation;
         string? catalogWarning = null;
         try
@@ -236,6 +262,12 @@ public partial class PetVoiceWindow : Window
         if (SaveFishReferenceButton is not null)
             SaveFishReferenceButton.IsEnabled = idle && _hasTranscriptForCurrentAudio &&
                 !string.IsNullOrWhiteSpace(Transcript.Text) && !string.IsNullOrWhiteSpace(FishReferenceName.Text);
+        if (SaveFishAudioButton is not null)
+            SaveFishAudioButton.IsEnabled = _lastLocalFishOutput is not null;
+        if (ReplayFishButton is not null)
+            ReplayFishButton.IsEnabled = idle && _lastLocalFishOutput is not null;
+        if (SaveFishPromptButton is not null)
+            SaveFishPromptButton.IsEnabled = !string.IsNullOrWhiteSpace(_lastLocalFishOutput?.Prompt ?? Reply.Text);
         StopSpeakingButton.IsEnabled = !_closeRequested &&
             (_speechTimer.IsEnabled || _speechSynthesis is { IsCancellationRequested: false } ||
              _piperPlayback is { StopRequested: false } || _fishOutput is not null);
@@ -1197,9 +1229,14 @@ public partial class PetVoiceWindow : Window
 
         var usePiper = VoiceEngine.SelectedIndex == 1;
         var useFish = VoiceEngine.SelectedIndex == 2;
-        var useLocalFish = VoiceEngine.SelectedIndex is 3 or 4;
+        var useLocalFish = VoiceEngine.SelectedIndex is 3 or 4 or 5;
         if (FishReferenceControls is not null)
             FishReferenceControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
+        if (FishExportControls is not null && FishGpuCodec is not null)
+        {
+            FishExportControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
+            FishGpuCodec.Visibility = VoiceEngine.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+        }
         VoiceRegion.IsEnabled = usePiper;
         PiperModel.IsEnabled = usePiper || useLocalFish;
         if (PiperModel.SelectedItem is string selected)
@@ -1223,6 +1260,8 @@ public partial class PetVoiceWindow : Window
             {
                 VoiceAvailability.Text = voices.Length == 0
                     ? "Nenhuma referência Fish Speech instalada."
+                    : VoiceEngine.SelectedIndex == 5
+                        ? "Fish S2 Pro Q4 · RX 580 Vulkan + CPU"
                     : VoiceEngine.SelectedIndex == 4
                         ? "Fish S2 Pro • geração local no WSL • aceita tags como [sad] e [happy]"
                         : "Fish Speech 1.5 • geração local no WSL";
@@ -1250,6 +1289,251 @@ public partial class PetVoiceWindow : Window
     }
 
     private void FishReferenceName_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
+
+    private void ClearHardwareLog_Click(object sender, RoutedEventArgs e)
+    {
+        PetProcessRunner.ClearDiagnostics();
+        _fishS2.ClearLogs();
+        HardwareLogText.Clear();
+    }
+
+    private async void ReplayFish_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastLocalFishOutput is not { } last || _speechSynthesis is not null || _closeRequested)
+            return;
+        try
+        {
+            StopSpeaking();
+            if (_piperPlayback is { } previous)
+                await previous.Completion;
+            if (!_closeRequested)
+                await SpeakWithLocalVoiceAsync("áudio salvo", _ => Task.FromResult<Stream>(new MemoryStream(last.Wave, false)), default);
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException)
+        {
+            if (!_closeRequested) Status.Text = $"Não foi possível reproduzir o áudio. {error.Message}";
+        }
+        finally
+        {
+            if (!_closeRequested) UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
+
+    private void HardwareMonitorResize_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.Thumb { Parent: Grid panel })
+            panel.Height = Math.Clamp(panel.Height + e.VerticalChange, 120, Math.Max(120, ActualHeight - 180));
+    }
+
+    private void HardwareMonitor_Tick(object? sender, EventArgs e)
+    {
+        if (!_gpuMonitorPending)
+            _ = UpdateGpuMonitorAsync();
+        if (!_wslMonitorPending)
+            _ = UpdateWslMonitorAsync();
+        using var process = Process.GetCurrentProcess();
+        var now = DateTime.UtcNow;
+        var cpu = process.TotalProcessorTime;
+        var elapsed = (now - _lastHardwareCheck).TotalSeconds;
+        var usage = elapsed > 0 ? (cpu - _lastCpu).TotalSeconds / elapsed / Environment.ProcessorCount * 100 : 0;
+        _lastCpu = cpu;
+        _lastHardwareCheck = now;
+        var systemCpu = "aguardando medição";
+        if (GetSystemTimes(out var idle, out var kernel, out var user))
+        {
+            var total = (ulong)(kernel + user);
+            if (_lastSystemTotal > 0 && total > _lastSystemTotal)
+                systemCpu = $"{100.0 * (1.0 - ((ulong)idle - _lastSystemIdle) / (double)(total - _lastSystemTotal)):F1}%";
+            _lastSystemIdle = (ulong)idle;
+            _lastSystemTotal = total;
+        }
+        var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        var memoryText = GlobalMemoryStatusEx(ref memory)
+            ? $"{(memory.TotalPhysical - memory.AvailablePhysical) / 1073741824.0:F1} / {memory.TotalPhysical / 1073741824.0:F1} GiB"
+            : "indisponível";
+        long ollamaMemory = 0;
+        foreach (var ollama in Process.GetProcessesByName("ollama"))
+        {
+            using (ollama)
+            {
+                try { ollamaMemory += ollama.WorkingSet64; }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
+            }
+        }
+        var operations = InferenceRun.RunningOperations();
+        var workers = PetProcessRunner.RunningWorkers();
+        var workerDetails = new List<string>();
+        foreach (var worker in workers)
+        {
+            try
+            {
+                using var child = Process.GetProcessById(worker.Id);
+                workerDetails.Add($"{worker.Name} · PID {worker.Id} · RAM Windows {child.WorkingSet64 / 1048576.0:F0} MiB");
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { }
+        }
+        HardwareMonitorText.Text = $"Sistema · CPU {systemCpu} · RAM {memoryText}\n" +
+            $"Processadores lógicos {Environment.ProcessorCount} · RAM livre {memory.AvailablePhysical / 1073741824.0:F1} GiB\n" +
+            $"App · CPU {usage:F1}% · RAM {process.WorkingSet64 / 1048576.0:F0} MiB\n" +
+            $"Ollama (processos Windows) · RAM {ollamaMemory / 1048576.0:F0} MiB\n" +
+            $"Etapa · {Status.Text}\n" +
+            $"Inferências ativas · {(operations.Length > 0 ? string.Join("\n", operations) : "nenhuma")}\n" +
+            $"Processos · {(workerDetails.Count > 0 ? string.Join("\n", workerDetails) : "nenhum processo temporário")}\n" +
+            "Fish S2 residente no WSL · CPU e RAM nos registros abaixo\n" +
+            $"{_wslMonitor}\n" +
+            $"{_gpuMonitor}\nTemperaturas · sensores indisponíveis";
+        HardwareLogText.Text = string.Join(Environment.NewLine,
+            new[] { PetProcessRunner.RecentDiagnostics(), _fishS2.RecentLogs }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    }
+
+    private async Task UpdateWslMonitorAsync()
+    {
+        _wslMonitorPending = true;
+        const string script = """
+            import os, pathlib
+            rows = []
+            for process in pathlib.Path('/proc').iterdir():
+                if not process.name.isdigit() or int(process.name) == os.getpid():
+                    continue
+                try:
+                    args = (process / 'cmdline').read_bytes().split(b'\0')
+                    if not args or not pathlib.Path(args[0].decode(errors='ignore')).name.startswith('python'):
+                        continue
+                    command = b' '.join(args[1:])
+                    if b'serve_s2' in command:
+                        name = 'Fish S2' if b's2' in args else 'Fish 1.5'
+                    elif b'PiperVoice' in command:
+                        name = 'Piper'
+                    elif b'faster_whisper' in command:
+                        name = 'faster-whisper'
+                    else:
+                        continue
+                    status = (process / 'status').read_text()
+                    rss = next(int(line.split()[1]) for line in status.splitlines() if line.startswith('VmRSS:'))
+                    rows.append(f'{name} · PID {process.name} · RAM {rss / 1024:.0f} MiB')
+                except (OSError, StopIteration, ValueError):
+                    continue
+            print('\n'.join(rows) if rows else 'WSL · nenhuma IA de áudio detectada')
+            """;
+        try
+        {
+            var start = new PetWslConfiguration().Monitoring(script);
+            start.StandardOutputEncoding = Encoding.UTF8;
+            using var child = Process.Start(start) ?? throw new InvalidOperationException("Consulta WSL indisponível.");
+            var output = child.StandardOutput.ReadToEndAsync();
+            var errors = child.StandardError.ReadToEndAsync();
+            try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)); }
+            catch (TimeoutException)
+            {
+                try { child.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw;
+            }
+            await errors;
+            var result = await output;
+            _wslMonitor = child.ExitCode == 0 && !string.IsNullOrWhiteSpace(result)
+                ? result.Trim() : "WSL · métricas indisponíveis";
+        }
+        catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException or TimeoutException)
+        {
+            _wslMonitor = "WSL · métricas indisponíveis";
+        }
+        finally { _wslMonitorPending = false; }
+    }
+
+    private async Task UpdateGpuMonitorAsync()
+    {
+        _gpuMonitorPending = true;
+        const string script = """
+            $ErrorActionPreference='Stop'
+            $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine)
+            $memory = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory)
+            $lines = @(foreach ($adapter in $memory) {
+                $luid = [regex]::Match($adapter.Name, 'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+').Value
+                $groups = @($engines | Where-Object { $_.Name.Contains($luid) } | Group-Object { $_.Name -replace '^pid_\d+_', '' })
+                $peak = 0.0
+                foreach ($group in $groups) {
+                    $sum = ($group.Group | Measure-Object UtilizationPercentage -Sum).Sum
+                    if ($sum -gt $peak) { $peak = $sum }
+                }
+                $dedicated = [double]$adapter.DedicatedUsage / 1MB
+                $shared = [double]$adapter.SharedUsage / 1MB
+                "GPU $luid · motor mais usado $([math]::Round($peak,1))% · dedicada $([math]::Round($dedicated)) MiB · compartilhada $([math]::Round($shared)) MiB"
+            })
+            if ($lines.Count -eq 0) { 'GPU · contadores indisponíveis' } else { [string]::Join([Environment]::NewLine, $lines) }
+            """;
+        try
+        {
+            var start = new ProcessStartInfo("powershell.exe")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
+            };
+            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script })
+                start.ArgumentList.Add(argument);
+            using var child = Process.Start(start) ?? throw new InvalidOperationException("Consulta GPU indisponível.");
+            var output = child.StandardOutput.ReadToEndAsync();
+            var errors = child.StandardError.ReadToEndAsync();
+            try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)); }
+            catch (TimeoutException)
+            {
+                try { child.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw;
+            }
+            await errors;
+            var result = await output;
+            _gpuMonitor = child.ExitCode == 0 && !string.IsNullOrWhiteSpace(result)
+                ? result.Trim() : "GPU · contadores indisponíveis";
+        }
+        catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException or TimeoutException)
+        {
+            _gpuMonitor = "GPU · contadores indisponíveis";
+        }
+        finally { _gpuMonitorPending = false; }
+    }
+
+    private async void SaveFishAudio_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastLocalFishOutput is { } output)
+            await SaveFishExportAsync("fish-audio.wav", "Áudio WAV|*.wav", output.Wave);
+    }
+
+    private async void SaveFishPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        var prompt = _lastLocalFishOutput?.Prompt ?? Reply.Text;
+        if (!string.IsNullOrWhiteSpace(prompt))
+            await SaveFishExportAsync("fish-prompt.txt", "Texto UTF-8|*.txt", Encoding.UTF8.GetBytes(prompt));
+    }
+
+    private async Task SaveFishExportAsync(string fileName, string filter, byte[] data)
+    {
+        var dialog = new SaveFileDialog { FileName = fileName, Filter = filter, AddExtension = true, OverwritePrompt = true };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var destination = dialog.FileName;
+        var pending = Path.Combine(Path.GetDirectoryName(destination)!, $".fish-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            try
+            {
+                await File.WriteAllBytesAsync(pending, data);
+                File.Move(pending, destination, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(pending))
+                    File.Delete(pending);
+            }
+            if (!_closeRequested)
+                Status.Text = $"Arquivo salvo em {destination}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (!_closeRequested)
+                Status.Text = $"Não foi possível salvar. {error.Message}";
+        }
+    }
 
     private void SaveFishReference_Click(object sender, RoutedEventArgs e)
     {
@@ -1405,13 +1689,18 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
-            if (VoiceEngine.SelectedIndex is 3 or 4)
+            if (VoiceEngine.SelectedIndex is 3 or 4 or 5)
             {
                 if (PiperModel.SelectedItem is not string fishVoice)
                     throw new InvalidOperationException("Selecione uma voz Fish Speech local.");
                 var s2 = VoiceEngine.SelectedIndex == 4;
-                await SpeakWithLocalVoiceAsync(fishVoice, token => WslFishVoice.SynthesizeAsync(text, fishVoice, token, s2),
-                    cancellationToken);
+                var vulkan = VoiceEngine.SelectedIndex == 5;
+                var gpuCodec = s2 && FishGpuCodec.IsChecked == true;
+                await SpeakWithLocalVoiceAsync(fishVoice,
+                    token => vulkan ? WslFishVoice.SynthesizeVulkanAsync(text, fishVoice, token)
+                        : s2 ? _fishS2.SynthesizeAsync(text, fishVoice, token, gpuCodec)
+                        : WslFishVoice.SynthesizeAsync(text, fishVoice, token),
+                    cancellationToken, text);
                 return;
             }
 
@@ -1463,7 +1752,7 @@ public partial class PetVoiceWindow : Window
     }
 
     private async Task SpeakWithLocalVoiceAsync(string model, Func<CancellationToken, Task<Stream>> synthesize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? fishPrompt = null)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _speechSynthesis = cancellation;
@@ -1473,14 +1762,26 @@ public partial class PetVoiceWindow : Window
         try
         {
             var token = cancellation.Token;
-            prepared = await Task.Run(async () =>
+            (prepared, var wave) = await Task.Run(async () =>
             {
                 var audio = await synthesize(token);
-                return PiperPlaybackAudio.Prepare(audio, token);
+                var playbackAudio = PiperPlaybackAudio.Prepare(audio, token);
+                try
+                {
+                    var copy = fishPrompt is null ? null : await playbackAudio.CopyWaveBeforePlaybackAsync(token);
+                    return (playbackAudio, copy);
+                }
+                catch
+                {
+                    playbackAudio.Dispose();
+                    throw;
+                }
             }, token);
             token.ThrowIfCancellationRequested();
             if (_closeRequested)
                 return;
+            if (fishPrompt is not null && wave is not null)
+                _lastLocalFishOutput = (wave, fishPrompt);
 
             var output = new WaveOutEvent();
             var audio = prepared;
@@ -1736,12 +2037,14 @@ public partial class PetVoiceWindow : Window
     {
         _isClosed = true;
         _closeRequested = true;
+        _hardwareTimer.Stop();
         try
         {
             if (!TryCancelPendingQuery(status: null))
                 _operation?.Cancel();
             _recorder.Dispose();
             _whisper?.Dispose();
+            _fishS2.Dispose();
             try { StopSpeaking(); }
             catch (COMException) { }
             finally

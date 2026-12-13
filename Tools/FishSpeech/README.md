@@ -6,6 +6,12 @@ O worker configura o PyTorch para usar todos os processadores lógicos disponív
 
 No S2 Pro, escreva `[sad] Olá, aqui é o Panda.` ou `[happy] Olá, aqui é o Panda.` para enviar a instrução de interpretação junto com a frase. O ambiente usa o [runtime v2.0.0-beta](https://github.com/fishaudio/fish-speech/releases/tag/v2.0.0-beta) e os [pesos oficiais S2 Pro](https://huggingface.co/fishaudio/s2-pro) sob a Fish Audio Research License.
 
+No S2 Pro, a CPU gera a fala. **GPU no codec S2, se disponível** permite usar CUDA ou ROCm para codificar a referência e decodificar o áudio. Se o PyTorch estiver em modo CPU ou o codec GPU falhar, esses passos também usam a CPU. O worker faz uma pré-leitura dos pesos S2 no cache de RAM do WSL quando há espaço para os pesos mais 6 GiB de reserva.
+
+**Salvar áudio** exporta o último WAV gerado localmente. **Salvar prompt** exporta o texto enviado nessa geração em UTF-8, com as tags originais. Antes da primeira síntese, o botão salva a resposta editável.
+
+Na primeira fala, o S2 carrega o modelo e o codec em um processo do WSL. As próximas falas reutilizam esse processo enquanto a janela de voz estiver aberta. Fechar a janela, cancelar uma síntese ou alterar o modo de GPU antes da próxima fala libera ou reinicia o processo.
+
 A instalação usa o [Fish Speech v1.5.1](https://github.com/fishaudio/fish-speech/tree/v1.5.1) e os [pesos oficiais Fish Speech 1.5](https://huggingface.co/fishaudio/fish-speech-1.5) sob a licença CC BY-NC-SA 4.0.
 
 | Variável | Caminho padrão |
@@ -16,6 +22,7 @@ A instalação usa o [Fish Speech v1.5.1](https://github.com/fishaudio/fish-spee
 | `MAESTRINI_FISH_REFERENCES_WINDOWS` | `D:\Laboratorio\03-Inteligencia-Artificial\Modelos\FishSpeech\Referencias` |
 | `MAESTRINI_FISH_REFERENCES_WSL` | `/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias` |
 | `MAESTRINI_FISH_S2_PYTHON` | `/home/mestrinari/AI-LAB/venvs/fish-speech-s2/bin/python` |
+| `MAESTRINI_FISH_S2_GPU_PYTHON` | Opcional. Python WSL com PyTorch CUDA ou ROCm para o codec. |
 | `MAESTRINI_FISH_S2_SOURCE_WSL` | `/home/mestrinari/AI-LAB/repos/fish-speech-v2` |
 | `MAESTRINI_FISH_S2_CHECKPOINT_WSL` | `/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/checkpoints/s2-pro` |
 

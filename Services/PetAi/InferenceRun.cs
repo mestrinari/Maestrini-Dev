@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -31,6 +32,9 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     private static readonly AsyncLocal<InferenceRun?> Active = new();
     private static readonly AsyncLocal<Guid?> Pipeline = new();
+    private static readonly ConcurrentDictionary<Guid, (string Name, InferenceRun Run)> Running = new();
+    internal static string[] RunningOperations() => Running.Values
+        .Select(item => $"{item.Name} · {item.Run.Stage}").ToArray();
     private static string DefaultDirectory => Environment.GetEnvironmentVariable("MAESTRINI_INFERENCE_LOG_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "MaestriniDev", "PetAi", "InferenceRuns");
@@ -55,6 +59,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         var status = "Completed";
         var pipelineId = Pipeline.Value;
         var availableBefore = AvailableMemoryBytes();
+        Running[id] = ($"{engine} · {operation} · {model ?? "padrão"}", this);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -93,6 +98,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         }
         finally
         {
+            Running.TryRemove(id, out _);
             Active.Value = parent;
             if (local) Metrics.QueueMs ??= watch.Elapsed.TotalMilliseconds;
             var record = new Record(id, pipelineId, engine, operation, model, startedAtUtc, watch.Elapsed.TotalMilliseconds,

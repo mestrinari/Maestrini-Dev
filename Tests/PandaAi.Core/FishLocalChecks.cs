@@ -20,6 +20,7 @@ internal static class FishLocalChecks
             {
                 "MAESTRINI_FISH_REFERENCES_WINDOWS" => root.FullName,
                 "MAESTRINI_FISH_REFERENCES_WSL" => "/mnt/d/Referências Fish",
+                "MAESTRINI_FISH_S2_GPU_PYTHON" => "/opt/fish-gpu/bin/python",
                 _ => null
             });
             check(WslFishVoice.ListVoices(config).SequenceEqual(["Panda", "Panda - Acolhimento"]),
@@ -33,6 +34,10 @@ internal static class FishLocalChecks
                 s2.ArgumentList[^3] == "/mnt/d/Referências Fish" && s2.ArgumentList[^2] == "Panda" &&
                 s2.ArgumentList[^1] == "s2",
                 "o S2 usa ambiente separado e compartilha as referências locais");
+            var s2Gpu = config.FishS2("print('teste')", "Panda", gpuCodec: true);
+            check(s2Gpu.ArgumentList.Contains("/opt/fish-gpu/bin/python") && s2Gpu.ArgumentList[^1] == "--gpu-codec" &&
+                !s2.ArgumentList.Contains("/opt/fish-gpu/bin/python"),
+                "o codec GPU pode usar um ambiente próprio, mantendo o ambiente CPU");
             check(typeof(WslFishVoice).Assembly.GetManifestResourceInfo("Panda.FishSpeech.synthesize.py") is not null,
                 "o worker Fish está embutido no executável");
 

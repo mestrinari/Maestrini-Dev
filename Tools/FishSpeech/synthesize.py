@@ -1,15 +1,24 @@
 """Synthesize PCM WAV on stdout with a local Fish Speech runtime."""
 
 import contextlib
+import io
+import json
 import os
+import queue
 import re
+import struct
 import sys
+import threading
+import time
+import traceback
 import wave
 from pathlib import Path
 
 MAX_TEXT_CHARS = 6000
 CPU_THREADS = 24
 CODEC_FILE = "firefly-gan-vq-fsq-8x1024-21hz-generator.pth"
+S2_WEIGHT_FILES = ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors")
+RAM_RESERVE_BYTES = 6 * 1024**3
 FISH_CUES = frozenset("""
 happy|sad|angry|excited|calm|nervous|confident|surprised|satisfied|delighted|scared|worried|upset|
 frustrated|depressed|empathetic|embarrassed|disgusted|moved|proud|relaxed|grateful|curious|sarcastic|
@@ -53,14 +62,15 @@ def load_reference(root, voice):
     return audio, prompt
 
 
-def synthesize(repo, checkpoint, audio, prompt, text, s2=False):
+def initialize_worker(repo, checkpoint, s2, gpu_codec):
     sys.dont_write_bytecode = True
-    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", CUDA_VISIBLE_DEVICES="")
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    if not gpu_codec:
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
     if not (repo / "fish_speech").is_dir():
         raise FileNotFoundError("O código local do Fish Speech está indisponível.")
     required = (
-        ("codec.pth", "tokenizer.json", "model.safetensors.index.json",
-         "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors")
+        ("codec.pth", "tokenizer.json", "model.safetensors.index.json", *S2_WEIGHT_FILES)
         if s2 else ("model.pth", "tokenizer.tiktoken", "special_tokens.json", CODEC_FILE)
     )
     for name in ("config.json", *required):
@@ -72,9 +82,14 @@ def synthesize(repo, checkpoint, audio, prompt, text, s2=False):
     torch.set_num_threads(len(os.sched_getaffinity(0)))
     torch.set_num_interop_threads(1)
     print(f"Fish Speech CPU threads: {torch.get_num_threads()}", file=sys.stderr)
+
+
+def synthesize(repo, checkpoint, audio, prompt, text, s2=False, gpu_codec=False):
+    initialize_worker(repo, checkpoint, s2, gpu_codec)
+    import torch
+
     if s2:
-        torch.manual_seed(42)
-        return synthesize_s2(checkpoint, audio, prompt, text)
+        return FishS2(checkpoint, gpu_codec).synthesize(audio, prompt, text)
 
     import torchaudio
     from fish_speech.models.text2semantic.inference import generate_long, load_model
@@ -108,35 +123,91 @@ def synthesize(repo, checkpoint, audio, prompt, text, s2=False):
         return sample_rate, pcm16(samples)
 
 
-def synthesize_s2(checkpoint, audio, prompt, text):
-    import torch
-    from fish_speech.models.dac.inference import load_model as load_codec
-    from fish_speech.models.text2semantic.inference import decode_one_token_ar, decode_to_audio, encode_audio, generate_long
-    from fish_speech.models.text2semantic.llama import DualARTransformer
+def preload_weights(paths, available_bytes):
+    size = sum(path.stat().st_size for path in paths)
+    if available_bytes < size + RAM_RESERVE_BYTES:
+        return 0
 
-    device = "cpu"
-    with torch.inference_mode():
-        codec = load_codec("modded_dac_vq", checkpoint / "codec.pth", device)
-        reference_tokens = encode_audio(audio, codec, device)
-        # Avoid allocating a full float32 copy while the model is constructed.
-        previous_dtype = torch.get_default_dtype()
+    buffer = bytearray(8 * 1024**2)
+    for path in paths:
+        print(f"Fish S2: lendo pesos {path.name} para o cache de memória.", file=sys.stderr, flush=True)
+        with path.open("rb", buffering=0) as weights:
+            while weights.readinto(buffer):
+                pass
+        print(f"Fish S2: leitura concluída de {path.name}.", file=sys.stderr, flush=True)
+    return size
+
+
+def available_ram():
+    with Path("/proc/meminfo").open() as info:
+        for line in info:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
+def run_codec(codec, operation, device):
+    if device == "cuda":
         try:
-            torch.set_default_dtype(torch.bfloat16)
-            # The 32K default creates a 1 GiB causal mask before allocating the cache.
-            model = DualARTransformer.from_pretrained(checkpoint, load_weights=True, max_length=4096)
-        finally:
-            torch.set_default_dtype(previous_dtype)
-        model.to(device=device, dtype=torch.bfloat16).eval()
+            codec.to("cuda")
+            return operation("cuda"), "cuda"
+        except RuntimeError:
+            print("Fish S2: codec GPU falhou; usando CPU.", file=sys.stderr)
+            codec.to("cpu")
+    return operation("cpu"), "cpu"
 
-        responses = generate_long(
-            model=model, device=device, decode_one_token=decode_one_token_ar, text=text,
-            prompt_text=[prompt], prompt_tokens=[reference_tokens], max_new_tokens=1024,
+
+class FishS2:
+    def __init__(self, checkpoint, gpu_codec):
+        import torch
+        from fish_speech.models.dac.inference import load_model as load_codec
+        from fish_speech.models.text2semantic.llama import DualARTransformer
+
+        self.codec_device = "cuda" if gpu_codec and torch.cuda.is_available() else "cpu"
+        if gpu_codec and self.codec_device == "cpu":
+            print("Fish S2: GPU indisponível no PyTorch do WSL; usando CPU.", file=sys.stderr)
+        torch.manual_seed(42)
+        with torch.inference_mode():
+            self.codec = load_codec("modded_dac_vq", checkpoint / "codec.pth", "cpu")
+            if (checkpoint / ".verified").is_file():
+                print("Fish S2: carregando pesos diretamente do cache Linux.", file=sys.stderr)
+            else:
+                warmed = preload_weights([checkpoint / name for name in S2_WEIGHT_FILES], available_ram())
+                print(f"Fish S2: pré-leitura de pesos em RAM: {warmed // 1024**2} MiB.", file=sys.stderr)
+            # Avoid a full float32 copy and the 1 GiB causal mask of the default context.
+            previous_dtype = torch.get_default_dtype()
+            try:
+                torch.set_default_dtype(torch.bfloat16)
+                self.model = DualARTransformer.from_pretrained(checkpoint, load_weights=True, max_length=4096)
+            finally:
+                torch.set_default_dtype(previous_dtype)
+            self.model.to(device="cpu", dtype=torch.bfloat16).eval()
+
+    def synthesize(self, audio, prompt, text):
+        import torch
+        from fish_speech.models.text2semantic.inference import (
+            decode_one_token_ar, decode_to_audio, encode_audio, generate_long,
         )
-        codes = [response.codes for response in responses if response.action == "sample"]
-        if not codes:
-            raise ValueError("O Fish Speech S2 Pro não gerou áudio.")
-        samples = decode_to_audio(torch.cat(codes, dim=1), codec)
-        return codec.sample_rate, pcm16(samples)
+
+        torch.manual_seed(42)
+        with torch.inference_mode():
+            reference_tokens, self.codec_device = run_codec(
+                self.codec, lambda target: encode_audio(audio, self.codec, target), self.codec_device
+            )
+            # Each call supplies its own prompt. The causal mask excludes old cache positions.
+            responses = generate_long(
+                model=self.model, device="cpu", decode_one_token=decode_one_token_ar, text=text,
+                prompt_text=[prompt], prompt_tokens=[reference_tokens.cpu()], max_new_tokens=1024,
+            )
+            codes = [response.codes for response in responses if response.action == "sample"]
+            if not codes:
+                raise ValueError("O Fish Speech S2 Pro não gerou áudio.")
+            indices = torch.cat(codes, dim=1)
+            samples, self.codec_device = run_codec(
+                self.codec, lambda target: decode_to_audio(indices.to(target), self.codec), self.codec_device
+            )
+            print(f"Fish S2: codec {self.codec_device.upper()}; geração CPU.", file=sys.stderr)
+            return self.codec.sample_rate, pcm16(samples.cpu())
 
 
 def pcm16(samples):
@@ -147,24 +218,100 @@ def pcm16(samples):
     return samples.float().flatten().clamp(-1, 1).mul(32767).round().numpy().astype("<i2").tobytes()
 
 
-def main():
-    repo, checkpoint, references, voice, *mode = sys.argv[1:]
-    if mode not in ([], ["s2"]):
-        raise ValueError("Versão Fish inválida.")
-    s2 = mode == ["s2"]
-    text = sys.stdin.buffer.read(MAX_TEXT_CHARS * 4 + 1).decode("utf-8").strip()
+def validate_text(text):
+    text = text.strip()
     if not 0 < len(text) <= MAX_TEXT_CHARS:
         raise ValueError(f"O texto deve ter de 1 a {MAX_TEXT_CHARS} caracteres.")
+    return text
+
+
+def write_wave(output, sample_rate, pcm):
+    with wave.open(output, "wb") as wav:
+        wav.setparams((1, 2, sample_rate, len(pcm) // 2, "NONE", "not compressed"))
+        wav.writeframes(pcm)
+
+
+def read_requests(requests):
+    # EOF also stops an ongoing inference if the app closes or cancels the request.
+    while True:
+        line = sys.stdin.buffer.readline(128 * 1024 + 1)
+        if not line:
+            os._exit(0)
+        if len(line) > 128 * 1024:
+            print("Fish S2: requisição acima do limite.", file=sys.stderr, flush=True)
+            os._exit(1)
+        requests.put(line)
+
+
+def report_resources():
+    previous_cpu = time.process_time()
+    previous_time = time.monotonic()
+    while True:
+        time.sleep(5)
+        now = time.monotonic()
+        cpu = time.process_time()
+        usage = (cpu - previous_cpu) / (now - previous_time) * 100
+        previous_cpu, previous_time = cpu, now
+        try:
+            status = Path("/proc/self/status").read_text()
+            rss = next(line.split()[1] for line in status.splitlines() if line.startswith("VmRSS:"))
+            available = available_ram() / 1024**3
+            capacity = len(os.sched_getaffinity(0))
+            print(f"Fish S2 · CPU {usage / capacity:.1f}% de {capacity} CPUs lógicas ({usage:.0f}% de um núcleo) · "
+                  f"RAM residente {int(rss) / 1024:.0f} MiB · WSL disponível estimado {available:.1f} GiB",
+                  file=sys.stderr, flush=True)
+        except (OSError, StopIteration, ValueError):
+            pass
+
+
+def serve_s2(repo, checkpoint, references, gpu_codec):
+    requests = queue.Queue(1)
+    output = sys.stdout.buffer
+    threading.Thread(target=read_requests, args=(requests,), daemon=True).start()
+    with contextlib.redirect_stdout(sys.stderr):
+        default_checkpoint = Path("/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/checkpoints/s2-pro")
+        local_checkpoint = Path.home() / "AI-LAB/experimentos/panda-fish-local/s2-pro-cache"
+        if checkpoint == default_checkpoint and (local_checkpoint / ".verified").is_file():
+            checkpoint = local_checkpoint
+            print("Fish S2: carregando os pesos verificados no disco Linux do WSL.", file=sys.stderr)
+        initialize_worker(repo, checkpoint, True, gpu_codec)
+        threading.Thread(target=report_resources, daemon=True).start()
+        runtime = FishS2(checkpoint, gpu_codec)
+        print("Fish S2: modelo pronto para reutilização.", file=sys.stderr)
+        while True:
+            request = json.loads(requests.get())
+            text = validate_text(request["text"])
+            audio, prompt = load_reference(references, request["voice"])
+            sample_rate, pcm = runtime.synthesize(audio, prompt, text)
+            wav = io.BytesIO()
+            write_wave(wav, sample_rate, pcm)
+            output.write(struct.pack("<I", wav.tell()))
+            output.write(wav.getbuffer())
+            output.flush()
+
+
+def main():
+    repo, checkpoint, references, voice, *mode = sys.argv[1:]
+    if mode in (["s2", "--resident"], ["s2", "--gpu-codec", "--resident"]):
+        try:
+            serve_s2(Path(repo), Path(checkpoint), Path(references), "--gpu-codec" in mode)
+        except Exception:
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)
+        return
+    if mode not in ([], ["s2"], ["s2", "--gpu-codec"]):
+        raise ValueError("Versão Fish inválida.")
+    s2 = bool(mode)
+    text = validate_text(sys.stdin.buffer.read(MAX_TEXT_CHARS * 4 + 1).decode("utf-8"))
     if not s2:
         text = strip_fish_cues(text)
     if not text:
         raise ValueError("Inclua uma frase para o Fish Speech ler.")
     audio, prompt = load_reference(Path(references), voice)
     with contextlib.redirect_stdout(sys.stderr):
-        sample_rate, pcm = synthesize(Path(repo), Path(checkpoint), audio, prompt, text, s2)
-    with wave.open(sys.stdout.buffer, "wb") as output:
-        output.setparams((1, 2, sample_rate, len(pcm) // 2, "NONE", "not compressed"))
-        output.writeframes(pcm)
+        sample_rate, pcm = synthesize(Path(repo), Path(checkpoint), audio, prompt, text, s2, "--gpu-codec" in mode)
+    write_wave(sys.stdout.buffer, sample_rate, pcm)
 
 
 if __name__ == "__main__":

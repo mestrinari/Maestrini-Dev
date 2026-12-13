@@ -1,11 +1,13 @@
 import importlib.util
 import io
+import json
+import struct
 import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 WORKER = Path(__file__).resolve().parents[2] / "Tools/FishSpeech/synthesize.py"
 SPEC = importlib.util.spec_from_file_location("panda_fish_speech", WORKER)
@@ -51,7 +53,7 @@ class FishReferenceTests(unittest.TestCase):
     def test_s2_sends_emotion_cues_to_model(self):
         self.write_wave(2)
         self.transcript.write_text("Olá.", encoding="utf-8")
-        for mode, expected in (([], "Olá!"), (["s2"], "[sad] Olá!")):
+        for mode, expected in (([], "Olá!"), (["s2"], "[sad] Olá!"), (["s2", "--gpu-codec"], "[sad] Olá!")):
             with (
                 self.subTest(mode=mode),
                 patch.object(sys, "argv", ["worker", "repo", "checkpoint", str(self.root), self.profile.name, *mode]),
@@ -60,7 +62,53 @@ class FishReferenceTests(unittest.TestCase):
                 patch.object(fish, "synthesize", return_value=(8000, b"\x00\x01")) as synthesize,
             ):
                 fish.main()
-                self.assertEqual(synthesize.call_args.args[-2:], (expected, bool(mode)))
+                self.assertEqual(synthesize.call_args.args[-3:], (expected, bool(mode), "--gpu-codec" in mode))
+
+    def test_codec_tries_gpu_then_retries_on_cpu(self):
+        codec = Mock()
+        convert = Mock(side_effect=[RuntimeError("sem VRAM"), "áudio"])
+        with patch.object(sys, "stderr", io.StringIO()):
+            self.assertEqual(fish.run_codec(codec, convert, "cuda"), ("áudio", "cpu"))
+        self.assertEqual(codec.to.call_args_list, [call("cuda"), call("cpu")])
+        self.assertEqual(convert.call_args_list, [call("cuda"), call("cpu")])
+
+    def test_preload_reads_weights_only_with_ram_reserve(self):
+        weights = self.root / "pesos"
+        weights.write_bytes(b"teste")
+        self.assertEqual(fish.preload_weights([weights], fish.RAM_RESERVE_BYTES), 0)
+        self.assertEqual(fish.preload_weights([weights], fish.RAM_RESERVE_BYTES + 5), 5)
+
+    def test_resident_worker_loads_once_and_returns_two_framed_waves(self):
+        self.write_wave(2)
+        self.transcript.write_text("Olá.", encoding="utf-8")
+        requests = [
+            json.dumps({"voice": self.profile.name, "text": f"[{emotion}] Olá!"}).encode()
+            for emotion in ("sad", "happy")
+        ]
+        output = io.BytesIO()
+        with (
+            patch.object(sys, "stdout", Mock(buffer=output)),
+            patch.object(sys, "stderr", io.StringIO()),
+            patch.object(fish.threading, "Thread"),
+            patch.object(fish.queue, "Queue") as queue,
+            patch.object(fish, "initialize_worker"),
+            patch.object(fish, "FishS2") as engine,
+        ):
+            queue.return_value.get.side_effect = requests
+            engine.return_value.synthesize.return_value = (8000, b"\x00\x01")
+            with self.assertRaises(StopIteration):
+                fish.serve_s2(self.root, self.root, self.root, False)
+            engine.assert_called_once()
+            self.assertEqual(engine.return_value.synthesize.call_args_list, [
+                call(self.audio, "Olá.", "[sad] Olá!"),
+                call(self.audio, "Olá.", "[happy] Olá!"),
+            ])
+        output.seek(0)
+        for _ in requests:
+            size, = struct.unpack("<I", output.read(4))
+            with wave.open(io.BytesIO(output.read(size)), "rb") as wav:
+                self.assertEqual(wav.readframes(1), b"\x00\x01")
+        self.assertEqual(output.read(), b"")
 
     def test_reference_rejects_invalid_names(self):
         for name in ("../Panda", "Panda ", "Panda\n"):

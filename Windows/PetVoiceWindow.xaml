@@ -4,7 +4,7 @@
         Title="Pet AI · Voz e transcrição" Width="1080" Height="700"
         MinWidth="820" MinHeight="600" WindowStartupLocation="CenterScreen">
     <DockPanel Margin="18" LastChildFill="True">
-        <StackPanel DockPanel.Dock="Top">
+        <Expander DockPanel.Dock="Top" Header="Áudio e transcrição" IsExpanded="True"><StackPanel>
             <TextBlock Text="Microfone" />
             <DockPanel Margin="0,4,0,12">
                 <Button DockPanel.Dock="Right" x:Name="RefreshButton" Margin="8,0,0,0"
@@ -36,24 +36,28 @@
                 <Button x:Name="CancelButton" Content="Cancelar operação" Margin="6,0,0,0" Padding="8,3" Click="Cancel_Click" />
             </WrapPanel>
             <TextBlock Text="Transcrição editável" Margin="0,0,0,4" />
-        </StackPanel>
+        </StackPanel></Expander>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="420" />
+                <ColumnDefinition Width="*" MinWidth="200" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="420" MinWidth="240" />
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0" Margin="0,0,12,0">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
+                    <RowDefinition Height="*" MinHeight="45" />
+                    <RowDefinition Height="6" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
+                    <RowDefinition Height="6" />
+                    <RowDefinition Height="*" MinHeight="45" />
                 </Grid.RowDefinitions>
                 <TextBox x:Name="Transcript" AcceptsReturn="True" TextWrapping="Wrap"
                          TextChanged="Transcript_Changed" SelectionChanged="Transcript_SelectionChanged"
                          VerticalScrollBarVisibility="Auto" />
-                <StackPanel Grid.Row="1" Margin="0,10,0,4">
+                <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
+                <StackPanel Grid.Row="2" Margin="0,10,0,4">
                     <WrapPanel Margin="0,0,0,6">
                         <ComboBox x:Name="VoiceEngine" Width="190" SelectedIndex="0"
                                   AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed">
@@ -62,6 +66,7 @@
                             <ComboBoxItem x:Name="FishVoiceOption" Content="Fish Audio (API)" />
                             <ComboBoxItem Content="Fish Speech 1.5 local (WSL)" />
                             <ComboBoxItem Content="Fish S2 Pro local (WSL)" />
+                            <ComboBoxItem Content="Fish S2 Pro (GPU Vulkan)" />
                         </ComboBox>
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
@@ -78,6 +83,16 @@
                                 ToolTip="Abra ou grave um WAV curto, transcreva com Whisper e revise o texto antes de salvar."
                                 Click="SaveFishReference_Click" />
                     </WrapPanel>
+                    <WrapPanel x:Name="FishExportControls" Margin="0,0,0,6" Visibility="Collapsed">
+                        <Button x:Name="SaveFishAudioButton" Content="Salvar áudio…" IsEnabled="False"
+                                ToolTip="Salva o WAV da última síntese Fish local." Click="SaveFishAudio_Click" />
+                        <Button x:Name="SaveFishPromptButton" Content="Salvar prompt…" Margin="6,0,0,0" IsEnabled="False"
+                                ToolTip="Salva o texto enviado na última síntese Fish local. Antes da primeira síntese, usa a resposta editável."
+                                Click="SaveFishPrompt_Click" />
+                        <CheckBox x:Name="FishGpuCodec" Content="GPU no codec S2, se disponível" Margin="10,0,0,0"
+                                  IsChecked="True" VerticalAlignment="Center"
+                                  ToolTip="A CPU gera a voz. Uma GPU compatível pode codificar a referência e decodificar o WAV." />
+                    </WrapPanel>
                     <WrapPanel>
                         <Button x:Name="AskButton" Content="Enviar ao Pet" Padding="8,3" Click="Ask_Click"
                                 ToolTip="Envia o trecho selecionado ou, sem seleção, a transcrição inteira." />
@@ -86,6 +101,8 @@
                         <Button x:Name="ReadTranscriptButton" Content="Ler transcrição" Margin="6,0,0,0" Padding="8,3"
                                 ToolTip="Lê o trecho selecionado ou, sem seleção, a transcrição inteira."
                                 Click="ReadTranscript_Click" />
+                        <Button x:Name="ReplayFishButton" Content="Reproduzir último áudio" Margin="6,0,0,0"
+                                Padding="8,3" Click="ReplayFish_Click" />
                         <Button x:Name="StopSpeakingButton" Content="Parar voz" Margin="6,0,0,0" Padding="8,3" Click="StopSpeaking_Click" />
                     </WrapPanel>
                     <DockPanel Margin="0,8,0,0">
@@ -102,14 +119,18 @@
                         <TextBlock Text="Resposta do Pet (editável)" VerticalAlignment="Center" />
                     </DockPanel>
                 </StackPanel>
-                <TextBox Grid.Row="2" x:Name="Reply" AcceptsReturn="True" TextWrapping="Wrap"
+                <GridSplitter Grid.Row="3" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
+                <TextBox Grid.Row="4" x:Name="Reply" AcceptsReturn="True" TextWrapping="Wrap"
                          TextChanged="Reply_Changed" VerticalScrollBarVisibility="Auto" />
             </Grid>
 
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="#475569" />
+
             <!-- Coluna direita: Campos Individuais + Consolidação Final -->
-            <Border Grid.Column="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+            <Border Grid.Column="2" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
                 <DockPanel LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Expander DockPanel.Dock="Top" Header="Controles do campo" IsExpanded="True" Margin="0,6,0,0">
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock Text="Campo Vivo · Chamado / Tarefa / Texto" FontWeight="SemiBold" />
                         <TextBlock x:Name="LiveDraftStatus"
                                    Text="Responda cada campo abaixo falando ou digitando, sem apagar os outros."
@@ -132,14 +153,35 @@
                                     FontWeight="SemiBold" Click="AssembleDraft_Click" />
                         </WrapPanel>
                     </StackPanel>
+                    </Expander>
 
-                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Expander DockPanel.Dock="Bottom" Header="Ações do texto consolidado" IsExpanded="True" Margin="0,6,0,0">
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                         <Button x:Name="CopyDraftButton" Content="Copiar" Padding="7,3" Click="CopyDraft_Click" />
                         <Button x:Name="OpenDraftEditorButton" Content="Abrir no Editor" Margin="4,0,0,0" Padding="7,3" Click="OpenDraftInEditor_Click" />
                         <Button x:Name="OpenDraftTaskButton" Content="Abrir na Lista de Tarefas" Margin="4,0,0,0" Padding="7,3" Click="OpenDraftAsTask_Click" />
                         <Button x:Name="ClearDraftButton" Content="Limpar" Margin="4,0,0,0" Padding="7,3" Click="ClearDraft_Click" />
                     </WrapPanel>
+                    </Expander>
 
+                    <Expander DockPanel.Dock="Bottom" Header="Monitor de IA e hardware" Margin="0,6,0,0">
+                        <Grid x:Name="HardwarePanelGrid" Height="320" MinHeight="120">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="*" MinHeight="50" />
+                                <RowDefinition Height="8" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="HardwareMonitorText" TextWrapping="Wrap" FontSize="11" Margin="0,25,0,0" />
+                            <Button Grid.Row="0" Content="Limpar log" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Click="ClearHardwareLog_Click" />
+                            <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
+                            <TextBox Grid.Row="2" x:Name="HardwareLogText" IsReadOnly="True" AcceptsReturn="True"
+                                     VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" />
+                            <Thumb Grid.Row="3" Cursor="SizeNS" Background="#475569"
+                                   DragDelta="HardwareMonitorResize_DragDelta" />
+                        </Grid>
+                    </Expander>
                     <Expander x:Name="PipelineXrayExpander"
                               DockPanel.Dock="Bottom"
                               Header="Raio-X do Pipeline"
@@ -155,10 +197,12 @@
                                  FontSize="11" />
                     </Expander>
 
-                    <Grid>
+                    <Expander Header="Campos e resultado consolidado" IsExpanded="True" Margin="0,6,0,0">
+                        <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="140" />
+                            <RowDefinition Height="*" MinHeight="40" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="140" MinHeight="40" />
                         </Grid.RowDefinitions>
 
                         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6">
@@ -191,7 +235,8 @@
                             </ItemsControl>
                         </ScrollViewer>
 
-                        <DockPanel Grid.Row="1">
+                        <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
+                        <DockPanel Grid.Row="2">
                             <TextBlock DockPanel.Dock="Top" Text="Resultado Consolidado (Juntar Tudo)" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,0,3" />
                             <TextBox x:Name="LiveDraftBox"
                                      IsReadOnly="True"
@@ -202,6 +247,7 @@
                                      FontSize="11.5" />
                         </DockPanel>
                     </Grid>
+                    </Expander>
                 </DockPanel>
             </Border>
         </Grid>
