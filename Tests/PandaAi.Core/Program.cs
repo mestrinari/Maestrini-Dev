@@ -16,6 +16,22 @@ if (args is ["--wsl-inference-checks"])
     return;
 }
 
+if (args is ["--ollama-stream-smoke"])
+{
+    InferenceRun.ClearEvents();
+    var request = PetChatService.AskAsync("Diga uma frase curta de boas-vindas.", default);
+    while (!request.IsCompleted)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        foreach (var status in InferenceRun.RunningOperations())
+            Console.WriteLine(status);
+    }
+    var result = await request;
+    Check(!string.IsNullOrWhiteSpace(result.Reply), "o chat Ollama retorna uma resposta completa via streaming");
+    Console.WriteLine(InferenceRun.RecentEvents());
+    return;
+}
+
 if (args is ["--asr-smoke", var audioPath, var model, var runDirectory])
 {
     Console.OutputEncoding = Encoding.UTF8;
@@ -91,6 +107,36 @@ if (args is ["--fish-vulkan-smoke", var vulkanVoice, var vulkanOutput])
     audio.Position = 0;
     using var file = File.Create(vulkanOutput);
     await audio.CopyToAsync(file);
+    return;
+}
+
+if (args is ["--fish-vulkan-resident-smoke", var residentVulkanVoice, var vulkanPrefix])
+{
+    using var session = new FishVulkanSession();
+    for (var attempt = 1; attempt <= 2; attempt++)
+    {
+        var watch = Stopwatch.StartNew();
+        using var audio = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", residentVulkanVoice, default);
+        watch.Stop();
+        using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
+        {
+            Check(wav.TotalTime.TotalSeconds > 0.2 && wav.WaveFormat.BitsPerSample == 16,
+                $"a síntese Vulkan residente {attempt} gera WAV PCM válido");
+            Console.WriteLine($"Vulkan residente {attempt}: {watch.Elapsed.TotalSeconds:F2} s; áudio {wav.TotalTime.TotalSeconds:F2} s.");
+        }
+        audio.Position = 0;
+        using var output = File.Create($"{vulkanPrefix}-{attempt}.wav");
+        await audio.CopyToAsync(output);
+    }
+    var residentLogs = session.RecentLogs;
+    Check(residentLogs.Contains("Saved voice profile:", StringComparison.Ordinal) ||
+          residentLogs.Contains("Loaded voice profile:", StringComparison.Ordinal),
+        "o Vulkan usa uma referência codificada");
+    Check(residentLogs.Contains("Loaded voice profile:", StringComparison.Ordinal),
+        "a geração seguinte reutiliza o perfil da voz");
+    Check(residentLogs.Split("--- Pipeline Init ---", StringSplitOptions.None).Length == 2,
+        "as duas gerações compartilham a mesma inicialização do modelo");
+    Console.WriteLine(residentLogs);
     return;
 }
 

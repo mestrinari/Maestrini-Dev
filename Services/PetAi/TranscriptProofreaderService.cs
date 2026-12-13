@@ -145,7 +145,8 @@ internal static partial class TranscriptProofreaderService
         var payload = new
         {
             model,
-            stream = false,
+            stream = true,
+            logprobs = true,
             think = false,
             keep_alive = keepAlive,
             options = new { temperature = stage.Temperature },

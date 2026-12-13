@@ -9,6 +9,50 @@ internal static class InferenceAdapterChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
+        const string streaming =
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Olá\"},\"done\":false,\"logprobs\":[{\"token\":\"Olá\"}]}\n" +
+            "{\"message\":{\"role\":\"assistant\",\"content\":\" mundo\"},\"done\":false,\"logprobs\":[{\"token\":\" mundo\"}]}\n" +
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":2,\"eval_duration\":1000000000}\n";
+        using (var content = new StringContent(streaming, Encoding.UTF8, "application/x-ndjson"))
+        using (var envelope = await OllamaClient.ReadJsonAsync(content, 4096, "limite", default))
+            check(OllamaClient.ChatContent(envelope.RootElement, "ausente", "falha") == "Olá mundo" &&
+                envelope.RootElement.GetProperty("eval_count").GetInt32() == 2,
+                "stream Ollama recompõe a resposta estruturada e preserva métricas finais");
+        using (var content = new StringContent(streaming[..streaming.LastIndexOf("{\"message", StringComparison.Ordinal)],
+                   Encoding.UTF8, "application/x-ndjson"))
+        {
+            try
+            {
+                using var ignored = await OllamaClient.ReadJsonAsync(content, 4096, "limite", default);
+                check(false, "stream Ollama incompleto é rejeitado");
+            }
+            catch (InvalidDataException)
+            {
+                check(true, "stream Ollama incompleto é rejeitado");
+            }
+        }
+        InferenceRun.ClearEvents();
+        var live = new InferenceRun("teste", "progresso", "modelo");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = live.ExecuteAsync(async run =>
+        {
+            run.Stage = "inference";
+            run.ObserveProgress("  2%| | 17/1023 [00:29<28:03, 1.67s/it]");
+            started.SetResult();
+            await release.Task;
+            run.Metrics.InputTokens = 10;
+            run.Metrics.OutputTokens = 5;
+            run.Metrics.InferenceMs = 1000;
+            return true;
+        }, default, local: false);
+        await started.Task;
+        check(InferenceRun.RunningOperations().Any(value => value.Contains("17/1023") && value.Contains("s/quadro")),
+            "o monitor apresenta quadros e tempo por quadro durante a inferência");
+        release.SetResult();
+        await operation;
+        check(InferenceRun.RecentEvents().Contains("5 tokens") && InferenceRun.RecentEvents().Contains("ms/token"),
+            "o monitor conserva métricas finais de tokens e tempo por token");
         CheckPiperReleases(check);
         var root = Directory.CreateTempSubdirectory("panda-model-test-");
         try

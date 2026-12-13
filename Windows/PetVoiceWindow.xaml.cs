@@ -33,13 +33,17 @@ public partial class PetVoiceWindow : Window
     private WaveOutEvent? _fishOutput;
     private MediaFoundationReader? _fishReader;
     private readonly WslFishS2Session _fishS2 = new();
-    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly FishVulkanSession _fishVulkan = new();
+    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private TimeSpan _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
     private DateTime _lastHardwareCheck = DateTime.UtcNow;
     private string _gpuMonitor = "GPU · aguardando medição";
     private bool _gpuMonitorPending;
+    private DateTime _lastGpuPoll = DateTime.MinValue;
     private string _wslMonitor = "WSL · aguardando medição";
     private bool _wslMonitorPending;
+    private DateTime _lastWslPoll = DateTime.MinValue;
+    private readonly Dictionary<int, (TimeSpan Cpu, DateTime Time)> _workerCpu = new();
     private ulong _lastSystemIdle;
     private ulong _lastSystemTotal;
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -1294,6 +1298,8 @@ public partial class PetVoiceWindow : Window
     {
         PetProcessRunner.ClearDiagnostics();
         _fishS2.ClearLogs();
+        _fishVulkan.ClearLogs();
+        InferenceRun.ClearEvents();
         HardwareLogText.Clear();
     }
 
@@ -1328,10 +1334,16 @@ public partial class PetVoiceWindow : Window
 
     private void HardwareMonitor_Tick(object? sender, EventArgs e)
     {
-        if (!_gpuMonitorPending)
+        if (!_gpuMonitorPending && DateTime.UtcNow - _lastGpuPoll >= TimeSpan.FromSeconds(5))
+        {
+            _lastGpuPoll = DateTime.UtcNow;
             _ = UpdateGpuMonitorAsync();
-        if (!_wslMonitorPending)
+        }
+        if (!_wslMonitorPending && DateTime.UtcNow - _lastWslPoll >= TimeSpan.FromSeconds(5))
+        {
+            _lastWslPoll = DateTime.UtcNow;
             _ = UpdateWslMonitorAsync();
+        }
         using var process = Process.GetCurrentProcess();
         var now = DateTime.UtcNow;
         var cpu = process.TotalProcessorTime;
@@ -1362,17 +1374,26 @@ public partial class PetVoiceWindow : Window
             }
         }
         var operations = InferenceRun.RunningOperations();
-        var workers = PetProcessRunner.RunningWorkers();
+        var workers = PetProcessRunner.RunningWorkers().ToList();
+        if (_fishVulkan.ProcessId is { } vulkanId)
+            workers.Add((vulkanId, "Fish S2 Vulkan residente"));
         var workerDetails = new List<string>();
         foreach (var worker in workers)
         {
             try
             {
                 using var child = Process.GetProcessById(worker.Id);
-                workerDetails.Add($"{worker.Name} · PID {worker.Id} · RAM Windows {child.WorkingSet64 / 1048576.0:F0} MiB");
+                var currentCpu = child.TotalProcessorTime;
+                var childCpu = _workerCpu.TryGetValue(worker.Id, out var previous) && now > previous.Time
+                    ? $"{(currentCpu - previous.Cpu).TotalSeconds / (now - previous.Time).TotalSeconds / Environment.ProcessorCount * 100:F1}%"
+                    : "calculando";
+                _workerCpu[worker.Id] = (currentCpu, now);
+                workerDetails.Add($"{worker.Name} · PID {worker.Id} · CPU Windows {childCpu} · RAM Windows {child.WorkingSet64 / 1048576.0:F0} MiB");
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { }
         }
+        foreach (var id in _workerCpu.Keys.Except(workers.Select(item => item.Id)).ToArray())
+            _workerCpu.Remove(id);
         HardwareMonitorText.Text = $"Sistema · CPU {systemCpu} · RAM {memoryText}\n" +
             $"Processadores lógicos {Environment.ProcessorCount} · RAM livre {memory.AvailablePhysical / 1073741824.0:F1} GiB\n" +
             $"App · CPU {usage:F1}% · RAM {process.WorkingSet64 / 1048576.0:F0} MiB\n" +
@@ -1383,8 +1404,17 @@ public partial class PetVoiceWindow : Window
             "Fish S2 residente no WSL · CPU e RAM nos registros abaixo\n" +
             $"{_wslMonitor}\n" +
             $"{_gpuMonitor}\nTemperaturas · sensores indisponíveis";
-        HardwareLogText.Text = string.Join(Environment.NewLine,
-            new[] { PetProcessRunner.RecentDiagnostics(), _fishS2.RecentLogs }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        var logs = string.Join(Environment.NewLine,
+            new[] { InferenceRun.RecentEvents(), PetProcessRunner.RecentDiagnostics(), _fishS2.RecentLogs, _fishVulkan.RecentLogs }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+        if (!string.Equals(HardwareLogText.Text, logs, StringComparison.Ordinal))
+        {
+            var offset = HardwareLogText.VerticalOffset;
+            var atBottom = offset >= HardwareLogText.ExtentHeight - HardwareLogText.ViewportHeight - 2;
+            HardwareLogText.Text = logs;
+            if (atBottom) HardwareLogText.ScrollToEnd();
+            else HardwareLogText.ScrollToVerticalOffset(offset);
+        }
     }
 
     private async Task UpdateWslMonitorAsync()
@@ -1697,7 +1727,7 @@ public partial class PetVoiceWindow : Window
                 var vulkan = VoiceEngine.SelectedIndex == 5;
                 var gpuCodec = s2 && FishGpuCodec.IsChecked == true;
                 await SpeakWithLocalVoiceAsync(fishVoice,
-                    token => vulkan ? WslFishVoice.SynthesizeVulkanAsync(text, fishVoice, token)
+                    token => vulkan ? _fishVulkan.SynthesizeAsync(text, fishVoice, token)
                         : s2 ? _fishS2.SynthesizeAsync(text, fishVoice, token, gpuCodec)
                         : WslFishVoice.SynthesizeAsync(text, fishVoice, token),
                     cancellationToken, text);
@@ -2045,6 +2075,7 @@ public partial class PetVoiceWindow : Window
             _recorder.Dispose();
             _whisper?.Dispose();
             _fishS2.Dispose();
+            _fishVulkan.Dispose();
             try { StopSpeaking(); }
             catch (COMException) { }
             finally

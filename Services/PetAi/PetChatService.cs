@@ -47,7 +47,8 @@ internal static class PetChatService
         var payload = new
         {
             model = configuration.Model,
-            stream = false,
+            stream = true,
+            logprobs = true,
             think = false,
             options = new { temperature = 0 },
             format = new

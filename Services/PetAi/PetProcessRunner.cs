@@ -71,8 +71,8 @@ internal static class PetProcessRunner
             var write = WriteInputAsync(process.StandardInput.BaseStream, input, provider, stop.Token, StopForStreamFailure);
             var read = DrainAsync(process.StandardOutput.BaseStream, output, maximumOutputBytes, provider, stop.Token, StopForStreamFailure, monitorStandardOutput);
             var errors = retainErrorTailOnly
-                ? DrainErrorTailAsync(process.StandardError.BaseStream, standardError, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure)
-                : DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure);
+                ? DrainErrorTailAsync(process.StandardError.BaseStream, standardError, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure, telemetry)
+                : DrainAsync(process.StandardError.BaseStream, (Stream?)standardError ?? Stream.Null, MaximumErrorBytes, provider, stop.Token, StopForStreamFailure, monitor: true);
             var exit = process.WaitForExitAsync(stop.Token);
             await Task.WhenAll(write, read, errors, exit).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
@@ -193,7 +193,7 @@ internal static class PetProcessRunner
     }
 
     private static async Task DrainErrorTailAsync(Stream pipe, MemoryStream? destination, int maximumTailBytes, string provider,
-        CancellationToken cancellationToken, Action<Exception> onFailure)
+        CancellationToken cancellationToken, Action<Exception> onFailure, InferenceRun? telemetry)
     {
         var buffer = new byte[8192];
         var decoder = Encoding.UTF8.GetDecoder();
@@ -211,7 +211,9 @@ internal static class PetProcessRunner
                 var decoded = decoder.GetChars(buffer, 0, read, chars, 0);
                 if (decoded > 0)
                 {
-                    RecordDiagnostic(provider, new string(chars, 0, decoded));
+                    var message = new string(chars, 0, decoded);
+                    RecordDiagnostic(provider, message);
+                    telemetry?.ObserveProgress(message);
                 }
                 if (tail is null)
                     continue;

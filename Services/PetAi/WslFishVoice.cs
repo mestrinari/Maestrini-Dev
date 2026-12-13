@@ -2,6 +2,10 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -168,6 +172,182 @@ internal static class WslFishVoice
     }
 }
 
+internal sealed class FishVulkanSession : IDisposable
+{
+    private const string Root = @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\FishSpeech\gpu-s2";
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly HttpClient _client = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly string _profiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "PetAi", "FishVulkanProfiles");
+    private Process? _process;
+    private int _port;
+    private InferenceRun? _activeRun;
+    private readonly object _logLock = new();
+    private readonly Queue<string> _logs = new();
+    private volatile string? _lastDiagnostic;
+    private bool _disposed;
+
+    internal string RecentLogs { get { lock (_logLock) return string.Join(Environment.NewLine, _logs); } }
+    internal int? ProcessId
+    {
+        get
+        {
+            try { return _process is { HasExited: false } process ? process.Id : null; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+    internal void ClearLogs() { lock (_logLock) _logs.Clear(); }
+
+    internal Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token)
+    {
+        var config = new PetWslConfiguration();
+        if (!WslFishVoice.ListVoices(config).Contains(voice, StringComparer.Ordinal))
+            throw new InvalidOperationException("Selecione uma voz Fish com referência e transcrição disponíveis.");
+        return new InferenceRun("fishSpeech", "speechSynthesis", voice)
+            .ExecuteAsync(run => RunAsync(text, voice, config, run, token), token);
+    }
+
+    private async Task<Stream> RunAsync(string text, string voice, PetWslConfiguration config, InferenceRun run, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(50));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var reference = Path.Combine(config.FishWindowsReferencesDirectory(), voice);
+            var audioPath = Path.Combine(reference, "reference.wav");
+            var audio = await File.ReadAllBytesAsync(audioPath, stop.Token).ConfigureAwait(false);
+            var transcript = await File.ReadAllTextAsync(Path.Combine(reference, "reference.lab"), Encoding.UTF8, stop.Token).ConfigureAwait(false);
+            var model = new FileInfo(Path.Combine(Root, "s2-pro-q4_k_m.gguf"));
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(audio);
+            hash.AppendData(Encoding.UTF8.GetBytes(transcript));
+            hash.AppendData(Encoding.UTF8.GetBytes($"{model.Length}:{model.LastWriteTimeUtc.Ticks}"));
+            var profile = "panda_" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            Directory.CreateDirectory(_profiles);
+            var cached = File.Exists(Path.Combine(_profiles, profile + ".s2voice"));
+            var reused = _process is { HasExited: false };
+            _activeRun = run;
+            run.Details["modelVersion"] = "S2 Pro Q4";
+            run.Details["device"] = "Vulkan 0, 18 camadas";
+            run.Details["workerReused"] = reused;
+            run.Details["referenceCached"] = cached;
+            run.Stage = "worker";
+            if (!reused) StartWorker(audioPath, transcript, profile);
+            var process = _process!;
+            run.Details["workerProcessId"] = process.Id;
+            using var abort = stop.Token.Register(() => StopWorker());
+            await WaitReadyAsync(process, stop.Token).ConfigureAwait(false);
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(text, Encoding.UTF8), "text");
+            form.Add(new StringContent(profile, Encoding.UTF8), "voice");
+            form.Add(new StringContent(_profiles, Encoding.UTF8), "voice_dir");
+            if (!cached)
+            {
+                form.Add(new StringContent(transcript, Encoding.UTF8), "reference_text");
+                form.Add(new ByteArrayContent(audio), "reference", "reference.wav");
+            }
+            run.Stage = cached ? "inference" : "referenceEncoding";
+            using var response = await _client.PostAsync($"http://127.0.0.1:{_port}/generate", form, stop.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var data = await response.Content.ReadAsByteArrayAsync(stop.Token).ConfigureAwait(false);
+            if (data.Length is <= 44 or > 64 * 1024 * 1024)
+                throw new InvalidDataException("O Fish S2 Vulkan não gerou um WAV válido.");
+            if (!cached && !File.Exists(Path.Combine(_profiles, profile + ".s2voice")))
+                throw new InvalidDataException("O Fish S2 não salvou a referência codificada; o áudio não será usado sem confirmar a voz.");
+            using var input = new WaveFileReader(new MemoryStream(data, writable: false));
+            var output = new MemoryStream();
+            try
+            {
+                WaveFileWriter.WriteWavFileToStream(new NAudio.Utils.IgnoreDisposeStream(output), new SampleToWaveProvider16(input.ToSampleProvider()));
+                stop.Token.ThrowIfCancellationRequested();
+                output.Position = 0;
+                return output;
+            }
+            catch { output.Dispose(); throw; }
+        }
+        catch (Exception error)
+        {
+            StopWorker();
+            token.ThrowIfCancellationRequested();
+            if (deadline.IsCancellationRequested) throw new TimeoutException("O Fish S2 Vulkan excedeu o tempo limite.", error);
+            if (error is HttpRequestException && !string.IsNullOrWhiteSpace(_lastDiagnostic))
+                throw new IOException($"O Fish S2 Vulkan falhou. {_lastDiagnostic}", error);
+            throw;
+        }
+        finally
+        {
+            _activeRun = null;
+            run.Metrics.ProviderTotalMs = watch.Elapsed.TotalMilliseconds;
+            _gate.Release();
+        }
+    }
+
+    private void StartWorker(string audioPath, string transcript, string profile)
+    {
+        StopWorker();
+        _lastDiagnostic = null;
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var start = new ProcessStartInfo(Path.Combine(Root, "vulkan-build", "s2.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        };
+        foreach (var arg in new[] { "--model", Path.Combine(Root, "s2-pro-q4_k_m.gguf"), "--tokenizer", Path.Combine(Root, "tokenizer.json"),
+            "--vulkan", "0", "--gpu-layers", "18", "--codec-cpu", "--threads", "12", "--server", "--host", "127.0.0.1", "--port", _port.ToString(),
+            "--save-voice", "--voice", profile, "--voice-dir", _profiles, "--prompt-audio", audioPath, "--prompt-text", transcript })
+            start.ArgumentList.Add(arg);
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível iniciar o Fish S2 Vulkan.");
+        _process = process;
+        void Log(object sender, DataReceivedEventArgs e)
+        {
+            if (e.Data is not { Length: > 0 } message || !ReferenceEquals(_process, process)) return;
+            _lastDiagnostic = message.Length > 1024 ? message[^1024..] : message;
+            _activeRun?.ObserveProgress(message);
+            if (message.Contains("--- Pipeline Synthesize ---", StringComparison.Ordinal) && _activeRun is { } active)
+                active.Stage = "inference";
+            lock (_logLock) { _logs.Enqueue("Fish S2 Vulkan · " + _lastDiagnostic); while (_logs.Count > 200) _logs.Dequeue(); }
+        }
+        process.OutputDataReceived += Log;
+        process.ErrorDataReceived += Log;
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+    }
+
+    private async Task WaitReadyAsync(Process process, CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (process.HasExited) throw new IOException($"O Fish S2 Vulkan encerrou ao iniciar. {_lastDiagnostic}");
+            using var client = new TcpClient();
+            try { await client.ConnectAsync(IPAddress.Loopback, _port, token).ConfigureAwait(false); return; }
+            catch (SocketException) { await Task.Delay(250, token).ConfigureAwait(false); }
+        }
+    }
+
+    private void StopWorker()
+    {
+        var process = Interlocked.Exchange(ref _process, null);
+        if (process is null) return;
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
+        process.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        StopWorker();
+        _client.Dispose();
+        _gate.Dispose();
+    }
+}
+
 internal sealed class WslFishS2Session : IDisposable
 {
     private const int MaximumWaveBytes = 64 * 1024 * 1024;
@@ -177,6 +357,7 @@ internal sealed class WslFishS2Session : IDisposable
     private bool _gpuCodec;
     private bool _disposed;
     private volatile string? _lastDiagnostic;
+    private InferenceRun? _activeRun;
     private readonly object _logLock = new();
     private readonly Queue<string> _recentLogs = new();
     internal string RecentLogs
@@ -209,6 +390,7 @@ internal sealed class WslFishS2Session : IDisposable
             stop.Token.ThrowIfCancellationRequested();
             var reused = _process is { HasExited: false } && _gpuCodec == gpuCodec;
             var process = reused ? _process! : StartWorker(voice, gpuCodec);
+            _activeRun = run;
             run.Details["modelVersion"] = "S2 Pro";
             run.Details["device"] = "cpu";
             run.Details["gpuCodecRequested"] = gpuCodec;
@@ -247,6 +429,7 @@ internal sealed class WslFishS2Session : IDisposable
         }
         finally
         {
+            _activeRun = null;
             run.Metrics.ProviderTotalMs = watch.Elapsed.TotalMilliseconds;
             _gate.Release();
         }
@@ -267,6 +450,7 @@ internal sealed class WslFishS2Session : IDisposable
             if (e.Data is { Length: > 0 } message && ReferenceEquals(_process, process))
             {
                 _lastDiagnostic = message.Length > 1024 ? message[^1024..] : message;
+                _activeRun?.ObserveProgress(message);
                 lock (_logLock)
                 {
                     _recentLogs.Enqueue(_lastDiagnostic);

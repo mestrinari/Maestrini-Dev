@@ -116,7 +116,8 @@ internal static class FishAudioEmotionDirectorService
         var payload = new
         {
             model,
-            stream = false,
+            stream = true,
+            logprobs = true,
             think = false,
             keep_alive = keepAlive,
             options = new { temperature = 0.35 },

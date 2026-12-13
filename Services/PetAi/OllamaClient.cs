@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -93,6 +95,8 @@ internal static class OllamaClient
 
     internal static async Task<JsonDocument> ReadJsonAsync(HttpContent content, int limit, string limitMessage, CancellationToken token)
     {
+        if (string.Equals(content.Headers.ContentType?.MediaType, "application/x-ndjson", StringComparison.OrdinalIgnoreCase))
+            return await ReadChatStreamAsync(content, limit, limitMessage, token).ConfigureAwait(false);
         if (content.Headers.ContentLength > limit)
             throw new InvalidDataException(limitMessage);
 
@@ -119,6 +123,90 @@ internal static class OllamaClient
             ObserveMetrics(envelope.RootElement, run.Metrics);
         }
         return envelope;
+    }
+
+    private static async Task<JsonDocument> ReadChatStreamAsync(HttpContent content, int limit, string limitMessage,
+        CancellationToken token)
+    {
+        using var input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var line = new MemoryStream();
+        var buffer = new byte[8192];
+        var text = new StringBuilder();
+        var receivedBytes = 0L;
+        var textBytes = 0;
+        var completed = false;
+        JsonObject? final = null;
+        var run = InferenceRun.Current;
+
+        void ConsumeLine()
+        {
+            if (line.Length == 0) return;
+            using var document = JsonDocument.Parse(line.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+            line.SetLength(0);
+            var chunk = document.RootElement;
+            if (completed || chunk.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("O Ollama retornou uma sequência de resposta inválida.");
+            if (chunk.TryGetProperty("error", out _))
+                throw new InvalidOperationException("O Ollama retornou um erro durante a geração.");
+            if (!chunk.TryGetProperty("done", out var done) ||
+                done.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("O Ollama retornou um indicador de conclusão inválido.");
+            if (!chunk.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("O Ollama retornou um fragmento sem mensagem.");
+            if (message.TryGetProperty("role", out var role) &&
+                (role.ValueKind != JsonValueKind.String || !role.ValueEquals("assistant")))
+                throw new InvalidDataException("O Ollama retornou uma mensagem com papel inesperado.");
+            if (message.TryGetProperty("tool_calls", out var calls) &&
+                (calls.ValueKind is not (JsonValueKind.Null or JsonValueKind.Array) ||
+                 calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() > 0))
+                throw new InvalidOperationException("O Ollama retornou uma chamada de ferramenta inesperada.");
+            if (!message.TryGetProperty("content", out var part) || part.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("O Ollama retornou um fragmento sem conteúdo.");
+            var fragment = part.GetString()!;
+            text.Append(fragment);
+            textBytes += Encoding.UTF8.GetByteCount(fragment);
+            if (textBytes > limit)
+                throw new InvalidDataException(limitMessage);
+            var hasTokenData = chunk.TryGetProperty("logprobs", out var probabilities) &&
+                               probabilities.ValueKind == JsonValueKind.Array;
+            var count = hasTokenData ? probabilities.GetArrayLength() : 0;
+            string? lastToken = null;
+            if (count > 0 && probabilities[count - 1].ValueKind == JsonValueKind.Object &&
+                probabilities[count - 1].TryGetProperty("token", out var tokenValue) && tokenValue.ValueKind == JsonValueKind.String)
+                lastToken = tokenValue.GetString();
+            run?.ObserveOllamaChunk(count, fragment.Length > 0, hasTokenData, lastToken);
+            if (done.ValueKind == JsonValueKind.True)
+            {
+                completed = true;
+                final = JsonNode.Parse(chunk.GetRawText())!.AsObject();
+            }
+        }
+
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+            if (read == 0) break;
+            receivedBytes += read;
+            if (receivedBytes > (long)limit * 16)
+                throw new InvalidDataException(limitMessage);
+            for (var i = 0; i < read; i++)
+            {
+                if (buffer[i] == '\n') { ConsumeLine(); continue; }
+                if (line.Length >= limit) throw new InvalidDataException(limitMessage);
+                line.WriteByte(buffer[i]);
+            }
+        }
+        ConsumeLine();
+        if (!completed || final is null)
+            throw new InvalidDataException("O Ollama interrompeu a resposta antes da conclusão.");
+        final["message"]!["content"] = text.ToString();
+        var result = JsonDocument.Parse(final.ToJsonString());
+        if (run is not null)
+        {
+            run.Stage = "validation";
+            ObserveMetrics(result.RootElement, run.Metrics);
+        }
+        return result;
     }
 
     internal static string ChatContent(JsonElement envelope, string missingContent, string failure,

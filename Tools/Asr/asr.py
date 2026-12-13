@@ -128,6 +128,7 @@ def resolve_repository(model_id, application_repository=None, catalog_path=None)
 def transcribe(input_audio, repository, cache, profile, observation):
     metrics = observation["metrics"]
     observation["stage"] = "runtimeStartup"
+    print("ASR: iniciando faster-whisper local.", file=sys.stderr, flush=True)
     startup = time.perf_counter()
     os.environ["HF_HUB_OFFLINE"] = "1"
     try:
@@ -142,6 +143,7 @@ def transcribe(input_audio, repository, cache, profile, observation):
                               "ctranslate2": ctranslate2.__version__, "repository": repository}
     metrics["runtimeStartupMs"] = (time.perf_counter() - startup) * 1000
     observation["stage"] = "modelResolution"
+    print("ASR: verificando os pesos do modelo local.", file=sys.stderr, flush=True)
     try:
         model_path = Path(download_model(repository, cache_dir=cache, local_files_only=True))
     except LocalEntryNotFoundError as error:
@@ -168,6 +170,7 @@ def transcribe(input_audio, repository, cache, profile, observation):
     if seed is not None:
         ctranslate2.set_random_seed(seed)
     observation["stage"] = "modelLoad"
+    print(f"ASR: carregando {repository} na {config['device']}.", file=sys.stderr, flush=True)
     loading = time.perf_counter()
     model = WhisperModel(str(model_path), device=config["device"], compute_type=config["computeType"],
                          cpu_threads=config["cpuThreads"], num_workers=config["numWorkers"], local_files_only=True)
@@ -207,6 +210,7 @@ def transcribe(input_audio, repository, cache, profile, observation):
         observation["audioSha256"] = digest.hexdigest()
         audio.seek(0)
         observation["stage"] = "inference"
+        print("ASR: transcrevendo o áudio.", file=sys.stderr, flush=True)
         inference = time.perf_counter()
         segments, info = model.transcribe(
             audio, language=profile["language"], beam_size=config["beamSize"], best_of=config["bestOf"],
@@ -233,6 +237,7 @@ def transcribe(input_audio, repository, cache, profile, observation):
         metrics["segments"] = 0
         for segment in segments:
             metrics["segments"] += 1
+            print(f"ASR: segmento {metrics['segments']} concluído.", file=sys.stderr, flush=True)
             text = segment.text.strip()
             if not text:
                 continue

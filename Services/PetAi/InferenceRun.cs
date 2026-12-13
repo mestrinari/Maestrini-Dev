@@ -4,6 +4,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace MaestriniDev.Services.PetAi;
 
@@ -33,15 +35,80 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private static readonly AsyncLocal<InferenceRun?> Active = new();
     private static readonly AsyncLocal<Guid?> Pipeline = new();
     private static readonly ConcurrentDictionary<Guid, (string Name, InferenceRun Run)> Running = new();
+    private static readonly ConcurrentQueue<string> Events = new();
     internal static string[] RunningOperations() => Running.Values
-        .Select(item => $"{item.Name} · {item.Run.Stage}").ToArray();
+        .Select(item => $"{item.Name} · {item.Run.Stage} · {item.Run.Elapsed.Elapsed.TotalSeconds:F1} s{item.Run.ProgressText}").ToArray();
+    internal static string RecentEvents() => string.Join(Environment.NewLine, Events.ToArray());
+    internal static void ClearEvents() => Events.Clear();
+    private static void Event(string message)
+    {
+        Events.Enqueue($"{DateTime.Now:HH:mm:ss} · {message}");
+        while (Events.Count > 200) Events.TryDequeue(out _);
+    }
     private static string DefaultDirectory => Environment.GetEnvironmentVariable("MAESTRINI_INFERENCE_LOG_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "MaestriniDev", "PetAi", "InferenceRuns");
 
     internal static InferenceRun? Current => Active.Value;
     internal InferenceMetrics Metrics { get; } = new();
-    internal string Stage { get; set; } = "queued";
+    private volatile string _stage = "queued";
+    private volatile string _progressText = "";
+    private long _streamTokens;
+    private long _streamFragments;
+    private long _firstTokenTimestamp;
+    private int _tokenStreamIncomplete;
+    private volatile string _lastStreamToken = "";
+    private Stopwatch Elapsed { get; } = Stopwatch.StartNew();
+    private string ProgressText
+    {
+        get
+        {
+            var tokens = Interlocked.Read(ref _streamTokens);
+            var fragments = Interlocked.Read(ref _streamFragments);
+            var first = Interlocked.Read(ref _firstTokenTimestamp);
+            if (first == 0) return _progressText;
+            var seconds = Stopwatch.GetElapsedTime(first).TotalSeconds;
+            if (tokens > 0 && seconds > 0 && Volatile.Read(ref _tokenStreamIncomplete) == 0)
+                return $" · {tokens} tokens recebidos · {tokens / seconds:F2} tokens/s · {seconds * 1000 / tokens:F1} ms/token (observado)" +
+                       (string.IsNullOrEmpty(_lastStreamToken) ? "" : $" · último token: {_lastStreamToken}");
+            return $" · {fragments} fragmentos recebidos · contagem de tokens indisponível";
+        }
+    }
+
+    internal void ObserveOllamaChunk(int tokens, bool hasContent, bool tokenDataAvailable, string? lastToken)
+    {
+        if (!hasContent && tokens == 0) return;
+        Interlocked.CompareExchange(ref _firstTokenTimestamp, Stopwatch.GetTimestamp(), 0);
+        if (hasContent) Interlocked.Increment(ref _streamFragments);
+        if (tokens > 0) Interlocked.Add(ref _streamTokens, tokens);
+        if (lastToken is not null)
+        {
+            var display = lastToken.Replace("\r", "\\r").Replace("\n", "\\n");
+            _lastStreamToken = display.Length > 80 ? display[..80] + "…" : display;
+        }
+        if (!tokenDataAvailable) Interlocked.Exchange(ref _tokenStreamIncomplete, 1);
+    }
+    internal string Stage
+    {
+        get => _stage;
+        set
+        {
+            if (_stage == value) return;
+            _stage = value;
+            Event($"{engine} · {operation} · {model ?? "padrão"} · etapa {value}");
+        }
+    }
+
+    internal void ObserveProgress(string message)
+    {
+        var progress = Regex.Match(message, @"(?<frames>\d+)/(?<limit>\d+)\s+\[[^\]]*?,\s*(?<rate>[\d.]+)(?<unit>s/it|it/s)\]");
+        if (!progress.Success || !double.TryParse(progress.Groups["rate"].Value, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var rate) || rate <= 0)
+            return;
+        var secondsPerFrame = progress.Groups["unit"].Value == "s/it" ? rate : 1 / rate;
+        _progressText = $" · quadros {progress.Groups["frames"].Value}/{progress.Groups["limit"].Value}" +
+                        $" · {secondsPerFrame:F2} s/quadro · {1 / secondsPerFrame:F2} quadros/s";
+    }
     internal string? ErrorCode { get; set; }
     internal bool PartialResult { get; set; }
     internal Dictionary<string, object?> Details { get; } = new();
@@ -60,6 +127,7 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         var pipelineId = Pipeline.Value;
         var availableBefore = AvailableMemoryBytes();
         Running[id] = ($"{engine} · {operation} · {model ?? "padrão"}", this);
+        Event($"{engine} · {operation} · {model ?? "padrão"} · iniciada");
         try
         {
             token.ThrowIfCancellationRequested();
@@ -99,6 +167,12 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
         finally
         {
             Running.TryRemove(id, out _);
+            var tokenInfo = Metrics.OutputTokens is > 0 && Metrics.InferenceMs is > 0
+                ? $" · entrada {Metrics.InputTokens?.ToString() ?? "indisponível"} tokens · saída {Metrics.OutputTokens} tokens" +
+                  $" · {Metrics.InferenceMs.Value / Metrics.OutputTokens.Value:F1} ms/token" +
+                  $" · {Metrics.OutputTokensPerSecond:F2} tokens/s"
+                : " · tokens indisponíveis";
+            Event($"{engine} · {operation} · {status} · {watch.Elapsed.TotalSeconds:F1} s{tokenInfo}");
             Active.Value = parent;
             if (local) Metrics.QueueMs ??= watch.Elapsed.TotalMilliseconds;
             var record = new Record(id, pipelineId, engine, operation, model, startedAtUtc, watch.Elapsed.TotalMilliseconds,
