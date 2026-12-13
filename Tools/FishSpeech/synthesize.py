@@ -238,8 +238,10 @@ def read_requests(requests):
         if not line:
             os._exit(0)
         if len(line) > 128 * 1024:
-            print("Fish S2: requisição acima do limite.", file=sys.stderr, flush=True)
-            os._exit(1)
+            while line and not line.endswith(b"\n"):
+                line = sys.stdin.buffer.readline(128 * 1024 + 1)
+            requests.put(None)
+            continue
         requests.put(line)
 
 
@@ -279,8 +281,16 @@ def serve_s2(repo, checkpoint, references, gpu_codec):
         runtime = FishS2(checkpoint, gpu_codec)
         print("Fish S2: modelo pronto para reutilização.", file=sys.stderr)
         while True:
-            request = json.loads(requests.get())
-            text = validate_text(request["text"])
+            line = requests.get()
+            try:
+                if line is None:
+                    raise ValueError("Requisição acima do limite.")
+                request = json.loads(line)
+                text = validate_text(request["text"])
+            except ValueError:
+                output.write(struct.pack("<i", -1))
+                output.flush()
+                continue
             audio, prompt = load_reference(references, request["voice"])
             sample_rate, pcm = runtime.synthesize(audio, prompt, text)
             wav = io.BytesIO()

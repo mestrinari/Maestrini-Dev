@@ -110,13 +110,23 @@ public static class FishAudioTtsService
                 $"Fish Audio API retornou {(int)response.StatusCode} ({response.ReasonPhrase}). {summary}".Trim());
         }
 
-        var audioBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        if (audioBytes.Length == 0)
+        if (run is not null) run.Stage = "receivingAudio";
+        using var received = new MemoryStream();
+        using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            received.Write(buffer, 0, read);
+            run?.ObserveAudioDownload(received.Length);
+        }
+        InferenceRun.Event($"Fish Audio API · áudio recebido · {received.Length} bytes");
+        if (received.Length == 0)
             throw new InvalidOperationException("A Fish Audio API retornou um arquivo de áudio vazio.");
 
         var outputPath = Path.Combine(saveDirectory, BuildOutputFileName(fileNameWithoutExtension, format));
         if (run is not null) run.Stage = "publishing";
-        await File.WriteAllBytesAsync(outputPath, audioBytes, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(outputPath, received.GetBuffer().AsMemory(0, checked((int)received.Length)), cancellationToken).ConfigureAwait(false);
         return outputPath;
     }
 

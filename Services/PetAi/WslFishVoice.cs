@@ -172,12 +172,12 @@ internal static class WslFishVoice
     }
 }
 
-internal sealed class FishVulkanSession : IDisposable
+internal sealed class FishVulkanSession(string? profileDirectory = null) : IDisposable
 {
     private const string Root = @"D:\Laboratorio\03-Inteligencia-Artificial\Modelos\FishSpeech\gpu-s2";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HttpClient _client = new() { Timeout = Timeout.InfiniteTimeSpan };
-    private readonly string _profiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "PetAi", "FishVulkanProfiles");
+    private readonly string _profiles = profileDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestriniDev", "PetAi", "FishVulkanProfiles");
     private Process? _process;
     private int _port;
     private InferenceRun? _activeRun;
@@ -212,6 +212,7 @@ internal sealed class FishVulkanSession : IDisposable
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(50));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         var watch = Stopwatch.StartNew();
+        string? staging = null;
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -226,13 +227,20 @@ internal sealed class FishVulkanSession : IDisposable
             hash.AppendData(Encoding.UTF8.GetBytes($"{model.Length}:{model.LastWriteTimeUtc.Ticks}"));
             var profile = "panda_" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
             Directory.CreateDirectory(_profiles);
-            var cached = File.Exists(Path.Combine(_profiles, profile + ".s2voice"));
+            var profilePath = Path.Combine(_profiles, profile + ".s2voice");
+            var checksumPath = profilePath + ".sha256";
+            var cached = File.Exists(profilePath) && File.Exists(checksumPath) &&
+                ProfileDigest(profilePath) is { } digest && File.ReadAllText(checksumPath) == digest;
+            if (!cached)
+                staging = Directory.CreateDirectory(Path.Combine(_profiles, Guid.NewGuid().ToString("N"))).FullName;
             var reused = _process is { HasExited: false };
             _activeRun = run;
             run.Details["modelVersion"] = "S2 Pro Q4";
             run.Details["device"] = "Vulkan 0, 18 camadas";
             run.Details["workerReused"] = reused;
             run.Details["referenceCached"] = cached;
+            InferenceRun.Event($"Fish S2 Vulkan · {voice} · {(reused ? "modelo residente" : "iniciando modelo")} · " +
+                (cached ? "referência verificada" : "preparando referência"));
             run.Stage = "worker";
             if (!reused) StartWorker(audioPath, transcript, profile);
             var process = _process!;
@@ -242,7 +250,7 @@ internal sealed class FishVulkanSession : IDisposable
             using var form = new MultipartFormDataContent();
             form.Add(new StringContent(text, Encoding.UTF8), "text");
             form.Add(new StringContent(profile, Encoding.UTF8), "voice");
-            form.Add(new StringContent(_profiles, Encoding.UTF8), "voice_dir");
+            form.Add(new StringContent(staging ?? _profiles, Encoding.UTF8), "voice_dir");
             if (!cached)
             {
                 form.Add(new StringContent(transcript, Encoding.UTF8), "reference_text");
@@ -254,8 +262,14 @@ internal sealed class FishVulkanSession : IDisposable
             var data = await response.Content.ReadAsByteArrayAsync(stop.Token).ConfigureAwait(false);
             if (data.Length is <= 44 or > 64 * 1024 * 1024)
                 throw new InvalidDataException("O Fish S2 Vulkan não gerou um WAV válido.");
-            if (!cached && !File.Exists(Path.Combine(_profiles, profile + ".s2voice")))
-                throw new InvalidDataException("O Fish S2 não salvou a referência codificada; o áudio não será usado sem confirmar a voz.");
+            if (staging is not null)
+            {
+                var fresh = Path.Combine(staging, profile + ".s2voice");
+                var checksum = ProfileDigest(fresh) ?? throw new InvalidDataException("O Fish S2 não gerou um perfil de voz válido.");
+                File.WriteAllText(fresh + ".sha256", checksum);
+                File.Move(fresh, profilePath, overwrite: true);
+                File.Move(fresh + ".sha256", checksumPath, overwrite: true);
+            }
             using var input = new WaveFileReader(new MemoryStream(data, writable: false));
             var output = new MemoryStream();
             try
@@ -281,7 +295,21 @@ internal sealed class FishVulkanSession : IDisposable
             _activeRun = null;
             run.Metrics.ProviderTotalMs = watch.Elapsed.TotalMilliseconds;
             _gate.Release();
+            if (staging is not null)
+            {
+                try { Directory.Delete(staging, recursive: true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
+    }
+
+    private static string? ProfileDigest(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length is < 44 or > 4 * 1024 * 1024) return null;
+        using var stream = info.OpenRead();
+        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     private void StartWorker(string audioPath, string transcript, string profile)
@@ -308,6 +336,7 @@ internal sealed class FishVulkanSession : IDisposable
             if (e.Data is not { Length: > 0 } message || !ReferenceEquals(_process, process)) return;
             _lastDiagnostic = message.Length > 1024 ? message[^1024..] : message;
             _activeRun?.ObserveProgress(message);
+            InferenceRun.Event($"Fish S2 Vulkan · {message}");
             if (message.Contains("--- Pipeline Synthesize ---", StringComparison.Ordinal) && _activeRun is { } active)
                 active.Stage = "inference";
             lock (_logLock) { _logs.Enqueue("Fish S2 Vulkan · " + _lastDiagnostic); while (_logs.Count > 200) _logs.Dequeue(); }
@@ -371,6 +400,8 @@ internal sealed class WslFishS2Session : IDisposable
 
     internal Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token, bool gpuCodec)
     {
+        if (text.Trim().EnumerateRunes().Count() is 0 or > 6000)
+            throw new ArgumentException("O Fish S2 aceita de 1 a 6000 caracteres por fala.");
         if (!WslFishVoice.ListVoices(_configuration).Contains(voice, StringComparer.Ordinal))
             throw new InvalidOperationException("Selecione uma voz Fish com referência e transcrição disponíveis.");
 
@@ -390,6 +421,7 @@ internal sealed class WslFishS2Session : IDisposable
             stop.Token.ThrowIfCancellationRequested();
             var reused = _process is { HasExited: false } && _gpuCodec == gpuCodec;
             var process = reused ? _process! : StartWorker(voice, gpuCodec);
+            InferenceRun.Event($"Fish S2 WSL · {voice} · {(reused ? "modelo residente" : "iniciando modelo")} · PID {process.Id}");
             _activeRun = run;
             run.Details["modelVersion"] = "S2 Pro";
             run.Details["device"] = "cpu";
@@ -409,6 +441,7 @@ internal sealed class WslFishS2Session : IDisposable
             var header = new byte[sizeof(int)];
             await output.ReadExactlyAsync(header, stop.Token).ConfigureAwait(false);
             var size = BinaryPrimitives.ReadInt32LittleEndian(header);
+            if (size == -1) throw new FishTextException();
             if (size is <= 44 or > MaximumWaveBytes)
                 throw new InvalidDataException("O Fish S2 retornou um WAV com tamanho inválido.");
             var wav = new byte[size];
@@ -416,6 +449,7 @@ internal sealed class WslFishS2Session : IDisposable
             stop.Token.ThrowIfCancellationRequested();
             return new MemoryStream(wav, writable: false);
         }
+        catch (FishTextException) { throw; }
         catch (Exception error)
         {
             var lastDiagnostic = _lastDiagnostic;
@@ -435,6 +469,8 @@ internal sealed class WslFishS2Session : IDisposable
         }
     }
 
+    private sealed class FishTextException() : ArgumentException("O Fish S2 aceita de 1 a 6000 caracteres por fala.");
+
     private Process StartWorker(string voice, bool gpuCodec)
     {
         ReleaseWorker();
@@ -451,6 +487,7 @@ internal sealed class WslFishS2Session : IDisposable
             {
                 _lastDiagnostic = message.Length > 1024 ? message[^1024..] : message;
                 _activeRun?.ObserveProgress(message);
+                InferenceRun.Event($"Fish S2 WSL · {message}");
                 lock (_logLock)
                 {
                     _recentLogs.Enqueue(_lastDiagnostic);

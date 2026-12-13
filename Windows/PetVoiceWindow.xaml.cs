@@ -93,6 +93,7 @@ public partial class PetVoiceWindow : Window
         _proofread = proofread ?? TranscriptProofreaderService.ProofreadAsync;
         _openTask = openTask ?? ((id, path, store) => TaskNoteWindow.OpenSavedFromFile(id, path, store));
         InitializeComponent();
+        StatusTextDescriptor.AddValueChanged(Status, LogVoiceStatus);
         _hardwareTimer.Tick += HardwareMonitor_Tick;
         _hardwareTimer.Start();
         _speechTimer.Tick += UpdateSpeechAnimation;
@@ -1294,9 +1295,17 @@ public partial class PetVoiceWindow : Window
 
     private void FishReferenceName_Changed(object sender, TextChangedEventArgs e) => UpdateButtons();
 
+    private static readonly DependencyPropertyDescriptor StatusTextDescriptor =
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+
+    private void LogVoiceStatus(object? sender, EventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(Status.Text))
+            InferenceRun.Event($"Pet · {Status.Text}");
+    }
+
     private void ClearHardwareLog_Click(object sender, RoutedEventArgs e)
     {
-        PetProcessRunner.ClearDiagnostics();
         _fishS2.ClearLogs();
         _fishVulkan.ClearLogs();
         InferenceRun.ClearEvents();
@@ -1374,6 +1383,8 @@ public partial class PetVoiceWindow : Window
             }
         }
         var operations = InferenceRun.RunningOperations();
+        foreach (var operation in operations)
+            InferenceRun.Event(operation);
         var workers = PetProcessRunner.RunningWorkers().ToList();
         if (_fishVulkan.ProcessId is { } vulkanId)
             workers.Add((vulkanId, "Fish S2 Vulkan residente"));
@@ -1404,14 +1415,16 @@ public partial class PetVoiceWindow : Window
             "Fish S2 residente no WSL · CPU e RAM nos registros abaixo\n" +
             $"{_wslMonitor}\n" +
             $"{_gpuMonitor}\nTemperaturas · sensores indisponíveis";
-        var logs = string.Join(Environment.NewLine,
-            new[] { InferenceRun.RecentEvents(), PetProcessRunner.RecentDiagnostics(), _fishS2.RecentLogs, _fishVulkan.RecentLogs }
-                .Where(value => !string.IsNullOrWhiteSpace(value)));
+        if (!HardwareLogText.IsVisible) return;
+        var logs = InferenceRun.RecentEvents();
         if (!string.Equals(HardwareLogText.Text, logs, StringComparison.Ordinal))
         {
             var offset = HardwareLogText.VerticalOffset;
             var atBottom = offset >= HardwareLogText.ExtentHeight - HardwareLogText.ViewportHeight - 2;
-            HardwareLogText.Text = logs;
+            if (logs.StartsWith(HardwareLogText.Text, StringComparison.Ordinal))
+                HardwareLogText.AppendText(logs[HardwareLogText.Text.Length..]);
+            else
+                HardwareLogText.Text = logs;
             if (atBottom) HardwareLogText.ScrollToEnd();
             else HardwareLogText.ScrollToVerticalOffset(offset);
         }
@@ -1787,7 +1800,8 @@ public partial class PetVoiceWindow : Window
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _speechSynthesis = cancellation;
         UpdateButtons();
-        Status.Text = "Gerando a voz no WSL…";
+        Status.Text = $"Preparando áudio local · {model}…";
+        var requestedAt = Stopwatch.GetTimestamp();
         PiperPlaybackAudio? prepared = null;
         try
         {
@@ -1817,6 +1831,7 @@ public partial class PetVoiceWindow : Window
             var audio = prepared;
             prepared = null;
             var playback = _piperPlayback = PiperPlaybackSession.Start(output, audio);
+            InferenceRun.Event($"Reprodução local · {model} · Play solicitado após {Stopwatch.GetElapsedTime(requestedAt).TotalSeconds:F2} s");
             _ = ObservePiperPlaybackAsync(playback);
             if (playback.Completion.IsCompleted)
                 return;
@@ -2068,6 +2083,7 @@ public partial class PetVoiceWindow : Window
         _isClosed = true;
         _closeRequested = true;
         _hardwareTimer.Stop();
+        StatusTextDescriptor.RemoveValueChanged(Status, LogVoiceStatus);
         try
         {
             if (!TryCancelPendingQuery(status: null))

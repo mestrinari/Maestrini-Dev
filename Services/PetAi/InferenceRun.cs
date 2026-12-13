@@ -35,15 +35,18 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
     private static readonly AsyncLocal<InferenceRun?> Active = new();
     private static readonly AsyncLocal<Guid?> Pipeline = new();
     private static readonly ConcurrentDictionary<Guid, (string Name, InferenceRun Run)> Running = new();
-    private static readonly ConcurrentQueue<string> Events = new();
+    private static readonly Queue<string> Events = new();
     internal static string[] RunningOperations() => Running.Values
         .Select(item => $"{item.Name} · {item.Run.Stage} · {item.Run.Elapsed.Elapsed.TotalSeconds:F1} s{item.Run.ProgressText}").ToArray();
-    internal static string RecentEvents() => string.Join(Environment.NewLine, Events.ToArray());
-    internal static void ClearEvents() => Events.Clear();
-    private static void Event(string message)
+    internal static string RecentEvents() { lock (Events) return string.Join(Environment.NewLine, Events); }
+    internal static void ClearEvents() { lock (Events) Events.Clear(); }
+    internal static void Event(string message)
     {
-        Events.Enqueue($"{DateTime.Now:HH:mm:ss} · {message}");
-        while (Events.Count > 200) Events.TryDequeue(out _);
+        lock (Events)
+        {
+            Events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} · {message}");
+            while (Events.Count > 500) Events.Dequeue();
+        }
     }
     private static string DefaultDirectory => Environment.GetEnvironmentVariable("MAESTRINI_INFERENCE_LOG_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -97,6 +100,11 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
             _stage = value;
             Event($"{engine} · {operation} · {model ?? "padrão"} · etapa {value}");
         }
+    }
+
+    internal void ObserveAudioDownload(long bytes)
+    {
+        _progressText = $" · áudio recebido {bytes / 1024.0:F1} KiB";
     }
 
     internal void ObserveProgress(string message)
@@ -172,7 +180,8 @@ internal sealed class InferenceRun(string engine, string operation, string? mode
                   $" · {Metrics.InferenceMs.Value / Metrics.OutputTokens.Value:F1} ms/token" +
                   $" · {Metrics.OutputTokensPerSecond:F2} tokens/s"
                 : " · tokens indisponíveis";
-            Event($"{engine} · {operation} · {status} · {watch.Elapsed.TotalSeconds:F1} s{tokenInfo}");
+            Event($"{engine} · {operation} · {model} · {status} · {watch.Elapsed.TotalSeconds:F1} s{tokenInfo}" +
+                  (ErrorCode is null ? "" : $" · {ErrorCode}"));
             Active.Value = parent;
             if (local) Metrics.QueueMs ??= watch.Elapsed.TotalMilliseconds;
             var record = new Record(id, pipelineId, engine, operation, model, startedAtUtc, watch.Elapsed.TotalMilliseconds,

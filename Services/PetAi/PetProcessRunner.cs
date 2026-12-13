@@ -17,16 +17,28 @@ internal static class PetProcessRunner
 {
     private const int MaximumErrorBytes = 64 * 1024;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> Workers = new();
-    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> Diagnostics = new();
     internal static (int Id, string Name)[] RunningWorkers() => Workers.Select(item => (item.Key, item.Value)).ToArray();
-    internal static string RecentDiagnostics() => string.Join(Environment.NewLine, Diagnostics.ToArray());
-    internal static void ClearDiagnostics() => Diagnostics.Clear();
-    private static void RecordDiagnostic(string provider, string message)
+    private sealed class DiagnosticLines(string provider)
     {
-        message = message.Trim();
-        if (message.Length == 0) return;
-        Diagnostics.Enqueue($"{provider} · {message}");
-        while (Diagnostics.Count > 100) Diagnostics.TryDequeue(out _);
+        private readonly StringBuilder _line = new();
+        internal void Add(ReadOnlySpan<char> chars)
+        {
+            foreach (var c in chars)
+            {
+                if (c is '\n' or '\r') Flush();
+                else
+                {
+                    _line.Append(c);
+                    if (_line.Length >= 2048) Flush();
+                }
+            }
+        }
+        internal void Flush()
+        {
+            if (_line.Length == 0) return;
+            InferenceRun.Event($"{provider} · {_line}");
+            _line.Clear();
+        }
     }
 
     internal static Task RunInferenceAsync(ProcessStartInfo start, Stream input, Stream output, int maximumOutputBytes,
@@ -164,6 +176,7 @@ internal static class PetProcessRunner
     {
         var buffer = new byte[8192];
         var decoder = monitor ? Encoding.UTF8.GetDecoder() : null;
+        var lines = monitor ? new DiagnosticLines(provider) : null;
         var chars = monitor ? new char[8192] : null;
         var remaining = maximumBytes;
         try
@@ -172,7 +185,10 @@ internal static class PetProcessRunner
             {
                 int read = await pipe.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
+                {
+                    lines?.Flush();
                     return;
+                }
                 if (read > remaining)
                     throw new InvalidDataException($"{provider} excedeu o limite de saída.");
 
@@ -180,7 +196,7 @@ internal static class PetProcessRunner
                 if (decoder is not null && chars is not null)
                 {
                     var length = decoder.GetChars(buffer, 0, read, chars, 0);
-                    RecordDiagnostic(provider, new string(chars, 0, length));
+                    lines!.Add(chars.AsSpan(0, length));
                 }
                 await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             }
@@ -197,6 +213,7 @@ internal static class PetProcessRunner
     {
         var buffer = new byte[8192];
         var decoder = Encoding.UTF8.GetDecoder();
+        var lines = new DiagnosticLines(provider);
         var chars = new char[8192];
         byte[]? tail = destination is not null && maximumTailBytes > 0 ? new byte[maximumTailBytes] : null;
         var head = 0;
@@ -212,7 +229,7 @@ internal static class PetProcessRunner
                 if (decoded > 0)
                 {
                     var message = new string(chars, 0, decoded);
-                    RecordDiagnostic(provider, message);
+                    lines.Add(message);
                     telemetry?.ObserveProgress(message);
                 }
                 if (tail is null)
@@ -235,6 +252,7 @@ internal static class PetProcessRunner
                 count = Math.Min(tail.Length, count + read);
             }
 
+            lines.Flush();
             if (destination is not null && tail is not null && count > 0)
             {
                 var start = (head - count + tail.Length) % tail.Length;

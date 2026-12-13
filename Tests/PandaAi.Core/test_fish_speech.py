@@ -85,6 +85,7 @@ class FishReferenceTests(unittest.TestCase):
             json.dumps({"voice": self.profile.name, "text": f"[{emotion}] Olá!"}).encode()
             for emotion in ("sad", "happy")
         ]
+        requests.insert(1, json.dumps({"voice": self.profile.name, "text": "a" * 6001}).encode())
         output = io.BytesIO()
         with (
             patch.object(sys, "stdout", Mock(buffer=output)),
@@ -104,7 +105,10 @@ class FishReferenceTests(unittest.TestCase):
                 call(self.audio, "Olá.", "[happy] Olá!"),
             ])
         output.seek(0)
-        for _ in requests:
+        for index in range(len(requests)):
+            if index == 1:
+                self.assertEqual(struct.unpack("<i", output.read(4)), (-1,))
+                continue
             size, = struct.unpack("<I", output.read(4))
             with wave.open(io.BytesIO(output.read(size)), "rb") as wav:
                 self.assertEqual(wav.readframes(1), b"\x00\x01")

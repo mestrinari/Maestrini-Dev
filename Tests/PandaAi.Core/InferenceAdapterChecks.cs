@@ -47,6 +47,13 @@ internal static class InferenceAdapterChecks
             return true;
         }, default, local: false);
         await started.Task;
+        InferenceRun.Event("Fish S2 Vulkan · referência verificada");
+        InferenceRun.Event("Whisper Windows · segmento 1");
+        var timeline = InferenceRun.RecentEvents();
+        var fishEvent = timeline.IndexOf("Fish S2 Vulkan · referência verificada", StringComparison.Ordinal);
+        check(fishEvent >= 0 && timeline.IndexOf("Whisper Windows · segmento 1", StringComparison.Ordinal) > fishEvent &&
+            !timeline.Contains("Completed", StringComparison.Ordinal),
+            "o histórico intercala motores por chegada durante a execução");
         check(InferenceRun.RunningOperations().Any(value => value.Contains("17/1023") && value.Contains("s/quadro")),
             "o monitor apresenta quadros e tempo por quadro durante a inferência");
         release.SetResult();

@@ -167,17 +167,20 @@
                     <Expander DockPanel.Dock="Bottom" Header="Monitor de IA e hardware" Margin="0,6,0,0">
                         <Grid x:Name="HardwarePanelGrid" Height="320" MinHeight="120">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" MinHeight="48" />
                                 <RowDefinition Height="6" />
-                                <RowDefinition Height="*" MinHeight="50" />
+                                <RowDefinition Height="2*" MinHeight="50" />
                                 <RowDefinition Height="8" />
                             </Grid.RowDefinitions>
-                            <TextBlock x:Name="HardwareMonitorText" TextWrapping="Wrap" FontSize="11" Margin="0,25,0,0" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,25,0,0">
+                                <TextBlock x:Name="HardwareMonitorText" TextWrapping="Wrap" FontSize="11" />
+                            </ScrollViewer>
+                            <TextBlock Text="Atividade das IAs · atualização a cada segundo" VerticalAlignment="Top" />
                             <Button Grid.Row="0" Content="Limpar log" HorizontalAlignment="Right" VerticalAlignment="Top"
                                     Click="ClearHardwareLog_Click" />
                             <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
                             <TextBox Grid.Row="2" x:Name="HardwareLogText" IsReadOnly="True" AcceptsReturn="True"
-                                     VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" />
+                                     IsUndoEnabled="False" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
                             <Thumb Grid.Row="3" Cursor="SizeNS" Background="#475569"
                                    DragDelta="HardwareMonitorResize_DragDelta" />
                         </Grid>

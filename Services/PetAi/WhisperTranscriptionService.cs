@@ -135,6 +135,7 @@ public sealed class WhisperTranscriptionService : IDisposable
             await foreach (var segment in processor.ProcessAsync(wavStream, inferenceCancellation.Token))
             {
                 segments++;
+                InferenceRun.Event($"Whisper Windows · {Path.GetFileName(modelPath)} · segmento {segments} · até {segment.End.TotalSeconds:F1} s");
                 token.ThrowIfCancellationRequested();
                 if (!transcript.TryAppend(segment.Text))
                 {

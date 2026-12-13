@@ -110,6 +110,42 @@ if (args is ["--fish-vulkan-smoke", var vulkanVoice, var vulkanOutput])
     return;
 }
 
+if (args is ["--fish-playback-recovery", var benchmarkVoice])
+{
+    var directory = Directory.CreateTempSubdirectory("panda-voice-check-");
+    try
+    {
+        using var session = new FishVulkanSession(directory.FullName);
+        byte[]? original = null;
+        foreach (var label in new[] { "frio", "residente", "recuperação" })
+        {
+            var watch = Stopwatch.StartNew();
+            var stream = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", benchmarkVoice, default);
+            var prepared = PiperPlaybackAudio.Prepare(stream, default);
+            await prepared.CopyWaveBeforePlaybackAsync(default);
+            var device = new WaveOutEvent();
+            var playback = PiperPlaybackSession.Start(device, prepared);
+            while (!playback.Completion.IsCompleted && device.GetPosition() == 0)
+                await Task.Delay(5);
+            var firstPosition = watch.Elapsed.TotalSeconds;
+            Check(!playback.Completion.IsCompleted, "dispositivo avançou durante a reprodução");
+            Check(await playback.Completion is null, "reprodução terminou sem erro");
+            Console.WriteLine($"{label} · primeira posição do dispositivo após {firstPosition:F2} s");
+            var path = directory.GetFiles("*.s2voice").Single().FullName;
+            var bytes = await File.ReadAllBytesAsync(path);
+            if (label == "frio") original = bytes;
+            Check(bytes.SequenceEqual(original!), "perfil corresponde à referência original");
+            if (label == "residente")
+            {
+                bytes[^1] ^= 1;
+                await File.WriteAllBytesAsync(path, bytes);
+            }
+        }
+    }
+    finally { directory.Delete(recursive: true); }
+    return;
+}
+
 if (args is ["--fish-vulkan-resident-smoke", var residentVulkanVoice, var vulkanPrefix])
 {
     using var session = new FishVulkanSession();
@@ -202,6 +238,19 @@ if (args is ["--child", var mode])
 
     await Task.Delay(Timeout.InfiniteTimeSpan);
     return;
+}
+
+using (var session = new WslFishS2Session())
+{
+    try
+    {
+        using var unexpected = await session.SynthesizeAsync(new string('a', 6001), "Panda", default, false);
+        Check(false, "o app recusa texto acima do limite antes de chamar o WSL");
+    }
+    catch (ArgumentException error) when (error.Message.Contains("6000", StringComparison.Ordinal))
+    {
+        Check(true, "o app recusa texto acima do limite antes de chamar o WSL");
+    }
 }
 
 var defaultWsl = new PetWslConfiguration(_ => null);
