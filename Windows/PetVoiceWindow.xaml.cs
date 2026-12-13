@@ -21,11 +21,11 @@ public partial class PetVoiceWindow : Window
     private const string TranscriptChangedStatus = "O texto ou a seleção mudou. Envie o trecho atualizado.";
     private WhisperModelOption? _defaultModel;
 
-    private readonly AudioRecorderService _recorder = new();
+    private readonly PetAudioInput _audioInput = new();
     private readonly Func<string, CancellationToken, Task<PetReply>> _askOllama;
     private readonly Func<string, PetAiPipelineConfig, CancellationToken, Task<ProofreadResult>> _proofread;
     private readonly Action<Guid, string, TaskNoteStore> _openTask;
-    private WhisperTranscriptionService? _whisper;
+    private readonly PetAudioTranscription _transcription = new();
     private CancellationTokenSource? _operation;
     private object? _speechVoice;
     private CancellationTokenSource? _speechSynthesis;
@@ -61,7 +61,6 @@ public partial class PetVoiceWindow : Window
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(PiperPlaybackAudio.FrameMilliseconds) };
     private PetWindow? _speakingPet;
     private int _windowsSpeechFrame;
-    private string? _audioPath;
     private bool _hasTranscriptForCurrentAudio;
     private string? _modelPath;
     private string? _lastRawTranscript;
@@ -116,9 +115,9 @@ public partial class PetVoiceWindow : Window
             : "Selecione um modelo Whisper GGML local (.bin).";
         AudioLabel.Text = "Grave pelo microfone ou abra um arquivo WAV.";
         VoiceRegion.ItemsSource = WslPiperVoice.Regions;
-        VoiceRegion.SelectedIndex = 0;
+        VoiceRegion.SelectedItem = "Brasil";
         if (PiperModel.Items.Count > 0)
-            VoiceEngine.SelectedIndex = 1;
+            VoiceEngine.SelectedValue = PetVoiceEngine.PiperWsl;
         var configurationWarning = ReloadPipelineConfig();
         if (configurationWarning is not null)
             _pipelineConfig.Proofreader.AutoRunAfterTranscription = false;
@@ -161,9 +160,6 @@ public partial class PetVoiceWindow : Window
         finally { _updatingAutoProofread = false; }
     }
 
-    private static string PetDataPath(params string[] parts) =>
-        Path.Combine([Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaestriniDev", "PetAi", .. parts]);
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshMicrophones();
 
@@ -240,7 +236,7 @@ public partial class PetVoiceWindow : Window
         UseUbuntu.IsEnabled = idle;
         UbuntuModel.IsEnabled = idle && useUbuntu;
         ModelButton.IsEnabled = idle && !useUbuntu;
-        TranscribeButton.IsEnabled = idle && _audioPath is not null &&
+        TranscribeButton.IsEnabled = idle && _audioInput.SelectedPath is not null &&
             (useUbuntu ? UbuntuModel.SelectedItem is AsrModelDefinition : WhisperLocalModel.IsAvailable(_modelPath));
         if (ProofreadButton != null)
             ProofreadButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(Transcript.Text);
@@ -307,11 +303,10 @@ public partial class PetVoiceWindow : Window
                 throw new InvalidOperationException("Nenhum microfone disponível.");
 
             StopSpeaking();
-            var path = PetDataPath("Recordings", $"pet-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.wav");
-            _recorder.StartRecording(path, Microphones.SelectedIndex);
+            _audioInput.StartRecording(Microphones.SelectedIndex);
             _recording = true;
             Status.Text = "Gravando…";
-            if (_recorder.RecordingCompletion is { } completion)
+            if (_audioInput.RecordingCompletion is { } completion)
                 _ = ObserveRecordingCompletionAsync(completion);
         }
         catch (Exception ex)
@@ -330,7 +325,7 @@ public partial class PetVoiceWindow : Window
         try { await completion; }
         catch (Exception) { /* FinishRecordingAsync reports the original error. */ }
 
-        if (ReferenceEquals(completion, _recorder.RecordingCompletion))
+        if (ReferenceEquals(completion, _audioInput.RecordingCompletion))
             await FinishRecordingAsync();
     }
 
@@ -346,9 +341,9 @@ public partial class PetVoiceWindow : Window
         UpdateButtons();
         try
         {
-            SelectAudio(await _recorder.StopRecordingAsync());
+            SelectAudio(await _audioInput.StopRecordingAsync());
             selected = true;
-            if (_recorder.ReachedDurationLimit)
+            if (_audioInput.ReachedDurationLimit)
                 Status.Text = "Gravação finalizada ao atingir 15 minutos. O WAV está pronto para transcrição.";
         }
         catch (Exception ex)
@@ -382,13 +377,16 @@ public partial class PetVoiceWindow : Window
     private void Open_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
-        if (dialog.ShowDialog(this) == true)
-            SelectAudio(dialog.FileName);
+        if (dialog.ShowDialog(this) != true) return;
+        try { SelectAudio(dialog.FileName); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { Status.Text = $"Não foi possível importar o WAV. {ex.Message}"; }
     }
 
     private void SelectAudio(string path)
     {
-        _audioPath = path;
+        _audioInput.Import(path);
+        _transcriptRevision++;
         _hasTranscriptForCurrentAudio = false;
         AudioLabel.Text = $"Áudio: {Path.GetFileName(path)}";
         Status.Text = "Áudio selecionado. Clique em Transcrever para gerar o texto.";
@@ -567,8 +565,7 @@ public partial class PetVoiceWindow : Window
         try
         {
             StopSpeaking();
-            var recordingPath = PetDataPath("Recordings", $"slot-{slotKey}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.wav");
-            _recorder.StartRecording(recordingPath, Microphones.SelectedIndex);
+            _audioInput.StartRecording(Microphones.SelectedIndex, slotKey);
             _recording = true;
             _recordingSlotKey = slotKey;
 
@@ -577,7 +574,7 @@ public partial class PetVoiceWindow : Window
 
             var targetLabel = _draftFields.FirstOrDefault(f => f.Key == slotKey)?.Label ?? slotKey;
             Status.Text = $"Gravando resposta direta para '{targetLabel}'… Clique em Parar quando terminar.";
-            if (_recorder.RecordingCompletion is { } completion)
+            if (_audioInput.RecordingCompletion is { } completion)
                 _ = ObserveRecordingCompletionAsync(completion);
         }
         catch (Exception ex)
@@ -829,7 +826,7 @@ public partial class PetVoiceWindow : Window
 
     private async Task TranscribeAsync()
     {
-        if (_audioPath is not { } audioPath || !CanStartRecording)
+        if (_audioInput.SelectedPath is not { } audioPath || !CanStartRecording)
             return;
 
         using var pipeline = InferenceRun.BeginPipeline();
@@ -848,7 +845,7 @@ public partial class PetVoiceWindow : Window
                 var model = (UbuntuModel.SelectedItem as AsrModelDefinition)?.Id
                     ?? throw new InvalidOperationException("Selecione um modelo do catálogo para o WSL.");
                 Status.Text = $"Transcrevendo com faster-whisper {model} no WSL…";
-                transcript = await Task.Run(() => WslWhisperService.TranscribeAsync(audioPath, model, cancellation.Token));
+                transcript = await _transcription.WslAsync(audioPath, model, cancellation.Token);
             }
             else
                 transcript = await TranscribeLocallyAsync(audioPath, cancellation);
@@ -974,19 +971,15 @@ public partial class PetVoiceWindow : Window
         }
     }
 
-    private async Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
+    private Task<string> TranscribeLocallyAsync(string audioPath, CancellationTokenSource cancellation)
     {
         var modelPath = _modelPath ?? throw new InvalidOperationException("Selecione um modelo GGML local.");
-        var whisper = _whisper ??= new WhisperTranscriptionService();
         var progress = new Progress<string>(message =>
         {
             if (_operation == cancellation && !cancellation.IsCancellationRequested)
                 Status.Text = message;
         });
-        var option = _defaultModel ?? new WhisperModelOption(Path.GetFileName(modelPath), Path.GetFileName(modelPath),
-            Whisper.net.Ggml.GgmlType.Base);
-        var report = await Task.Run(() => whisper.TranscribeWavAsync(audioPath, option, modelPath, progress, cancellation.Token));
-        return report.Transcript;
+        return _transcription.WindowsAsync(audioPath, modelPath, _defaultModel, progress, cancellation.Token);
     }
 
     private async void Ask_Click(object sender, RoutedEventArgs e) => await AskAsync();
@@ -1223,51 +1216,47 @@ public partial class PetVoiceWindow : Window
 
     private void RefreshVoices_Click(object sender, RoutedEventArgs e) => RefreshVoices();
 
-    private string? _previousLocalFishVoice;
-    private string? _previousPiperVoice;
-    private bool _showingLocalFishVoices;
+    private readonly Dictionary<string, string> _lastVoiceByCatalog = new();
+    private PetVoiceEngine? SelectedEngine => VoiceEngine.SelectedValue as PetVoiceEngine?;
+    private static bool UsesFishReference(PetVoiceEngine? engine) =>
+        engine is PetVoiceEngine.Fish15Wsl or PetVoiceEngine.FishS2Wsl or PetVoiceEngine.FishS2Vulkan;
 
     private void RefreshVoices()
     {
         if (VoiceAvailability is null || VoiceRegion is null || PiperModel is null)
             return;
 
-        var usePiper = VoiceEngine.SelectedIndex == 1;
-        var useFish = VoiceEngine.SelectedIndex == 2;
-        var useLocalFish = VoiceEngine.SelectedIndex is 3 or 4 or 5;
+        var engine = SelectedEngine;
+        var usePiper = engine == PetVoiceEngine.PiperWsl;
+        var useFish = engine == PetVoiceEngine.FishApi;
+        var useLocalFish = UsesFishReference(engine);
         if (FishReferenceControls is not null)
             FishReferenceControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
         if (FishExportControls is not null && FishGpuCodec is not null)
         {
             FishExportControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
-            FishGpuCodec.Visibility = VoiceEngine.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+            FishGpuCodec.Visibility = engine == PetVoiceEngine.FishS2Wsl ? Visibility.Visible : Visibility.Collapsed;
+            VulkanFullHardware.Visibility = engine == PetVoiceEngine.FishS2Vulkan ? Visibility.Visible : Visibility.Collapsed;
         }
         VoiceRegion.IsEnabled = usePiper;
         PiperModel.IsEnabled = usePiper || useLocalFish;
-        if (PiperModel.SelectedItem is string selected)
-        {
-            if (_showingLocalFishVoices)
-                _previousLocalFishVoice = selected;
-            else
-                _previousPiperVoice = selected;
-        }
-        _showingLocalFishVoices = useLocalFish;
+        if (PiperModel.SelectedItem is PetLocalVoice selected)
+            _lastVoiceByCatalog[selected.Region ?? "fish"] = selected.Id;
         try
         {
-            var voices = useLocalFish ? WslFishVoice.ListVoices()
-                : VoiceRegion.SelectedItem is string region ? WslPiperVoice.ListModels(region) : [];
-            var previous = useLocalFish ? _previousLocalFishVoice : _previousPiperVoice;
+            var region = useLocalFish ? null : VoiceRegion.SelectedItem as string;
+            var keys = useLocalFish ? WslFishVoice.ListVoices()
+                : region is not null ? WslPiperVoice.ListModels(region) : [];
+            var voices = keys.Select(key => new PetLocalVoice(region, key)).ToArray();
             PiperModel.ItemsSource = voices;
-            PiperModel.SelectedItem = previous is not null && voices.Contains(previous)
-                ? previous
-                : voices.FirstOrDefault();
+            PiperModel.SelectedValue = _lastVoiceByCatalog.GetValueOrDefault(region ?? "fish") ?? voices.FirstOrDefault()?.Id;
             if (useLocalFish)
             {
                 VoiceAvailability.Text = voices.Length == 0
                     ? "Nenhuma referência Fish Speech instalada."
-                    : VoiceEngine.SelectedIndex == 5
+                    : engine == PetVoiceEngine.FishS2Vulkan
                         ? "Fish S2 Pro Q4 · RX 580 Vulkan + CPU"
-                    : VoiceEngine.SelectedIndex == 4
+                    : engine == PetVoiceEngine.FishS2Wsl
                         ? "Fish S2 Pro • geração local no WSL • aceita tags como [sad] e [happy]"
                         : "Fish Speech 1.5 • geração local no WSL";
             }
@@ -1580,7 +1569,7 @@ public partial class PetVoiceWindow : Window
 
     private void SaveFishReference_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanStartRecording || !_hasTranscriptForCurrentAudio || _audioPath is not { } audioPath)
+        if (!CanStartRecording || !_hasTranscriptForCurrentAudio || _audioInput.SelectedPath is not { } audioPath)
             return;
 
         var voice = FishReferenceName.Text.Trim();
@@ -1588,7 +1577,7 @@ public partial class PetVoiceWindow : Window
         {
             WslFishVoice.SaveReference(voice, audioPath, Transcript.Text);
             RefreshVoices();
-            PiperModel.SelectedItem = voice;
+            PiperModel.SelectedValue = new PetLocalVoice(null, voice).Id;
             FishReferenceName.Clear();
             Status.Text = $"Referência {voice} salva. Use Ler transcrição para testá-la no Fish local.";
         }
@@ -1726,36 +1715,40 @@ public partial class PetVoiceWindow : Window
                     return;
             }
 
-            if (VoiceEngine.SelectedIndex == 2)
+            var engine = SelectedEngine;
+            if (engine == PetVoiceEngine.FishApi)
             {
                 await SpeakWithFishAudioAsync(text, cancellationToken);
                 return;
             }
 
-            if (VoiceEngine.SelectedIndex is 3 or 4 or 5)
+            if (UsesFishReference(engine))
             {
-                if (PiperModel.SelectedItem is not string fishVoice)
+                if (PiperModel.SelectedItem is not PetLocalVoice { Region: null, ModelKey: var fishVoice })
                     throw new InvalidOperationException("Selecione uma voz Fish Speech local.");
-                var s2 = VoiceEngine.SelectedIndex == 4;
-                var vulkan = VoiceEngine.SelectedIndex == 5;
+                var s2 = engine == PetVoiceEngine.FishS2Wsl;
+                var vulkan = engine == PetVoiceEngine.FishS2Vulkan;
                 var gpuCodec = s2 && FishGpuCodec.IsChecked == true;
+                var hardware = VulkanFullHardware.SelectedValue is FishVulkanProfile profile ? profile : FishVulkanProfile.FullGpu;
                 await SpeakWithLocalVoiceAsync(fishVoice,
-                    token => vulkan ? _fishVulkan.SynthesizeAsync(text, fishVoice, token)
+                    token => vulkan ? _fishVulkan.SynthesizeAsync(text, fishVoice, token, hardware)
                         : s2 ? _fishS2.SynthesizeAsync(text, fishVoice, token, gpuCodec)
                         : WslFishVoice.SynthesizeAsync(text, fishVoice, token),
                     cancellationToken, text);
                 return;
             }
 
-            if (VoiceEngine.SelectedIndex == 1)
+            if (engine == PetVoiceEngine.PiperWsl)
             {
-                if (VoiceRegion.SelectedItem is not string region || PiperModel.SelectedItem is not string model)
+                if (PiperModel.SelectedItem is not PetLocalVoice { Region: string region, ModelKey: var model })
                     throw new InvalidOperationException("Selecione uma região com um modelo instalado.");
                 await SpeakWithLocalVoiceAsync(model, async token => await WslPiperVoice.SynthesizeAsync(text, region, model, token),
                     cancellationToken);
                 return;
             }
 
+            if (engine != PetVoiceEngine.WindowsSpeech)
+                throw new InvalidOperationException("Selecione um motor de voz disponível.");
             if (_speechVoice is null)
             {
                 var voiceType = Type.GetTypeFromProgID("SAPI.SpVoice")
@@ -2088,8 +2081,8 @@ public partial class PetVoiceWindow : Window
         {
             if (!TryCancelPendingQuery(status: null))
                 _operation?.Cancel();
-            _recorder.Dispose();
-            _whisper?.Dispose();
+            _audioInput.Dispose();
+            _transcription.Dispose();
             _fishS2.Dispose();
             _fishVulkan.Dispose();
             try { StopSpeaking(); }

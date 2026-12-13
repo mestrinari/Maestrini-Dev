@@ -26,6 +26,29 @@ internal static class Program
 
         try
         {
+            if (args is ["--pet-capture-integration"])
+            {
+                if (AudioRecorderService.GetInputDevices().Count == 0)
+                {
+                    Console.WriteLine("SKIP: nenhum dispositivo de captura disponível nesta sessão.");
+                    return 2;
+                }
+                Task.Run(async () =>
+                {
+                    using var input = new PetAudioInput(recordings: _tempRoot);
+                    input.StartRecording(0);
+                    await Task.Delay(700);
+                    input.Import(await input.StopRecordingAsync());
+                    using var prepared = PreparedWaveInput.PrepareForWhisper(input.SelectedPath!, default);
+                    Check(prepared.Path == input.SelectedPath, "microfone gera WAV PCM mono de 16 kHz sem reconversão");
+                }).GetAwaiter().GetResult();
+                return 0;
+            }
+            if (args is ["--pet-asr-integration", var wav, var nextWav, var model])
+            {
+                TestPetAsrAsync(wav, nextWav, model).GetAwaiter().GetResult();
+                return 0;
+            }
             if (args is ["--pet-voice-checks"])
             {
                 TestPetVoiceFlows();
@@ -108,12 +131,100 @@ internal static class Program
 
     private static void TestPetVoiceFlows()
     {
+        TestPetVoiceIds();
         Test35_PetVoiceHonorsCloseCancellation();
         Test36_PetVoiceUsesTranscriptSelection();
         Test37_PetVoiceReleasesPendingQuery();
         Test38_PetVoiceClosesDuringPendingQuery();
         Test39_PetVoiceRetriesOpeningSavedTask();
         TestPetProofreadingPreservesEdits();
+    }
+
+    private static async Task TestPetAsrAsync(string wav, string nextWav, string model)
+    {
+        using var source = new PetAudioInput();
+        using var asr = new PetAudioTranscription();
+        foreach (var wsl in new[] { false, true })
+        {
+            source.Import(wav);
+            using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var pending = wsl
+                ? asr.WslAsync(source.SelectedPath!, "small", stop.Token)
+                : asr.WindowsAsync(source.SelectedPath!, model, null, new CancelOnInference(stop), stop.Token);
+            if (wsl)
+            {
+                while (!pending.IsCompleted && !PetProcessRunner.RunningWorkers().Any(w => w.Name.Contains("whisper")))
+                    await Task.Delay(10, stop.Token).ConfigureAwait(false);
+                stop.Cancel();
+            }
+            var cancelled = false;
+            try { await pending.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { cancelled = true; }
+            Check(cancelled, $"Whisper {(wsl ? "WSL" : "Windows")} aceita cancelamento em andamento");
+            source.Import(nextWav);
+            var text = wsl ? await asr.WslAsync(source.SelectedPath!, "small", default).ConfigureAwait(false)
+                : await asr.WindowsAsync(source.SelectedPath!, model, null, null, default).ConfigureAwait(false);
+            Check(!string.IsNullOrWhiteSpace(text), "uma nova importação pode ser transcrita após cancelar");
+        }
+    }
+
+    private sealed class CancelOnInference(CancellationTokenSource stop) : IProgress<string>
+    {
+        public void Report(string message)
+        {
+            if (message.StartsWith("Transcrevendo", StringComparison.Ordinal)) stop.Cancel();
+        }
+    }
+
+    private static void TestPetVoiceIds()
+    {
+        const string piperEnv = "MAESTRINI_PIPER_MODELS_WINDOWS";
+        const string fishEnv = "MAESTRINI_FISH_REFERENCES_WINDOWS";
+        var previousPiper = Environment.GetEnvironmentVariable(piperEnv);
+        var previousFish = Environment.GetEnvironmentVariable(fishEnv);
+        var root = Path.Combine(_tempRoot, "voice-ids");
+        var brasil = Directory.CreateDirectory(Path.Combine(root, "Brasil"));
+        foreach (var key in new[] { "pt_BR-panda-experimental", "pt_BR-panda-v2" })
+        {
+            File.WriteAllText(Path.Combine(brasil.FullName, key + ".onnx"), "");
+            File.WriteAllText(Path.Combine(brasil.FullName, key + ".onnx.json"), "{}");
+        }
+        var panda = Directory.CreateDirectory(Path.Combine(root, "Panda"));
+        File.WriteAllText(Path.Combine(panda.FullName, "reference.wav"), "");
+        File.WriteAllText(Path.Combine(panda.FullName, "reference.lab"), "Olá.");
+        PetVoiceWindow? window = null;
+        try
+        {
+            Environment.SetEnvironmentVariable(piperEnv, root);
+            Environment.SetEnvironmentVariable(fishEnv, root);
+            window = new PetVoiceWindow();
+            var engine = (System.Windows.Controls.ComboBox)window.FindName("VoiceEngine");
+            var voices = (System.Windows.Controls.ComboBox)window.FindName("PiperModel");
+            var vulkan = engine.Items.Cast<System.Windows.Controls.ComboBoxItem>().Single(
+                item => Equals(item.Tag, PetVoiceEngine.FishS2Vulkan));
+            engine.Items.Remove(vulkan);
+            engine.Items.Insert(0, vulkan);
+            foreach (var key in new[] { "pt_BR-panda-experimental", "pt_BR-panda-v2" })
+            {
+                engine.SelectedValue = PetVoiceEngine.PiperWsl;
+                var id = $"piper/Brasil/{key}";
+                voices.SelectedValue = id;
+                Check(voices.SelectedItem is PetLocalVoice { Region: "Brasil" } voice && voice.ModelKey == key,
+                    $"Piper resolve {key} pelo ID");
+                engine.SelectedValue = PetVoiceEngine.FishS2Vulkan;
+                Check(engine.SelectedIndex == 0 && Equals(voices.SelectedValue, "fish/reference/Panda") &&
+                    ((FrameworkElement)window.FindName("VulkanFullHardware")).Visibility == Visibility.Visible,
+                    "Vulkan reordenado mantém referência Panda e controles de hardware");
+                engine.SelectedValue = PetVoiceEngine.PiperWsl;
+                Check(Equals(voices.SelectedValue, id), "retornar ao Piper restaura a versão selecionada por ID");
+            }
+        }
+        finally
+        {
+            window?.Close();
+            Environment.SetEnvironmentVariable(piperEnv, previousPiper);
+            Environment.SetEnvironmentVariable(fishEnv, previousFish);
+        }
     }
 
     private static void TestPetProofreadingPreservesEdits()

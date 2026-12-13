@@ -25,7 +25,8 @@ internal static class WslWhisperService
             var start = new PetWslConfiguration().Whisper(worker.Code, model, JsonSerializer.Serialize(profile, AsrProfile.JsonOptions));
             start.ArgumentList.Add("--worker-sha256=" + worker.Sha256);
             start.ArgumentList.Add("--model-repository=" + definition.Repository);
-            using var wav = PreparedWaveInput.OpenForTranscription(wavPath, cancellationToken);
+            using var prepared = PreparedWaveInput.PrepareForWhisper(wavPath, cancellationToken);
+            using var wav = PreparedWaveInput.OpenForTranscription(prepared.Path, cancellationToken);
             run.AudioSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(wav, cancellationToken).ConfigureAwait(false));
             wav.Position = 0;
             return await RunTranscriptionAsync(start, wav, model, cancellationToken, run).ConfigureAwait(false);

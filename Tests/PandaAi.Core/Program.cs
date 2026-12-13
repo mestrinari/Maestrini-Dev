@@ -146,13 +146,14 @@ if (args is ["--fish-playback-recovery", var benchmarkVoice])
     return;
 }
 
-if (args is ["--fish-vulkan-resident-smoke", var residentVulkanVoice, var vulkanPrefix])
+if (args is [("--fish-vulkan-resident-smoke" or "--fish-vulkan-hybrid-smoke"), var residentVulkanVoice, var vulkanPrefix])
 {
     using var session = new FishVulkanSession();
     for (var attempt = 1; attempt <= 2; attempt++)
     {
         var watch = Stopwatch.StartNew();
-        using var audio = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", residentVulkanVoice, default);
+        var profile = args[0] == "--fish-vulkan-hybrid-smoke" ? FishVulkanProfile.Hybrid : FishVulkanProfile.FullGpu;
+        using var audio = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", residentVulkanVoice, default, profile);
         watch.Stop();
         using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
         {
@@ -1456,6 +1457,26 @@ try
     }
 
     var quickStopBytes = File.ReadAllBytes(quickStopPath);
+    var device = new FakeWaveInput();
+    using (var source = new PetAudioInput(new AudioRecorderService(_ => device, TimeSpan.FromSeconds(3),
+               TimeSpan.FromSeconds(3)), waveDirectory.FullName))
+    {
+        source.Import(quickStopPath);
+        source.StartRecording(0, "resumo");
+        device.Emit(new byte[320]);
+        var stop = source.StopRecordingAsync();
+        device.SignalStopped();
+        source.Import(await stop);
+        var selected = source.SelectedPath!;
+        Check(source.Revision == 2 && selected != quickStopPath && File.Exists(selected),
+            "trocar WAV importado por gravação concluída seleciona uma nova revisão");
+        var invalid = Path.Combine(waveDirectory.FullName, "invalido.wav");
+        File.WriteAllText(invalid, "inválido");
+        try { source.Import(invalid); }
+        catch (InvalidDataException) { }
+        Check(source.SelectedPath == selected && source.Revision == 2,
+            "falha na importação mantém a gravação selecionada");
+    }
     var silentInput = new FakeWaveInput();
     using (var recorder = new AudioRecorderService(_ => silentInput, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(5)))
     {

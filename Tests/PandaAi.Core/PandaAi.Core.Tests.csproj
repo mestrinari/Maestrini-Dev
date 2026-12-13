@@ -32,6 +32,7 @@
     <Compile Include="../../Services/PetAi/PreparedWaveInput.cs" />
     <Compile Include="../../Services/PetAi/PcmRecordingLimit.cs" />
     <Compile Include="../../Services/PetAi/AudioRecorderService.cs" />
+    <Compile Include="../../Services/PetAi/PetAudioInput.cs" />
     <Compile Include="../../Services/PetAi/RecordingWaveFile.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackAudio.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackSession.cs" />
