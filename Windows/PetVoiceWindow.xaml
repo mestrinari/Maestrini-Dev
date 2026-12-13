@@ -60,7 +60,8 @@
                             <ComboBoxItem Content="Voz do Windows" />
                             <ComboBoxItem Content="Voz natural (WSL)" />
                             <ComboBoxItem x:Name="FishVoiceOption" Content="Fish Audio (API)" />
-                            <ComboBoxItem Content="Fish Audio local (WSL)" />
+                            <ComboBoxItem Content="Fish Speech 1.5 local (WSL)" />
+                            <ComboBoxItem Content="Fish S2 Pro local (WSL)" />
                         </ComboBox>
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />

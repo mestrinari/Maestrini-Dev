@@ -1,8 +1,11 @@
 import importlib.util
+import io
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 WORKER = Path(__file__).resolve().parents[2] / "Tools/FishSpeech/synthesize.py"
 SPEC = importlib.util.spec_from_file_location("panda_fish_speech", WORKER)
@@ -44,6 +47,20 @@ class FishReferenceTests(unittest.TestCase):
         self.write_wave(2)
         with self.assertRaises(FileNotFoundError):
             fish.load_reference(self.root, self.profile.name)
+
+    def test_s2_sends_emotion_cues_to_model(self):
+        self.write_wave(2)
+        self.transcript.write_text("Olá.", encoding="utf-8")
+        for mode, expected in (([], "Olá!"), (["s2"], "[sad] Olá!")):
+            with (
+                self.subTest(mode=mode),
+                patch.object(sys, "argv", ["worker", "repo", "checkpoint", str(self.root), self.profile.name, *mode]),
+                patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO("[sad] Olá!".encode()))),
+                patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO())),
+                patch.object(fish, "synthesize", return_value=(8000, b"\x00\x01")) as synthesize,
+            ):
+                fish.main()
+                self.assertEqual(synthesize.call_args.args[-2:], (expected, bool(mode)))
 
     def test_reference_rejects_invalid_names(self):
         for name in ("../Panda", "Panda ", "Panda\n"):

@@ -1197,7 +1197,7 @@ public partial class PetVoiceWindow : Window
 
         var usePiper = VoiceEngine.SelectedIndex == 1;
         var useFish = VoiceEngine.SelectedIndex == 2;
-        var useLocalFish = VoiceEngine.SelectedIndex == 3;
+        var useLocalFish = VoiceEngine.SelectedIndex is 3 or 4;
         if (FishReferenceControls is not null)
             FishReferenceControls.Visibility = useLocalFish ? Visibility.Visible : Visibility.Collapsed;
         VoiceRegion.IsEnabled = usePiper;
@@ -1223,7 +1223,9 @@ public partial class PetVoiceWindow : Window
             {
                 VoiceAvailability.Text = voices.Length == 0
                     ? "Nenhuma referência Fish Speech instalada."
-                    : "Fish Speech 1.5 • geração local no WSL";
+                    : VoiceEngine.SelectedIndex == 4
+                        ? "Fish S2 Pro • geração local no WSL • aceita tags como [sad] e [happy]"
+                        : "Fish Speech 1.5 • geração local no WSL";
             }
             else if (useFish)
             {
@@ -1403,11 +1405,13 @@ public partial class PetVoiceWindow : Window
                 return;
             }
 
-            if (VoiceEngine.SelectedIndex == 3)
+            if (VoiceEngine.SelectedIndex is 3 or 4)
             {
                 if (PiperModel.SelectedItem is not string fishVoice)
                     throw new InvalidOperationException("Selecione uma voz Fish Speech local.");
-                await SpeakWithLocalVoiceAsync(fishVoice, token => WslFishVoice.SynthesizeAsync(text, fishVoice, token), cancellationToken);
+                var s2 = VoiceEngine.SelectedIndex == 4;
+                await SpeakWithLocalVoiceAsync(fishVoice, token => WslFishVoice.SynthesizeAsync(text, fishVoice, token, s2),
+                    cancellationToken);
                 return;
             }
 

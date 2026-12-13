@@ -59,6 +59,13 @@ internal sealed class PetWslConfiguration(Func<string, string?>? environment = n
             FishDirectory("MAESTRINI_FISH_REFERENCES_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias"),
             voice);
 
+    public ProcessStartInfo FishS2(string script, string voice) =>
+        Create("MAESTRINI_FISH_S2_PYTHON", "/home/mestrinari/AI-LAB/venvs/fish-speech-s2/bin/python", script,
+            FishDirectory("MAESTRINI_FISH_S2_SOURCE_WSL", "/home/mestrinari/AI-LAB/repos/fish-speech-v2"),
+            FishDirectory("MAESTRINI_FISH_S2_CHECKPOINT_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/checkpoints/s2-pro"),
+            FishDirectory("MAESTRINI_FISH_REFERENCES_WSL", "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/FishSpeech/Referencias"),
+            voice, "s2");
+
     private string FishDirectory(string variable, string fallback) => WslDirectory(variable, Read(variable) ?? fallback);
 
     private ProcessStartInfo Create(string pythonVariable, string defaultPython, string script, params string[] arguments)

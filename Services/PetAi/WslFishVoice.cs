@@ -67,7 +67,7 @@ internal static class WslFishVoice
         }
     }
 
-    internal static async Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token)
+    internal static async Task<Stream> SynthesizeAsync(string text, string voice, CancellationToken token, bool s2 = false)
     {
         token.ThrowIfCancellationRequested();
         var configuration = new PetWslConfiguration();
@@ -77,12 +77,13 @@ internal static class WslFishVoice
         using var script = typeof(WslFishVoice).Assembly.GetManifestResourceStream("Panda.FishSpeech.synthesize.py")
             ?? throw new InvalidOperationException("O script local do Fish Speech não está disponível.");
         using var reader = new StreamReader(script, Encoding.UTF8);
-        var start = configuration.Fish(reader.ReadToEnd(), voice);
+        var code = reader.ReadToEnd();
+        var start = s2 ? configuration.FishS2(code, voice) : configuration.Fish(code, voice);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         return await new InferenceRun("fishSpeech", "speechSynthesis", voice)
             .ExecuteAsync(run =>
             {
-                run.Details["modelVersion"] = "1.5";
+                run.Details["modelVersion"] = s2 ? "S2 Pro" : "1.5";
                 run.Details["device"] = "cpu";
                 return WslWaveCapture.RunAsync(start, input, 64 * 1024 * 1024, "Fish Speech no WSL",
                     TimeSpan.FromMinutes(50), token, includeErrorDetail: true);

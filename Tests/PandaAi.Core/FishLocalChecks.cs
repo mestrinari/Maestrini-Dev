@@ -28,6 +28,11 @@ internal static class FishLocalChecks
             check(start.FileName == "wsl.exe" && start.ArgumentList.Contains("--exec") &&
                 start.ArgumentList[^2] == "/mnt/d/Referências Fish" && start.ArgumentList[^1] == "Panda - Acolhimento",
                 "o Fish recebe caminho e voz como argumentos separados no WSL");
+            var s2 = config.FishS2("print('teste')", "Panda");
+            check(s2.ArgumentList.Any(arg => arg.EndsWith("/fish-speech-s2/bin/python", StringComparison.Ordinal)) &&
+                s2.ArgumentList[^3] == "/mnt/d/Referências Fish" && s2.ArgumentList[^2] == "Panda" &&
+                s2.ArgumentList[^1] == "s2",
+                "o S2 usa ambiente separado e compartilha as referências locais");
             check(typeof(WslFishVoice).Assembly.GetManifestResourceInfo("Panda.FishSpeech.synthesize.py") is not null,
                 "o worker Fish está embutido no executável");
 
