@@ -34,6 +34,9 @@
     <Compile Include="../../Services/PetAi/AudioRecorderService.cs" />
     <Compile Include="../../Services/PetAi/PetAudioInput.cs" />
     <Compile Include="../../Services/PetAi/PetVoiceTurn.cs" />
+    <Compile Include="../../Services/PetAi/PetSpeechArtifact.cs" />
+    <Compile Include="../../Services/PetAi/PetVoiceEngine.cs" />
+    <Compile Include="../../Services/PetAi/VoiceSynthesisAdapter.cs" />
     <Compile Include="../../Services/PetAi/RecordingWaveFile.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackAudio.cs" />
     <Compile Include="../../Services/PetAi/PiperPlaybackSession.cs" />
@@ -44,6 +47,11 @@
     <Compile Include="../../Services/PetAi/FishAudioTtsService.cs" />
     <Compile Include="../../Services/PetAi/WslPiperVoice.cs" />
     <Compile Include="../../Services/PetAi/WslFishVoice.cs" />
+    <Compile Include="../../Services/PetAi/WslFishS2Session.cs" />
+    <Compile Include="../../Services/PetAi/FishVulkanSession.cs" />
+    <Compile Include="../../Services/PetAi/FishVulkanHardware.cs" />
+    <Compile Include="../../Services/PetAi/FishVulkanReferenceCache.cs" />
+    <Compile Include="../../Services/PetAi/FishResidentProcess.cs" />
     <EmbeddedResource Include="../../Tools/FishSpeech/synthesize.py" LogicalName="Panda.FishSpeech.synthesize.py" />
     <Compile Include="../../Services/PetAi/WslWhisperService.cs" />
     <Compile Include="../../Services/PetAi/AsrProfile.cs" />

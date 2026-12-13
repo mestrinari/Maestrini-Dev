@@ -8,12 +8,15 @@ internal sealed class PetVoiceTurn
 {
     private Guid _id = Guid.NewGuid();
     private bool _awaitingReply;
+    private PetSpeechArtifact? _pendingFishOutput;
     internal long TextRevision { get; private set; }
     internal long RequestRevision { get; private set; }
     internal CancellationTokenSource? Operation { get; private set; }
     internal CancellationTokenSource? Speech { get; private set; }
     internal PiperPlaybackSession? Playback { get; private set; }
-    internal (byte[] Wave, string Prompt)? LastFishOutput { get; private set; }
+    internal PetSpeechArtifact? LastFishOutput { get; private set; }
+    internal PetSpeechIdentity Identify(VoiceSynthesisRequest request) =>
+        new(request.Engine, request.VoiceId, request.Text, _id, RequestRevision);
     internal string? RawTranscript { get; set; }
 
     internal IDisposable EnterPipeline() => InferenceRun.BeginPipeline(_id);
@@ -87,24 +90,24 @@ internal sealed class PetVoiceTurn
     }
 
     internal Task<PiperPlaybackSession> SynthesizeAndPlayAsync(Func<CancellationToken, Task<Stream>> synthesize,
-        CancellationTokenSource owner, string? prompt, Func<IWavePlayer> openDevice) =>
-        SynthesizeAndPlayAsync(async token => (await synthesize(token), prompt), owner, openDevice);
+        CancellationTokenSource owner, Func<IWavePlayer> openDevice) =>
+        SynthesizeAndPlayAsync(async token => (await synthesize(token), null), owner, openDevice);
 
     internal async Task<PiperPlaybackSession> SynthesizeAndPlayAsync(
-        Func<CancellationToken, Task<(Stream Audio, string? ReplayPrompt)>> synthesize,
+        Func<CancellationToken, Task<(Stream Audio, PetSpeechIdentity? Identity)>> synthesize,
         CancellationTokenSource owner, Func<IWavePlayer> openDevice)
     {
         var token = owner.Token;
-        var (prepared, wave, prompt) = await Task.Run(async () =>
+        var (prepared, artifact) = await Task.Run(async () =>
         {
-            var (stream, effectivePrompt) = await synthesize(token);
-            var audio = PiperPlaybackAudio.Prepare(stream, token);
+            var (stream, identity) = await synthesize(token);
+            if (identity is null) return (PiperPlaybackAudio.Prepare(stream, token), (PetSpeechArtifact?)null);
+            var candidate = new PetSpeechArtifact(stream, identity);
             try
             {
-                var copy = effectivePrompt is null ? null : await audio.CopyWaveBeforePlaybackAsync(token);
-                return (audio, copy, effectivePrompt);
+                return (PiperPlaybackAudio.Prepare(candidate.OpenWave(), token), candidate);
             }
-            catch { audio.Dispose(); throw; }
+            catch { candidate.Dispose(); throw; }
         }, token);
         IWavePlayer device;
         try
@@ -113,16 +116,43 @@ internal sealed class PetVoiceTurn
             if (Speech != owner) throw new OperationCanceledException(token);
             device = openDevice();
         }
-        catch { prepared.Dispose(); throw; }
-        Playback = PiperPlaybackSession.Start(device, prepared);
-        if (wave is not null && prompt is not null) LastFishOutput = (wave, prompt);
+        catch { prepared.Dispose(); artifact?.Dispose(); throw; }
+        try { Playback = PiperPlaybackSession.Start(device, prepared); }
+        catch { artifact?.Dispose(); throw; }
+        _pendingFishOutput = artifact;
         return Playback;
     }
 
-    internal bool EndPlayback(PiperPlaybackSession owner)
+    internal PiperPlaybackSession PlaySavedFile(CancellationTokenSource owner, string path, Func<IWavePlayer> openDevice)
+    {
+        owner.Token.ThrowIfCancellationRequested();
+        var reader = new MediaFoundationReader(path);
+        IWavePlayer device;
+        try { device = openDevice(); }
+        catch { reader.Dispose(); throw; }
+        return Playback = PiperPlaybackSession.Start(device, reader);
+    }
+
+    internal void ReleaseLastWave()
+    {
+        LastFishOutput?.Dispose();
+        LastFishOutput = null;
+    }
+
+    internal bool EndPlayback(PiperPlaybackSession owner, Exception? error)
     {
         if (Playback != owner) return false;
         Playback = null;
+        if (_pendingFishOutput is { } artifact)
+        {
+            _pendingFishOutput = null;
+            if (error is null && !owner.StopRequested)
+            {
+                LastFishOutput?.Dispose();
+                LastFishOutput = artifact;
+            }
+            else artifact.Dispose();
+        }
         return true;
     }
 

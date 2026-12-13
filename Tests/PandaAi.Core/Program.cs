@@ -74,6 +74,33 @@ if (args is ["--fish-s2-resident-smoke", var residentVoice, var outputPrefix])
         await File.WriteAllBytesAsync($"{outputPrefix}-{attempt}.wav", bytes);
     }
     Check(waves[0].SequenceEqual(waves[1]), "mesmo pedido gera o mesmo WAV após reutilizar o modelo");
+    Check(session.RecentLogs.Contains("referência codificada reutilizada", StringComparison.Ordinal),
+        "a segunda fala reutiliza os tokens de referência no WSL");
+    return;
+}
+
+if (args is ["--fish-s2-cancel-smoke", var cancelVoice])
+{
+    using var session = new WslFishS2Session();
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var startup = session.SynthesizeAsync("Olá, Panda.", cancelVoice, limit.Token, gpuCodec: false);
+    while (!startup.IsCompleted && !session.RecentLogs.Contains("processo iniciado", StringComparison.Ordinal))
+        await Task.Delay(25, limit.Token);
+    Check(!startup.IsCompleted, "o worker WSL iniciou antes de cancelar");
+    var queued = session.SynthesizeAsync("Outro pedido na fila.", cancelVoice, limit.Token, gpuCodec: false);
+    session.Dispose();
+    foreach (var task in new[] { startup, queued })
+    {
+        try
+        {
+            using var unexpected = await task.WaitAsync(limit.Token);
+            Check(false, "fechar a sessão deve cancelar o pedido");
+        }
+        catch (OperationCanceledException) when (!limit.IsCancellationRequested)
+        {
+            Check(true, "fechar a sessão cancela o pedido sem aguardar o modelo");
+        }
+    }
     return;
 }
 
@@ -110,6 +137,13 @@ if (args is ["--fish-vulkan-smoke", var vulkanVoice, var vulkanOutput])
     return;
 }
 
+if (args is [("--fish-playback-latency" or "--fish-progressive-latency"), var profileName, var latencyVoice])
+{
+    await FishPlaybackBenchmark.RunAsync(latencyVoice, Enum.Parse<FishVulkanProfile>(profileName, ignoreCase: true),
+        progressive: args[0] == "--fish-progressive-latency");
+    return;
+}
+
 if (args is ["--fish-playback-recovery", var benchmarkVoice])
 {
     var directory = Directory.CreateTempSubdirectory("panda-voice-check-");
@@ -117,12 +151,12 @@ if (args is ["--fish-playback-recovery", var benchmarkVoice])
     {
         using var session = new FishVulkanSession(directory.FullName);
         byte[]? original = null;
-        foreach (var label in new[] { "frio", "residente", "recuperação" })
+        int? previousPid = null;
+        foreach (var label in new[] { "frio", "residente", "recuperação", "reinício" })
         {
             var watch = Stopwatch.StartNew();
             var stream = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", benchmarkVoice, default);
             var prepared = PiperPlaybackAudio.Prepare(stream, default);
-            await prepared.CopyWaveBeforePlaybackAsync(default);
             var device = new WaveOutEvent();
             var playback = PiperPlaybackSession.Start(device, prepared);
             while (!playback.Completion.IsCompleted && device.GetPosition() == 0)
@@ -135,24 +169,41 @@ if (args is ["--fish-playback-recovery", var benchmarkVoice])
             var bytes = await File.ReadAllBytesAsync(path);
             if (label == "frio") original = bytes;
             Check(bytes.SequenceEqual(original!), "perfil corresponde à referência original");
+            if (label == "frio") previousPid = session.ProcessId;
+            if (label is "residente" or "recuperação")
+                Check(previousPid == session.ProcessId, "a mesma sessão sobrevive entre falas e à reconstrução do perfil");
             if (label == "residente")
             {
                 bytes[^1] ^= 1;
                 await File.WriteAllBytesAsync(path, bytes);
             }
+            if (label == "recuperação")
+            {
+                using var worker = Process.GetProcessById(previousPid!.Value);
+                worker.Kill();
+                await worker.WaitForExitAsync();
+            }
+            if (label == "reinício")
+                Check(previousPid != session.ProcessId && session.ProcessId is not null,
+                    "a próxima fala reinicia um worker Vulkan que morreu");
         }
     }
     finally { directory.Delete(recursive: true); }
     return;
 }
 
-if (args is [("--fish-vulkan-resident-smoke" or "--fish-vulkan-hybrid-smoke"), var residentVulkanVoice, var vulkanPrefix])
+if (args is [("--fish-vulkan-resident-smoke" or "--fish-vulkan-hybrid-smoke" or "--fish-vulkan-max-smoke"), var residentVulkanVoice, var vulkanPrefix])
 {
     using var session = new FishVulkanSession();
     for (var attempt = 1; attempt <= 2; attempt++)
     {
         var watch = Stopwatch.StartNew();
-        var profile = args[0] == "--fish-vulkan-hybrid-smoke" ? FishVulkanProfile.Hybrid : FishVulkanProfile.FullGpu;
+        var profile = args[0] switch
+        {
+            "--fish-vulkan-hybrid-smoke" => FishVulkanProfile.Hybrid,
+            "--fish-vulkan-max-smoke" => FishVulkanHardware.Default,
+            _ => FishVulkanProfile.FullGpu
+        };
         using var audio = await session.SynthesizeAsync("[happy] Olá, aqui é o Panda.", residentVulkanVoice, default, profile);
         watch.Stop();
         using (var wav = new WaveFileReader(new NAudio.Utils.IgnoreDisposeStream(audio)))
@@ -1113,6 +1164,8 @@ await AsrProfileChecks.RunAsync(Check);
 await InferenceAdapterChecks.RunAsync(Check);
 await InferenceResourceChecks.RunAsync(Check);
 FishLocalChecks.Run(Check);
+await FishResidentChecks.RunAsync(Check, StartChild("cancel"));
+await PetSpeechArtifactChecks.RunAsync(Check);
 var blankTranscript = new WhisperTranscript();
 Check(blankTranscript.TryAppend(null) && blankTranscript.TryAppend(" \t ") && blankTranscript.ToString() == "",
     "o acumulador do Whisper mantém vazia uma transcrição sem fala");
@@ -1582,10 +1635,6 @@ try
         "a captura do Piper entrega o WAV em disco, inteiro e rebobinado");
     using (var playback = PiperPlaybackAudio.Prepare(speechStream, default))
     {
-        var position = speechStream.Position;
-        var exported = await playback.CopyWaveBeforePlaybackAsync(default);
-        Check(exported.SequenceEqual(originalBytes) && speechStream.Position == position,
-            "a exportação preserva o arquivo WAV completo e a posição para reprodução");
         Check(playback.Read(new byte[32], 0, 32) == 32 && playback.GetLevel(0) == 0 && speechStream.CanRead,
             "o WAV em disco é reproduzido com nível zero para silêncio");
     }
@@ -1648,7 +1697,7 @@ try
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var delayed = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
         var playback = voiceTurn.SynthesizeAndPlayAsync(_ => { entered.SetResult(); return delayed.Task; },
-            speech, "fala cancelada", () => throw new InvalidOperationException("dispositivo aberto após cancelar"));
+            speech, () => throw new InvalidOperationException("dispositivo aberto após cancelar"));
         await entered.Task;
         voiceTurn.StopSpeech();
         using var late = new MemoryStream(originalBytes);

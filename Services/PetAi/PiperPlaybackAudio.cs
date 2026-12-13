@@ -68,22 +68,6 @@ internal sealed class PiperPlaybackAudio : IWaveProvider, IDisposable
         return read;
     }
 
-    internal async Task<byte[]> CopyWaveBeforePlaybackAsync(CancellationToken cancellationToken)
-    {
-        var position = _stream.Position;
-        try
-        {
-            _stream.Position = 0;
-            var wav = new byte[checked((int)_stream.Length)];
-            await _stream.ReadExactlyAsync(wav, cancellationToken).ConfigureAwait(false);
-            return wav;
-        }
-        finally
-        {
-            _stream.Position = position;
-        }
-    }
-
     public double GetLevel(long bytePosition)
     {
         if (bytePosition < 0)

@@ -1,6 +1,7 @@
 """Synthesize PCM WAV on stdout with a local Fish Speech runtime."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -12,6 +13,7 @@ import threading
 import time
 import traceback
 import wave
+from collections import OrderedDict
 from pathlib import Path
 
 MAX_TEXT_CHARS = 6000
@@ -52,6 +54,8 @@ def load_reference(root, voice):
     transcript = profile / "reference.lab"
     if not audio.is_file() or not transcript.is_file():
         raise FileNotFoundError(f"A voz {voice} precisa de reference.wav e reference.lab.")
+    if audio.stat().st_size > 32 * 1024**2:
+        raise ValueError("A referência do Fish deve ter até 32 MiB.")
     with transcript.open(encoding="utf-8-sig") as source:
         prompt = source.read(501).strip()
     if not 0 < len(prompt) <= 500:
@@ -164,6 +168,7 @@ class FishS2:
         from fish_speech.models.text2semantic.llama import DualARTransformer
 
         self.codec_device = "cuda" if gpu_codec and torch.cuda.is_available() else "cpu"
+        self.references = ReferenceTokens()
         if gpu_codec and self.codec_device == "cpu":
             print("Fish S2: GPU indisponível no PyTorch do WSL; usando CPU.", file=sys.stderr)
         torch.manual_seed(42)
@@ -191,13 +196,14 @@ class FishS2:
 
         torch.manual_seed(42)
         with torch.inference_mode():
-            reference_tokens, self.codec_device = run_codec(
-                self.codec, lambda target: encode_audio(audio, self.codec, target), self.codec_device
+            reference_tokens, self.codec_device = self.references.get(
+                audio, prompt, self.codec_device,
+                lambda: run_codec(self.codec, lambda target: encode_audio(audio, self.codec, target), self.codec_device),
             )
             # Each call supplies its own prompt. The causal mask excludes old cache positions.
             responses = generate_long(
                 model=self.model, device="cpu", decode_one_token=decode_one_token_ar, text=text,
-                prompt_text=[prompt], prompt_tokens=[reference_tokens.cpu()], max_new_tokens=1024,
+                prompt_text=[prompt], prompt_tokens=[reference_tokens], max_new_tokens=1024,
             )
             codes = [response.codes for response in responses if response.action == "sample"]
             if not codes:
@@ -208,6 +214,37 @@ class FishS2:
             )
             print(f"Fish S2: codec {self.codec_device.upper()}; geração CPU.", file=sys.stderr)
             return self.codec.sample_rate, pcm16(samples.cpu())
+
+
+class ReferenceTokens:
+    # Model and codec weights are fixed for the lifetime of this worker.
+    def __init__(self, capacity=8):
+        self.capacity = capacity
+        self.entries = OrderedDict()
+
+    @staticmethod
+    def fingerprint(audio):
+        with audio.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest()
+
+    def get(self, audio, prompt, device, encode):
+        digest = self.fingerprint(audio)
+        key = (digest, prompt, device)
+        if key in self.entries:
+            self.entries.move_to_end(key)
+            print("Fish S2: referência codificada reutilizada.", file=sys.stderr, flush=True)
+            return self.entries[key], device
+
+        tokens, actual_device = encode()
+        tokens = tokens.detach().to(device="cpu", copy=True)
+        if tokens.numel() * tokens.element_size() <= 1024 * 1024 and digest == self.fingerprint(audio):
+            actual_key = (digest, prompt, actual_device)
+            self.entries[actual_key] = tokens
+            self.entries.move_to_end(actual_key)
+            if len(self.entries) > self.capacity:
+                self.entries.popitem(last=False)
+        print(f"Fish S2: referência codificada ({actual_device}).", file=sys.stderr, flush=True)
+        return tokens, actual_device
 
 
 def pcm16(samples):
@@ -287,11 +324,17 @@ def serve_s2(repo, checkpoint, references, gpu_codec):
                     raise ValueError("Requisição acima do limite.")
                 request = json.loads(line)
                 text = validate_text(request["text"])
-            except ValueError:
+            except (ValueError, KeyError, TypeError):
                 output.write(struct.pack("<i", -1))
                 output.flush()
                 continue
-            audio, prompt = load_reference(references, request["voice"])
+            try:
+                audio, prompt = load_reference(references, request["voice"])
+            except (ValueError, KeyError, TypeError, OSError, wave.Error, EOFError) as error:
+                print(f"Fish S2: referência inválida: {error}", file=sys.stderr, flush=True)
+                output.write(struct.pack("<i", -2))
+                output.flush()
+                continue
             sample_rate, pcm = runtime.synthesize(audio, prompt, text)
             wav = io.BytesIO()
             write_wave(wav, sample_rate, pcm)

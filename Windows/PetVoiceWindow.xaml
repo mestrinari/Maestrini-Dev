@@ -1,7 +1,6 @@
 <Window x:Class="MaestriniDev.Windows.PetVoiceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:pet="clr-namespace:MaestriniDev.Services.PetAi"
         Title="Pet AI · Voz e transcrição" Width="1080" Height="700"
         MinWidth="820" MinHeight="600" WindowStartupLocation="CenterScreen">
     <DockPanel Margin="18" LastChildFill="True">
@@ -61,14 +60,7 @@
                 <StackPanel Grid.Row="2" Margin="0,10,0,4">
                     <WrapPanel Margin="0,0,0,6">
                         <ComboBox x:Name="VoiceEngine" Width="190" SelectedValuePath="Tag"
-                                  AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed">
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.WindowsSpeech}" IsSelected="True" Content="Voz do Windows" />
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.PiperWsl}" Content="Voz natural (WSL)" />
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.FishApi}" x:Name="FishVoiceOption" Content="Fish Audio (API)" />
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.Fish15Wsl}" Content="Fish Speech 1.5 local (WSL)" />
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.FishS2Wsl}" Content="Fish S2 Pro local (WSL)" />
-                            <ComboBoxItem Tag="{x:Static pet:PetVoiceEngine.FishS2Vulkan}" Content="Fish S2 Pro (GPU Vulkan)" />
-                        </ComboBox>
+                                  AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed" />
                         <ComboBox x:Name="VoiceRegion" Width="120" Margin="6,0,0,0"
                                   AutomationProperties.Name="Região da voz" SelectionChanged="VoiceSelection_Changed" />
                         <ComboBox x:Name="PiperModel" MinWidth="165" Margin="6,0,0,0" SelectedValuePath="Id" DisplayMemberPath="DisplayName"
@@ -92,10 +84,6 @@
                                 Click="SaveFishPrompt_Click" />
                         <ComboBox x:Name="VulkanFullHardware" SelectedValuePath="Tag" Visibility="Collapsed" Margin="10,0,0,0"
                                   AutomationProperties.Name="Perfil de processamento Vulkan">
-                            <ComboBoxItem IsSelected="True" Tag="{x:Static pet:FishVulkanProfile.MaximumVulkan}" Content="Máximo Vulkan · 36 camadas e codec na GPU · todos os threads" />
-                            <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.FullGpu}" Content="36 camadas na GPU · CPU completa no codec" />
-                            <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.Hybrid}" Content="Híbrido · 24 camadas na GPU, 12 na CPU · todos os threads" />
-                            <ComboBoxItem Tag="{x:Static pet:FishVulkanProfile.LimitedCpu}" Content="36 camadas na GPU · até 12 threads de CPU" />
                         </ComboBox>
                         <CheckBox x:Name="FishGpuCodec" Content="GPU no codec S2, se disponível" Margin="10,0,0,0"
                                   IsChecked="True" VerticalAlignment="Center"

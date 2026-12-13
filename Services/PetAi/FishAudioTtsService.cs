@@ -120,13 +120,17 @@ public static class FishAudioTtsService
         }
 
         if (run is not null) run.Stage = "receivingAudio";
-        using var received = new MemoryStream();
+        if (response.Content.Headers.ContentLength > PetSpeechArtifact.MaximumWaveBytes)
+            throw new InvalidDataException("O áudio da Fish Audio API excede 64 MiB.");
+        using var received = PetSpeechArtifact.CreateBuffer(response.Content.Headers.ContentLength);
         using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         var buffer = new byte[64 * 1024];
         int read;
         while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            received.Write(buffer, 0, read);
+            if (received.Length + read > PetSpeechArtifact.MaximumWaveBytes)
+                throw new InvalidDataException("O áudio da Fish Audio API excede 64 MiB.");
+            await received.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             run?.ObserveAudioDownload(received.Length);
         }
         InferenceRun.Event($"Fish Audio API · áudio recebido · {received.Length} bytes");
@@ -135,7 +139,8 @@ public static class FishAudioTtsService
 
         var outputPath = Path.Combine(saveDirectory, BuildOutputFileName(fileNameWithoutExtension, format));
         if (run is not null) run.Stage = "publishing";
-        await File.WriteAllBytesAsync(outputPath, received.GetBuffer().AsMemory(0, checked((int)received.Length)), cancellationToken).ConfigureAwait(false);
+        received.Position = 0;
+        await PetSpeechExport.WriteWaveAsync(outputPath, received, cancellationToken).ConfigureAwait(false);
         return (outputPath, formattedText);
     }
 

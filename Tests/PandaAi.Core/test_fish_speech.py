@@ -104,6 +104,7 @@ class FishReferenceTests(unittest.TestCase):
             for emotion in ("sad", "happy")
         ]
         requests.insert(1, json.dumps({"voice": self.profile.name, "text": "a" * 6001}).encode())
+        requests.insert(2, json.dumps({"voice": "ausente", "text": "Olá!"}).encode())
         output = io.BytesIO()
         with (
             patch.object(sys, "stdout", Mock(buffer=output)),
@@ -124,13 +125,35 @@ class FishReferenceTests(unittest.TestCase):
             ])
         output.seek(0)
         for index in range(len(requests)):
-            if index == 1:
-                self.assertEqual(struct.unpack("<i", output.read(4)), (-1,))
+            if index in (1, 2):
+                self.assertEqual(struct.unpack("<i", output.read(4)), (-index,))
                 continue
             size, = struct.unpack("<I", output.read(4))
             with wave.open(io.BytesIO(output.read(size)), "rb") as wav:
                 self.assertEqual(wav.readframes(1), b"\x00\x01")
         self.assertEqual(output.read(), b"")
+
+    def test_reference_token_cache_checks_content_prompt_device_and_capacity(self):
+        self.audio.write_bytes(b"wave1")
+        cache = fish.ReferenceTokens(capacity=2)
+        tokens = Mock()
+        tokens.detach.return_value.to.return_value = tokens
+        tokens.numel.return_value = 10
+        tokens.element_size.return_value = 8
+        gpu = Mock(return_value=(tokens, "cpu"))  # Effective device after fallback.
+        cpu = Mock(return_value=(tokens, "cpu"))
+        with patch.object(sys, "stderr", io.StringIO()):
+            cache.get(self.audio, "Olá.", "cuda", gpu)
+            cache.get(self.audio, "Olá.", "cpu", cpu)
+            cpu.assert_not_called()
+            self.audio.write_bytes(b"wave2")
+            cache.get(self.audio, "Olá.", "cpu", cpu)
+            cache.get(self.audio, "Oi.", "cpu", cpu)
+            cache.get(self.audio, "Olá.", "cpu", cpu)
+            self.assertEqual(cpu.call_count, 2)
+            self.audio.write_bytes(b"wave1")
+            cache.get(self.audio, "Olá.", "cpu", cpu)
+            self.assertEqual(cpu.call_count, 3)
 
     def test_reference_rejects_invalid_names(self):
         for name in ("../Panda", "Panda ", "Panda\n"):

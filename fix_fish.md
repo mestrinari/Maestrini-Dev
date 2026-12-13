@@ -1,6 +1,6 @@
 # Plano de execução do fluxo de voz do Panda
 
-**Próxima entrega — Etapa 04.4, catálogo de capacidades.** Os motores da janela já usam o contrato de síntese. A ordem proposta é consolidar o catálogo que informa a disponibilidade e as capacidades de cada motor, estabilizar as sessões residentes e, então, trabalhar na espera até ouvir a primeira palavra.
+**Próxima entrega — Etapa 07, telemetria e diagnóstico.** O botão **Ouvir** e a leitura automática usam o catálogo da Etapa 04. A Etapa 05 separou as sessões residentes, o cache de referência e a configuração Vulkan. A Etapa 06 vinculou reprodução, replay e exportação à fala concluída.
 
 ## Ponto de partida
 
@@ -33,7 +33,7 @@ Na última validação da Etapa 03, passaram 343 verificações do núcleo e 32 
 
 ## Etapa 05 — Sessões residentes, referências e hardware
 
-**Dependência:** adaptadores S2 estabilizados. Arquivos centrais: [sessões Fish](Services/PetAi/WslFishVoice.cs), [worker Python](Tools/FishSpeech/synthesize.py), [agendador](Services/PetAi/InferenceScheduler.cs).
+**Dependência — adaptadores S2 estabilizados.** [Sessão Vulkan](Services/PetAi/FishVulkanSession.cs), [sessão WSL](Services/PetAi/WslFishS2Session.cs), [processo residente](Services/PetAi/FishResidentProcess.cs), [cache Vulkan](Services/PetAi/FishVulkanReferenceCache.cs) e [perfis de hardware](Services/PetAi/FishVulkanHardware.cs).
 
 1. **05.1 — Separar configuração, transporte e processo.** Isolar o servidor Vulkan no Windows e o protocolo binário do S2 no WSL. Manter uma síntese por sessão. Definir o que ocorre ao cancelar na fila, durante a inicialização, durante a inferência e no fechamento da janela. Registrar PID, prontidão e motivo da saída.
 2. **05.2 — Consolidar a identidade da referência.** No WSL, implementar cache limitado dos tokens codificados com invalidação por mudança de WAV, transcrição, modelo ou codec. No Vulkan, verificar a integridade do perfil antes do uso e testar atualização concorrente do perfil e do checksum. Uma falha de reconstrução precisa permitir nova tentativa sem tocar o original.
@@ -41,6 +41,22 @@ Na última validação da Etapa 03, passaram 343 verificações do núcleo e 32 
 4. **05.4 — Medir pressão de memória e concorrência.** Na RX 580, comparar uma fala isolada com Fish e Ollama ativos. Registrar VRAM dedicada, memória compartilhada quando observável, RAM do processo, espera na fila e tempo por quadro. Avaliar memória virtual pelo efeito sobre paginação e latência. Reservar memória ociosa não é critério de sucesso.
 
 **Aceite:** duas falas com o mesmo perfil usam uma inicialização; trocar a referência usa a voz certa; trocar o perfil aplica os parâmetros novos; erro de entrada preserva a sessão; morte do worker permite recuperação; cancelar ou fechar libera os recursos previstos. Injetar perfil truncado, byte alterado, falha de gravação e duas janelas requisitando a mesma referência. **Reversão:** selecionar o adaptador ou perfil anterior. Recriar apenas caches derivados.
+
+### Resultado da Etapa 05
+
+- As sessões têm fila serial e cancelamento ao fechar. O Vulkan publica o perfil e seu checksum sob bloqueio por referência. Depois de verificar o perfil, entrega ao motor uma cópia privada. A sessão WSL guarda até oito referências codificadas na RAM e descarta a que está há mais tempo sem uso. A chave verifica o conteúdo do WAV, a transcrição e o backend do codec. Trocar o worker também troca o cache.
+- O seletor e os testes usam as mesmas definições de camadas, threads e codec. Máximo segue com 36 camadas na RX 580 e codec Vulkan solicitado. Híbrido segue com 24 camadas na GPU, 12 na CPU e codec CPU. O diagnóstico registra o backend informado pelo motor.
+- No teste real de reprodução, a corrupção do perfil foi reparada com o mesmo PID e a morte do worker foi seguida de reinicialização e nova fala. Os testes automatizados cobriram truncamento, espera cancelável de uma segunda sessão e falha na publicação do checksum.
+- No WSL, duas falas do Panda com o mesmo texto devolveram WAVs idênticos. A primeira levou 158,89 s com o carregamento do modelo. A segunda levou 36,47 s e o worker confirmou o reaproveitamento dos tokens de referência. O teste `--fish-s2-cancel-smoke Panda` encerra a sessão durante a inicialização e verifica também o cancelamento de um pedido na fila.
+
+| Máximo Vulkan com Panda, mesma frase | Primeira síntese | Segunda síntese | Geração por quadro |
+|---|---:|---:|---:|
+| Isolado | 17,14 s | 11,59 s | 334 e 356 ms |
+| Com chamadas ao Ollama iniciadas em paralelo | 42,28 s | 35,52 s | 1.030 e 502 ms |
+
+As tomadas produziram quantidades diferentes de quadros. A fila do app ficou abaixo de 18 ms nos dois cenários. As amostras do Windows, coletadas em pontos diferentes de cada execução, mostraram 3.768 MiB de memória dedicada, 267 MiB compartilhados e 378 MiB de RAM residente no teste isolado. No cenário com Ollama, uma amostra mostrou 1.723 MiB dedicados, 267 MiB compartilhados e 3.934 MiB de RAM residente. A leitura de páginas do sistema subiu de 0 para 1.409 páginas/s nessa amostra. O contador inclui leitura de arquivos mapeados, então o teste não identifica quanto veio do arquivo de paginação. Os números representam amostras pontuais.
+
+Para repetir, executar `--fish-vulkan-max-smoke Panda <prefixo-wav>` primeiro isolado e depois durante chamadas locais ao Ollama. As métricas nativas e os registros JSON de inferência informam tempo por quadro, backend e fila. `--fish-playback-recovery Panda` testa reprodução, referência corrompida e recuperação após morte do worker.
 
 ## Etapa 06 — Reprodução, replay e exportação
 
@@ -51,6 +67,24 @@ Na última validação da Etapa 03, passaram 343 verificações do núcleo e 32 
 3. **06.3 — Experimentar reprodução progressiva no Vulkan.** Introduzir primeiro como opção de benchmark. Testar frase curta e parágrafo longo com diferentes tamanhos de buffer. Medir pedido → primeiro PCM → primeiro avanço do dispositivo → fim, além de contar interrupções. Quando a geração é mais lenta que a fala, o tamanho do buffer muda diretamente a experiência.
 
 **Aceite:** cancelar antes do primeiro bloco ou no meio da fala, parar duas vezes, perder o dispositivo e fechar a janela não deixam áudio tardio, WAV parcial publicado ou animação presa. Replay funciona sem nova inferência. **Decisão de promoção:** habilitar reprodução progressiva por padrão somente se reduzir a espera e passar na escuta sem cortes ou pausas inesperadas. **Reversão:** continuar com WAV completo.
+
+### Resultado da Etapa 06
+
+- O replay e a exportação do Fish local compartilham o WAV da fala concluída, identificado pelo motor, pela voz, pelo prompt efetivo e pelo turno. A reprodução e a exportação têm cursores independentes. Cancelar, parar ou falhar durante a reprodução preserva a última fala concluída.
+- A exportação grava em um temporário no diretório de destino e publica o arquivo depois de escrever todos os bytes. O Vulkan e a Fish Audio API limitam a entrada a 64 MiB. Acima de 1 MiB, ou quando o tamanho HTTP é desconhecido, o buffer vai para um arquivo temporário. Em uma comparação controlada de escrita de 8 MiB, o buffer em memória alocou cerca de 8,38 MiB no heap gerenciado e o arquivo temporário alocou cerca de 0,34 MiB. Essa medição descreve os buffers do cliente, sem incluir RAM ou VRAM do motor.
+- A medição de início usa o primeiro avanço de posição informado pelo dispositivo Windows. A reprodução progressiva fica restrita ao benchmark porque a frase curta apresentou interrupções. Isso preserva a reprodução contínua do WAV completo no app.
+
+| WAV completo com a referência Panda | WAV recebido | Primeiro avanço | Fim da reprodução |
+|---|---:|---:|---:|
+| Máximo, frase curta, processo frio | 16,34 s | 16,40 s | 18,33 s |
+| Máximo, frase curta, processo residente | 11,46 s | 11,50 s | 12,98 s |
+| Máximo, parágrafo, processo residente | 52,22 s | 52,26 s | 59,14 s |
+| Híbrido, frase curta, processo frio | 23,62 s | 23,69 s | 25,03 s |
+| Híbrido, frase curta, processo residente | 29,37 s | 29,40 s | 31,18 s |
+
+Todos os pedidos reutilizaram o perfil de referência já preparado. Houve uma execução por condição e a duração gerada variou. O teste progressivo por quadros iniciou a frase curta em 5,20 s, com duas faltas de áudio e 7,19 s de silêncio inserido. A geração do parágrafo por quadros foi interrompida após demorar mais de três minutos. O parágrafo com WAV completo no Híbrido também foi interrompido. O comando normal do Híbrido agora mede apenas a frase curta.
+
+Para repetir, usar `--fish-playback-latency MaximumVulkan Panda` ou `--fish-playback-latency Hybrid Panda` na suíte do núcleo. `--fish-progressive-latency MaximumVulkan Panda` envia PCM progressivo por frases e testa búfer inicial de 250 e 1.500 ms.
 
 ## Etapa 07 — Telemetria do turno e diagnóstico
 
@@ -92,9 +126,9 @@ dotnet run --project Tests/PandaAi.Core/PandaAi.Core.Tests.csproj -- --ollama-st
 
 Para captura e ASR, a suíte WPF aceita `--pet-capture-integration` e `--pet-asr-integration <wav-inicial> <wav-substituto> <modelo-ggml>`. Usar duas gravações diferentes. Registrar separadamente testes aprovados, falhos e pulados por ausência de microfone, dispositivo de saída ou modelo. Mudanças no worker também exigem a suíte Python em `Tests/PandaAi.Core`, incluindo a integração Piper/eSpeak no ambiente que a disponibiliza. Antes da liberação, executar a validação do repositório em [Tests/Run-Validation.ps1](Tests/Run-Validation.ps1).
 
-As etapas 04.1 a 04.3 podem ser verificadas pelos seguintes comandos da suíte WPF:
+As etapas 04.1 a 04.4 podem ser verificadas pelos seguintes comandos da suíte WPF:
 
 - `--pet-voice-checks` cobre leitura, seleção, resposta automática, cancelamento e Fish Audio API com HTTP simulado.
-- `--pet-speech-integration` aciona **Ouvir** com Piper v1, Piper v2 e Fish S2 Vulkan nos perfis Máximo e Híbrido. Um player de teste consome o PCM e compara as amostras da síntese e do replay.
+- `--pet-speech-integration` aciona **Ouvir** com Piper v1 e v2. Depois move o Vulkan para a primeira posição e aciona **Ouvir** no perfil Máximo, com a referência Panda, e a leitura automática no perfil Híbrido, com Panda − Acolhimento. Um player de teste consome o PCM e compara as amostras da síntese e do replay.
 - `--pet-speech-wsl` aciona **Ouvir** com os modelos reais Fish 1.5 e Fish S2 no WSL.
 - `--pet-speech-windows` aciona **Ouvir** usando a voz nativa em português do Windows.

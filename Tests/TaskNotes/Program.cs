@@ -56,9 +56,9 @@ internal static class Program
                 Console.WriteLine($"PASS: {_checks} checks completed successfully.");
                 return 0;
             }
-            if (args is ["--pet-speech-integration"])
+            if (args is ["--pet-speech-integration"] or ["--pet-speech-integration", "piper"])
             {
-                WaitForDispatcherTask(app.Dispatcher.InvokeAsync(TestInstalledVoicesAsync).Task.Unwrap(),
+                WaitForDispatcherTask(app.Dispatcher.InvokeAsync(() => TestInstalledVoicesAsync(piperOnly: args.Length == 2)).Task.Unwrap(),
                     TimeSpan.FromMinutes(3));
                 Console.WriteLine($"PASS: {_checks} checks completed successfully.");
                 return 0;
@@ -228,10 +228,10 @@ internal static class Program
         finally { Environment.SetEnvironmentVariable(piperEnv, previous); }
     }
 
-    private static async Task TestInstalledVoicesAsync()
+    private static async Task TestInstalledVoicesAsync(bool piperOnly)
     {
         var played = new List<byte[]>();
-        var window = new PetVoiceWindow((_, _) => throw new InvalidOperationException("O teste usa o botão Ouvir."),
+        var window = new PetVoiceWindow((_, _) => Task.FromResult(new PetReply("chat", "Olá, aqui é o Panda.", "", [])),
             openLocalAudioDevice: () => new CapturingVoicePlayer(played.Add));
         try
         {
@@ -249,7 +249,13 @@ internal static class Program
                     $"Ouvir executa o Piper no WSL para {model} e entrega PCM ao player");
             }
             Check(!played[0].SequenceEqual(played[1]), "as duas versões produzem áudio distinto para a mesma frase");
+            if (piperOnly) return;
 
+            SelectPetVoice(window, PetVoiceEngine.FishS2Vulkan, "fish/reference/Panda");
+            var engines = (System.Windows.Controls.ComboBox)window.FindName("VoiceEngine");
+            var vulkan = (System.Windows.Controls.ComboBoxItem)engines.SelectedItem;
+            engines.Items.Remove(vulkan);
+            engines.Items.Insert(0, vulkan);
             SelectPetVoice(window, PetVoiceEngine.FishS2Vulkan, "fish/reference/Panda");
             var profiles = (System.Windows.Controls.ComboBox)window.FindName("VulkanFullHardware");
             foreach (var (profile, log) in new[]
@@ -259,10 +265,20 @@ internal static class Program
             })
             {
                 profiles.SelectedValue = profile;
+                var hybrid = profile == FishVulkanProfile.Hybrid;
+                var voiceId = hybrid ? "fish/reference/Panda - Acolhimento" : "fish/reference/Panda";
+                SelectPetVoice(window, PetVoiceEngine.FishS2Vulkan, voiceId);
                 InferenceRun.ClearEvents();
-                await ClickAndWaitForSpeechAsync(window, "SpeakButton", TimeSpan.FromMinutes(1));
-                Check(InferenceRun.RecentEvents().Contains(log) && played[^1].Length > 4000,
-                    $"Ouvir sintetiza Panda no Vulkan com o perfil {profile}");
+                if (hybrid)
+                {
+                    ((System.Windows.Controls.TextBox)window.FindName("Transcript")).Text = "Cumprimente o Panda.";
+                    ((System.Windows.Controls.CheckBox)window.FindName("SpeakAutomatically")).IsChecked = true;
+                }
+                await ClickAndWaitForSpeechAsync(window, hybrid ? "AskButton" : "SpeakButton", TimeSpan.FromMinutes(1));
+                var events = InferenceRun.RecentEvents();
+                Check(events.Contains(log) && events.Contains($"Síntese local · FishS2Vulkan · {voiceId} · WAV PCM") &&
+                      played[^1].Length > 4000 && engines.SelectedIndex == 0,
+                    $"{(hybrid ? "Leitura automática" : "Ouvir")} usa {voiceId} no Vulkan reordenado com o perfil {profile}");
             }
             InferenceRun.ClearEvents();
             await ClickAndWaitForSpeechAsync(window, "ReplayFishButton");
@@ -494,6 +510,22 @@ internal static class Program
             window = new PetVoiceWindow();
             var engine = (System.Windows.Controls.ComboBox)window.FindName("VoiceEngine");
             var voices = (System.Windows.Controls.ComboBox)window.FindName("PiperModel");
+            var region = (System.Windows.Controls.ComboBox)window.FindName("VoiceRegion");
+            var codec = (FrameworkElement)window.FindName("FishGpuCodec");
+            var vulkanProfiles = (System.Windows.Controls.ComboBox)window.FindName("VulkanFullHardware");
+            var exports = (FrameworkElement)window.FindName("FishExportControls");
+            Check(engine.Items.Cast<System.Windows.Controls.ComboBoxItem>().Select(item => (PetVoiceEngine)item.Tag)
+                .Order().SequenceEqual(Enum.GetValues<PetVoiceEngine>().Order()), "o catálogo fornece uma opção por ID de motor");
+            engine.SelectedValue = PetVoiceEngine.Fish15Wsl;
+            Check(voices.IsEnabled && !region.IsEnabled && codec.Visibility == Visibility.Collapsed &&
+                  vulkanProfiles.Visibility == Visibility.Collapsed && exports.Visibility == Visibility.Visible,
+                "o catálogo habilita referência e exportação para Fish 1.5");
+            engine.SelectedValue = PetVoiceEngine.FishS2Wsl;
+            Check(codec.Visibility == Visibility.Visible && vulkanProfiles.Visibility == Visibility.Collapsed,
+                "o catálogo oferece GPU no codec para o S2 no WSL");
+            engine.SelectedValue = PetVoiceEngine.FishApi;
+            Check(!voices.IsEnabled && !region.IsEnabled && exports.Visibility == Visibility.Collapsed && voices.Items.Count == 0,
+                "a API usa a referência configurada e dispensa o seletor de vozes locais");
             var vulkan = engine.Items.Cast<System.Windows.Controls.ComboBoxItem>().Single(
                 item => Equals(item.Tag, PetVoiceEngine.FishS2Vulkan));
             engine.Items.Remove(vulkan);
@@ -512,6 +544,9 @@ internal static class Program
                 engine.SelectedValue = PetVoiceEngine.PiperWsl;
                 Check(Equals(voices.SelectedValue, id), "retornar ao Piper restaura a versão selecionada por ID");
             }
+            Check(vulkanProfiles.Items.Cast<System.Windows.Controls.ComboBoxItem>().Any(item => Equals(item.Tag, FishVulkanProfile.MaximumVulkan)) &&
+                  vulkanProfiles.Items.Cast<System.Windows.Controls.ComboBoxItem>().Any(item => Equals(item.Tag, FishVulkanProfile.Hybrid)),
+                "Máximo e Híbrido continuam disponíveis com IDs distintos");
         }
         finally
         {
