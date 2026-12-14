@@ -17,6 +17,10 @@ public partial class MediaConverterWindow : Window
 
     public string? LastConvertedPath { get; private set; }
 
+    public MediaConverterWindow() : this(null)
+    {
+    }
+
     public MediaConverterWindow(string? initialInputPath = null, MediaConversionPreset initialPreset = MediaConversionPreset.WavToMp3Max)
     {
         InitializeComponent();

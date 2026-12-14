@@ -256,6 +256,8 @@
                 <DockPanel Margin="10" LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <WrapPanel>
+                            <Button x:Name="RhythmPickAudioButton" Content="Escolher áudio…" Padding="10,4"
+                                    Click="RhythmPickAudio_Click"/>
                             <Button x:Name="RhythmAnalyzeButton" Content="Analisar ritmo" Padding="10,4"
                                     Click="RhythmAnalyze_Click"/>
                             <ComboBox x:Name="RhythmSourceBox" SelectedIndex="0" AutomationProperties.Name="Entrada para análise rítmica">
@@ -279,6 +281,9 @@
                             <Button x:Name="StopBeatGuideButton" Content="Parar prévia" Padding="10,4"
                                     Click="StopBeatGuide_Click"/>
                         </WrapPanel>
+                        <TextBlock x:Name="RhythmAudioText"
+                                   Text="Nenhum áudio selecionado. Clique em &quot;Escolher áudio…&quot; para abrir WAV, MP3, M4A, FLAC, OGG ou vídeo."
+                                   TextWrapping="Wrap" Margin="0,4,0,2"/>
                         <TextBlock x:Name="RhythmCheckpointText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmCheckpointCheckText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="RhythmEnvironmentText" TextWrapping="Wrap"/>

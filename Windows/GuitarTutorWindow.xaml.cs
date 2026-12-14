@@ -223,6 +223,7 @@ public partial class GuitarTutorWindow : Window
         LiveTunerButton.IsEnabled = !_recording && !_finalizing && _operation is null && _speechSynthesis is null && !_closeRequested &&
             (_liveTuner.IsRunning || Microphones.SelectedIndex >= 0);
         AnalyzeButton.IsEnabled = idle && _audioPath is not null;
+        RhythmPickAudioButton.IsEnabled = idle;
         RhythmAnalyzeButton.IsEnabled = idle && _audioPath is not null;
         ExportBeatGuideButton.IsEnabled = idle && HasExportableBeats;
         ExportAnalysisReportButton.IsEnabled = CanExportAnalysisReport;
@@ -376,6 +377,7 @@ public partial class GuitarTutorWindow : Window
         RagSourcesList.ItemsSource = null;
         SetAnalysis(null, null);
         AudioLabel.Text = $"Arquivo: {Path.GetFileName(path)}";
+        RhythmAudioText.Text = $"Áudio para análise: {Path.GetFileName(path)}";
         StatusText.Text = "Áudio pronto. Clique em Analisar.";
     }
 

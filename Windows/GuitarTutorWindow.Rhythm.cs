@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using MaestriniDev.Services.Media;
 using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using Microsoft.Win32;
@@ -136,6 +137,115 @@ public partial class GuitarTutorWindow
     private static Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)> AnalyzeLocalRhythmAsync(
         string path, string checkpoint, BeatSource source, RhythmPipelineParameters? parameters, CancellationToken token) =>
         new RhythmPipeline(CreateRhythmStore()).AnalyzeAsync(path, checkpoint, source, parameters, token);
+
+    private async void RhythmPickAudio_Click(object sender, RoutedEventArgs e) => await PickRhythmAudioAsync();
+
+    internal async Task PickRhythmAudioAsync(
+        string? preselectedPath = null,
+        Func<MediaConversionRequest, CancellationToken, Task<string>>? convertToWav = null)
+    {
+        if (!IsIdle) return;
+
+        var selectedPath = preselectedPath;
+        if (string.IsNullOrWhiteSpace(selectedPath))
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Escolher áudio ou vídeo para análise de ritmo",
+                Filter = FfmpegMediaConverterService.InputDialogFilter
+            };
+            if (dialog.ShowDialog(this) != true)
+                return;
+
+            selectedPath = dialog.FileName;
+        }
+
+        if (selectedPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            await SelectKnownAudioAsync(selectedPath);
+            if (!_closeRequested)
+                StatusText.Text = "Áudio carregado. Clique em Analisar ritmo.";
+            return;
+        }
+
+        StopSpeaking();
+        StopAudioPlayback();
+        var revision = _rhythmAudioRevision;
+        string? convertedPath = null;
+        var cancelled = false;
+        string? failureMessage = null;
+
+        using (var cancellation = new CancellationTokenSource())
+        {
+            _operation = cancellation;
+            UpdateButtons();
+            var fileName = Path.GetFileName(selectedPath);
+            StatusText.Text = RhythmSummaryText.Text = $"Convertendo {fileName} para WAV via FFmpeg…";
+
+            var rawStem = Path.GetFileNameWithoutExtension(selectedPath);
+            var invalidChars = Path.GetInvalidFileNameChars();
+            var cleanStem = string.Concat(rawStem.Select(c => invalidChars.Contains(c) ? '_' : c));
+            if (string.IsNullOrWhiteSpace(cleanStem))
+                cleanStem = "audio";
+            var outputPath = RecordingDataPath($"{cleanStem}-ritmo-{Guid.NewGuid():N}.wav");
+            var request = new MediaConversionRequest(
+                selectedPath,
+                outputPath,
+                "wav",
+                ExtractAudioOnly: true,
+                SampleRateHz: 44100,
+                Channels: null,
+                Quality: MediaQualityPreset.Max);
+
+            try
+            {
+                var converter = convertToWav ?? FfmpegMediaConverterService.ConvertAsync;
+                convertedPath = await converter(request, cancellation.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+            catch (Exception error)
+            {
+                failureMessage = error.Message;
+            }
+        }
+
+        await Dispatcher.InvokeAsync(async () =>
+        {
+            _operation = null;
+            if (!ReferenceEquals(revision, _rhythmAudioRevision))
+            {
+                UpdateButtons();
+                FinishDeferredClose();
+                return;
+            }
+
+            if (cancelled)
+            {
+                RhythmSummaryText.Text = StatusText.Text = "Conversão de áudio cancelada.";
+            }
+            else if (failureMessage is not null || string.IsNullOrWhiteSpace(convertedPath))
+            {
+                ShowRhythmFailure($"não foi possível converter o áudio: {failureMessage ?? "arquivo de saída ausente."}");
+            }
+
+            UpdateButtons();
+            FinishDeferredClose();
+
+            if (!cancelled && failureMessage is null && !string.IsNullOrWhiteSpace(convertedPath)
+                && !_closeRequested && ReferenceEquals(revision, _rhythmAudioRevision))
+            {
+                await SelectKnownAudioAsync(convertedPath);
+                if (!_closeRequested)
+                {
+                    RhythmAudioText.Text = $"Áudio para análise: {Path.GetFileName(selectedPath)} (WAV convertido)";
+                    StatusText.Text = "Áudio convertido e pronto. Clique em Analisar ritmo.";
+                }
+            }
+        }).Task.Unwrap();
+    }
 
     internal async Task AnalyzeRhythmAsync(string checkpoint, BeatSource source,
         Func<string, string, BeatSource, CancellationToken, Task<(RhythmAnalysis Analysis, bool Cached, string? Warning)>> analyze,

@@ -350,6 +350,8 @@ internal static class GuitarTutorWindowChecks
     {
         var results = (TextBox)window.FindName("RhythmResultsBox");
         var summary = (TextBlock)window.FindName("RhythmSummaryText");
+        var audioText = (TextBlock)window.FindName("RhythmAudioText");
+        var pickAudio = (Button)window.FindName("RhythmPickAudioButton");
         var cancel = (Button)window.FindName("CancelButton");
         var analyze = (Button)window.FindName("RhythmAnalyzeButton");
         var guide = (Button)window.FindName("ExportBeatGuideButton");
@@ -365,6 +367,8 @@ internal static class GuitarTutorWindowChecks
         var speed = (ComboBox)window.FindName("BeatPreviewSpeed");
         var loop = (CheckBox)window.FindName("BeatPreviewLoop");
         var end = (Slider)window.FindName("BeatPreviewEnd");
+        check(pickAudio.IsEnabled && audioText.Text.Contains("segundo.wav"),
+            "Rhythm tab exposes an audio picker button and displays the selected audio");
         check(!guide.IsEnabled && !listen.IsEnabled && !stopListening.IsEnabled,
             "Click export and preview require detected beats");
         var rhythm = new RhythmAnalysis(2, 2, [new(0, true, null)],
@@ -443,6 +447,18 @@ internal static class GuitarTutorWindowChecks
         wait(stale);
         check(results.Text.Length == 0 && !summary.Text.Contains("cache") && window.ScoreRhythm is null,
             "A result finishing after an audio change does not appear");
+
+        MaestriniDev.Services.Media.MediaConversionRequest? capturedRequest = null;
+        wait(window.PickRhythmAudioAsync("faixa.mp3", (req, _) =>
+        {
+            capturedRequest = req;
+            return Task.FromResult("faixa-convertida.wav");
+        }));
+        check(capturedRequest is { OutputExtension: "wav", ExtractAudioOnly: true, SampleRateHz: 44100 }
+            && audioText.Text.Contains("faixa.mp3")
+            && analyze.IsEnabled && pickAudio.IsEnabled,
+            "Rhythm audio picker converts non-WAV audio to WAV and enables rhythm analysis");
+        window.SelectAudio("quarto.wav");
     }
 
     private static void CheckPracticePreset(GuitarTutorWindow window, Action<bool, string> check, Action<Task> wait)
