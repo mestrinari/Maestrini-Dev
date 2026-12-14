@@ -52,8 +52,8 @@ internal static class StemMixdown
             Encoding.Pcm24 => new WaveFormat(mixer.WaveFormat.SampleRate, 24, 2),
             _ => throw new ArgumentOutOfRangeException(nameof(encoding))
         };
-        if (range.Count > (uint.MaxValue - 1024L) / format.BlockAlign)
-            throw new InvalidDataException("A mixagem ultrapassa o limite do formato WAV.");
+        if (range.Count > (int.MaxValue - 1024L) / format.BlockAlign)
+            throw new InvalidDataException("A mixagem ultrapassa o limite de 2 GiB do formato WAV.");
         Result? analysis = null;
         double? gain = null;
         if (normalizeDb is int target)

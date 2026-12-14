@@ -23,10 +23,22 @@ internal sealed class CachedAudioWorker(StageArtifactStore store, string scriptN
         {
             var path = OperatingSystem.IsWindows() ? MusicWslConfiguration.ConvertWindowsPathToWsl(audio.Path) : audio.Path;
             var args = string.IsNullOrEmpty(configJson) ? new[] { path } : new[] { path, "--config-json", configJson };
-            var json = await RunAsync("--audio", args, 1024 * 1024, analysisTimeout, cancellation).ConfigureAwait(false);
+            var json = await RunAsync("--audio", args, 4 * 1024 * 1024, analysisTimeout, cancellation).ConfigureAwait(false);
             validate(json);
             await File.WriteAllTextAsync(output, json, cancellation).ConfigureAwait(false);
-        }, token).ConfigureAwait(false);
+        }, token, validateCached: async (cachedPath, cancellation) =>
+        {
+            try
+            {
+                var cachedJson = await File.ReadAllTextAsync(cachedPath, cancellation).ConfigureAwait(false);
+                validate(cachedJson);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                return false;
+            }
+        }).ConfigureAwait(false);
     }
 
     private async Task<string> RunAsync(string option, string[] arguments, int limit, TimeSpan timeout,

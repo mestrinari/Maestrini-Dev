@@ -9,6 +9,7 @@ public partial class StemMixerWindow
 {
     private StemLoopFrames? _activeLoop;
     private CancellationTokenSource? _mixdownCancellation;
+    private Task? _mixdownTask;
 
     private StemExportSettings SelectedExportSettings => new(
         Equals(MixdownRangeBox.SelectedValue, "loop"),
@@ -44,10 +45,12 @@ public partial class StemMixerWindow
     {
         if (!CanEditTiming || _mixdownCancellation is not null) return;
         var dialog = new SaveFileDialog { Filter = "Mixagem WAV (*.wav)|*.wav", DefaultExt = ".wav", FileName = "mixagem.wav" };
-        if (dialog.ShowDialog(this) == true) await ProcessMixdownAsync(dialog.FileName);
+        if (dialog.ShowDialog(this) == true)
+            await (_mixdownTask = ProcessMixdownAsync(dialog.FileName));
     }
 
-    private async void MeasureMix_Click(object sender, RoutedEventArgs e) => await ProcessMixdownAsync(null);
+    private async void MeasureMix_Click(object sender, RoutedEventArgs e) =>
+        await (_mixdownTask = ProcessMixdownAsync(null));
 
     private void CancelMixdown_Click(object sender, RoutedEventArgs e) => _mixdownCancellation?.Cancel();
 
@@ -106,7 +109,7 @@ public partial class StemMixerWindow
         {
             if (ReferenceEquals(_mixdownCancellation, cancellation)) MixdownText.Text = "Processamento cancelado.";
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or NotSupportedException)
         {
             if (ReferenceEquals(_mixdownCancellation, cancellation)) MixdownText.Text = error.Message;
         }

@@ -340,7 +340,7 @@ internal static class MusicalChunkBuilder
         var meters = timeline.Meters;
         var meterIndex = 0;
         var pos = 0;
-        while (pos < maxTick && list.Count < 400)
+        while (pos < maxTick && list.Count < 2000)
         {
             var meter = meters[meterIndex];
             var length = meter.Numerator * timeline.Divisions * 4 / meter.Denominator;
@@ -379,9 +379,11 @@ internal static class MusicalChunkBuilder
         string[] keywords,
         string? sourceKey = null)
     {
+        // Para chunks derivados de conteúdo musical estável, o ChunkId independe de runId para preservar embeddings entre análises complementares.
+        var stableRunKey = kind == MusicChunkKind.ExperimentDiff ? runId : "";
         var idInput = string.IsNullOrEmpty(sourceKey)
-            ? $"{songId}|{kind}|{runId}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}"
-            : $"{songId}|{kind}|{runId}|{sourceKey}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}";
+            ? $"{songId}|{kind}|{stableRunKey}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}"
+            : $"{songId}|{kind}|{stableRunKey}|{sourceKey}|{sectionLabel}|{measureStart}|{measureEnd}|{startSeconds:F3}|{text}";
         var chunkId = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(idInput)))[..16];
         var tokens = Math.Max(1, (int)Math.Ceiling(text.Length / 3.8));
         return new MusicKnowledgeChunk(

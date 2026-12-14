@@ -14,6 +14,7 @@ public partial class StemMixerWindow
     private StemWaveform? _waveform;
     private TrackRow? _waveformTrack;
     private CancellationTokenSource? _waveformLoad;
+    private Task? _waveformTask;
 
     private bool CanEditTiming => !_closing && !_playingRequested && _output is null && _buffer is null && _mixdownCancellation is null && _switchGate.CurrentCount > 0;
 
@@ -75,7 +76,9 @@ public partial class StemMixerWindow
         try
         {
             var token = request.Token;
-            var waveform = await Task.Run(() => StemWaveform.Read(row.Track.Path, 640, token), token);
+            var loadTask = Task.Run(() => StemWaveform.Read(row.Track.Path, 640, token), token);
+            _waveformTask = loadTask;
+            var waveform = await loadTask;
             if (!ReferenceEquals(_waveformLoad, request)) return;
             _waveform = waveform;
             if (waveform.Peaks.Length == 0)

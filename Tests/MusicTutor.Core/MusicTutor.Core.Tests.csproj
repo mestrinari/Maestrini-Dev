@@ -49,6 +49,7 @@
     <Compile Include="../../Services/MusicTutor/Rhythm/TranscriptionQuantizer.cs" />
     <Compile Include="../../Services/MusicTutor/SheetMusicPdfExporter.cs" />
     <Compile Include="../../Services/MusicTutor/MusicTutorChatService.cs" />
+    <Compile Include="../../Services/Media/FfmpegMediaConverterService.cs" />
     <Compile Include="../../Services/PetAi/PetChatConfiguration.cs" />
     <Compile Include="../../Services/PetAi/InferenceModelRegistry.cs" />
     <Compile Include="../../Services/PetAi/OllamaClient.cs" />

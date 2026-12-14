@@ -8,12 +8,20 @@ from pathlib import Path
 import sys
 
 
-def describe(mode):
+def describe(mode, dbn=False):
     packages = ["beat-this", "numpy", "torch", "torchaudio", "einops",
                 "rotary-embedding-torch", "soxr", "soundfile"]
     if mode == "hpss":
         packages.extend(["librosa", "scipy", "numba"])
-    return {"python": sys.version, **{name: metadata.version(name) for name in packages}}
+    if dbn:
+        packages.append("madmom")
+    result = {"python": sys.version, **{name: metadata.version(name) for name in packages}}
+    if not dbn:
+        try:
+            result["madmom"] = metadata.version("madmom")
+        except metadata.PackageNotFoundError:
+            pass
+    return result
 
 
 def load_local_model(checkpoint, dbn=False):
@@ -58,8 +66,11 @@ def main():
     parser.add_argument("--config-json", default="")
     args = parser.parse_args()
     cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
+    if not isinstance(cfg, dict):
+        raise ValueError("config-json deve ser um objeto JSON.")
     if args.describe:
-        result = describe(args.mode)
+        with redirect_stdout(sys.stderr):
+            result = describe(args.mode, dbn=bool(cfg.get("dbn", False)))
     else:
         if not args.checkpoint or not args.checkpoint.is_file():
             parser.error("Informe um checkpoint local do Beat This!.")

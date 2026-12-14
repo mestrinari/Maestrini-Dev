@@ -106,7 +106,7 @@ public static class MusicSessionSummarizer
             return "N";
 
         var slashIndex = trimmed.IndexOf('/');
-        var bass = slashIndex >= 0 ? NormalizeRoot(trimmed[(slashIndex + 1)..]) : null;
+        var bassRaw = slashIndex >= 0 ? trimmed[(slashIndex + 1)..].Trim() : null;
         var core = slashIndex >= 0 ? trimmed[..slashIndex] : trimmed;
 
         var colonIndex = core.IndexOf(':');
@@ -128,10 +128,43 @@ public static class MusicSessionSummarizer
                 "hdim7" => "m7b5",
                 _ => quality
             };
+            var bass = bassRaw is null ? null : ResolveHarteOrNoteBass(root, bassRaw);
             return bass is not null ? $"{root}{suffix}/{bass}" : $"{root}{suffix}";
         }
 
-        return bass is not null ? $"{NormalizeRootPrefix(core)}/{bass}" : NormalizeRootPrefix(core);
+        var plainBass = bassRaw is null ? null : NormalizeRoot(bassRaw);
+        return plainBass is not null ? $"{NormalizeRootPrefix(core)}/{plainBass}" : NormalizeRootPrefix(core);
+    }
+
+    private static string? ResolveHarteOrNoteBass(string root, string bassToken)
+    {
+        if (string.IsNullOrWhiteSpace(bassToken))
+            return null;
+
+        // Notação Harte/MIREX: intervalo relativo após '/' (ex.: 3, b3, 5, b7, 7, 9).
+        var intervalSemitones = bassToken switch
+        {
+            "1" => 0,
+            "b2" => 1,
+            "2" or "9" => 2,
+            "b3" => 3,
+            "3" => 4,
+            "4" or "11" => 5,
+            "b5" or "#4" => 6,
+            "5" => 7,
+            "#5" or "b6" => 8,
+            "6" or "13" => 9,
+            "b7" => 10,
+            "7" => 11,
+            _ => -1
+        };
+        if (intervalSemitones >= 0)
+        {
+            var rootIdx = Array.IndexOf(PitchClasses, root);
+            if (rootIdx >= 0)
+                return PitchClasses[(rootIdx + intervalSemitones) % 12];
+        }
+        return NormalizeRoot(bassToken);
     }
 
     public static IReadOnlyList<SummarizedChordSegment> FilterAndMergeChords(
@@ -142,16 +175,22 @@ public static class MusicSessionSummarizer
             return [];
 
         var merged = new List<SummarizedChordSegment>();
+        var canMergePrevious = false;
         foreach (var seg in segments)
         {
             var normalized = NormalizeChordLabel(seg.Chord);
             var duration = seg.EndSeconds - seg.StartSeconds;
-            if (normalized == "N" || duration < minDurationSeconds)
+            if (normalized == "N")
+            {
+                canMergePrevious = false;
+                continue;
+            }
+            if (duration < minDurationSeconds)
                 continue;
 
             var start = Math.Round(seg.StartSeconds, 2);
             var end = Math.Round(seg.EndSeconds, 2);
-            if (merged.Count > 0 && merged[^1].Chord == normalized)
+            if (canMergePrevious && merged.Count > 0 && merged[^1].Chord == normalized)
             {
                 var prev = merged[^1];
                 merged[^1] = prev with { EndSeconds = Math.Max(prev.EndSeconds, end) };
@@ -159,6 +198,7 @@ public static class MusicSessionSummarizer
             else
             {
                 merged.Add(new SummarizedChordSegment(normalized, null, start, end));
+                canMergePrevious = true;
             }
         }
 
@@ -249,7 +289,8 @@ public static class MusicSessionSummarizer
         // Prioriza Chordino (mais rápido e estável no benchmark) e cai para BTC se ausente.
         string primaryEngine;
         ChordEngineResult primaryResult;
-        if (chords.Engines.TryGetValue("chordino", out var chordino) && chordino.Segments.Count > 0)
+        if (chords.Engines.TryGetValue("chordino", out var chordino)
+            && chordino.Segments.Any(s => NormalizeChordLabel(s.Chord) != "N"))
         {
             primaryEngine = "chordino";
             primaryResult = chordino;
@@ -284,13 +325,29 @@ public static class MusicSessionSummarizer
             .Select(g => g.Key)
             .ToArray();
 
-        double overlapSum = 0;
-        foreach (var note in notes)
+        // Sweep-line O(N log N) para calcular polifonia média no início de cada nota (+20ms tolerância).
+        var starts = new double[notes.Count];
+        var ends = new double[notes.Count];
+        for (var i = 0; i < notes.Count; i++)
         {
-            var active = notes.Count(other =>
-                other.StartSeconds <= note.StartSeconds + 0.02 &&
-                other.EndSeconds >= note.StartSeconds);
-            overlapSum += active;
+            starts[i] = notes[i].StartSeconds;
+            ends[i] = notes[i].EndSeconds;
+        }
+        Array.Sort(starts);
+        Array.Sort(ends);
+
+        double overlapSum = 0;
+        var startPtr = 0;
+        var endPtr = 0;
+        for (var i = 0; i < starts.Length; i++)
+        {
+            var queryTime = starts[i];
+            var upperBound = queryTime + 0.02;
+            while (startPtr < starts.Length && starts[startPtr] <= upperBound)
+                startPtr++;
+            while (endPtr < ends.Length && ends[endPtr] < queryTime)
+                endPtr++;
+            overlapSum += Math.Max(1, startPtr - endPtr);
         }
 
         var avgPolyphony = Math.Round(overlapSum / notes.Count, 2);
@@ -307,10 +364,10 @@ public static class MusicSessionSummarizer
 
         var rest = baseChord[root.Length..];
         var normalizedRoot = NormalizeRoot(root);
+        if (rest.StartsWith("m7b5", StringComparison.Ordinal) || rest.StartsWith("dim", StringComparison.Ordinal))
+            return $"{normalizedRoot}dim";
         if (rest.StartsWith("m", StringComparison.Ordinal) && !rest.StartsWith("maj", StringComparison.Ordinal))
             return $"{normalizedRoot}m";
-        if (rest.StartsWith("dim", StringComparison.Ordinal))
-            return $"{normalizedRoot}dim";
         return normalizedRoot;
     }
 

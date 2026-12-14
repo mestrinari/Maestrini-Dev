@@ -133,7 +133,7 @@ public partial class StemMixerWindow : Window
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or NotSupportedException)
         {
             StatusText.Text = $"Não foi possível salvar a sessão. {error.Message}";
         }
@@ -149,6 +149,7 @@ public partial class StemMixerWindow : Window
 
     private async Task ChangePlaybackAsync(double? seconds, string? finalMessage = null)
     {
+        if (_closing && seconds.HasValue) return;
         if (seconds.HasValue && _mixdownCancellation is not null) return;
         StemLoopFrames? loop = null;
         if (seconds.HasValue)
@@ -403,7 +404,9 @@ public partial class StemMixerWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (e.Cancel || (_output is null && _buffer is null && _switchGate.CurrentCount > 0)) return;
+        var hasPendingWork = _output is not null || _buffer is not null || _switchGate.CurrentCount == 0
+            || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false };
+        if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
         _closing = true;
@@ -421,7 +424,19 @@ public partial class StemMixerWindow : Window
         try
         {
             await Dispatcher.Yield();
+            _mixdownCancellation?.Cancel();
+            CancelWaveformLoad();
             await ChangePlaybackAsync(null);
+            if (_mixdownTask is { } mixdownTask)
+            {
+                try { await mixdownTask; }
+                catch { }
+            }
+            if (_waveformTask is { } waveformTask)
+            {
+                try { await waveformTask; }
+                catch { }
+            }
             Close();
             return _closed;
         }

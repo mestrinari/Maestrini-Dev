@@ -35,7 +35,10 @@ def segment(audio, cfg=None):
     l_peaks = int(cfg.get("peak_distance", 20))
 
     with sf.SoundFile(audio) as wave:
-        duration = wave.frames / wave.samplerate
+        duration = wave.frames / wave.samplerate if wave.samplerate > 0 else 0.0
+        if duration < 8:
+            return {"schemaVersion": 2, "engine": "msaf-foote", "durationSeconds": duration,
+                    "boundaries": [], "descriptors": []}
         signal, sample_rate = librosa.load(wave, sr=22050, mono=True)
 
     boundaries = []
@@ -45,19 +48,23 @@ def segment(audio, cfg=None):
         features = librosa.feature.mfcc(y=signal, sr=sample_rate, hop_length=hop, n_mfcc=13)[1:].T
         if np.max(np.ptp(features, axis=0), initial=0) > 1e-5:
             # Supply features directly to MSAF; this does not write its global feature files.
+            m_gaussian = max(2, min(m_gaussian, max(2, len(features) - 1)))
+            l_peaks = max(2, min(l_peaks, max(2, len(features) - 1)))
             adapter = Segmenter(SimpleNamespace(audio_file=str(audio)), features=SimpleNamespace(features=features),
                                 **{**config, "M_gaussian": m_gaussian, "m_median": m_median, "L_peaks": l_peaks})
             indices, _ = adapter.processFlat()
-            internal = [int(index) for index in indices[1:-1]
-                        if 0 < int(index) * hop / sample_rate < duration]
+            internal = sorted({int(index) for index in indices[1:-1]
+                               if 0 < int(index) < len(features) and 0 < int(index) * hop / sample_rate < duration})
             boundaries = [index * hop / sample_rate for index in internal]
             if internal:
                 scale = np.maximum(np.std(features, axis=0), 2.0)
                 frames = [0, *internal, len(features)]
                 for start, end in zip(frames, frames[1:]):
                     # Keep the signature away from uncertain transition frames.
-                    trim = min(3, (end - start - 1) // 3)
+                    trim = max(0, min(3, (end - start - 1) // 3))
                     stable = features[start + trim:end - trim] / scale
+                    if len(stable) == 0:
+                        stable = features[start:end] / scale
                     descriptor = np.concatenate((stable.mean(axis=0), stable.std(axis=0)))
                     descriptors.append([round(float(value), 6) for value in descriptor])
 
@@ -73,6 +80,8 @@ def main():
     parser.add_argument("--config-json", default="")
     args = parser.parse_args()
     cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
+    if not isinstance(cfg, dict):
+        raise ValueError("config-json deve ser um objeto JSON.")
     with redirect_stdout(sys.stderr):
         result = describe() if args.describe else segment(args.audio, cfg)
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))

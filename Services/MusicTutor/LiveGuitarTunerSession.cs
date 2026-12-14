@@ -22,7 +22,12 @@ public sealed class LiveGuitarTunerSession : IDisposable
     private double _rmsGate = 0.008;
 
     public bool IsRunning { get; private set; }
-    public string? ExpectedString { get; set; }
+    private volatile string? _expectedString;
+    public string? ExpectedString
+    {
+        get => _expectedString;
+        set => _expectedString = value;
+    }
 
     public event Action<double>? LevelChanged;
     public event Action<TuningDeviationResult?>? ReadingUpdated;
@@ -75,6 +80,7 @@ public sealed class LiveGuitarTunerSession : IDisposable
             if (!IsRunning || _waveIn is null)
                 return;
             waveIn = _waveIn;
+            _waveIn = null;
             IsRunning = false;
         }
 
@@ -82,10 +88,7 @@ public sealed class LiveGuitarTunerSession : IDisposable
         catch { /* Melhor esforço ao interromper captura ao vivo. */ }
         finally
         {
-            lock (_sync)
-            {
-                Cleanup();
-            }
+            DisposeWaveIn(waveIn);
             LevelChanged?.Invoke(0);
             ReadingUpdated?.Invoke(null);
         }
@@ -145,20 +148,29 @@ public sealed class LiveGuitarTunerSession : IDisposable
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)
     {
+        IWaveIn? waveIn;
         lock (_sync)
         {
             if (!ReferenceEquals(sender, _waveIn))
                 return;
             IsRunning = false;
-            Cleanup();
+            waveIn = _waveIn;
+            _waveIn = null;
         }
+        DisposeWaveIn(waveIn);
         LevelChanged?.Invoke(0);
+        ReadingUpdated?.Invoke(null);
     }
 
     private void Cleanup()
     {
         var waveIn = _waveIn;
         _waveIn = null;
+        DisposeWaveIn(waveIn);
+    }
+
+    private void DisposeWaveIn(IWaveIn? waveIn)
+    {
         if (waveIn is null)
             return;
 
@@ -169,19 +181,22 @@ public sealed class LiveGuitarTunerSession : IDisposable
 
     public void Dispose()
     {
+        IWaveIn? waveIn;
         lock (_sync)
         {
             if (_disposed)
                 return;
             _disposed = true;
             IsRunning = false;
-            var waveIn = _waveIn;
-            if (waveIn is not null)
-            {
-                try { waveIn.StopRecording(); }
-                catch { /* Ignora erro durante dispose. */ }
-            }
-            Cleanup();
+            waveIn = _waveIn;
+            _waveIn = null;
+        }
+
+        if (waveIn is not null)
+        {
+            try { waveIn.StopRecording(); }
+            catch { /* Ignora erro durante dispose. */ }
+            DisposeWaveIn(waveIn);
         }
     }
 }

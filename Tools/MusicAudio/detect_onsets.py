@@ -19,7 +19,11 @@ def detect(audio, cfg=None):
 
     with sf.SoundFile(audio) as source:
         sample_rate = source.samplerate
-        hop = round(sample_rate * 0.005)
+        if sample_rate <= 0 or source.frames <= 0:
+            return {"schemaVersion": 1, "durationSeconds": 0.0, "onsets": []}
+        if highpass_hz >= sample_rate / 2:
+            raise ValueError("highpass_hz deve ser menor que metade da taxa de amostragem.")
+        hop = max(1, round(sample_rate * 0.005))
         highpass = butter(2, highpass_hz, btype="highpass", fs=sample_rate, output="sos")
         state = np.zeros((len(highpass), 2, source.channels))
         energy = []
@@ -51,18 +55,22 @@ def main():
     parser.add_argument("--config-json", default="")
     args = parser.parse_args()
     cfg = json.loads(args.config_json) if args.config_json and args.config_json.strip() else {}
-    if args.describe:
-        result = {"python": sys.version}
-        missing = []
-        for name in ("numpy", "scipy", "soundfile"):
-            try:
-                result[name] = metadata.version(name)
-            except metadata.PackageNotFoundError:
-                missing.append(name)
-        if missing:
-            parser.exit(2, f"Dependências ausentes: {', '.join(missing)}. Python: {sys.executable}\n")
-    else:
-        result = detect(args.audio, cfg)
+    if not isinstance(cfg, dict):
+        raise ValueError("config-json deve ser um objeto JSON.")
+    from contextlib import redirect_stdout
+    with redirect_stdout(sys.stderr):
+        if args.describe:
+            result = {"python": sys.version}
+            missing = []
+            for name in ("numpy", "scipy", "soundfile"):
+                try:
+                    result[name] = metadata.version(name)
+                except metadata.PackageNotFoundError:
+                    missing.append(name)
+            if missing:
+                parser.exit(2, f"Dependências ausentes: {', '.join(missing)}. Python: {sys.executable}\n")
+        else:
+            result = detect(args.audio, cfg)
     print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True))
 
 

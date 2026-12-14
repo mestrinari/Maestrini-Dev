@@ -6,10 +6,6 @@ import os
 import sys
 from pathlib import Path
 
-# Bound BLAS concurrency in the local worker, independently of the UI.
-for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ[variable] = "1"
-
 import numpy as np
 import soundfile as sf
 from scipy.fft import irfft, rfft
@@ -197,6 +193,8 @@ def main():
 
 
 if __name__ == "__main__":
+    for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[variable] = "1"
     try:
         main()
     except (ValueError, OSError, sf.LibsndfileError) as error:

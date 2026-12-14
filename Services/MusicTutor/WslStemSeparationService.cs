@@ -38,8 +38,9 @@ public sealed record StemSeparationResult(
 public static class WslStemSeparationService
 {
     private const int MaximumOutputBytes = 1024 * 1024;
-    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan SeparationTimeout = TimeSpan.FromMinutes(15);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SortedDictionary<string, string>> IdentityCache = new(StringComparer.Ordinal);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -114,7 +115,7 @@ public static class WslStemSeparationService
             MaximumOutputBytes,
             "Demucs no WSL",
             SeparationTimeout,
-            cancellationToken, includeErrorDetail: true, model: model).ConfigureAwait(false);
+            cancellationToken, includeErrorDetail: true, retainErrorTailOnly: true, model: model).ConfigureAwait(false);
 
         var raw = DeserializeJson<RawSeparationResult>(output, "Demucs no WSL");
         var stems = raw.Stems
@@ -153,14 +154,19 @@ public static class WslStemSeparationService
         var parameters = configuration.DescribeStemsCacheParameters(model, windowsOutputDir, demucsParameters);
         if (producer is null)
         {
-            using var identity = new MemoryStream();
-            await PetProcessRunner.RunAsync(configuration.BuildStemsIdentityStartInfo(model), Stream.Null, identity,
-                MaximumOutputBytes, "Ambiente local do Demucs", HealthTimeout, cancellationToken,
-                includeErrorDetail: true).ConfigureAwait(false);
-            var identityFields = DeserializeJson<SortedDictionary<string, string>>(identity, "Ambiente local do Demucs");
-            if (!identityFields.TryGetValue("weights_sha256", out var weights) || weights.Length != 64
-                || !identityFields.TryGetValue("worker_sha256", out var script) || script.Length != 64)
-                throw new InvalidDataException("O Demucs não identificou os pesos locais e o script em uso.");
+            var identityCacheKey = $"{model}|{parameters["distro"]}|{parameters["user"]}|{parameters["python"]}|{parameters["cache_dir"]}|{parameters["script_override"]}";
+            if (!IdentityCache.TryGetValue(identityCacheKey, out var identityFields))
+            {
+                using var identity = new MemoryStream();
+                await PetProcessRunner.RunAsync(configuration.BuildStemsIdentityStartInfo(model), Stream.Null, identity,
+                    MaximumOutputBytes, "Ambiente local do Demucs", HealthTimeout, cancellationToken,
+                    includeErrorDetail: true, retainErrorTailOnly: true).ConfigureAwait(false);
+                identityFields = DeserializeJson<SortedDictionary<string, string>>(identity, "Ambiente local do Demucs");
+                if (!identityFields.TryGetValue("weights_sha256", out var weights) || weights.Length != 64
+                    || !identityFields.TryGetValue("worker_sha256", out var script) || script.Length != 64)
+                    throw new InvalidDataException("O Demucs não identificou os pesos locais e o script em uso.");
+                IdentityCache[identityCacheKey] = identityFields;
+            }
             parameters["identity"] = JsonSerializer.Serialize(identityFields);
         }
         producer ??= (inPath, outDir, mdl, cfg, tok) => RunWorkerAsync(inPath, outDir, mdl, cfg, demucsParameters, tok);

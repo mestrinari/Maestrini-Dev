@@ -633,9 +633,7 @@ PREFERIR_MODELO_ONNX_BASIC_PITCH = True
 # As notas são organizadas cronologicamente; o limite pode descartar
 # todas as notas posteriores ao ponto em que for atingido.
 # Não reduz diretamente o custo da inferência neural.
-# Valores baixos podem truncar músicas completas sem indicar explicitamente
-# no JSON que outras notas foram descartadas.
-LIMITE_NOTAS_BASIC_PITCH_JSON = 10000
+# Valores baixos podem truncar músicas completas; o payload reporta total_notes e truncated.
 
 
 # Função: Permite fornecer configurações adicionais à função predict().
@@ -876,10 +874,14 @@ def aplicar_configuracao_json(raw_json: str) -> None:
         PARAMETROS_ADICIONAIS_PESTO["step_size"] = float(cfg["pesto_step_size_ms"])
     if "merge_consecutive_chords" in cfg:
         UNIFICAR_ACORDES_CONSECUTIVOS = bool(cfg["merge_consecutive_chords"])
-    if cfg.get("chordino_output") == "chordnotes":
-        IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:chordnotes"
-    elif cfg.get("chordino_output") == "simplechord":
-        IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:simplechord"
+    if "chordino_output" in cfg:
+        saida = str(cfg["chordino_output"])
+        if saida == "chordnotes":
+            IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:chordnotes"
+        elif saida == "simplechord":
+            IDENTIFICADOR_SAIDA_CHORDINO = "vamp:nnls-chroma:chordino:simplechord"
+        else:
+            raise ValueError(f"chordino_output inválido: {saida}")
     if "btc_vocabulary" in cfg:
         VOCABULARIO_BTC = str(cfg["btc_vocabulary"])
     if "btc_end_tolerance_frames" in cfg:
@@ -987,9 +989,20 @@ def load_mono_audio(wav_path: str) -> tuple[Any, int, float]:
     import soundfile as sf
 
     data, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    if len(data) == 0 or sr <= 0 or not np.isfinite(data).all():
+        raise ValueError("Áudio vazio ou com amostras inválidas.")
     mono = np.mean(data, axis=1).astype(np.float32)
-    duration = float(len(mono) / sr) if sr > 0 else 0.0
+    duration = float(len(mono) / sr)
     return mono, int(sr), duration
+
+
+def read_audio_metadata(wav_path: str) -> tuple[int, float]:
+    import soundfile as sf
+
+    info = sf.info(wav_path)
+    if info.frames <= 0 or info.samplerate <= 0:
+        raise ValueError("Áudio vazio ou com taxa de amostragem inválida.")
+    return int(info.samplerate), float(info.frames / info.samplerate)
 
 
 def highpass_filter(mono: Any, sr: int, cutoff_hz: float | None = None) -> Any:
@@ -1150,7 +1163,19 @@ def run_chordino(wav_path: str, total_duration: float, sonic_bin: str, vamp_path
 
     events: list[tuple[float, str]] = []
     reader = csv.reader(io.StringIO(proc.stdout))
+    is_chordnotes = IDENTIFICADOR_SAIDA_CHORDINO.endswith(":chordnotes")
+    grouped_notes: dict[float, list[str]] = {}
     for row in reader:
+        if is_chordnotes and len(row) >= 4:
+            try:
+                ts = float(row[1])
+                midi_val = int(round(float(row[3])))
+                if not math.isfinite(ts) or not (0 <= midi_val <= 127):
+                    continue
+                grouped_notes.setdefault(round(ts, 4), []).append(midi_to_note_name(midi_val))
+            except ValueError:
+                continue
+            continue
         if len(row) == 2:
             ts_str, label = row[0], row[1]
         elif len(row) >= 3:
@@ -1158,9 +1183,14 @@ def run_chordino(wav_path: str, total_duration: float, sonic_bin: str, vamp_path
         else:
             continue
         try:
-            events.append((float(ts_str), label))
+            ts = float(ts_str)
+            if math.isfinite(ts):
+                events.append((ts, label))
         except ValueError:
             continue
+    if is_chordnotes and grouped_notes:
+        for ts in sorted(grouped_notes):
+            events.append((ts, "+".join(dict.fromkeys(grouped_notes[ts]))))
 
     return {
         "engine": "chordino",
@@ -1236,6 +1266,15 @@ def run_btc(wav_path: str, total_duration: float, btc_repo: str, btc_checkpoint:
     checkpoint = load_btc_checkpoint(Path(btc_checkpoint), torch, np)
     if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model"), dict):
         raise ValueError("O checkpoint BTC não contém os pesos do modelo.")
+    for key, tensor in checkpoint["model"].items():
+        if key.endswith("output_layer.weight") and hasattr(tensor, "shape") and len(tensor.shape) >= 1:
+            expected_classes = int(tensor.shape[0])
+            if expected_classes != config.model["num_chords"]:
+                raise ValueError(
+                    f"O checkpoint BTC possui {expected_classes} classes, mas o vocabulário configurado exige {config.model['num_chords']}. "
+                    "Use 'auto' ou '170', ou configure um checkpoint compatível."
+                )
+            break
     mean = float(checkpoint["mean"])
     std = float(checkpoint["std"])
     if not math.isfinite(mean) or not math.isfinite(std) or std <= 0:
@@ -1316,18 +1355,27 @@ def run_basic_pitch(wav_path: str) -> dict[str, Any]:
         _, _, note_events = predict(wav_path, model_or_model_path=model_path, **PARAMETROS_ADICIONAIS_BASIC_PITCH)
 
     notes: list[dict[str, Any]] = []
-    for event in sorted(note_events, key=lambda item: float(item[0])):
-        if len(notes) >= LIMITE_NOTAS_BASIC_PITCH_JSON:
-            break
+    sorted_events = sorted(note_events, key=lambda item: float(item[0]))
+    total_valid = 0
+    for event in sorted_events:
         start_s = float(event[0])
         end_s = float(event[1])
         midi = int(event[2])
         amplitude = float(event[3])
-        if end_s <= start_s:
+        if not (math.isfinite(start_s) and math.isfinite(end_s) and math.isfinite(amplitude)):
+            continue
+        if not (0 <= midi <= 127):
+            continue
+        start_r = round(start_s, CASAS_DECIMAIS_TEMPO_SEGMENTOS)
+        end_r = round(end_s, CASAS_DECIMAIS_TEMPO_SEGMENTOS)
+        if end_r <= start_r:
+            continue
+        total_valid += 1
+        if len(notes) >= LIMITE_NOTAS_BASIC_PITCH_JSON:
             continue
         notes.append({
-            "start": round(start_s, CASAS_DECIMAIS_TEMPO_SEGMENTOS),
-            "end": round(end_s, CASAS_DECIMAIS_TEMPO_SEGMENTOS),
+            "start": start_r,
+            "end": end_r,
             "midi": midi,
             "note": midi_to_note_name(midi),
             "amplitude": round(amplitude, CASAS_DECIMAIS_AMPLITUDE_NOTAS),
@@ -1337,10 +1385,13 @@ def run_basic_pitch(wav_path: str) -> dict[str, Any]:
         "engine": "basic_pitch",
         "latency_ms": round((time.perf_counter() - started) * 1000.0, CASAS_DECIMAIS_LATENCIA_MS),
         "notes": notes,
+        "total_notes": total_valid,
+        "truncated": total_valid > len(notes),
     }
 
 
 def main() -> int:
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
     args = parse_args()
     try:
         aplicar_configuracao_json(args.config_json)
@@ -1377,9 +1428,14 @@ def main() -> int:
                 raise ValueError("Nenhum byte WAV recebido em stdin.")
             wav_path = temp_wav
 
+        needs_pitch_filter = bool(requested & {"swiftf0", "pesto"})
         with contextlib.redirect_stdout(sys.stderr):
-            mono, sr, duration = load_mono_audio(wav_path)
-            filtered = highpass_filter(mono, sr)
+            if needs_pitch_filter:
+                mono, sr, duration = load_mono_audio(wav_path)
+                filtered = highpass_filter(mono, sr)
+            else:
+                sr, duration = read_audio_metadata(wav_path)
+                filtered = None
 
         warnings: list[str] = []
         pitch_engines: dict[str, Any] = {}
@@ -1430,7 +1486,7 @@ def main() -> int:
             "transcription": transcription_result,
             "warnings": warnings,
         }
-        print(json.dumps(payload, ensure_ascii=False))
+        print(json.dumps(payload, ensure_ascii=False, allow_nan=False))
         return 0 if completed else 1
     except ImportError as exc:
         return report_analysis_failure("MissingDependency", f"Dependência de áudio indisponível: {exc}")

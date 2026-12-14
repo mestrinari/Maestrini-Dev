@@ -68,8 +68,13 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             for (var i = 0; i < session.Tracks.Length; i++)
             {
                 var track = session.Tracks[i];
-                if (track.TrimStart != 0 || track.TrimEnd != DurationOf(i) || track.Offset != 0 || track.FadeIn != 0 || track.FadeOut != 0)
-                    SetTiming(i, track.TrimStart, track.TrimEnd, track.Offset, track.FadeIn, track.FadeOut);
+                var duration = DurationOf(i);
+                if (duration <= 0) continue;
+                var trimEnd = track.TrimEnd > duration && track.TrimEnd <= duration + 1.0 / _inputs[i].SampleRate
+                    ? duration
+                    : track.TrimEnd;
+                if (track.TrimStart != 0 || trimEnd != duration || track.Offset != 0 || track.FadeIn != 0 || track.FadeOut != 0)
+                    SetTiming(i, track.TrimStart, trimEnd, track.Offset, track.FadeIn, track.FadeOut);
             }
         }
         catch
@@ -288,8 +293,8 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             _reader = new WaveFileReader(track.Path);
             try
             {
-                if (Channels is not (1 or 2))
-                    throw new InvalidDataException($"A faixa '{track.Name}' precisa ser mono ou estéreo.");
+                if (Channels is not (1 or 2) || _reader.WaveFormat.SampleRate <= 0 || _reader.BlockAlign <= 0)
+                    throw new InvalidDataException($"A faixa '{track.Name}' possui formato WAV inválido ou não é mono/estéreo.");
             }
             catch
             {

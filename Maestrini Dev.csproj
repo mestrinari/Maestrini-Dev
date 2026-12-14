@@ -48,6 +48,7 @@
     <Content Include="Tools\Asr\asr.py;Tools\Asr\default-profile.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Tools\Asr\asr.py;Tools\Asr\default-profile.json" LogicalName="Panda.Asr.%(Filename)%(Extension)" />
     <Content Include="Tools\Asr\model-catalog.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Tools\FFmpeg\ffmpeg.exe" Condition="Exists('Tools\FFmpeg\ffmpeg.exe')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="assets\Panda\colecao-metal-panda\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="assets\Panda\super-panda\*.png" />
   </ItemGroup>

@@ -42,14 +42,24 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
                     "-c:a", "pcm_s16le", "-fflags", "+bitexact", "-f", "wav", WorkerPath(output)
                 ], Stream.Null, 64 * 1024, cancellation).ConfigureAwait(false);
 
-                // O WAV bit-exact tem cabeçalho PCM de 44 bytes.
-                var pcmBytes = new FileInfo(output).Length - 44;
+                // Calcula frames reais pelo cabeçalho WAV em vez de assumir 44 bytes fixos.
+                long pcmBytes;
+                using (var wavReader = new NAudio.Wave.WaveFileReader(output))
+                    pcmBytes = wavReader.Length;
                 if (pcmBytes <= 0 || pcmBytes > (long)SampleRate * Channels * sizeof(short) * MaximumSeconds)
                     throw new InvalidDataException("Áudio vazio ou com duração acima de 15 minutos.");
             }
             finally
             {
-                File.Delete(snapshot);
+                try
+                {
+                    if (File.Exists(snapshot))
+                        File.Delete(snapshot);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"Limpeza de snapshot temporário: {error.Message}");
+                }
             }
         }, token).ConfigureAwait(false);
     }
@@ -78,10 +88,13 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
 
         if (windows)
         {
+            start.Environment["WSL_UTF8"] = "1";
+            var distro = ReadWslSetting("MAESTRINI_WSL_DISTRO", "Ubuntu");
+            var user = ReadWslSetting("MAESTRINI_WSL_USER", "mestrinari");
             start.ArgumentList.Add("-d");
-            start.ArgumentList.Add(Environment.GetEnvironmentVariable("MAESTRINI_WSL_DISTRO") ?? "Ubuntu");
+            start.ArgumentList.Add(distro);
             start.ArgumentList.Add("-u");
-            start.ArgumentList.Add(Environment.GetEnvironmentVariable("MAESTRINI_WSL_USER") ?? "mestrinari");
+            start.ArgumentList.Add(user);
             start.ArgumentList.Add("--exec");
             start.ArgumentList.Add("ffmpeg");
         }
@@ -91,7 +104,7 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
         try
         {
             await PetProcessRunner.RunAsync(start, Stream.Null, output, outputLimit, "FFmpeg local",
-                Timeout, token, includeErrorDetail: true).ConfigureAwait(false);
+                Timeout, token, includeErrorDetail: true, retainErrorTailOnly: true).ConfigureAwait(false);
         }
         catch (InvalidOperationException error) when (error.InnerException is Win32Exception { NativeErrorCode: 2 })
         {
@@ -104,6 +117,15 @@ internal sealed class CanonicalAudioNormalizer(StageArtifactStore store)
             throw new IOException("O WSL não encontrou o FFmpeg. Verifique se ffmpeg está instalado na distribuição "
                 + "configurada em MAESTRINI_WSL_DISTRO e acessível ao usuário MAESTRINI_WSL_USER.", error);
         }
+    }
+
+    private static string ReadWslSetting(string name, string fallback)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrEmpty(value)) return fallback;
+        if (string.IsNullOrWhiteSpace(value) || value[0] == '-' || value != value.Trim() || value.Any(char.IsControl))
+            throw new InvalidOperationException($"{name} contém um valor inválido.");
+        return value;
     }
 
     internal static bool IsMissingWslFfmpeg(string message) =>

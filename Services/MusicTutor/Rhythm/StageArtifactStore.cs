@@ -52,14 +52,21 @@ internal sealed class StageArtifactStore(string root)
                 JsonSerializer.Serialize(new Manifest(key, hash)), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (Directory.Exists(destination))
-                Directory.Delete(destination, recursive: true);
-            Directory.Move(staging, destination);
+                await RetryIoAsync(() => Directory.Delete(destination, recursive: true), token).ConfigureAwait(false);
+            await RetryIoAsync(() => Directory.Move(staging, destination), token).ConfigureAwait(false);
             return new StageArtifact(Path.Combine(destination, "artifact"), hash, false);
         }
         finally
         {
-            if (Directory.Exists(staging))
-                Directory.Delete(staging, recursive: true);
+            try
+            {
+                if (Directory.Exists(staging))
+                    Directory.Delete(staging, recursive: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Limpeza de staging temporário: {error.Message}");
+            }
         }
     }
 
@@ -83,15 +90,37 @@ internal sealed class StageArtifactStore(string root)
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
         catch (JsonException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
 
         return null;
     }
 
+    private static async Task RetryIoAsync(Action action, CancellationToken token)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (Exception error) when (attempt < 3 && error is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(50 * (attempt + 1), token).ConfigureAwait(false);
+            }
+        }
+    }
+
     internal static async Task<FileStream> AcquireAsync(string path, CancellationToken token)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            if (deadline.IsCancellationRequested)
+                throw new TimeoutException($"Tempo limite excedido ao aguardar lock de estágio: {Path.GetFileName(path)}");
             try
             {
                 // O arquivo de lock permanece para que todos os processos usem a mesma identidade.
@@ -99,7 +128,7 @@ internal sealed class StageArtifactStore(string root)
             }
             catch (IOException error) when ((error.HResult & 0xffff) is 11 or 32 or 33)
             {
-                await Task.Delay(50, token).ConfigureAwait(false);
+                await Task.Delay(50, deadline.Token).ConfigureAwait(false);
             }
         }
     }

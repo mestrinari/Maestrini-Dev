@@ -56,6 +56,13 @@ internal static class Program
                 Console.WriteLine($"PASS: {_checks} checks completed successfully.");
                 return 0;
             }
+            if (args is ["--guitar-tutor-checks"])
+            {
+                TestApplicationExitWaitsForStemMixer(app);
+                GuitarTutorWindowChecks.Run(Check, WaitForDispatcherTask);
+                Console.WriteLine($"PASS: {_checks} checks completed successfully.");
+                return 0;
+            }
             if (args is ["--pet-speech-integration"] or ["--pet-speech-integration", "piper"])
             {
                 WaitForDispatcherTask(app.Dispatcher.InvokeAsync(() => TestInstalledVoicesAsync(piperOnly: args.Length == 2)).Task.Unwrap(),

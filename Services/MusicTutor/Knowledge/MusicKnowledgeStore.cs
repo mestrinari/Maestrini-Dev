@@ -49,28 +49,63 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
 
     internal IReadOnlyList<KnowledgeSongEntry> LoadCatalog()
     {
+        Gate.Wait();
+        try { return LoadCatalogUnlocked(throwOnError: false); }
+        finally { Gate.Release(); }
+    }
+
+    private IReadOnlyList<KnowledgeSongEntry> LoadCatalogUnlocked(bool throwOnError)
+    {
         if (!File.Exists(CatalogPath))
             return [];
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var entries = JsonSerializer.Deserialize<KnowledgeSongEntry[]>(File.ReadAllText(CatalogPath, Encoding.UTF8));
-            return entries?.OrderByDescending(e => e.UpdatedAtUtc).ToArray() ?? [];
-        }
-        catch (Exception ex) when (ex is IOException or JsonException)
-        {
-            return [];
+            try
+            {
+                var entries = JsonSerializer.Deserialize<KnowledgeSongEntry[]>(File.ReadAllText(CatalogPath, Encoding.UTF8));
+                return entries?.OrderByDescending(e => e.UpdatedAtUtc).ToArray() ?? [];
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                Thread.Sleep(40 * (attempt + 1));
+            }
+            catch (Exception ex) when (!throwOnError && ex is IOException or JsonException)
+            {
+                return [];
+            }
         }
     }
 
     internal KnowledgeSongEntry? LoadSong(string songId)
     {
+        Gate.Wait();
+        try { return LoadSongUnlocked(songId); }
+        finally { Gate.Release(); }
+    }
+
+    private KnowledgeSongEntry? LoadSongUnlocked(string songId)
+    {
         var path = SongJsonPath(songId);
         if (!File.Exists(path))
             return null;
-        return JsonSerializer.Deserialize<KnowledgeSongEntry>(File.ReadAllText(path, Encoding.UTF8));
+        try
+        {
+            return JsonSerializer.Deserialize<KnowledgeSongEntry>(File.ReadAllText(path, Encoding.UTF8));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            return null;
+        }
     }
 
     internal IReadOnlyList<AnalysisRunRecord> LoadRuns(string songId)
+    {
+        Gate.Wait();
+        try { return LoadRunsUnlocked(songId); }
+        finally { Gate.Release(); }
+    }
+
+    private IReadOnlyList<AnalysisRunRecord> LoadRunsUnlocked(string songId)
     {
         var dir = RunsDir(songId);
         if (!Directory.Exists(dir))
@@ -93,6 +128,13 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
 
     internal IReadOnlyList<MusicKnowledgeChunk> LoadChunks(string songId)
     {
+        Gate.Wait();
+        try { return LoadChunksUnlocked(songId); }
+        finally { Gate.Release(); }
+    }
+
+    private IReadOnlyList<MusicKnowledgeChunk> LoadChunksUnlocked(string songId)
+    {
         var path = ChunksPath(songId);
         if (!File.Exists(path))
             return [];
@@ -107,6 +149,13 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
     }
 
     internal SongEmbeddingBundle? LoadEmbeddings(string songId)
+    {
+        Gate.Wait();
+        try { return LoadEmbeddingsUnlocked(songId); }
+        finally { Gate.Release(); }
+    }
+
+    private SongEmbeddingBundle? LoadEmbeddingsUnlocked(string songId)
     {
         var path = VectorsPath(songId);
         if (!File.Exists(path))
@@ -135,7 +184,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var catalog = LoadCatalog().ToList();
+            var catalog = LoadCatalogUnlocked(throwOnError: true).ToList();
             var existing = catalog.FirstOrDefault(s =>
                 string.Equals(s.PrimaryAudioSha256, parentHash, StringComparison.OrdinalIgnoreCase)
                 || s.LinkedAudioHashes.Contains(parentHash, StringComparer.OrdinalIgnoreCase));
@@ -175,7 +224,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
             };
 
             token.ThrowIfCancellationRequested();
-            return RebuildAndPersistSong(updated, LoadRuns(songId), LoadEmbeddings(songId));
+            return RebuildAndPersistSong(updated, LoadRunsUnlocked(songId), LoadEmbeddingsUnlocked(songId));
         }
         finally
         {
@@ -199,7 +248,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var catalog = LoadCatalog();
+            var catalog = LoadCatalogUnlocked(throwOnError: true);
             var existing = catalog.FirstOrDefault(s =>
                 string.Equals(s.PrimaryAudioSha256, hash, StringComparison.OrdinalIgnoreCase)
                 || s.LinkedAudioHashes.Contains(hash, StringComparer.OrdinalIgnoreCase));
@@ -257,7 +306,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         Gate.Wait();
         try
         {
-            var song = LoadSong(mergedRun.SongId)
+            var song = LoadSongUnlocked(mergedRun.SongId)
                 ?? throw new InvalidOperationException("Música não encontrada na base para salvar a fusão.");
             Directory.CreateDirectory(RunsDir(song.SongId));
             WriteAtomic(Path.Combine(RunsDir(song.SongId), mergedRun.RunId + ".json"),
@@ -277,7 +326,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         Gate.Wait();
         try
         {
-            var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
+            var song = LoadSongUnlocked(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
             var note = new SongUserNote(Guid.NewGuid().ToString("N")[..10], DateTimeOffset.UtcNow, text.Trim(), startSeconds, endSeconds);
             return ReindexSongUnlocked(song with { UserNotes = [.. song.UserNotes, note] });
         }
@@ -292,7 +341,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         Gate.Wait();
         try
         {
-            var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
+            var song = LoadSongUnlocked(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
             var validatedRunId = ValidateIdToken(runId);
             var runPath = Path.Combine(RunsDir(songId), validatedRunId + ".json");
             if (File.Exists(runPath))
@@ -316,7 +365,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
             var dir = SongDir(songId);
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
-            var updatedCatalog = LoadCatalog().Where(s => s.SongId != songId).ToArray();
+            var updatedCatalog = LoadCatalogUnlocked(throwOnError: true).Where(s => s.SongId != songId).ToArray();
             Directory.CreateDirectory(_root);
             WriteAtomic(CatalogPath, JsonSerializer.Serialize(updatedCatalog, JsonOptions));
         }
@@ -341,14 +390,14 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
 
     private KnowledgeSongEntry ReindexSongUnlocked(string songId)
     {
-        var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
+        var song = LoadSongUnlocked(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
         return ReindexSongUnlocked(song);
     }
 
     private KnowledgeSongEntry ReindexSongUnlocked(KnowledgeSongEntry song)
     {
-        var runs = LoadRuns(song.SongId);
-        var embeddings = LoadEmbeddings(song.SongId);
+        var runs = LoadRunsUnlocked(song.SongId);
+        var embeddings = LoadEmbeddingsUnlocked(song.SongId);
         return RebuildAndPersistSong(song, runs, embeddings);
     }
 
@@ -357,11 +406,11 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         Gate.Wait();
         try
         {
-            var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
+            var song = LoadSongUnlocked(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
             var bundle = new SongEmbeddingBundle(model, dimensions, DateTimeOffset.UtcNow, [.. vectors]);
             Directory.CreateDirectory(SongDir(songId));
             WriteAtomic(VectorsPath(songId), JsonSerializer.Serialize(bundle));
-            return RebuildAndPersistSong(song, LoadRuns(songId), bundle);
+            return RebuildAndPersistSong(song, LoadRunsUnlocked(song.SongId), bundle);
         }
         finally
         {
@@ -374,7 +423,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         Gate.Wait();
         try
         {
-            var song = LoadSong(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
+            var song = LoadSongUnlocked(songId) ?? throw new KeyNotFoundException("Música não encontrada na base.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destinationZipPath))!);
             var tmp = $"{destinationZipPath}.{Guid.NewGuid():N}.tmp";
             try
@@ -408,28 +457,45 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
             try
             {
                 using var archive = ZipFile.OpenRead(packageZipPath);
+                const int maxEntries = 2000;
+                if (archive.Entries.Count > maxEntries)
+                    throw new InvalidDataException($"Pacote excede o limite de {maxEntries} entradas.");
+
                 long totalBytes = 0;
+                var buffer = new byte[64 * 1024];
                 foreach (var entry in archive.Entries)
                 {
                     if (string.IsNullOrEmpty(entry.Name))
                         continue;
-                    totalBytes += entry.Length;
-                    if (totalBytes > MaxPackageBytes)
-                        throw new InvalidDataException("Pacote excede o limite máximo de 64 MiB.");
 
-                    var destPath = Path.GetFullPath(Path.Combine(staging, entry.FullName));
+                    var normalizedEntry = entry.FullName.Replace('\\', '/').TrimStart('/');
+                    if (!IsAllowedPackageEntry(normalizedEntry))
+                        throw new InvalidDataException($"Pacote contém arquivo não permitido: {entry.FullName}");
+
+                    var destPath = Path.GetFullPath(Path.Combine(staging, normalizedEntry));
                     if (!destPath.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Pacote contém caminho inválido (zip-slip bloqueado).");
 
                     Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                    entry.ExtractToFile(destPath, overwrite: true);
+                    using var entryStream = entry.Open();
+                    using var outputStream = File.Create(destPath);
+                    int read;
+                    while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        totalBytes = checked(totalBytes + read);
+                        if (totalBytes > MaxPackageBytes)
+                            throw new InvalidDataException("Pacote excede o limite máximo de 64 MiB.");
+                        outputStream.Write(buffer, 0, read);
+                    }
                 }
 
                 var songJson = Path.Combine(staging, "song.json");
                 if (!File.Exists(songJson))
                     throw new InvalidDataException("Pacote inválido: song.json ausente.");
-                var song = JsonSerializer.Deserialize<KnowledgeSongEntry>(File.ReadAllText(songJson, Encoding.UTF8))
+                var rawSong = JsonSerializer.Deserialize<KnowledgeSongEntry>(File.ReadAllText(songJson, Encoding.UTF8))
                     ?? throw new InvalidDataException("Pacote inválido: song.json ilegível.");
+                var song = NormalizeImportedSong(rawSong);
+                ValidateStagedVectors(Path.Combine(staging, "vectors.json"));
 
                 var finalDir = SongDir(song.SongId);
                 if (Directory.Exists(finalDir))
@@ -451,9 +517,49 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         }
     }
 
+    private static bool IsAllowedPackageEntry(string normalizedPath)
+    {
+        if (normalizedPath is "song.json" or "chunks.json" or "vectors.json")
+            return true;
+        if (!normalizedPath.StartsWith("runs/", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var rest = normalizedPath["runs/".Length..];
+        return !rest.Contains('/') && rest.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && rest.Length > 5;
+    }
+
+    private static KnowledgeSongEntry NormalizeImportedSong(KnowledgeSongEntry song)
+    {
+        ValidateIdToken(song.SongId);
+        if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.PrimaryAudioSha256))
+            throw new InvalidDataException("Pacote inválido: metadados obrigatórios da música ausentes.");
+        return song with
+        {
+            UserNotes = song.UserNotes ?? [],
+            LinkedAudioHashes = song.LinkedAudioHashes ?? [],
+            DeletedRunIds = song.DeletedRunIds ?? []
+        };
+    }
+
+    private static void ValidateStagedVectors(string vectorsPath)
+    {
+        if (!File.Exists(vectorsPath))
+            return;
+        var bundle = JsonSerializer.Deserialize<SongEmbeddingBundle>(File.ReadAllText(vectorsPath, Encoding.UTF8))
+            ?? throw new InvalidDataException("Pacote inválido: vectors.json ilegível.");
+        if (bundle.Vectors is null)
+            throw new InvalidDataException("Pacote inválido: vetores ausentes.");
+        foreach (var item in bundle.Vectors)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.ChunkId) || item.Vector is null
+                || (bundle.Dimensions > 0 && item.Vector.Length != bundle.Dimensions)
+                || item.Vector.Any(v => !float.IsFinite(v)))
+                throw new InvalidDataException("Pacote inválido: vetor com dimensão ou valor inválido.");
+        }
+    }
+
     private KnowledgeSongEntry MergeSongPackage(KnowledgeSongEntry incoming, string staging)
     {
-        var local = LoadSong(incoming.SongId);
+        var local = LoadSongUnlocked(incoming.SongId);
         if (local is not null &&
             !string.Equals(local.PrimaryAudioSha256, incoming.PrimaryAudioSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("O pacote tem o mesmo identificador de uma música local, mas outro áudio principal.");
@@ -468,7 +574,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         var linkedHashes = (song.LinkedAudioHashes ?? []).Concat(incoming.LinkedAudioHashes ?? [])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var knownRuns = new HashSet<string>(song.DeletedRunIds ?? [], StringComparer.OrdinalIgnoreCase);
-        knownRuns.UnionWith(LoadRuns(song.SongId).Select(run => run.RunId));
+        knownRuns.UnionWith(LoadRunsUnlocked(song.SongId).Select(run => run.RunId));
         var localRunsDir = RunsDir(song.SongId);
         var packageRunsDir = Path.Combine(staging, "runs");
         var additions = new List<(string Source, string Destination)>();
@@ -516,19 +622,22 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         var lufsRun = runs.LastOrDefault(r => r.Kind == AnalysisRunKind.Loudness
             || r.IntegratedLufs is not null || r.SamplePeakDbfs is not null);
 
-        var meter = rhythm?.Meter.FirstOrDefault(m => m.Numerator is not null) is { } m0
-            ? $"{m0.Numerator}/{m0.Denominator}" : song.PrimaryMeter;
-        var bpm = rhythm?.Tempo.Length > 0
+        var meter = rhythm is null
+            ? null
+            : rhythm.Meter.FirstOrDefault(m => m.Numerator is not null) is { } m0
+                ? $"{m0.Numerator}/{m0.Denominator}"
+                : null;
+        double? bpm = rhythm?.Tempo.Length > 0
             ? Math.Round(rhythm.Tempo.Average(t => (t.StartBpm + t.EndBpm) / 2.0), 1)
-            : song.AverageBpm;
+            : null;
 
         var preChunkSong = song with
         {
-            EstimatedKey = harmony?.EstimatedKey ?? song.EstimatedKey,
+            EstimatedKey = harmony?.EstimatedKey,
             PrimaryMeter = meter,
             AverageBpm = bpm,
-            IntegratedLufs = lufsRun is null ? song.IntegratedLufs : lufsRun.IntegratedLufs,
-            SamplePeakDbfs = lufsRun is null ? song.SamplePeakDbfs : lufsRun.SamplePeakDbfs,
+            IntegratedLufs = lufsRun?.IntegratedLufs,
+            SamplePeakDbfs = lufsRun?.SamplePeakDbfs,
             RunCount = runs.Count,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         };
@@ -536,6 +645,16 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
         var chunks = MusicalChunkBuilder.BuildChunks(preChunkSong, runs);
         WriteAtomic(ChunksPath(song.SongId), JsonSerializer.Serialize(chunks, JsonOptions));
 
+        var chunkIdSet = chunks.Select(c => c.ChunkId).ToHashSet(StringComparer.Ordinal);
+        if (embeddings is not null)
+        {
+            var pruned = embeddings.Vectors.Where(v => chunkIdSet.Contains(v.ChunkId)).ToArray();
+            if (pruned.Length != embeddings.Vectors.Length)
+            {
+                embeddings = embeddings with { Vectors = pruned };
+                WriteAtomic(VectorsPath(song.SongId), JsonSerializer.Serialize(embeddings, JsonOptions));
+            }
+        }
         var validVectorIds = embeddings?.Vectors.Select(v => v.ChunkId).ToHashSet(StringComparer.Ordinal) ?? [];
         var embeddedCount = chunks.Count(c => validVectorIds.Contains(c.ChunkId));
         var diskBytes = Directory.GetFiles(SongDir(song.SongId), "*", SearchOption.AllDirectories)
@@ -558,7 +677,7 @@ internal sealed class MusicKnowledgeStore(string? rootDirectory = null)
     private void UpsertCatalog(KnowledgeSongEntry song)
     {
         Directory.CreateDirectory(_root);
-        var list = LoadCatalog().Where(item => item.SongId != song.SongId).ToList();
+        var list = LoadCatalogUnlocked(throwOnError: true).Where(item => item.SongId != song.SongId).ToList();
         list.Add(song);
         WriteAtomic(CatalogPath, JsonSerializer.Serialize(list.OrderByDescending(s => s.UpdatedAtUtc).ToArray(), JsonOptions));
     }

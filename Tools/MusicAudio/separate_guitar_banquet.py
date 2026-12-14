@@ -95,22 +95,39 @@ def separate(path, output, repo, checkpoint, references, start, duration, backen
             raise ValueError("O trecho BANQUET começa após o fim do WAV.")
         count = min(round(duration * audio.samplerate), len(audio) - position)
         work = Path(temp)
+        model_sr = 44100
         segment = stereo(read_frames(audio, position, count))
+        if audio.samplerate != model_sr:
+            from scipy.signal import resample_poly
+            gcd = math.gcd(audio.samplerate, model_sr)
+            segment_model = resample_poly(segment, model_sr // gcd, audio.samplerate // gcd, axis=0).astype(np.float32)
+        else:
+            segment_model = segment
         # The upstream chunker uses reflection padding and needs a minimum input length.
-        padded = np.pad(segment, ((0, max(0, (22 if hop == 3 else 30) * audio.samplerate - count)), (0, 0)))
+        padded = np.pad(segment_model, ((0, max(0, (22 if hop == 3 else 30) * model_sr - len(segment_model))), (0, 0)))
         mixture = work / "mixture.wav"
-        sf.write(mixture, padded, audio.samplerate, subtype="FLOAT")
+        sf.write(mixture, padded, model_sr, subtype="FLOAT")
         with open(os.devnull, "w") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
             infer, config = backend(repo, work, threads, hop)
             for index, bounds in enumerate((references[:2], references[2:])):
                 query = work / "query.wav"
                 estimate_path = work / "estimate.wav"
-                sf.write(query, read_query(audio, bounds), audio.samplerate, subtype="FLOAT")
+                q_audio = read_query(audio, bounds)
+                if audio.samplerate != model_sr:
+                    from scipy.signal import resample_poly
+                    gcd = math.gcd(audio.samplerate, model_sr)
+                    q_audio = resample_poly(q_audio, model_sr // gcd, audio.samplerate // gcd, axis=0).astype(np.float32)
+                sf.write(query, q_audio, model_sr, subtype="FLOAT")
                 infer(ckpt_path=str(checkpoint), input_path=str(mixture), query_path=str(query),
                       output_path=str(estimate_path), config_path=str(config), use_cuda=False, batch_size=1)
                 estimate, rate = sf.read(estimate_path, dtype="float32", always_2d=True)
-                if rate != audio.samplerate or estimate.shape[1] != 2 or abs(len(estimate) - len(padded)) > 4:
+                if rate != model_sr or estimate.shape[1] != 2 or abs(len(estimate) - len(padded)) > 4:
                     raise ValueError("O BANQUET retornou um WAV com formato ou duração inesperada.")
+                estimate = estimate[:len(segment_model)]
+                if audio.samplerate != model_sr:
+                    from scipy.signal import resample_poly
+                    gcd = math.gcd(model_sr, audio.samplerate)
+                    estimate = resample_poly(estimate, audio.samplerate // gcd, model_sr // gcd, axis=0).astype(np.float32)
                 estimate = estimate[:count]
                 if len(estimate) < count:
                     estimate = np.pad(estimate, ((0, count - len(estimate)), (0, 0)))
@@ -138,12 +155,12 @@ if __name__ == "__main__":
     if not 1 <= args.threads <= 8:
         sys.exit("BANQUET requer de 1 a 8 threads e salto de 1,5 ou 3 s.")
     _configure_runtime_env(args.threads)
-    _np, sf, _check_ranges, _read_frames = _load_audio_deps()
     began = time.monotonic()
     try:
+        _np, sf, _check_ranges, _read_frames = _load_audio_deps()
         frames = separate(args.input, args.output, args.repo, args.checkpoint, args.references, *args.preview, threads=args.threads, hop=args.hop)
         print(json.dumps({"schemaVersion": 1, "frames": frames, "seconds": time.monotonic() - began,
                           "peakRamMiB": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
                           "preview": args.preview, "references": args.references, "threads": args.threads, "hop": args.hop, "checkpoint": args.checkpoint.name}))
-    except (ImportError, RuntimeError, OSError, ValueError, sf.LibsndfileError) as error:
+    except Exception as error:
         sys.exit(str(error))

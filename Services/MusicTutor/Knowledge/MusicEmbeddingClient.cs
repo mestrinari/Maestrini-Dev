@@ -16,8 +16,12 @@ internal static class MusicEmbeddingClient
 
     private static HttpClient Client => OllamaClient.Shared;
 
-    internal static Task<OllamaInstalledModels> ListInstalledModelsAsync(CancellationToken token = default) =>
-        ListInstalledModelsAsync(Client, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), token);
+    internal static async Task<OllamaInstalledModels> ListInstalledModelsAsync(CancellationToken token = default)
+    {
+        var cfg = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port, token).ConfigureAwait(false);
+        return await ListInstalledModelsAsync(Client, cfg, token).ConfigureAwait(false);
+    }
 
     internal static async Task<OllamaInstalledModels> ListInstalledModelsAsync(
         HttpClient client,
@@ -29,7 +33,7 @@ internal static class MusicEmbeddingClient
         try
         {
             using var doc = await PetOperationDeadline.RunAsync(
-                async ct => await SendAndReadJsonAsync(client, request, "tags", ct).ConfigureAwait(false),
+                async ct => await SendAndReadJsonAsync(client, request, model: null, ct).ConfigureAwait(false),
                 TimeSpan.FromSeconds(15),
                 "A listagem de modelos locais no Ollama excedeu o tempo limite.",
                 token).ConfigureAwait(false);
@@ -66,11 +70,15 @@ internal static class MusicEmbeddingClient
         return model.LastIndexOf(':') > model.LastIndexOf('/') ? model : model + ":latest";
     }
 
-    internal static Task<float[][]> EmbedBatchAsync(
+    internal static async Task<float[][]> EmbedBatchAsync(
         IReadOnlyList<string> inputs,
         string model,
-        CancellationToken token = default) =>
-        EmbedBatchAsync(Client, inputs, model, PetChatConfiguration.Read(Environment.GetEnvironmentVariable), token);
+        CancellationToken token = default)
+    {
+        var cfg = PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port, token).ConfigureAwait(false);
+        return await EmbedBatchAsync(Client, inputs, model, cfg, token).ConfigureAwait(false);
+    }
 
     internal static async Task<float[][]> EmbedBatchAsync(
         HttpClient client,
@@ -86,7 +94,7 @@ internal static class MusicEmbeddingClient
             throw new InvalidOperationException("Informe o nome do modelo de embedding no Ollama (ex.: nomic-embed-text).");
 
         var uri = new UriBuilder("http", "127.0.0.1", configuration.Port, "/api/embed").Uri;
-        using var request = OllamaClient.Post(uri, model.Trim(), new { model = model.Trim(), input = inputs });
+        using var request = OllamaClient.Post(uri, model.Trim(), new { model = model.Trim(), input = inputs, keep_alive = "2m" });
 
         try
         {
@@ -131,10 +139,17 @@ internal static class MusicEmbeddingClient
     {
         var chunks = store.LoadChunks(songId);
         if (chunks.Count == 0)
-            return store.ReindexSong(songId);
+        {
+            var reindexed = store.ReindexSong(songId);
+            chunks = store.LoadChunks(songId);
+            if (chunks.Count == 0)
+                return reindexed;
+        }
 
         using var pipeline = InferenceRun.BeginPipeline();
         var cfg = configuration ?? PetChatConfiguration.Read(Environment.GetEnvironmentVariable);
+        if (httpClient is null)
+            await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port, token).ConfigureAwait(false);
         var effectiveBatchSize = Math.Max(1, batchSize);
         var items = new List<SongChunkVector>(chunks.Count);
         var dims = 0;
@@ -144,7 +159,7 @@ internal static class MusicEmbeddingClient
             var slice = chunks.Skip(offset).Take(effectiveBatchSize).ToArray();
             var texts = slice.Select(c => c.Text).ToArray();
             var vectors = httpClient is null
-                ? await EmbedBatchAsync(texts, embeddingModel, token).ConfigureAwait(false)
+                ? await EmbedBatchAsync(Client, texts, embeddingModel, cfg, token).ConfigureAwait(false)
                 : await EmbedBatchAsync(httpClient, texts, embeddingModel, cfg, token).ConfigureAwait(false);
 
             for (var i = 0; i < slice.Length; i++)
@@ -180,28 +195,40 @@ internal static class MusicEmbeddingClient
             return 0;
         double dot = 0;
         for (var i = 0; i < a.Length; i++)
-            dot += (double)a[i] * b[i];
-        return dot;
+        {
+            if (float.IsFinite(a[i]) && float.IsFinite(b[i]))
+                dot += (double)a[i] * b[i];
+        }
+        return double.IsFinite(dot) ? dot : 0;
     }
 
     private static async Task<JsonDocument> SendAndReadJsonAsync(
         HttpClient client,
         HttpRequestMessage request,
-        string model,
+        string? model,
         CancellationToken token)
     {
-        using var response = await OllamaClient.SendAsync(client, request, token)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        try
         {
-            if (response.StatusCode == HttpStatusCode.NotFound)
-                throw new InvalidOperationException(
-                    $"Modelo '{model}' não encontrado no Ollama. Execute 'ollama pull {model}' no terminal.");
-            throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode}.");
-        }
+            using var response = await OllamaClient.SendAsync(client, request, token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound && !string.IsNullOrWhiteSpace(model))
+                    throw new InvalidOperationException(
+                        $"Modelo '{model}' não encontrado no Ollama. Execute 'ollama pull {model}' no terminal.");
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                    throw new InvalidOperationException("O Ollama está ocupado ou iniciando o modelo (HTTP 503). Tente novamente em instantes.");
+                throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode}.");
+            }
 
-        return await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
-            "A resposta de embedding do Ollama excedeu 8 MiB.", token).ConfigureAwait(false);
+            return await OllamaClient.ReadJsonAsync(response.Content, MaximumResponseBytes,
+                "A resposta de embedding do Ollama excedeu 8 MiB.", token).ConfigureAwait(false);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("O Ollama retornou JSON inválido na resposta de embedding.", ex);
+        }
     }
 }
 

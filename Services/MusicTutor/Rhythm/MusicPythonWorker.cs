@@ -12,8 +12,8 @@ internal static class MusicPythonWorker
         try
         {
             var execution = inference
-                ? PetProcessRunner.RunInferenceAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true)
-                : PetProcessRunner.RunAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true);
+                ? PetProcessRunner.RunInferenceAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true, retainErrorTailOnly: true)
+                : PetProcessRunner.RunAsync(start, input, output, outputLimit, provider, timeout, token, includeErrorDetail: true, retainErrorTailOnly: true);
             await execution.ConfigureAwait(false);
         }
         catch (PetProcessExitException error)

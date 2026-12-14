@@ -13,6 +13,8 @@ internal sealed record StemWaveform(double Duration, StemWaveform.Peak[] Peaks)
         ArgumentOutOfRangeException.ThrowIfGreaterThan(width, 2048);
         token.ThrowIfCancellationRequested();
         using var reader = new WaveFileReader(path);
+        if (reader.WaveFormat.SampleRate <= 0 || reader.BlockAlign <= 0 || reader.WaveFormat.Channels <= 0)
+            throw new InvalidDataException("Cabeçalho WAV inválido para leitura de forma de onda.");
         var channels = reader.WaveFormat.Channels;
         var frames = reader.Length / reader.BlockAlign;
         var peaks = new Peak[(int)Math.Min(width, frames)];

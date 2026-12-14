@@ -101,6 +101,17 @@ internal static class RhythmAnalyzerChecks
             && shortApplied.Tempo[0].Trend == TempoTrend.Stable
             && shortApplied.Tempo[1].Trend == TempoTrend.Accelerando,
             "MinimumSegmentIntervals is forwarded to RhythmAnalyzer to allow shorter tempo segments");
+
+        // Steep ritardando must never emit non-positive StartBpm/EndBpm
+        var steepRit = FromBpms([40, 38, 35, 31, 26, 20, 15, 10]);
+        check(steepRit.Tempo.All(seg => seg.StartBpm > 0 && seg.EndBpm > 0 && double.IsFinite(seg.StartBpm) && double.IsFinite(seg.EndBpm)),
+            "Steep ritardando clamps tempo segments to positive finite BPM");
+
+        // RhythmFusionEngine must clamp beat == duration without throwing
+        var beatAtEnd = new RhythmAnalysis(4, 1, [new(0, true, 1), new(1, false, 1), new(2, false, 1), new(3, false, 1), new(4.0, true, 1)], [], []);
+        var fused = RhythmFusionEngine.Merge([beatAtEnd], 4.0);
+        check(fused.Beats.All(b => b.Seconds < 4.0),
+            "RhythmFusionEngine clamps beat timestamps strictly below duration");
     }
 
     private static RhythmAnalysis FromBpms(IEnumerable<double> bpms)

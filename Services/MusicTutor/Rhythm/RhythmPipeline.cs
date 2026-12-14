@@ -27,7 +27,7 @@ internal sealed class RhythmPipeline(StageArtifactStore store)
                 var json = await File.ReadAllTextAsync(artifact.Path, token).ConfigureAwait(false);
                 subdivisions = SubdivisionEvidence.Classify(beats, OnsetDetectionService.Parse(json));
             }
-            catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException)
+            catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException or InvalidOperationException or UnauthorizedAccessException)
             {
                 warnings.Add($"Subdivisão rítmica indisponível: {error.Message}");
             }
@@ -39,7 +39,7 @@ internal sealed class RhythmPipeline(StageArtifactStore store)
             var curve = RhythmAnalyzer.EstimateTempoCurve(beats.Beats);
             changePoints = await TempoChangeService.ProposeAsync(beats.Beats, curve, parameters?.Tempo, token).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException)
+        catch (Exception error) when (error is IOException or InvalidDataException or TimeoutException or JsonException or PetProcessExitException or InvalidOperationException or UnauthorizedAccessException)
         {
             warnings.Add($"Segmentação de andamento indisponível: {error.Message}");
         }

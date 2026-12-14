@@ -28,6 +28,7 @@
                 <Button x:Name="RecordButton" Content="Gravar Violão" Padding="10,4" Click="Record_Click" />
                 <Button x:Name="StopButton" Content="Parar" Margin="6,0,0,0" Padding="10,4" Click="Stop_Click" />
                 <Button x:Name="OpenButton" Content="Abrir WAV" Margin="6,0,0,0" Padding="10,4" Click="Open_Click" />
+                <Button x:Name="ConvertMediaButton" Content="Converter Áudio/Vídeo…" Margin="6,0,0,0" Padding="10,4" Click="ConvertMedia_Click" />
                 <ComboBox x:Name="ModeBox" Width="165" Margin="10,0,0,0" SelectedIndex="0"
                           AutomationProperties.Name="Modo de análise">
                     <ComboBoxItem Content="Completo (Tudo)" ToolTip="Executa afinação, acordes e Basic Pitch no mesmo áudio." Tag="full" />

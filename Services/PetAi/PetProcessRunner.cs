@@ -62,6 +62,7 @@ internal static class PetProcessRunner
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var telemetry = InferenceRun.Current;
         if (telemetry is not null) telemetry.Stage = "runtimeStartup";
+        var wslTarget = PrepareWslKillTarget(start);
         var started = Stopwatch.GetTimestamp();
         using var process = StartProcess(start, provider);
         Workers[process.Id] = provider;
@@ -70,7 +71,7 @@ internal static class PetProcessRunner
             telemetry.Metrics.RuntimeStartupMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             telemetry.Stage = "worker";
         }
-        using var stopOnCancellation = stop.Token.Register(() => TryKill(process));
+        using var stopOnCancellation = stop.Token.Register(() => TryKill(process, wslTarget));
         ExceptionDispatchInfo? firstStreamFailure = null;
         void StopForStreamFailure(Exception error)
         {
@@ -115,7 +116,7 @@ internal static class PetProcessRunner
         finally
         {
             Workers.TryRemove(process.Id, out _);
-            await StopProcessAsync(process).ConfigureAwait(false);
+            await StopProcessAsync(process, wslTarget).ConfigureAwait(false);
             if (telemetry is not null)
                 telemetry.Metrics.ProviderTotalMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
@@ -269,9 +270,49 @@ internal static class PetProcessRunner
         }
     }
 
-    private static async Task StopProcessAsync(Process process)
+    private sealed record WslKillTarget(string? Distro, string? User, string RunId);
+
+    private static WslKillTarget? PrepareWslKillTarget(ProcessStartInfo start)
     {
-        TryKill(process);
+        if (!OperatingSystem.IsWindows() || !IsWslExecutable(start.FileName))
+            return null;
+
+        var runId = Guid.NewGuid().ToString("N");
+        start.Environment["MAESTRINI_RUN_ID"] = runId;
+        start.Environment["WSLENV"] = AppendWslEnv(start.Environment.TryGetValue("WSLENV", out var existing) ? existing : null, "MAESTRINI_RUN_ID/u");
+
+        string? distro = null;
+        string? user = null;
+        var args = start.ArgumentList;
+        for (var i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "-d" && distro is null) distro = args[i + 1];
+            else if (args[i] == "-u" && user is null) user = args[i + 1];
+            else if (args[i] == "--exec") break;
+        }
+        return new WslKillTarget(distro, user, runId);
+    }
+
+    private static bool IsWslExecutable(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        var name = Path.GetFileName(fileName);
+        return name.Equals("wsl.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("wsl", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string AppendWslEnv(string? existing, string entry)
+    {
+        if (string.IsNullOrWhiteSpace(existing)) return entry;
+        var parts = existing.Split(':', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Any(p => p.Equals(entry, StringComparison.OrdinalIgnoreCase))
+            ? existing
+            : $"{existing}:{entry}";
+    }
+
+    private static async Task StopProcessAsync(Process process, WslKillTarget? wslTarget)
+    {
+        var wasRunning = TryKill(process, wslTarget);
         try
         {
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
@@ -280,18 +321,77 @@ internal static class PetProcessRunner
         {
             Debug.WriteLine($"Encerramento do processo local: {error.GetType().Name}");
         }
+        if (wasRunning && wslTarget is not null)
+            KillWslProcessGroup(wslTarget);
     }
 
-    private static void TryKill(Process process)
+    private static bool TryKill(Process process, WslKillTarget? wslTarget)
     {
+        var killed = false;
         try
         {
             if (!process.HasExited)
+            {
                 process.Kill(entireProcessTree: true);
+                killed = true;
+            }
         }
         catch (Exception error) when (error is InvalidOperationException or Win32Exception)
         {
             Debug.WriteLine($"Encerramento do processo local: {error.GetType().Name}");
         }
+        if (killed && wslTarget is not null)
+            KillWslProcessGroup(wslTarget);
+        return killed;
+    }
+
+    private static void KillWslProcessGroup(WslKillTarget target)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var cleanup = new ProcessStartInfo("wsl.exe")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                cleanup.Environment["WSL_UTF8"] = "1";
+                if (!string.IsNullOrWhiteSpace(target.Distro))
+                {
+                    cleanup.ArgumentList.Add("-d");
+                    cleanup.ArgumentList.Add(target.Distro);
+                }
+                if (!string.IsNullOrWhiteSpace(target.User))
+                {
+                    cleanup.ArgumentList.Add("-u");
+                    cleanup.ArgumentList.Add(target.User);
+                }
+                cleanup.ArgumentList.Add("--exec");
+                cleanup.ArgumentList.Add("sh");
+                cleanup.ArgumentList.Add("-c");
+                cleanup.ArgumentList.Add(
+                    "needle=\"MAESTRINI_RUN_ID=$1\"; pids=\"\"; " +
+                    "for f in /proc/[0-9]*/environ; do " +
+                    "  [ -r \"$f\" ] || continue; " +
+                    "  if tr '\\0' '\\n' < \"$f\" 2>/dev/null | grep -Fxq \"$needle\"; then " +
+                    "    p=\"${f#/proc/}\"; pids=\"$pids ${p%%/*}\"; " +
+                    "  fi; " +
+                    "done; " +
+                    "if [ -n \"$pids\" ]; then kill -TERM $pids 2>/dev/null || true; sleep 0.4; kill -KILL $pids 2>/dev/null || true; fi");
+                cleanup.ArgumentList.Add("sh");
+                cleanup.ArgumentList.Add(target.RunId);
+
+                using var proc = Process.Start(cleanup);
+                if (proc is not null)
+                    await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Melhor esforço para limpar processos órfãos no WSL2 sem mascarar cancelamento.
+            }
+        });
     }
 }

@@ -35,9 +35,15 @@ internal static class GuidedGuitarSeparation
 
     internal static async Task<References?> SuggestAsync(string source, CancellationToken token)
     {
-        using var wave = new WaveFileReader(source);
+        double duration;
+        using (var wave = new WaveFileReader(source))
+        {
+            if (wave.BlockAlign <= 0 || wave.WaveFormat.SampleRate <= 0)
+                throw new InvalidDataException("Arquivo WAV inválido para sugestão de referências.");
+            duration = (wave.Length / wave.BlockAlign) / (double)wave.WaveFormat.SampleRate;
+        }
         using var result = await RunAsync("suggest", source, [], token).ConfigureAwait(false);
-        return ParseSuggestion(result.RootElement, (wave.Length / wave.BlockAlign) / (double)wave.WaveFormat.SampleRate);
+        return ParseSuggestion(result.RootElement, duration);
     }
 
     internal static References? ParseSuggestion(JsonElement result, double duration)
@@ -78,8 +84,18 @@ internal static class GuidedGuitarSeparation
         BanquetPreview? preview = null, MaskSettings? mask = null)
     {
         token.ThrowIfCancellationRequested();
-        using var wave = new WaveFileReader(source);
-        var duration = (wave.Length / wave.BlockAlign) / (double)wave.WaveFormat.SampleRate;
+        long frames;
+        int sampleRate;
+        int channels;
+        using (var wave = new WaveFileReader(source))
+        {
+            if (wave.BlockAlign <= 0 || wave.WaveFormat.SampleRate <= 0)
+                throw new InvalidDataException("Arquivo WAV inválido para separação guiada.");
+            frames = wave.Length / wave.BlockAlign;
+            sampleRate = wave.WaveFormat.SampleRate;
+            channels = wave.WaveFormat.Channels;
+        }
+        var duration = frames / (double)sampleRate;
         references.Validate(duration);
         preview?.Validate(duration);
         if (preview is null) mask?.Validate();
@@ -98,14 +114,13 @@ internal static class GuidedGuitarSeparation
                     "--smoothing", Format(mask.Smoothing), "--mask-power", Format(mask.Power)];
             using var result = await RunAsync("separate", source, arguments, token, preview is not null).ConfigureAwait(false);
 
-            var frames = wave.Length / wave.BlockAlign;
             if (result.RootElement.GetProperty("frames").GetInt64() != frames)
                 throw new InvalidDataException("O worker retornou uma duração diferente do stem original.");
             foreach (var file in Files)
             {
                 using var candidate = new WaveFileReader(Path.Combine(staging, file));
-                if (candidate.WaveFormat.SampleRate != wave.WaveFormat.SampleRate
-                    || candidate.WaveFormat.Channels != wave.WaveFormat.Channels
+                if (candidate.WaveFormat.SampleRate != sampleRate
+                    || candidate.WaveFormat.Channels != channels
                     || candidate.Length / candidate.BlockAlign != frames)
                     throw new InvalidDataException("O WAV separado não está alinhado ao stem original.");
             }

@@ -2,14 +2,17 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor;
+using MaestriniDev.Services.MusicTutor.Coordination;
 using MaestriniDev.Services.MusicTutor.Knowledge;
 using MaestriniDev.Services.MusicTutor.Rhythm;
+using MaestriniDev.Services.PetAi;
 
 namespace MaestriniDev.Windows;
 
 public partial class GuitarTutorWindow
 {
     private MusicKnowledgeStore _knowledgeStore = new();
+    private readonly MusicCatalogStatusCache _catalogStatus = new();
     private string? _currentSongId;
 
     internal MusicKnowledgeStore KnowledgeStore => _knowledgeStore;
@@ -18,6 +21,7 @@ public partial class GuitarTutorWindow
     {
         _knowledgeStore = store;
         _currentSongId = null;
+        _catalogStatus.RefreshCatalog(_knowledgeStore);
         RefreshCurrentSongRuns(null);
         UpdateKnowledgeButtons();
     }
@@ -28,6 +32,7 @@ public partial class GuitarTutorWindow
             RagChatModelBox.Text = "qwen3:4b";
         if (RagEmbedModelBox is not null && string.IsNullOrWhiteSpace(RagEmbedModelBox.Text))
             RagEmbedModelBox.Text = "nomic-embed-text";
+        _catalogStatus.RefreshCatalog(_knowledgeStore);
         UpdateKnowledgeButtons();
     }
 
@@ -76,6 +81,7 @@ public partial class GuitarTutorWindow
 
     internal async Task SelectKnownAudioAsync(string path)
     {
+        if (!IsIdle || _closeRequested) return;
         SelectAudio(path);
         if (_knowledgeStore.LoadCatalog().Count == 0)
             return;
@@ -119,6 +125,8 @@ public partial class GuitarTutorWindow
 
     private void UpdateCurrentSongRagBanner(KnowledgeSongEntry? song)
     {
+        if (song is not null)
+            _catalogStatus.MarkCatalogHasSongs(true);
         if (RagSongStatusText is null)
             return;
 
@@ -131,7 +139,7 @@ public partial class GuitarTutorWindow
     {
         var idle = IsIdle;
         if (AskRagButton is not null)
-            AskRagButton.IsEnabled = idle && (_knowledgeStore.LoadCatalog().Count > 0);
+            AskRagButton.IsEnabled = idle && _catalogStatus.HasCatalogSongs;
         if (IndexSongVectorsButton is not null)
             IndexSongVectorsButton.IsEnabled = idle && _currentSongId is not null;
         if (RefreshOllamaModelsButton is not null)
@@ -150,15 +158,18 @@ public partial class GuitarTutorWindow
             Owner = this
         };
         modal.ShowDialog();
+        _catalogStatus.RefreshCatalog(_knowledgeStore);
+        if (_currentSongId is not null && _knowledgeStore.LoadSong(_currentSongId) is null)
+            _currentSongId = null;
         RefreshCurrentSongRuns(_currentSongId);
-        if (_currentSongId is not null)
-            UpdateCurrentSongRagBanner(_knowledgeStore.LoadSong(_currentSongId));
+        UpdateCurrentSongRagBanner(_currentSongId is null ? null : _knowledgeStore.LoadSong(_currentSongId));
         UpdateKnowledgeButtons();
     }
 
     private async void RefreshOllamaModels_Click(object sender, RoutedEventArgs e)
     {
         if (!IsIdle) return;
+        using var pipeline = InferenceRun.BeginPipeline();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -175,8 +186,10 @@ public partial class GuitarTutorWindow
             }
             if (models.EmbeddingModels.Length > 0)
             {
+                var currentEmbed = RagEmbedModelBox.Text;
                 RagEmbedModelBox.ItemsSource = models.EmbeddingModels;
-                RagEmbedModelBox.Text = models.EmbeddingModels[0];
+                if (string.IsNullOrWhiteSpace(currentEmbed) || !models.EmbeddingModels.Contains(currentEmbed))
+                    RagEmbedModelBox.Text = models.EmbeddingModels[0];
                 StatusText.Text = $"Modelos carregados ({models.ChatModels.Length} chat, {models.EmbeddingModels.Length} embedding).";
             }
             else
@@ -202,6 +215,7 @@ public partial class GuitarTutorWindow
             return;
 
         var embedModel = RagEmbedModelBox.Text.Trim();
+        using var pipeline = InferenceRun.BeginPipeline();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -235,6 +249,7 @@ public partial class GuitarTutorWindow
             return;
         }
 
+        using var pipeline = InferenceRun.BeginPipeline();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         StopSpeaking();

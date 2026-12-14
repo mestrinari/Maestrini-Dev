@@ -15,6 +15,7 @@ internal static class MusicKnowledgeAndLabChecks
         CheckParametersAndProfiles(check);
         await CheckStoreChunkingAndRagAsync(check);
         await CheckRepeatedPackageImportAsync(check);
+        await CheckRegressionFixesAsync(check);
     }
 
     private static void CheckParametersAndProfiles(Action<bool, string> check)
@@ -377,6 +378,68 @@ internal static class MusicKnowledgeAndLabChecks
         finally
         {
             root.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CheckRegressionFixesAsync(Action<bool, string> check)
+    {
+        // 1. Harte/MIREX inversion & break merging across N
+        check(MusicSessionSummarizer.NormalizeChordLabel("C:maj/3") == "C/E"
+            && MusicSessionSummarizer.NormalizeChordLabel("A:min/b3") == "Am/C",
+            "MusicSessionSummarizer translates Harte/MIREX chord inversions");
+        var chordsWithRest = MusicSessionSummarizer.FilterAndMergeChords([
+            new("C:maj", 0.0, 2.0),
+            new("N", 2.0, 6.0),
+            new("C:maj", 6.0, 8.0)
+        ]);
+        check(chordsWithRest.Count == 2 && chordsWithRest[0].EndSeconds == 2.0 && chordsWithRest[1].StartSeconds == 6.0,
+            "FilterAndMergeChords does not merge identical chords across N silence");
+
+        // 2. BM25 preserves note 'Dó' and MeasureRegex parses en-dash ranges
+        var tokens = MusicBm25Index.Tokenize("Acorde Dó maior e C/G");
+        check(tokens.Contains("do") && tokens.Contains("c/g") && tokens.Contains("c") && tokens.Contains("g"),
+            "MusicBm25Index preserves 'do' (Dó) and indexes slash chord parts");
+        var enDashScope = MusicRagRetriever.ParseScope("Veja os compassos 8–4 e comp. 12");
+        check(enDashScope.MeasureStart == 4 && enDashScope.MeasureEnd == 12,
+            "MusicRagRetriever parses en-dash, reversed bounds, and multiple measure references");
+
+        // 3. Embedding preservation across complementary Loudness run & rejection of disallowed zip entry
+        var dir = Directory.CreateTempSubdirectory("panda-reg-");
+        try
+        {
+            var wav = Path.Combine(dir.FullName, "reg.wav");
+            File.WriteAllBytes(wav, [1, 2, 3, 4, 5, 6, 7, 8]);
+            var store = new MusicKnowledgeStore(Path.Combine(dir.FullName, "kb"));
+            var harmony = new HarmonicSummary("C major", 0.9, "chordino", [new("C", "I", 0, 4)]);
+            var (song1, _) = await store.RecordRunAndReindexAsync(
+                wav, AnalysisRunKind.Chords, MusicAiParameterProfile.Default, null, harmony, null, null, null, null);
+            var chunks1 = store.LoadChunks(song1.SongId);
+            var vecs = chunks1.Select(c => new SongChunkVector(c.ChunkId, [1f, 0f])).ToArray();
+            var embedded = store.SaveEmbeddings(song1.SongId, "nomic-embed-text", 2, vecs);
+            var (songAfterLoudness, loudnessRun) = await store.RecordRunAndReindexAsync(
+                wav, AnalysisRunKind.Loudness, MusicAiParameterProfile.Default, null, null, null, null, -14.2, -1.1);
+            check(songAfterLoudness.EmbeddedChunkCount >= embedded.EmbeddedChunkCount - 1 && songAfterLoudness.EmbeddedChunkCount > 0,
+                "Complementary Loudness run preserves stable musical chunk embeddings");
+
+            var afterDelete = store.DeleteRun(songAfterLoudness.SongId, loudnessRun.RunId);
+            check(afterDelete.IntegratedLufs is null && afterDelete.SamplePeakDbfs is null,
+                "DeleteRun clears phantom loudness metadata when last loudness run is removed");
+
+            var badZip = Path.Combine(dir.FullName, "bad.pandakb.zip");
+            using (var zip = ZipFile.Open(badZip, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("payload.exe");
+                using var w = new StreamWriter(entry.Open());
+                w.Write("not-allowed");
+            }
+            var rejectedPayload = false;
+            try { store.ImportSongPackage(badZip); }
+            catch (InvalidDataException) { rejectedPayload = true; }
+            check(rejectedPayload, "ImportSongPackage rejects disallowed files outside whitelist");
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
         }
     }
 

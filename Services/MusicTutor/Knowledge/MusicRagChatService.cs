@@ -29,7 +29,7 @@ internal static class MusicRagChatService
 
     private static HttpClient Client => OllamaClient.Shared;
 
-    internal static Task<MusicRagReply> AskAsync(
+    internal static async Task<MusicRagReply> AskAsync(
         string question,
         RagSearchResult context,
         string? chatModel = null,
@@ -40,7 +40,8 @@ internal static class MusicRagChatService
             cfg = cfg with { Timeout = TimeSpan.FromSeconds(300) };
         if (!string.IsNullOrWhiteSpace(chatModel))
             cfg = cfg with { Model = chatModel.Trim() };
-        return AskAsync(Client, question, context, cfg, token);
+        await OllamaRuntimeService.EnsureRunningAsync(cfg.Endpoint.Port, token).ConfigureAwait(false);
+        return await AskAsync(Client, question, context, cfg, token).ConfigureAwait(false);
     }
 
     internal static async Task<MusicRagReply> AskAsync(
@@ -60,13 +61,19 @@ internal static class MusicRagChatService
         if (sourceIds.Length == 0)
             throw new InvalidOperationException("A consulta RAG precisa de fontes recuperadas.");
 
-        var userPrompt = $"PERGUNTA DO MÚSICO:\n{question.Trim()}\n\nTRECHOS RECUPERADOS DA BASE DE CONHECIMENTO:\n{context.FormattedContext}";
+        var trimmedQuestion = question.Trim();
+        if (Encoding.UTF8.GetByteCount(trimmedQuestion) > 4 * 1024)
+            throw new ArgumentException("A pergunta excede o limite de 4 KiB.", nameof(question));
+
+        var keepAlive = ReadKeepAlive();
+        var userPrompt = $"PERGUNTA DO MÚSICO:\n{trimmedQuestion}\n\nTRECHOS RECUPERADOS DA BASE DE CONHECIMENTO:\n{context.FormattedContext}";
         var payload = new
         {
             model = configuration.Model,
             stream = false,
             think = false,
-            options = new { temperature = 0.1 },
+            keep_alive = keepAlive,
+            options = new { temperature = 0.1, num_ctx = 8192 },
             format = new
             {
                 type = "object",
@@ -127,6 +134,8 @@ internal static class MusicRagChatService
             {
                 if (response.StatusCode == HttpStatusCode.NotFound)
                     throw new InvalidOperationException($"O modelo '{model}' não foi encontrado no Ollama.");
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                    throw new InvalidOperationException("O Ollama está ocupado ou carregando o modelo (HTTP 503). Tente novamente em instantes.");
                 throw new InvalidOperationException($"O Ollama respondeu com HTTP {(int)response.StatusCode}.");
             }
 
@@ -143,10 +152,20 @@ internal static class MusicRagChatService
 
             return parsed with { Citations = parsed.Citations.Distinct(StringComparer.Ordinal).ToArray() };
         }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("O Ollama retornou JSON inválido na resposta RAG.", ex);
+        }
         catch (HttpRequestException ex) when (ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
         {
             throw new InvalidOperationException($"A conexão com o Ollama foi recusada em 127.0.0.1:{request.RequestUri!.Port}.", ex);
         }
+    }
+
+    private static string ReadKeepAlive()
+    {
+        var value = Environment.GetEnvironmentVariable("MAESTRINI_OLLAMA_KEEP_ALIVE");
+        return string.IsNullOrWhiteSpace(value) ? "5m" : value.Trim();
     }
 }
 

@@ -185,7 +185,7 @@ public partial class GuitarTutorWindow
             () => ReferenceEquals(revision, _rhythmAudioRevision), "Importando ajustes…", "Importação do backup",
             text => PracticePresetStatus.Text = text, result =>
             {
-                ShowPracticeNames(result.Entries, selected ?? result.Entries[0].Name);
+                ShowPracticeNames(result.Entries, selected ?? result.Entries.FirstOrDefault()?.Name ?? PracticePresetStore.DefaultName);
                 return $"{result.Added} ajuste(s) importado(s) · {result.Skipped} já existia(m).";
             }, preserveCompletedResult: true);
     }
@@ -237,7 +237,8 @@ public partial class GuitarTutorWindow
         BeatPreviewCountIn.IsChecked = preset.CountIn;
         BeatPreviewClickVolume.Value = preset.ClickVolumePercent;
         BeatPreviewSpeed.SelectedItem = BeatPreviewSpeed.Items.OfType<ComboBoxItem>()
-            .First(item => item.Tag is string value && value == preset.SpeedPercent.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            .FirstOrDefault(item => item.Tag is string value && value == preset.SpeedPercent.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            ?? BeatPreviewSpeed.Items.OfType<ComboBoxItem>().FirstOrDefault();
         return "Ajuste de estudo carregado.";
     }
 }

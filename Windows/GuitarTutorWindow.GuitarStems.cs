@@ -23,9 +23,11 @@ public partial class GuitarTutorWindow
             try
             {
                 var references = new GuidedGuitarSeparation.References(ReadReference(true), ReadReference(false));
+                var hopText = BanquetHop.SelectedValue as string
+                    ?? throw new FormatException("BANQUET: selecione um salto válido (1,5 ou 3 s).");
                 var preview = mode == "banquet"
                     ? new GuidedGuitarSeparation.BanquetPreview(ReadSeconds(BanquetStart.Text), ReadSeconds(BanquetDuration.Text),
-                        ReadWhole(BanquetThreads.Text, "Threads BANQUET"), ReadSeconds((string)BanquetHop.SelectedValue))
+                        ReadWhole(BanquetThreads.Text, "Threads BANQUET"), ReadSeconds(hopText))
                     : null;
                 var mask = mode == "guided"
                     ? new GuidedGuitarSeparation.MaskSettings(ReadWhole(GuitarMaskIterations.Text, "Iterações"),
@@ -118,7 +120,10 @@ public partial class GuitarTutorWindow
         {
             var reference = ReadReference(tag == "A");
             using var audio = new WaveFileReader(source.WindowsPath);
-            reference.Validate(audio.TotalTime.TotalSeconds);
+            if (audio.BlockAlign <= 0 || audio.WaveFormat.SampleRate <= 0)
+                throw new InvalidDataException("Arquivo WAV inválido.");
+            var duration = (audio.Length / audio.BlockAlign) / (double)audio.WaveFormat.SampleRate;
+            reference.Validate(duration);
             StartAudioPlayback(source.WindowsPath, $"referência {tag}",
                 new StructuralSection(reference.Start, reference.End), guitarReference: true);
         }
@@ -145,6 +150,7 @@ public partial class GuitarTutorWindow
     {
         if (!IsIdle || FindGuitarStem() is not { } source) return;
 
+        StopAudioPlayback();
         var existing = StemsListBox.Items.OfType<StemFileInfo>().ToArray();
         var elapsed = Stopwatch.StartNew();
 
@@ -153,6 +159,8 @@ public partial class GuitarTutorWindow
             "Preparando os componentes do stem de guitarra…", "Separação de guitarra",
             text => GuitarStereoStatus.Text = text, candidates =>
             {
+                if (candidates.Length == 0)
+                    return "Nenhuma faixa de guitarra foi gerada.";
                 var names = candidates.Select(candidate => candidate.Name).ToHashSet(StringComparer.Ordinal);
                 StemsListBox.ItemsSource = existing.Where(stem => !names.Contains(stem.Name)).Concat(candidates).ToArray();
                 StemsListBox.SelectedItem = candidates[0];

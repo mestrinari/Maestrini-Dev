@@ -664,6 +664,7 @@ public partial class PetWindow : Window
         ferramentasMenu.Items.Add(CreateMenuItem("💾 Gerenciar Cache & Saves", AbrirClipboardCacheGerenciador));
         ferramentasMenu.Items.Add(CreateMenuItem("📝 Abrir Editor de Texto", () => AbrirOuFocarJanela<ConsoleWindow>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🖼️ Abrir Editor de Imagem", () => AbrirOuFocarJanela<Page1Window>()));
+        ferramentasMenu.Items.Add(CreateMenuItem("🎬 Conversor Áudio / Vídeo (FFmpeg)", () => AbrirOuFocarJanela<MediaConverterWindow>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🪟 Integração com o Windows…", () => AbrirOuFocarJanela<WindowsIntegrationWindow>()));
         menu.Items.Add(ferramentasMenu);
         menu.Items.Add(new Separator());

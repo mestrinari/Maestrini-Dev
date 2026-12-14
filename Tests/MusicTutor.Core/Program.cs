@@ -41,6 +41,7 @@ static async Task RunTestsAsync()
     ScoreEditingChecks.Run(Assert);
     ScorePreparationChecks.Run(Assert);
     await MusicKnowledgeAndLabChecks.RunAsync(Assert);
+    await MediaConverterChecks.RunAsync(Assert);
     await TestMusicTutorChatServiceAsync();
     Console.WriteLine("MusicTutor.Core.Tests completed.");
 }

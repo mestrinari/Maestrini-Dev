@@ -18,10 +18,10 @@ namespace MaestriniDev.Services.MusicTutor;
 /// </summary>
 public static class WslMusicAnalysisService
 {
-    private const int MaximumOutputBytes = 4 * 1024 * 1024;
-    private static readonly TimeSpan DefaultHealthTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan CheckpointIdentityTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan DefaultAnalysisTimeout = TimeSpan.FromMinutes(5);
+    private const int MaximumOutputBytes = 16 * 1024 * 1024;
+    private static readonly TimeSpan DefaultHealthTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan CheckpointIdentityTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan DefaultAnalysisTimeout = TimeSpan.FromMinutes(15);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -81,15 +81,23 @@ public static class WslMusicAnalysisService
         CancellationToken cancellationToken)
     {
         using var output = new MemoryStream();
-        await PetProcessRunner.RunAsync(
-            start,
-            Stream.Null,
-            output,
-            MaximumOutputBytes,
-            provider,
-            DefaultHealthTimeout,
-            cancellationToken,
-            retainErrorTailOnly: true).ConfigureAwait(false);
+        try
+        {
+            await PetProcessRunner.RunAsync(
+                start,
+                Stream.Null,
+                output,
+                MaximumOutputBytes,
+                provider,
+                DefaultHealthTimeout,
+                cancellationToken,
+                includeErrorDetail: true,
+                retainErrorTailOnly: true).ConfigureAwait(false);
+        }
+        catch (PetProcessExitException) when (output.Length > 0)
+        {
+            return DeserializeJson<MusicHealthReport>(output, provider);
+        }
 
         return DeserializeJson<MusicHealthReport>(output, provider);
     }
@@ -106,6 +114,10 @@ public static class WslMusicAnalysisService
         ArgumentNullException.ThrowIfNull(store);
         configuration ??= new MusicWslConfiguration();
         options ??= new MusicAnalysisOptions();
+        options.Pitch?.Validate();
+        options.Harmony?.Validate();
+        options.BasicPitch?.Validate();
+        options.Piano?.Validate();
         var start = configuration.BuildAnalysisStartInfo(options);
         var parameterHashes = await IdentifyAnalysisAsync(start, options, cancellationToken).ConfigureAwait(false);
         if (parameterHashes is null)
@@ -147,18 +159,34 @@ public static class WslMusicAnalysisService
         var audioHash = await StageArtifactStore.HashFileAsync(wavPath, cancellationToken).ConfigureAwait(false);
         var stageName = options.Mode == MusicAnalysisMode.PianoTranscribe ? "music-piano" : "music-analysis";
         var key = StageArtifactStore.StageKey(audioHash, stageName, "2", options.Mode.ToString(), parameterHashes);
-        var artifact = await store.GetOrCreateAsync(key, async (outputPath, token) =>
+        MusicAnalysisResult? producedResult = null;
+        try
         {
-            var result = await Produce(token).ConfigureAwait(false);
-            var after = await IdentifyAnalysisAsync(start, options, token).ConfigureAwait(false);
-            if (after is null || !parameterHashes.SequenceEqual(after) ||
-                audioHash != await StageArtifactStore.HashFileAsync(wavPath, token).ConfigureAwait(false))
-                throw new IOException("O áudio ou os arquivos do analisador mudaram durante a análise. Execute novamente.");
-            await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(result), Encoding.UTF8, token).ConfigureAwait(false);
-        }, cancellationToken, IsReusable).ConfigureAwait(false);
+            var artifact = await store.GetOrCreateAsync(key, async (outputPath, token) =>
+            {
+                var result = await Produce(token).ConfigureAwait(false);
+                producedResult = result;
+                var after = await IdentifyAnalysisAsync(start, options, token).ConfigureAwait(false);
+                if (after is null)
+                {
+                    // Se apenas a pós-verificação de identidade via WSL falhou/expirou, não descartar a transcrição já concluída.
+                    throw new IdentityProbeBypassException();
+                }
+                if (!parameterHashes.SequenceEqual(after) ||
+                    audioHash != await StageArtifactStore.HashFileAsync(wavPath, token).ConfigureAwait(false))
+                    throw new IOException("O áudio ou os arquivos do analisador mudaram durante a análise. Execute novamente.");
+                await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(result), Encoding.UTF8, token).ConfigureAwait(false);
+            }, cancellationToken, IsReusable).ConfigureAwait(false);
 
-        return reused ?? await ReadCached(artifact.Path, cancellationToken).ConfigureAwait(false);
+            return reused ?? await ReadCached(artifact.Path, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IdentityProbeBypassException) when (producedResult is not null)
+        {
+            return producedResult;
+        }
     }
+
+    private sealed class IdentityProbeBypassException : Exception;
 
     private static async Task<Dictionary<string, string>?> IdentifyAnalysisAsync(
         ProcessStartInfo start, MusicAnalysisOptions options, CancellationToken token)
@@ -263,6 +291,10 @@ public static class WslMusicAnalysisService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wavPath);
         options ??= new MusicAnalysisOptions();
+        options.Pitch?.Validate();
+        options.Harmony?.Validate();
+        options.BasicPitch?.Validate();
+        options.Piano?.Validate();
         return ExecuteAnalysisAsync(wavPath, configuration.BuildAnalysisStartInfo(options), options, cancellationToken);
     }
 

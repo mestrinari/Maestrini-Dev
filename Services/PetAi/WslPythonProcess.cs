@@ -17,6 +17,7 @@ internal static class WslPythonProcess
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+        start.Environment["WSL_UTF8"] = "1";
         foreach (var value in new[] { "-d", distro, "-u", user, "--exec", python, "-X", "utf8" })
             start.ArgumentList.Add(value);
         foreach (var argument in arguments)

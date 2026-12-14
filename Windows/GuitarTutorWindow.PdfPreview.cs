@@ -148,7 +148,12 @@ public partial class GuitarTutorWindow
 
     private void CleanupPdfPreviews()
     {
-        _pdfPreviewTimer?.Stop();
+        if (_pdfPreviewTimer is not null)
+        {
+            _pdfPreviewTimer.Stop();
+            _pdfPreviewTimer.Tick -= RefreshPdfPreview;
+            _pdfPreviewTimer = null;
+        }
         PdfPreviewHost.Content = null;
         _pdfPreviewWebView?.Dispose();
         _pdfPreviewWebView = null;

@@ -23,11 +23,16 @@ internal static class TranscriptionQuantizer
     {
         if (denominator is not (1 or 2 or 4 or 8 or 16 or 32 or 64))
             throw new ArgumentOutOfRangeException(nameof(denominator));
+        if (!double.IsFinite(anchorSeconds))
+            throw new ArgumentOutOfRangeException(nameof(anchorSeconds));
         if (analysis.Transcription is not { Notes.Count: > 0 } transcription)
             return analysis;
 
-        var timeline = MusicXmlExporter.CreateScoreTimeline(transcription, rhythm);
-        var limit = Math.Max(analysis.DurationSeconds, transcription.Notes.Max(note => note.EndSeconds));
+        var configured = transcription with { Quantization = denominator };
+        var timeline = MusicXmlExporter.CreateScoreTimeline(configured, rhythm);
+        var maxEnd = transcription.Notes.Where(n => double.IsFinite(n.EndSeconds)).Select(n => n.EndSeconds).DefaultIfEmpty(0).Max();
+        var baseDuration = double.IsFinite(analysis.DurationSeconds) ? analysis.DurationSeconds : 0;
+        var limit = Math.Max(baseDuration, maxEnd);
         var ticksPerStep = 4d / denominator * timeline.Divisions;
         var anchor = timeline.ElapsedTicksAt(anchorSeconds);
         var firstStep = Math.Ceiling(-anchor / ticksPerStep - 1e-9);
@@ -37,18 +42,20 @@ internal static class TranscriptionQuantizer
 
         double RoundStep(double seconds) => Math.Round((timeline.ElapsedTicksAt(Math.Max(0, seconds)) - anchor) / ticksPerStep,
             MidpointRounding.AwayFromZero);
-        var notes = transcription.Notes.Select(note =>
-        {
-            var start = Math.Clamp(RoundStep(note.StartSeconds), firstStep, lastStep - 1);
-            var end = Math.Clamp(RoundStep(note.EndSeconds), start + 1, lastStep);
-            return note with
+        var notes = transcription.Notes
+            .Where(note => double.IsFinite(note.StartSeconds) && double.IsFinite(note.EndSeconds))
+            .Select(note =>
             {
-                StartSeconds = Math.Max(0, timeline.SecondsAtTick(anchor + start * ticksPerStep)),
-                EndSeconds = Math.Min(limit, timeline.SecondsAtTick(anchor + end * ticksPerStep))
-            };
-        }).OrderBy(note => note.StartSeconds).ThenBy(note => note.Midi).ToArray();
+                var start = Math.Clamp(RoundStep(note.StartSeconds), firstStep, lastStep - 1);
+                var end = Math.Clamp(RoundStep(note.EndSeconds), start + 1, lastStep);
+                return note with
+                {
+                    StartSeconds = Math.Max(0, timeline.SecondsAtTick(anchor + start * ticksPerStep)),
+                    EndSeconds = Math.Min(limit, timeline.SecondsAtTick(anchor + end * ticksPerStep))
+                };
+            }).OrderBy(note => note.StartSeconds).ThenBy(note => note.Midi).ToArray();
 
-        return analysis with { Transcription = transcription with { Notes = notes, Quantization = denominator } };
+        return analysis with { Transcription = configured with { Notes = notes } };
     }
 
     internal static void ValidateRests(IReadOnlyList<TranscribedNote> notes)

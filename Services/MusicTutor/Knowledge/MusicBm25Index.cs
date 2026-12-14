@@ -9,7 +9,7 @@ internal static class MusicBm25Index
     private const double B = 0.75;
     private static readonly HashSet<string> CommonQueryWords = new(StringComparer.Ordinal)
     {
-        "as", "ao", "aos", "com", "da", "das", "de", "do", "dos", "em", "foi",
+        "as", "ao", "aos", "com", "da", "das", "de", "dos", "em", "foi",
         "na", "nas", "no", "nos", "o", "os", "onde", "para", "por", "qual", "quais",
         "que", "se", "tem", "um", "uma"
     };
@@ -31,13 +31,26 @@ internal static class MusicBm25Index
             }
             else if (current.Length > 0)
             {
-                tokens.Add(current.ToString());
+                AddTokenWithSubparts(tokens, current.ToString());
                 current.Clear();
             }
         }
         if (current.Length > 0)
-            tokens.Add(current.ToString());
+            AddTokenWithSubparts(tokens, current.ToString());
         return [.. tokens];
+    }
+
+    private static void AddTokenWithSubparts(List<string> tokens, string token)
+    {
+        tokens.Add(token);
+        if (token.Contains('/'))
+        {
+            foreach (var part in token.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!string.Equals(part, token, StringComparison.Ordinal))
+                    tokens.Add(part);
+            }
+        }
     }
 
     internal static Dictionary<string, double> ScoreDocuments(

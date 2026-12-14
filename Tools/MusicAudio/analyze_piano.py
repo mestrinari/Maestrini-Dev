@@ -169,7 +169,7 @@ def normalizar_eventos(resultado, duracao):
             continue
         inicio, fim = tempos
         midi, velocidade = int(evento['midi_note']), int(evento['velocity'])
-        if not 21 <= midi <= 108 or not 0 <= velocidade <= 127:
+        if not 21 <= midi <= 108 or not 1 <= velocidade <= 127:
             continue
         if (fim - inicio) * 1000 < DURACAO_MINIMA_NOTA_MS:
             continue
@@ -200,14 +200,33 @@ def analisar(args):
     for limite in (LIMITE_NOTAS_JSON, LIMITE_PEDAIS_JSON):
         if limite is not None and (not isinstance(limite, int) or limite <= 0):
             raise ValueError('Limites JSON devem ser None ou inteiros positivos.')
+    for tempo in (DURACAO_MINIMA_NOTA_MS,):
+        if tempo < 0:
+            raise ValueError('Duracao minima da nota deve ser nao negativa.')
     if THREADS_CPU is not None:
+        if THREADS_CPU <= 0:
+            raise ValueError('Threads CPU deve ser inteiro positivo.')
         torch.set_num_threads(THREADS_CPU)
     if args.device.startswith('cuda') and not torch.cuda.is_available():
         raise RuntimeError('CUDA indisponivel.')
     checkpoint = Path(args.checkpoint).expanduser().resolve()
     if not checkpoint_pronto(checkpoint) and not args.allow_download:
         raise FileNotFoundError(f'Checkpoint indisponivel: {checkpoint}. Use --allow-download para baixar.')
-    fonte = args.wav or io.BytesIO(sys.stdin.buffer.read())
+    if args.wav:
+        fonte = args.wav
+    else:
+        max_input = 256 * 1024 * 1024
+        buf = io.BytesIO()
+        total = 0
+        while chunk := sys.stdin.buffer.read(64 * 1024):
+            total += len(chunk)
+            if total > max_input:
+                raise ValueError('O WAV recebido excede 256 MiB.')
+            buf.write(chunk)
+        if total == 0:
+            raise ValueError('Nenhum byte WAV recebido em stdin.')
+        buf.seek(0)
+        fonte = buf
     if args.wav and args.midi and Path(args.wav).resolve() == Path(args.midi).resolve():
         raise ValueError('O MIDI nao pode sobrescrever o audio de entrada.')
     dados, sr = sf.read(fonte, dtype='float32', always_2d=True)
@@ -215,6 +234,7 @@ def analisar(args):
         raise ValueError('Audio vazio ou invalido.')
     duracao = len(dados) / sr
     audio = dados.mean(axis=1, dtype=np.float32)
+    del dados, fonte
     if sr != sample_rate:
         audio = librosa.resample(audio, orig_sr=sr, target_sr=sample_rate)
     audio = np.ascontiguousarray(audio, dtype=np.float32)
@@ -276,7 +296,7 @@ def main():
                 payload = identidade(args)
             else:
                 payload = analisar(args)
-        codigo = 0 if payload['ok'] else 1
+        codigo = 0 if (args.mode == 'health' or payload['ok']) else 1
     except Exception as exc:
         payload = {'schema_version': VERSAO_ESQUEMA_JSON, 'ok': False,
                    'tuner': None, 'chords': None, 'transcription': None,

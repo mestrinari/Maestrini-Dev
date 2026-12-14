@@ -63,7 +63,11 @@ public partial class GuitarTutorWindow
         UpdateTranscriptionButtons();
         if (ReadEditedTranscription() is { } edited)
         {
-            var session = MusicSessionSummarizer.BuildPayload(edited, expectedString: SelectedExpectedString());
+            var profile = ReadCurrentAiProfile(AudioSettingsArea.Harmony);
+            var instrument = _lastSession?.Instrument ?? (edited.Transcription?.Engine == TranscriptionResult.PianoEngine ? "piano" : "violao");
+            var session = MusicSessionSummarizer.BuildPayload(edited, expectedString: SelectedExpectedString(),
+                instrument: instrument, minChordDurationSeconds: profile.Harmony.MinChordDurationSeconds,
+                minKeyConfidence: profile.Harmony.MinKeyConfidence);
             SetAnalysis(edited, session, preserveEditor: true);
             StatusText.Text = "Última edição da tabela desfeita.";
         }
@@ -232,7 +236,11 @@ public partial class GuitarTutorWindow
     {
         if (ReadEditedTranscription() is not { } edited) return;
 
-        var session = MusicSessionSummarizer.BuildPayload(edited, expectedString: SelectedExpectedString());
+        var profile = ReadCurrentAiProfile(AudioSettingsArea.Harmony);
+        var instrument = _lastSession?.Instrument ?? (edited.Transcription?.Engine == TranscriptionResult.PianoEngine ? "piano" : "violao");
+        var session = MusicSessionSummarizer.BuildPayload(edited, expectedString: SelectedExpectedString(),
+            instrument: instrument, minChordDurationSeconds: profile.Harmony.MinChordDurationSeconds,
+            minKeyConfidence: profile.Harmony.MinKeyConfidence);
         SetAnalysis(edited, session, preserveEditor: true);
         StatusText.Text = "Edições aplicadas à transcrição.";
     }

@@ -131,7 +131,17 @@ public partial class GuitarTutorWindow
             MergeAnalysisRunsButton.IsEnabled = IsIdle && _currentSongRuns.Count > 0;
     }
 
-    private void MergeAnalysisRuns_Click(object sender, RoutedEventArgs e) => MergeSelectedRuns();
+    private void MergeAnalysisRuns_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            MergeSelectedRuns();
+        }
+        catch (Exception error)
+        {
+            StatusText.Text = $"Falha ao fundir análises: {error.Message}";
+        }
+    }
 
     internal CompositeAnalysisResult? MergeSelectedRuns()
     {
@@ -142,10 +152,12 @@ public partial class GuitarTutorWindow
         if (song is null)
             return null;
 
+        StopAudioPlayback();
         var selectedRhythm = FusionRhythmRunBox.SelectedItem as AnalysisRunRecord;
+        var selectedBeatSource = selectedRhythm?.Rhythm?.Beats.Length > 0 ? _reportBeatSource : MaestriniDev.Services.MusicTutor.Rhythm.BeatSource.Direct;
         if (FusionAllRhythmRunsBox.IsChecked == true)
         {
-            var rhythmRuns = _currentSongRuns.Where(run => run.Rhythm is not null).ToArray();
+            var rhythmRuns = _currentSongRuns.Where(run => run.Rhythm is not null && run.Kind != AnalysisRunKind.Merged).ToArray();
             if (rhythmRuns.Length > 0)
             {
                 var profile = selectedRhythm?.Profile ?? rhythmRuns[0].Profile;
@@ -178,7 +190,10 @@ public partial class GuitarTutorWindow
         var updatedSong = _knowledgeStore.SaveMergedComposite(merged.MergedRun);
 
         if (merged.Rhythm is { } rhythm)
-            PublishRhythm(rhythm, _reportBeatSource, cached: true, warning: null);
+        {
+            ResetBeatPreviewRange();
+            PublishRhythm(rhythm, selectedBeatSource, cached: true, warning: null);
+        }
         if (merged.Structure is { } structure)
         {
             _reportStructure = structure;

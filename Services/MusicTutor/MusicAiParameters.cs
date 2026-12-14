@@ -394,16 +394,19 @@ internal sealed class MusicAiProfileStore(string rootDirectory)
                 return list;
             foreach (var profile in custom)
             {
+                if (profile is null || string.IsNullOrWhiteSpace(profile.Name))
+                    continue;
                 try
                 {
-                    profile.Validate();
-                    var existing = list.FindIndex(item => string.Equals(item.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
+                    var normalized = NormalizeLoadedProfile(profile);
+                    normalized.Validate();
+                    var existing = list.FindIndex(item => string.Equals(item.Name, normalized.Name, StringComparison.OrdinalIgnoreCase));
                     if (existing >= 0)
-                        list[existing] = profile;
+                        list[existing] = normalized;
                     else
-                        list.Add(profile);
+                        list.Add(normalized);
                 }
-                catch (FormatException)
+                catch (Exception ex) when (ex is FormatException or NullReferenceException or ArgumentException)
                 {
                 }
             }
@@ -414,11 +417,26 @@ internal sealed class MusicAiProfileStore(string rootDirectory)
         return list;
     }
 
+    private static MusicAiParameterProfile NormalizeLoadedProfile(MusicAiParameterProfile profile) => profile with
+    {
+        Pitch = profile.Pitch ?? new(),
+        Harmony = profile.Harmony ?? new(),
+        BasicPitch = profile.BasicPitch ?? new(),
+        Piano = profile.Piano ?? new(),
+        BeatThis = profile.BeatThis ?? new(),
+        Onsets = profile.Onsets ?? new(),
+        Tempo = profile.Tempo ?? new(),
+        Structure = profile.Structure ?? new(),
+        Demucs = profile.Demucs ?? new()
+    };
+
     public void SaveCustom(MusicAiParameterProfile profile)
     {
         profile.Validate();
-        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
         var builtInNames = MusicAiParameterProfile.BuiltInProfiles.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (builtInNames.Contains(profile.Name.Trim()))
+            throw new InvalidOperationException($"O perfil '{profile.Name}' é um perfil padrão e não pode ser sobrescrito. Escolha outro nome.");
+        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
         var existing = LoadAll().Where(p => !builtInNames.Contains(p.Name) && !string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         existing.Add(profile);
         var temp = _filePath + ".tmp";

@@ -39,7 +39,13 @@ public partial class MusicKnowledgeBaseWindow : Window
         _store = store;
         _initialSongId = selectedSongId;
         InitializeComponent();
-        Closed += (_, _) => { _isClosed = true; _lifetime.Cancel(); _lifetime.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _lifetime.Cancel();
+            if (!_busy)
+                _lifetime.Dispose();
+        };
         if (!string.IsNullOrWhiteSpace(defaultEmbedModel))
             ModalEmbedModelBox.Text = defaultEmbedModel;
         LoadCatalog(selectedSongId);
@@ -200,18 +206,32 @@ public partial class MusicKnowledgeBaseWindow : Window
     {
         if (_busy || _isClosed || SelectedSong is not { } song || RunsGrid.SelectedItem is not AnalysisRunRecord run)
             return;
-        var updated = _store.DeleteRun(song.SongId, run.RunId);
-        LoadCatalog(updated.SongId);
-        ModalStatusText.Text = $"Execução {run.RunId} removida.";
+        try
+        {
+            var updated = _store.DeleteRun(song.SongId, run.RunId);
+            LoadCatalog(updated.SongId);
+            ModalStatusText.Text = $"Execução {run.RunId} removida.";
+        }
+        catch (Exception ex)
+        {
+            ModalStatusText.Text = $"Falha ao remover execução: {ex.Message}";
+        }
     }
 
     private void ReindexChunks_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _isClosed || SelectedSong is not { } song)
             return;
-        var updated = _store.ReindexSong(song.SongId);
-        LoadCatalog(updated.SongId);
-        ModalStatusText.Text = $"{updated.ChunkCount} chunk(s) reconstruídos para '{updated.Title}'.";
+        try
+        {
+            var updated = _store.ReindexSong(song.SongId);
+            LoadCatalog(updated.SongId);
+            ModalStatusText.Text = $"{updated.ChunkCount} chunk(s) reconstruídos para '{updated.Title}'.";
+        }
+        catch (Exception ex)
+        {
+            ModalStatusText.Text = $"Falha ao reindexar chunks: {ex.Message}";
+        }
     }
 
     private async void IndexEmbeddings_Click(object sender, RoutedEventArgs e)
@@ -242,14 +262,36 @@ public partial class MusicKnowledgeBaseWindow : Window
         finally
         {
             _busy = false;
-            if (!_isClosed)
+            if (_isClosed)
+                _lifetime.Dispose();
+            else
                 UpdateActionButtons();
         }
     }
 
     private async void RunRagSimulation_Click(object sender, RoutedEventArgs e)
     {
-        await RunSimulationAsync(useVectorLookup: true);
+        if (_busy || _isClosed)
+            return;
+        _busy = true;
+        UpdateActionButtons();
+        try
+        {
+            await RunSimulationAsync(useVectorLookup: true);
+        }
+        catch (Exception ex)
+        {
+            if (!_isClosed)
+                ModalStatusText.Text = $"Falha na simulação RAG: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+            if (_isClosed)
+                _lifetime.Dispose();
+            else
+                UpdateActionButtons();
+        }
     }
 
     internal Task RunSimulationAsync(bool useVectorLookup)
@@ -299,8 +341,7 @@ public partial class MusicKnowledgeBaseWindow : Window
             searchAllSongs: !singleSong, embeddingModel: embedModel);
         SimulationHitsGrid.ItemsSource = result.Hits;
         SimulatedContextBox.Text = result.FormattedContext;
-        if (string.IsNullOrWhiteSpace(ModalStatusText.Text) || ModalStatusText.Text.StartsWith("Simulação", StringComparison.Ordinal))
-            ModalStatusText.Text = $"Simulação concluída: {result.Hits.Length} chunk(s) recuperados ({(result.UsedVectors ? "Híbrido Vetorial + BM25" : "Léxico BM25")}).";
+        ModalStatusText.Text = $"Simulação concluída: {result.Hits.Length} chunk(s) recuperados ({(result.UsedVectors ? "Híbrido Vetorial + BM25" : "Léxico BM25")}).";
     }
 
     private void ExportPackage_Click(object sender, RoutedEventArgs e)
@@ -317,8 +358,15 @@ public partial class MusicKnowledgeBaseWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        _store.ExportSongPackage(song.SongId, dialog.FileName);
-        ModalStatusText.Text = $"Pacote exportado em {Path.GetFileName(dialog.FileName)}.";
+        try
+        {
+            _store.ExportSongPackage(song.SongId, dialog.FileName);
+            ModalStatusText.Text = $"Pacote exportado em {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception ex)
+        {
+            ModalStatusText.Text = $"Falha ao exportar pacote: {ex.Message}";
+        }
     }
 
     private void ImportPackage_Click(object sender, RoutedEventArgs e)
@@ -348,9 +396,16 @@ public partial class MusicKnowledgeBaseWindow : Window
     {
         if (_busy || _isClosed || SelectedSong is not { } song)
             return;
-        _store.DeleteSong(song.SongId);
-        LoadCatalog();
-        ModalStatusText.Text = $"Música '{song.Title}' removida da base.";
+        try
+        {
+            _store.DeleteSong(song.SongId);
+            LoadCatalog();
+            ModalStatusText.Text = $"Música '{song.Title}' removida da base.";
+        }
+        catch (Exception ex)
+        {
+            ModalStatusText.Text = $"Falha ao excluir música: {ex.Message}";
+        }
     }
 
     private void RefreshCatalog_Click(object sender, RoutedEventArgs e) => LoadCatalog(SelectedSong?.SongId);

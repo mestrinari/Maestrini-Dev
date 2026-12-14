@@ -287,7 +287,18 @@ internal sealed class MusicAiParametersViewModel : INotifyPropertyChanged
 
     private static double ReadDouble(string text, string label)
     {
-        if (!double.TryParse((text ?? "").Replace(',', '.'), NumberStyles.Float, Invariant, out var value) || !double.IsFinite(value))
+        var raw = (text ?? "").Trim();
+        if (raw.Contains('.') && raw.Contains(','))
+        {
+            raw = raw.LastIndexOf(',') > raw.LastIndexOf('.')
+                ? raw.Replace(".", "").Replace(',', '.')
+                : raw.Replace(",", "");
+        }
+        else
+        {
+            raw = raw.Replace(',', '.');
+        }
+        if (!double.TryParse(raw, NumberStyles.Float, Invariant, out var value) || !double.IsFinite(value))
             throw new FormatException($"Parâmetro '{label}' inválido.");
         return value;
     }

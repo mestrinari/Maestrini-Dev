@@ -26,7 +26,7 @@ internal static partial class MusicRagRetriever
     private const int RrfK = 60;
     private const int MaximumContextBytes = 14 * 1024;
 
-    [GeneratedRegex(@"compassos?\s+(\d{1,4})(?:\s*(?:-|a|ate|até)\s*(\d{1,4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:compassos?|comp\.?)\s+(\d{1,4})(?:\s*(?:-|–|—|a|ate|até)\s*(\d{1,4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MeasureRegex();
 
     [GeneratedRegex(@"(?:(\d{1,2}):(\d{2})|(\d+(?:[.,]\d+)?)\s*(?:s|seg|segundos)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -38,13 +38,18 @@ internal static partial class MusicRagRetriever
             return new QueryScope(null, null, null);
 
         int? mStart = null, mEnd = null;
-        var mMatch = MeasureRegex().Match(query);
-        if (mMatch.Success && int.TryParse(mMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var first))
+        foreach (Match mMatch in MeasureRegex().Matches(query))
         {
-            mStart = first;
-            mEnd = mMatch.Groups[2].Success && int.TryParse(mMatch.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var second)
-                ? Math.Max(first, second)
-                : first;
+            if (int.TryParse(mMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var first))
+            {
+                var second = mMatch.Groups[2].Success && int.TryParse(mMatch.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)
+                    ? s
+                    : first;
+                var lo = Math.Min(first, second);
+                var hi = Math.Max(first, second);
+                mStart = mStart is int prevStart ? Math.Min(prevStart, lo) : lo;
+                mEnd = mEnd is int prevEnd ? Math.Max(prevEnd, hi) : hi;
+            }
         }
 
         double? time = null;
@@ -124,25 +129,9 @@ internal static partial class MusicRagRetriever
                 .Select((kv, idx) => (kv.Key, Rank: idx + 1))
                 .ToDictionary(x => x.Key, x => x.Rank, StringComparer.Ordinal);
 
-        var scored = new List<(MusicKnowledgeChunk Chunk, double Rrf, double Vec, double Bm25, bool ScopeHit)>(candidates.Count);
-        foreach (var chunk in candidates)
-        {
-            var scopeHit = MatchesScope(chunk, scope);
-            if ((scope.MeasureStart is not null || scope.TimeSeconds is not null) && !scopeHit)
-                continue;
-
-            var rrf = bm25Ranks.TryGetValue(chunk.ChunkId, out var lexicalRank) ? 1.0 / (RrfK + lexicalRank) : 0;
-            if (vecRanks.TryGetValue(chunk.ChunkId, out var vectorRank))
-                rrf += 1.0 / (RrfK + vectorRank);
-            if (scopeHit)
-                rrf += 0.05;
-            if (rrf == 0)
-                continue;
-            if (chunk.Kind == MusicChunkKind.SongProfile)
-                rrf += 0.004;
-
-            scored.Add((chunk, rrf, vecScores.GetValueOrDefault(chunk.ChunkId), bm25Scores[chunk.ChunkId], scopeHit));
-        }
+        var scored = ScoreCandidates(candidates, scope, bm25Ranks, vecRanks, vecScores, bm25Scores, strictScope: true);
+        if (scored.Count == 0 && scope.MeasureStart is null && scope.TimeSeconds is not null)
+            scored = ScoreCandidates(candidates, scope, bm25Ranks, vecRanks, vecScores, bm25Scores, strictScope: false);
 
         var selected = scored
             .OrderByDescending(x => x.Rrf)
@@ -169,6 +158,37 @@ internal static partial class MusicRagRetriever
 
         return new RagSearchResult(query, scope, hits.Any(h => vecRanks.ContainsKey(h.Chunk.ChunkId)),
             [.. hits], contextSb.ToString().TrimEnd());
+    }
+
+    private static List<(MusicKnowledgeChunk Chunk, double Rrf, double Vec, double Bm25, bool ScopeHit)> ScoreCandidates(
+        List<MusicKnowledgeChunk> candidates,
+        QueryScope scope,
+        Dictionary<string, int> bm25Ranks,
+        Dictionary<string, int> vecRanks,
+        Dictionary<string, double> vecScores,
+        Dictionary<string, double> bm25Scores,
+        bool strictScope)
+    {
+        var scored = new List<(MusicKnowledgeChunk Chunk, double Rrf, double Vec, double Bm25, bool ScopeHit)>(candidates.Count);
+        foreach (var chunk in candidates)
+        {
+            var scopeHit = MatchesScope(chunk, scope);
+            if (strictScope && (scope.MeasureStart is not null || scope.TimeSeconds is not null) && !scopeHit)
+                continue;
+
+            var rrf = bm25Ranks.TryGetValue(chunk.ChunkId, out var lexicalRank) ? 1.0 / (RrfK + lexicalRank) : 0;
+            if (vecRanks.TryGetValue(chunk.ChunkId, out var vectorRank))
+                rrf += 1.0 / (RrfK + vectorRank);
+            if (scopeHit)
+                rrf += 0.05;
+            if (rrf == 0)
+                continue;
+            if (chunk.Kind == MusicChunkKind.SongProfile)
+                rrf += 0.004;
+
+            scored.Add((chunk, rrf, vecScores.GetValueOrDefault(chunk.ChunkId), bm25Scores[chunk.ChunkId], scopeHit));
+        }
+        return scored;
     }
 
     private static bool MatchesScope(MusicKnowledgeChunk chunk, QueryScope scope)

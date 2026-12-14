@@ -107,7 +107,10 @@ public partial class PetVoiceWindow : Window
         try
         {
             var registry = InferenceModelRegistry.Load();
-            _defaultModel = WhisperTranscriptionService.ToOption(registry.Resolve("whisper.net", "base"));
+            var large = WhisperTranscriptionService.ToOption(registry.Resolve("whisper.net", "large-v3"));
+            _defaultModel = WhisperLocalModel.IsAvailable(Path.Combine(WhisperLocalModel.DefaultDirectory, large.FileName))
+                ? large
+                : WhisperTranscriptionService.ToOption(registry.Resolve("whisper.net", "base"));
             _modelPath = Path.Combine(WhisperLocalModel.DefaultDirectory, _defaultModel.FileName);
             var models = registry.ForRuntime("faster-whisper").ToArray();
             UbuntuModel.ItemsSource = models;
@@ -389,6 +392,24 @@ public partial class PetVoiceWindow : Window
         try { SelectAudio(dialog.FileName); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { Status.Text = $"Não foi possível importar o WAV. {ex.Message}"; }
+    }
+
+    private void ConvertMedia_Click(object sender, RoutedEventArgs e)
+    {
+        var modal = new MediaConverterWindow(_audioInput.SelectedPath, Services.Media.MediaConversionPreset.WavToMp3Max)
+        {
+            Owner = this
+        };
+        modal.ShowDialog();
+        if (!string.IsNullOrWhiteSpace(modal.LastConvertedPath)
+            && modal.LastConvertedPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(modal.LastConvertedPath)
+            && CanStartRecording)
+        {
+            try { SelectAudio(modal.LastConvertedPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            { Status.Text = $"Não foi possível importar o WAV convertido. {ex.Message}"; }
+        }
     }
 
     private void SelectAudio(string path)

@@ -178,8 +178,12 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
     internal string ResolveScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_SCRIPT_WSL", "analyze_music.py");
-    internal string ResolvePianoWslPath() =>
-        ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_Piano_WSL", "analyze_piano.py");
+    internal string ResolvePianoWslPath()
+    {
+        if (Read("MAESTRINI_MUSIC_ANALYZER_PIANO_WSL") is { } upper)
+            return WslExecutable("MAESTRINI_MUSIC_ANALYZER_PIANO_WSL", upper);
+        return ResolveBundledScript("MAESTRINI_MUSIC_ANALYZER_Piano_WSL", "analyze_piano.py");
+    }
     internal string ResolveStemsScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_STEMS_SCRIPT_WSL", "separate_stems.py");
 

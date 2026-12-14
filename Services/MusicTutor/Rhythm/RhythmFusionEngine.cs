@@ -10,29 +10,50 @@ internal static class RhythmFusionEngine
         if (analyses.Count == 0)
             throw new ArgumentException("Informe pelo menos uma análise rítmica.", nameof(analyses));
 
-        var observations = analyses.SelectMany(analysis => analysis.Beats.Select(beat =>
-            (Time: beat.Seconds, Downbeat: beat.IsDownbeat))).OrderBy(item => item.Time).ToArray();
+        var safeDuration = double.IsFinite(duration) ? Math.Max(0.1, duration) : 0.1;
+        var maxBeatTime = Math.Max(0.0, safeDuration - 1e-4);
+        var observations = analyses
+            .SelectMany((analysis, sourceIndex) => analysis.Beats.Select(beat =>
+                (Time: beat.Seconds, Downbeat: beat.IsDownbeat, SourceIndex: sourceIndex)))
+            .Where(item => double.IsFinite(item.Time) && item.Time >= 0)
+            .OrderBy(item => item.Time)
+            .ToArray();
+
         var merged = new List<BeatEvent>();
         for (var index = 0; index < observations.Length;)
         {
-            var first = index;
+            var anchorTime = observations[index].Time;
             var times = new List<double>();
+            var usedSources = new HashSet<int>();
             var downbeats = 0;
-            var last = observations[index].Time;
-            while (index < observations.Length && observations[index].Time - last <= ClusterToleranceSeconds)
+            while (index < observations.Length && observations[index].Time - anchorTime <= ClusterToleranceSeconds)
             {
-                times.Add(observations[index].Time);
-                if (observations[index].Downbeat) downbeats++;
-                last = observations[index].Time;
-                index++;
+                var obs = observations[index];
+                if (usedSources.Add(obs.SourceIndex))
+                {
+                    times.Add(obs.Time);
+                    if (obs.Downbeat) downbeats++;
+                    index++;
+                }
+                else
+                {
+                    break;
+                }
             }
 
-            var time = times.OrderBy(value => value).ElementAt(times.Count / 2);
-            var sourceCount = index - first;
-            merged.Add(new BeatEvent(time, downbeats * 2 >= sourceCount, null));
+            if (times.Count == 0)
+            {
+                index++;
+                continue;
+            }
+            var time = Math.Min(maxBeatTime, times.OrderBy(value => value).ElementAt(times.Count / 2));
+            if (merged.Count > 0 && time <= merged[^1].Seconds)
+                continue;
+            var threshold = Math.Max(1, times.Count);
+            merged.Add(new BeatEvent(time, downbeats * 2 >= threshold, null));
         }
 
-        var tracking = new BeatTrackingResult(1, "direct", Math.Max(0.1, duration),
+        var tracking = new BeatTrackingResult(1, "direct", safeDuration,
             merged.Select(beat => beat.Seconds).ToArray(),
             merged.Where(beat => beat.IsDownbeat).Select(beat => beat.Seconds).ToArray());
         return RhythmAnalyzer.Analyze(tracking, fixedPulsesPerBar: fixedPulsesPerBar);

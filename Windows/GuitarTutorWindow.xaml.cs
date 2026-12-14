@@ -253,7 +253,6 @@ public partial class GuitarTutorWindow : Window
         HealthButton.IsEnabled = idle;
         CancelButton.IsEnabled = _operation is { IsCancellationRequested: false };
         UpdateTranscriptionButtons();
-        if (idle && _lastAnalysis?.Transcription is not null && !_pdfPreviewReady) SchedulePdfPreview();
         AskTutorButton.IsEnabled = idle && _lastSession is not null;
         VoiceRegion.IsEnabled = idle;
         PiperModel.IsEnabled = idle;
@@ -276,7 +275,8 @@ public partial class GuitarTutorWindow : Window
         UpdateKnowledgeButtons();
         OpenStemMixerSessionButton.IsEnabled = idle && !_loadingMixerSession;
         OpenStemMixerButton.IsEnabled = idle && StemsListBox.Items.Count > 0;
-        OpenStemsFolderButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(_lastStemsOutputDir) && Directory.Exists(_lastStemsOutputDir);
+        _catalogStatus.UpdateStemsOutputDir(_lastStemsOutputDir);
+        OpenStemsFolderButton.IsEnabled = idle && _catalogStatus.HasStemsOutputDir;
     }
 
     private void Record_Click(object sender, RoutedEventArgs e)
@@ -350,6 +350,22 @@ public partial class GuitarTutorWindow : Window
             await SelectKnownAudioAsync(dialog.FileName);
     }
 
+    private async void ConvertMedia_Click(object sender, RoutedEventArgs e)
+    {
+        var modal = new MediaConverterWindow(_audioPath, Services.Media.MediaConversionPreset.AudioToWav)
+        {
+            Owner = this
+        };
+        modal.ShowDialog();
+        if (!string.IsNullOrWhiteSpace(modal.LastConvertedPath)
+            && modal.LastConvertedPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(modal.LastConvertedPath)
+            && IsIdle)
+        {
+            await SelectKnownAudioAsync(modal.LastConvertedPath);
+        }
+    }
+
     internal void SelectAudio(string path)
     {
         StopSpeaking();
@@ -368,6 +384,9 @@ public partial class GuitarTutorWindow : Window
         if (!IsIdle)
             return;
 
+        StopSpeaking();
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -454,6 +473,9 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
+        StopSpeaking();
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -670,6 +692,9 @@ public partial class GuitarTutorWindow : Window
         if (!IsIdle || _lastSession is not { } session)
             return;
 
+        StopSpeaking();
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -778,6 +803,7 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
+        StopSpeaking();
         StopAudioPlayback();
         using var cancellation = new CancellationTokenSource();
         _speechSynthesis = cancellation;
@@ -880,6 +906,9 @@ public partial class GuitarTutorWindow : Window
         try { aiProfile = ReadCurrentAiProfile(AudioSettingsArea.Demucs); }
         catch (FormatException error) { StatusText.Text = error.Message; return; }
 
+        StopSpeaking();
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
@@ -1004,7 +1033,7 @@ public partial class GuitarTutorWindow : Window
                 reader.Position = position;
                 var overlay = new BeatOverlaySampleProvider(samples, beats, start)
                 {
-                    ClickVolume = (float)(BeatPreviewClickVolume.Value / 50)
+                    ClickVolume = (float)(BeatPreviewClickVolume.Value / 100.0)
                 };
                 _beatOverlay = overlay;
                 ISampleProvider preview = overlay;
@@ -1171,14 +1200,16 @@ public partial class GuitarTutorWindow : Window
         StopSpeaking();
         StopAudioPlayback();
         UpdateButtons();
+        StemMixerWindow? mixer = null;
         try
         {
-            var mixer = create();
+            mixer = create();
             mixer.Owner = this;
             mixer.ShowDialog();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
         {
+            mixer?.Close();
             StatusText.Text = $"Não foi possível abrir a mesa de stems. {error.Message}";
         }
     }
@@ -1188,7 +1219,7 @@ public partial class GuitarTutorWindow : Window
         if (string.IsNullOrWhiteSpace(_lastStemsOutputDir) || !Directory.Exists(_lastStemsOutputDir))
             return;
 
-        Process.Start(new ProcessStartInfo("explorer.exe", _lastStemsOutputDir) { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_lastStemsOutputDir}\"") { UseShellExecute = true });
     }
 
     private void StopSpeaking()
@@ -1264,7 +1295,7 @@ public partial class GuitarTutorWindow : Window
     }
 
     private bool CanClose =>
-        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null;
+        _operation is null && !_finalizing && !_recording && _speechSynthesis is null && _piperPlayback is null && !_loadingMixerSession;
 
     private void StopWorkForClose()
     {
@@ -1292,6 +1323,7 @@ public partial class GuitarTutorWindow : Window
             _beatPreviewTimer.Tick -= BeatPreviewTimer_Tick;
             _stemProgressTimer.Tick -= StemProgressTimer_Tick;
             _stemSeekTimer.Tick -= SeekStemTimer_Tick;
+            _speechTimer.Tick -= UpdateSpeechAnimation;
             _operation?.Cancel();
             StopAudioPlayback();
             _liveTuner.Dispose();

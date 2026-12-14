@@ -46,6 +46,17 @@ internal static class RhythmAnalyzer
             bars.Add(new MeterSection(start, beats[end].Seconds, signature.Numerator, signature.Denominator,
                 signature.Numerator.HasValue ? 0.75 : 0));
         }
+        if (fixedPulsesPerBar is int fixedSingle && bars.Count == 1 && bars[0].Numerator is null)
+        {
+            var sub = subdivisions?.GetValueOrDefault(bars[0].Start) ?? PulseSubdivision.Unknown;
+            (int Num, int Den) sig = fixedSingle switch
+            {
+                2 when sub == PulseSubdivision.Ternary => (6, 8),
+                6 => (6, 8),
+                _ => (fixedSingle, 4)
+            };
+            bars[0] = bars[0] with { Numerator = sig.Num, Denominator = sig.Den, Confidence = 0.75 };
+        }
 
         var sections = new List<MeterSection>();
         var cursor = 0d;
@@ -58,7 +69,7 @@ internal static class RhythmAnalyzer
 
             AddUnknownUntil(bar.Start);
             var last = bars[end - 1].End;
-            if (end - first >= 2 && bar.Numerator.HasValue)
+            if ((end - first >= 2 || fixedPulsesPerBar.HasValue) && bar.Numerator.HasValue)
             {
                 sections.Add(bar with { End = last });
                 cursor = last;
@@ -70,6 +81,15 @@ internal static class RhythmAnalyzer
             first = end;
         }
 
+        if (sections.LastOrDefault() is { Numerator: not null } tailSection && duration > cursor)
+        {
+            var lastBarDuration = bars.Count > 0 ? bars[^1].End - bars[^1].Start : 0d;
+            if (lastBarDuration > 0 && duration - cursor <= lastBarDuration * 1.5)
+            {
+                sections[^1] = tailSection with { End = duration };
+                cursor = duration;
+            }
+        }
         AddUnknownUntil(duration);
         return [.. sections];
 
@@ -194,7 +214,9 @@ internal static class RhythmAnalyzer
                 // The worker proposes boundaries. The domain admits only distinct sustained regimes.
                 var before = Fit(candidate - minimumIntervals, candidate, false);
                 var after = Fit(candidate, candidate + minimumIntervals, false);
-                if (before.Trend == after.Trend || before.Trend == TempoTrend.Variable || after.Trend == TempoTrend.Variable)
+                var stableSplit = before.Trend == TempoTrend.Stable && after.Trend == TempoTrend.Stable
+                    && Math.Abs(after.StartBpm - before.StartBpm) >= Math.Max(3.0, before.StartBpm * 0.03);
+                if (!stableSplit && (before.Trend == after.Trend || before.Trend == TempoTrend.Variable || after.Trend == TempoTrend.Variable))
                     continue;
 
                 segments.Add(Fit(start, candidate, jump));
@@ -243,6 +265,11 @@ internal static class RhythmAnalyzer
             var varying = trend is TempoTrend.Accelerando or TempoTrend.Ritardando;
             var startBpm = varying ? meanBpm - slope * meanTime : meanBpm;
             var endBpm = varying ? startBpm + variation : meanBpm;
+            if (startBpm <= 1.0 || endBpm <= 1.0 || !double.IsFinite(startBpm) || !double.IsFinite(endBpm))
+            {
+                var safeMean = double.IsFinite(meanBpm) && meanBpm > 1.0 ? meanBpm : 60.0;
+                return new TempoSegment(startTime, endTime, safeMean, safeMean, pulse.Item1, pulse.Item2, TempoTrend.Variable);
+            }
             return new TempoSegment(startTime, endTime, startBpm, endBpm, pulse.Item1, pulse.Item2, trend);
         }
     }

@@ -62,11 +62,15 @@ public static class MusicTutorChatService
             throw new InvalidOperationException(
                 $"O resumo musical enviado ao Ollama excede {MaximumInputBytes / 1024} KiB em UTF-8.");
 
+        var keepAlive = Environment.GetEnvironmentVariable("MAESTRINI_OLLAMA_KEEP_ALIVE");
+        if (string.IsNullOrWhiteSpace(keepAlive)) keepAlive = "5m";
+
         var payload = new
         {
             model = configuration.Model,
             stream = false,
             think = false,
+            keep_alive = keepAlive,
             options = new { temperature = 0 },
             format = new
             {

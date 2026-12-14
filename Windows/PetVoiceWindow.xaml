@@ -15,6 +15,7 @@
                 <Button x:Name="RecordButton" Content="Gravar" Padding="8,3" Click="Record_Click" />
                 <Button x:Name="StopButton" Content="Parar gravação" Margin="6,0,0,0" Padding="8,3" Click="Stop_Click" />
                 <Button x:Name="OpenButton" Content="Abrir WAV" Margin="6,0,0,0" Padding="8,3" Click="Open_Click" />
+                <Button x:Name="ConvertMediaButton" Content="Converter Áudio/Vídeo…" Margin="6,0,0,0" Padding="8,3" Click="ConvertMedia_Click" />
                 <Button x:Name="ModelButton" Content="Selecionar GGML" Margin="6,0,0,0" Padding="8,3" Click="Model_Click" />
             </WrapPanel>
             <TextBlock x:Name="AudioLabel" TextWrapping="Wrap" />

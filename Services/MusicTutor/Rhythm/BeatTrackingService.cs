@@ -91,7 +91,19 @@ internal sealed class BeatTrackingService(StageArtifactStore store, BeatThisWork
             if (weights != await StageArtifactStore.HashFileAsync(checkpoint, cancellation).ConfigureAwait(false))
                 throw new IOException("O checkpoint mudou durante a detecção de batidas.");
             await File.WriteAllTextAsync(output, json, cancellation).ConfigureAwait(false);
-        }, token).ConfigureAwait(false);
+        }, token, validateCached: async (cachedPath, cancellation) =>
+        {
+            try
+            {
+                var json = await File.ReadAllTextAsync(cachedPath, cancellation).ConfigureAwait(false);
+                BeatTrackingResult.Parse(json, source);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                return false;
+            }
+        }).ConfigureAwait(false);
 
         var cachedJson = await File.ReadAllTextAsync(artifact.Path, token).ConfigureAwait(false);
         return (BeatTrackingResult.Parse(cachedJson, source), artifact.CacheHit);

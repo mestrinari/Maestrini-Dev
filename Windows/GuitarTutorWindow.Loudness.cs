@@ -93,6 +93,11 @@ public partial class GuitarTutorWindow
             {
                 StatusText.Text = $"Indexação de {operation.ToLowerInvariant()} cancelada.";
             }
+            catch (Exception error)
+            {
+                StatusText.Text = $"{operation} falhou: {error.Message}";
+                show(StatusText.Text);
+            }
             finally
             {
                 _operation = null;
