@@ -265,6 +265,8 @@ namespace Maestrini_Dev
                 {
                     TaskNoteWindow note => await note.RequestCloseAsync(),
                     GuitarTutorWindow guitar => await guitar.RequestCloseAsync(),
+                    MaestriniDev.Windows.MusicStudio.MusicAiCubeWindow musicCube => await musicCube.RequestCloseAsync(),
+                    MaestriniDev.Windows.MusicStudio.MusicModulePipWindow musicPip => musicPip.ForceCloseForExit(),
                     StemMixerWindow mixer => await mixer.RequestCloseAsync(),
                     WorkflowsWindow workflows => await workflows.RequestCloseAsync(applicationExit: true),
                     ConsoleWindow console => await console.RequestCloseAsync(),

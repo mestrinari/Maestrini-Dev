@@ -6,7 +6,7 @@
         Title="Panda · Tutor de Violão" Width="780" Height="680"
         MinWidth="640" MinHeight="580" WindowStartupLocation="CenterScreen">
     <DockPanel Margin="18" LastChildFill="True">
-        <StackPanel DockPanel.Dock="Top">
+        <StackPanel x:Name="SessionHeaderPanel" DockPanel.Dock="Top">
             <TextBlock Text="Entrada de Áudio (44.1 kHz Mono)" FontWeight="SemiBold" />
             <DockPanel Margin="0,4,0,8">
                 <Button DockPanel.Dock="Right" x:Name="RefreshButton" Margin="8,0,0,0"

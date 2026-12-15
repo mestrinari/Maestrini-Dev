@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Maestrini_Dev;
 using MaestriniDev.Models;
+using MaestriniDev.Windows.MusicStudio;
 using MaestriniDev.Services;
 using MaestriniDev.Windows.TaskNotes;
 
@@ -654,6 +655,7 @@ public partial class PetWindow : Window
 
         // === CUBOS 3D (acesso direto em 1 clique) ===
         menu.Items.Add(CreateMenuItem("🧊 Abrir Cubo Principal (Módulos)", AbrirCuboPrincipal));
+        menu.Items.Add(CreateMenuItem("🎸 Abrir Cubo da IA de Música (3D)", AbrirCuboIaMusica));
         menu.Items.Add(CreateMenuItem("📝 Abrir Cubo do Editor de Texto (3D)", AbrirCuboEditorTexto));
         menu.Items.Add(CreateMenuItem("🎨 Abrir Cubo do Editor de Imagem (3D)", AbrirCuboEditorImagem));
         menu.Items.Add(new Separator());
@@ -662,7 +664,7 @@ public partial class PetWindow : Window
         var ferramentasMenu = new MenuItem { Header = "⚡ Ferramentas Rápidas" };
         ferramentasMenu.Items.Add(CreateMenuItem("📋 Caches Rápidos (Colar / Botões)", AbrirClipboardCacheModal));
         ferramentasMenu.Items.Add(CreateMenuItem("💾 Gerenciar Cache & Saves", AbrirClipboardCacheGerenciador));
-        ferramentasMenu.Items.Add(CreateMenuItem("📝 Abrir Editor de Texto", () => AbrirOuFocarJanela<ConsoleWindow>()));
+        ferramentasMenu.Items.Add(CreateMenuItem("📝 Abrir Editor de Texto", AbrirEditorTextoDoPanda));
         ferramentasMenu.Items.Add(CreateMenuItem("🖼️ Abrir Editor de Imagem", () => AbrirOuFocarJanela<Page1Window>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🎬 Conversor Áudio / Vídeo (FFmpeg)", () => AbrirOuFocarJanela<MediaConverterWindow>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🪟 Integração com o Windows…", () => AbrirOuFocarJanela<WindowsIntegrationWindow>()));
@@ -853,7 +855,7 @@ public partial class PetWindow : Window
                 AbrirOuFocarJanela<GuitarTutorWindow>();
                 break;
             case PetBodyZone.RightHand:
-                AbrirOuFocarJanela<ConsoleWindow>();
+                AbrirEditorTextoDoPanda();
                 break;
             case PetBodyZone.LeftHand:
                 AbrirOuFocarJanela<Page1Window>();
@@ -908,6 +910,8 @@ public partial class PetWindow : Window
 
     private static void AbrirCuboPrincipal() => AbrirOuFocarJanela<MainWindow>();
 
+    private static void AbrirCuboIaMusica() => AbrirOuFocarJanela<MusicAiCubeWindow>();
+
     private static void AbrirCuboEditorTexto()
     {
         var cuboExistente = Application.Current.Windows.OfType<EditorCubeWindow>().FirstOrDefault();
@@ -931,6 +935,30 @@ public partial class PetWindow : Window
         editor.ExecuteEditorCommand("cube");
     }
 
+    private static void AbrirEditorTextoDoPanda()
+    {
+        var existente = Application.Current.Windows.OfType<ConsoleWindow>().FirstOrDefault();
+        if (existente is not null)
+        {
+            if (existente.WindowState == WindowState.Minimized)
+                existente.WindowState = WindowState.Normal;
+            existente.Activate();
+            if (string.IsNullOrWhiteSpace(existente.DocumentText))
+                existente.PasteClipboardIfAvailable();
+            return;
+        }
+
+        var editor = new ConsoleWindow();
+        void OnLoaded(object? sender, RoutedEventArgs args)
+        {
+            editor.Loaded -= OnLoaded;
+            editor.PasteClipboardIfAvailable();
+        }
+        editor.Loaded += OnLoaded;
+        editor.Show();
+        editor.Activate();
+    }
+
     private static void AbrirCuboEditorImagem() => AbrirOuFocarJanela<Page2Window>();
 
     private static void AbrirClipboardCacheModal()
@@ -952,7 +980,9 @@ public partial class PetWindow : Window
 
     private static void AbrirOuFocarJanela<TWindow>() where TWindow : Window, new()
     {
-        var existente = Application.Current.Windows.OfType<TWindow>().FirstOrDefault();
+        var existente = Application.Current.Windows
+            .OfType<TWindow>()
+            .FirstOrDefault(window => window is not GuitarTutorWindow { IsDetachedStudioHost: true });
         if (existente is not null)
         {
             if (existente.WindowState == WindowState.Minimized)

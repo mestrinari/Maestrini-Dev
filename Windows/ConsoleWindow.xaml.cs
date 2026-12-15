@@ -100,7 +100,7 @@ public partial class ConsoleWindow : Window
         CommandBindings.Add(new CommandBinding(openTaskNoteCommand, (_, _) => OpenTaskNote()));
         InputBindings.Add(new KeyBinding(openTaskNoteCommand, Key.O, ModifierKeys.Control | ModifierKeys.Alt));
         Closing += OnClosing;
-        Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); ShowEditorCube(); EditorTextBox.Focus(); };
+        Loaded += (_, _) => { Topmost = true; InitializeAdvancedTypography(); RefreshEditorBackground(); BuildEditorContextMenu(); EditorTextBox.Focus(); };
         Loaded += (_, _) => CarregarPadraoDaLinguagemAtual();
         UpdateStatus();
         RefreshDrafts();
@@ -891,6 +891,27 @@ public partial class ConsoleWindow : Window
     }
     private void Fold_Click(object sender, RoutedEventArgs e) { UpdateFoldings(); if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = true; }
     private void Unfold_Click(object sender, RoutedEventArgs e) { if (_folding != null) foreach (var fold in _folding.AllFoldings) fold.IsFolded = false; }
+
+    internal bool PasteClipboardIfAvailable()
+    {
+        var data = RichClipboardPaste.TryGetClipboardDataObject();
+        if (data is null)
+            return false;
+
+        var plainText = RichClipboardPaste.TryGetPlainText(data);
+        if (string.IsNullOrWhiteSpace(plainText))
+            return false;
+
+        var pasted = TryPasteDataObject(data, forcePlain: false);
+        if (pasted)
+        {
+            _modified = true;
+            UpdateStatus();
+            if (_isRichTextMode) RichEditorBox.Focus();
+            else EditorTextBox.Focus();
+        }
+        return pasted;
+    }
 
     internal bool TryPasteDataObject(IDataObject data, bool forcePlain = false)
     {

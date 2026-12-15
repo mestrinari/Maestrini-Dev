@@ -153,10 +153,8 @@ public partial class GuitarTutorWindow
 
     private void OpenKnowledgeBase_Click(object sender, RoutedEventArgs e)
     {
-        var modal = new MusicKnowledgeBaseWindow(_knowledgeStore, _currentSongId, RagEmbedModelBox?.Text)
-        {
-            Owner = this
-        };
+        var modal = new MusicKnowledgeBaseWindow(_knowledgeStore, _currentSongId, RagEmbedModelBox?.Text);
+        AssignOwner(modal);
         modal.ShowDialog();
         _catalogStatus.RefreshCatalog(_knowledgeStore);
         if (_currentSongId is not null && _knowledgeStore.LoadSong(_currentSongId) is null)

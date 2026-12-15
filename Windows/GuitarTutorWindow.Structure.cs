@@ -124,7 +124,7 @@ public partial class GuitarTutorWindow
             FileName = Path.GetFileNameWithoutExtension(audio) + "-secoes.txt",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) == true)
+        if (ShowFileDialog(dialog) == true)
             await ExportSectionLabelsAsync(dialog.FileName);
     }
 

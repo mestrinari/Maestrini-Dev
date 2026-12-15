@@ -8,6 +8,7 @@ using MaestriniDev.Services.MusicTutor;
 using MaestriniDev.Services.MusicTutor.Knowledge;
 using MaestriniDev.Services.MusicTutor.Rhythm;
 using MaestriniDev.Windows;
+using MaestriniDev.Windows.MusicStudio;
 
 internal static class GuitarTutorWindowChecks
 {
@@ -181,6 +182,7 @@ internal static class GuitarTutorWindowChecks
         {
             window.Close();
         }
+        CheckMusicStudioWorkspace(check, wait);
     }
 
     private static void CheckBatchFigures(GuitarTutorWindow window, MusicAnalysisResult basis, Action<bool, string> check)
@@ -943,5 +945,51 @@ internal static class GuitarTutorWindowChecks
         check(((SolidColorBrush)tabSurface.Background).Color == Colors.White
             && ((SolidColorBrush)tabLabel.GetValue(TextElement.ForegroundProperty)).Color == Colors.Black,
             "Selected tab headers show black text on a white background");
+    }
+
+    private static void CheckMusicStudioWorkspace(Action<bool, string> check, Action<Task> wait)
+    {
+        var workspace = new MusicStudioWorkspace();
+        try
+        {
+            check(workspace.Host.IsDetachedStudioHost,
+                "MusicStudioWorkspace creates a detached GuitarTutorWindow host");
+
+            var detachedByModule = new Dictionary<MusicStudioModule, FrameworkElement>();
+            foreach (var descriptor in MusicStudioModules.All)
+            {
+                var content = workspace.Host.DetachModuleContent(descriptor.Module);
+                detachedByModule[descriptor.Module] = content;
+            }
+
+            check(detachedByModule.Count == 10,
+                "MusicStudioWorkspace detaches all 10 studio module panels");
+
+            var rhythmContent = detachedByModule[MusicStudioModule.Rhythm];
+            var rhythmScope = NameScope.GetNameScope(rhythmContent);
+            var stemsContent = detachedByModule[MusicStudioModule.Stems];
+            var stemsScope = NameScope.GetNameScope(stemsContent);
+
+            check(rhythmScope?.FindName("BeatPreviewStart") is Slider
+                && stemsScope?.FindName("GuitarStereoModeBox") is ComboBox,
+                "Detached module panels preserve local NameScope for ElementName bindings");
+
+            workspace.Host.SelectAudio("studio-sample.wav");
+            var sampleAnalysis = new MusicAnalysisResult(
+                "1.0", 44100, 1, null, null, [],
+                new TranscriptionResult("basic_pitch", 100, [new(0, 0.4, 64, "E4", 0.9)]));
+            workspace.Host.SetAnalysis(sampleAnalysis, MusicSessionSummarizer.BuildPayload(sampleAnalysis));
+
+            var transcriptionScope = NameScope.GetNameScope(detachedByModule[MusicStudioModule.Transcription]);
+            var grid = transcriptionScope?.FindName("TranscriptionGrid") as DataGrid;
+            check(workspace.Host.StudioActiveAudioName == "studio-sample.wav"
+                && grid?.Items.Count == 1
+                && grid.Items[0] is TranscriptionNoteEdit { Note: "E4" },
+                "Detached studio host keeps audio state and transcription grid synchronized");
+        }
+        finally
+        {
+            wait(workspace.ShutdownAsync());
+        }
     }
 }

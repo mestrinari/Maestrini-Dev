@@ -14,7 +14,16 @@ namespace MaestriniDev.Windows;
 public sealed class EditorCubeWindow : Window, ICubeHost
 {
     private ConsoleWindow _editor;
-    private readonly ComboBox _editorPicker = new() { MinWidth = 170, Height = 26, Margin = new Thickness(4, 2, 4, 4) };
+    private readonly ComboBox _editorPicker = new()
+    {
+        Height = 26,
+        MinHeight = 26,
+        FontSize = 11.5,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        Margin = new Thickness(0, 2, 0, 5),
+        ToolTip = "Selecionar editor ativo",
+        Cursor = Cursors.Hand
+    };
     private bool _refreshingPicker;
     private readonly List<ConsoleWindow> _subscribedEditors = new();
     private readonly CubeController _cube;
@@ -26,8 +35,6 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     private readonly AxisAngleRotation3D _rz = new(new Vector3D(0, 0, 1), 0);
     private readonly ScaleTransform3D _scale = new(1.08, 1.08, 1.08);
     private readonly TranslateTransform3D _translation = new();
-    private readonly TextBlock _status = new();
-    private readonly TextBlock _transform = new();
     private Window? _activeToolsPanel;
 
     Window ICubeHost.Window => this;
@@ -39,41 +46,30 @@ public sealed class EditorCubeWindow : Window, ICubeHost
     AxisAngleRotation3D ICubeHost.RotationZ3D => _rz;
     ScaleTransform3D ICubeHost.PanelScale3D => _scale;
     TranslateTransform3D ICubeHost.PanelTranslate3D => _translation;
-    TextBlock? ICubeHost.StatusText => _status;
-    TextBlock? ICubeHost.TransformText => _transform;
+    TextBlock? ICubeHost.StatusText => null;
+    TextBlock? ICubeHost.TransformText => null;
 
     public EditorCubeWindow(ConsoleWindow editor)
     {
         _editor = editor;
         Title = "Editor 3D — Maestrini Dev";
-        Width = 520;
-        Height = 600;
-        MinWidth = 400;
-        MinHeight = 460;
-        Background = Brush("Transparent");
+        Width = 460;
+        Height = 460;
+        MinWidth = 340;
+        MinHeight = 340;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
         Foreground = Brushes.White;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = false;
         Topmost = true;
+        SnapsToDevicePixels = true;
+        UseLayoutRounding = true;
 
-        var root = new Grid { Margin = new Thickness(8) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Content = root;
-        var title = new TextBlock
-        {
-            Text = "EDITOR 3D  ·  Arraste para girar  ·  Roda para trocar de face",
-            FontSize = 11, Margin = new Thickness(8, 6, 0, 6), Foreground = Brush("#A5D8FF")
-        };
-        root.Children.Add(title);
-        var targetRow = new DockPanel { LastChildFill = true };
-        targetRow.Children.Add(new TextBlock { Text = "EDITOR ATIVO", Foreground = Brush("#91C9EC"), FontSize = 10, Margin = new Thickness(5, 7, 5, 3) });
-        DockPanel.SetDock(targetRow.Children[0], Dock.Left);
-        targetRow.Children.Add(_editorPicker);
-        Grid.SetRow(targetRow, 1);
-        root.Children.Add(targetRow);
+        _surface.Background = Brushes.Transparent;
+        Content = _surface;
+
         _editorPicker.DisplayMemberPath = "EditorDisplayName";
         _editorPicker.SelectionChanged += (_, _) =>
         {
@@ -81,9 +77,8 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         };
         ConsoleWindow.EditorListChanged += OnEditorListChanged;
         RefreshEditorPicker();
-        Grid.SetRow(_surface, 2);
-        _surface.Background = Brushes.Transparent;
-        root.Children.Add(_surface);
+
+        _viewport.ClipToBounds = false;
         _viewport.Camera = new PerspectiveCamera(new Point3D(0, 0, 5.4), new Vector3D(0, 0, -5.4), new Vector3D(0, 1, 0), 31);
         _surface.Children.Add(_viewport);
 
@@ -102,16 +97,6 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         _viewport.Children.Add(_cubeRoot);
 
         BuildFaces();
-        var footer = new StackPanel { Margin = new Thickness(8, 3, 8, 6) };
-        _status.FontSize = 10;
-        _status.TextTrimming = TextTrimming.CharacterEllipsis;
-        _status.Foreground = Brush("#C9DEF0");
-        _transform.FontSize = 10;
-        _transform.Foreground = Brush("#71CFF6");
-        footer.Children.Add(_status);
-        footer.Children.Add(_transform);
-        Grid.SetRow(footer, 3);
-        root.Children.Add(footer);
 
         _cube = new CubeController(this);
         _cube.BuildContextMenu(ExtendContextMenu);
@@ -167,7 +152,18 @@ public sealed class EditorCubeWindow : Window, ICubeHost
 
     private void BuildFaces()
     {
-        AddFace("ARQUIVOS", new[] { ("Novo / Abrir", "group:files"), ("Salvar", "group:save"), ("Rascunhos", "group:drafts"), ("Exportar", "group:export"), ("Janela", "group:window"), ("Ajuda", "group:help") }, 0, 0, 0, 0, 0.86);
+        var editorSelectorBox = new StackPanel();
+        editorSelectorBox.Children.Add(new TextBlock
+        {
+            Text = "EDITOR ATIVO",
+            Foreground = Brush("#91C9EC"),
+            FontSize = 9.5,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(2, 0, 0, 1)
+        });
+        editorSelectorBox.Children.Add(_editorPicker);
+
+        AddFace("ARQUIVOS", new[] { ("Novo / Abrir", "group:files"), ("Salvar", "group:save"), ("Rascunhos", "group:drafts"), ("Exportar", "group:export"), ("Janela", "group:window"), ("Ajuda", "group:help") }, 0, 0, 0, 0, 0.86, editorSelectorBox);
         AddFace("EDIÇÃO", new[] { ("Área de transferência", "group:clipboard"), ("Histórico", "group:history"), ("Seleção", "group:selection"), ("Linhas", "group:lines"), ("Texto", "group:text"), ("Formatação", "group:formatting") }, 0, 90, 0.86, 0, 0);
         AddFace("LINGUAGENS", new[] { ("Todos os formatos", "group:languages-all"), ("Indentação", "group:indent"), ("Formatar código", "group:codeformat"), ("Extensões", "group:extensions"), ("Texto", "group:text"), ("Arquivo", "group:files") }, 0, 180, 0, 0, -0.86);
         AddFace("FONTE", new[] { ("Família...", "dialog:family"), ("Peso...", "dialog:weight"), ("Tamanho...", "dialog:size"), ("Cores por tipo...", "dialog:category-colors"), ("Todos...", "dialog:all"), ("Restaurar", "group:reset-font") }, 0, -90, -0.86, 0, 0);
@@ -175,7 +171,7 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         AddFace("VISUAL", new[] { ("Fundo", "group:background"), ("Transparência", "group:transparency"), ("Linhas / Guias", "group:guides"), ("Tipografia", "group:visual-font"), ("Janela", "group:visual-window"), ("Exibição", "group:display") }, 90, 0, 0, -0.86, 0);
     }
 
-    private void AddFace(string title, (string Label, string Action)[] buttons, double angleX, double angleY, double offsetX, double offsetY, double offsetZ)
+    private void AddFace(string title, (string Label, string Action)[] buttons, double angleX, double angleY, double offsetX, double offsetY, double offsetZ, UIElement? headerExtra = null)
     {
         const double half = 0.86;
         var face = new Viewport2DVisual3D
@@ -199,22 +195,41 @@ public sealed class EditorCubeWindow : Window, ICubeHost
         {
             Width = 250, Height = 250, Background = Brush("#14243B"),
             BorderBrush = Brush("#62C9FF"), BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(12)
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(10)
         };
         var layout = new Grid();
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
+        var hasExtra = headerExtra is not null;
+        layout.RowDefinitions.Add(new RowDefinition { Height = hasExtra ? GridLength.Auto : new GridLength(32) });
+        if (hasExtra)
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var heading = new TextBlock { Text = title, Foreground = Brush("#6ED8FF"), FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center };
+
+        var heading = new TextBlock
+        {
+            Text = title,
+            Foreground = Brush("#6ED8FF"),
+            FontSize = hasExtra ? 15 : 17,
+            FontWeight = FontWeights.Bold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = hasExtra ? new Thickness(0, 0, 0, 2) : new Thickness(0)
+        };
         layout.Children.Add(heading);
+
+        if (headerExtra is not null)
+        {
+            Grid.SetRow(headerExtra, 1);
+            layout.Children.Add(headerExtra);
+        }
+
         var grid = new UniformGrid { Columns = 2, Rows = 3 };
-        Grid.SetRow(grid, 1);
+        Grid.SetRow(grid, hasExtra ? 2 : 1);
         foreach (var (label, action) in buttons)
         {
             var button = new Button
             {
                 Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
-                ToolTip = label, Tag = action, Margin = new Thickness(3),
-                FontSize = 13, FontWeight = FontWeights.SemiBold,
+                ToolTip = label, Tag = action, Margin = new Thickness(hasExtra ? 2.5 : 3),
+                FontSize = hasExtra ? 12 : 13, FontWeight = FontWeights.SemiBold,
                 Background = Brush("#233B56"), Foreground = Brushes.White,
                 BorderBrush = Brush("#436B90"), BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand

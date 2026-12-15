@@ -25,7 +25,7 @@ public partial class GuitarTutorWindow
             FileName = Path.GetFileNameWithoutExtension(audio) + "-analise.json",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) == true)
+        if (ShowFileDialog(dialog) == true)
             await ExportAnalysisReportAsync(dialog.FileName);
     }
 

@@ -111,7 +111,7 @@ public partial class GuitarTutorWindow
     private async void DeletePracticePreset_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditPracticePreset || PracticePresetNames.SelectedItem is not string name) return;
-        var answer = MessageBox.Show(this, $"Excluir o ajuste “{name}” deste áudio?", "Excluir ajuste de estudo",
+        var answer = ShowOwnedMessageBox($"Excluir o ajuste “{name}” deste áudio?", "Excluir ajuste de estudo",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (answer == MessageBoxResult.Yes)
             await DeletePracticePresetAsync(CreatePracticePresetStore(), name);
@@ -154,7 +154,7 @@ public partial class GuitarTutorWindow
             Filter = "Backup de ajustes do Panda (*.json)|*.json", DefaultExt = ".json",
             FileName = Path.GetFileNameWithoutExtension(audio) + "-ajustes.json", OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) == true)
+        if (ShowFileDialog(dialog) == true)
             await ExportPracticeBackupAsync(CreatePracticePresetStore(), dialog.FileName);
     }
 
@@ -162,7 +162,7 @@ public partial class GuitarTutorWindow
     {
         if (!CanTransferPracticePresets) return;
         var dialog = new OpenFileDialog { Filter = "Backup de ajustes do Panda (*.json)|*.json", CheckFileExists = true };
-        if (dialog.ShowDialog(this) == true)
+        if (ShowFileDialog(dialog) == true)
             await ImportPracticeBackupAsync(CreatePracticePresetStore(), dialog.FileName);
     }
 
@@ -206,9 +206,11 @@ public partial class GuitarTutorWindow
 
         var dialog = new Window
         {
-            Owner = this, Title = "Renomear ajuste de estudo", WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Title = "Renomear ajuste de estudo",
+            WindowStartupLocation = ActiveDialogOwner is not null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Content = panel
         };
+        AssignOwner(dialog);
         accept.Click += (_, _) => dialog.DialogResult = true;
         dialog.Loaded += (_, _) =>
         {

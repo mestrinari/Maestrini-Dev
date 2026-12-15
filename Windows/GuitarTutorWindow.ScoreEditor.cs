@@ -64,7 +64,7 @@ public partial class GuitarTutorWindow
                 DefaultExt = ".xml",
                 OverwritePrompt = true
             };
-            if (dialog.ShowDialog(this) != true) return;
+            if (ShowFileDialog(dialog) != true) return;
 
             File.WriteAllText(dialog.FileName, xml);
             StatusText.Text = $"MusicXML exportado em {Path.GetFileName(dialog.FileName)}.";
@@ -120,7 +120,7 @@ public partial class GuitarTutorWindow
             DefaultExt = ".musicxml",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
 
         try
         {
@@ -143,7 +143,7 @@ public partial class GuitarTutorWindow
             DefaultExt = ".pdf",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
 
         try
         {

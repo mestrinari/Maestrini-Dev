@@ -31,7 +31,7 @@ public partial class GuitarTutorWindow
         var directory = Path.GetDirectoryName(BeatCheckpointSettings.IsAvailable(_rhythmCheckpoint)
             ? _rhythmCheckpoint : _checkpointSettings.DefaultPath);
         if (Directory.Exists(directory)) dialog.InitialDirectory = directory;
-        if (dialog.ShowDialog(this) != true) return false;
+        if (ShowFileDialog(dialog) != true) return false;
 
         if (!BeatCheckpointSettings.IsAvailable(dialog.FileName))
         {
@@ -154,7 +154,7 @@ public partial class GuitarTutorWindow
                 Title = "Escolher áudio ou vídeo para análise de ritmo",
                 Filter = FfmpegMediaConverterService.InputDialogFilter
             };
-            if (dialog.ShowDialog(this) != true)
+            if (ShowFileDialog(dialog) != true)
                 return;
 
             selectedPath = dialog.FileName;
@@ -442,7 +442,7 @@ public partial class GuitarTutorWindow
             FileName = Path.GetFileNameWithoutExtension(source) + "-cliques.wav",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
 
         var destination = dialog.FileName;
         var revision = _rhythmAudioRevision;

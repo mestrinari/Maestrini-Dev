@@ -347,16 +347,14 @@ public partial class GuitarTutorWindow : Window
     private async void Open_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
-        if (dialog.ShowDialog(this) == true)
+        if (ShowFileDialog(dialog) == true)
             await SelectKnownAudioAsync(dialog.FileName);
     }
 
     private async void ConvertMedia_Click(object sender, RoutedEventArgs e)
     {
-        var modal = new MediaConverterWindow(_audioPath, Services.Media.MediaConversionPreset.AudioToWav)
-        {
-            Owner = this
-        };
+        var modal = new MediaConverterWindow(_audioPath, Services.Media.MediaConversionPreset.AudioToWav);
+        AssignOwner(modal);
         modal.ShowDialog();
         if (!string.IsNullOrWhiteSpace(modal.LastConvertedPath)
             && modal.LastConvertedPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
@@ -758,7 +756,7 @@ public partial class GuitarTutorWindow : Window
             DefaultExt = ".json",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
 
         try
         {
@@ -885,7 +883,7 @@ public partial class GuitarTutorWindow : Window
         {
             Filter = "Áudio (*.wav;*.mp3;*.flac;*.ogg;*.m4a)|*.wav;*.mp3;*.flac;*.ogg;*.m4a|Todos (*.*)|*.*"
         };
-        if (dialog.ShowDialog(this) != true)
+        if (ShowFileDialog(dialog) != true)
             return;
 
         _stemInputPath = dialog.FileName;
@@ -1144,7 +1142,7 @@ public partial class GuitarTutorWindow : Window
     {
         if (!IsIdle || _loadingMixerSession) return;
         var dialog = new OpenFileDialog { Filter = StemMixerWindow.SessionFilter, CheckFileExists = true };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
 
         _loadingMixerSession = true;
         UpdateButtons();
@@ -1158,7 +1156,7 @@ public partial class GuitarTutorWindow : Window
                 if (!IsIdle) return null;
                 var names = string.Join(", ", missing.Tracks.Select(track => track.Name));
                 if (failure is not null)
-                    MessageBox.Show(this, failure, "WAV incompatível com a sessão", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOwnedMessageBox(failure, "WAV incompatível com a sessão", MessageBoxButton.OK, MessageBoxImage.Warning);
 
                 StatusText.Text = $"Localize o WAV de {names}. Caminho anterior: {missing.Path}";
                 var select = new OpenFileDialog
@@ -1169,7 +1167,7 @@ public partial class GuitarTutorWindow : Window
                     Filter = "Áudio WAV (*.wav)|*.wav",
                     CheckFileExists = true
                 };
-                if (select.ShowDialog(this) != true) return null;
+                if (ShowFileDialog(select) != true) return null;
                 lastFolder = Path.GetDirectoryName(select.FileName);
                 return select.FileName;
             });
@@ -1206,7 +1204,7 @@ public partial class GuitarTutorWindow : Window
         try
         {
             mixer = create();
-            mixer.Owner = this;
+            AssignOwner(mixer);
             mixer.ShowDialog();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
@@ -1317,6 +1315,7 @@ public partial class GuitarTutorWindow : Window
     {
         _isClosed = true;
         _closeRequested = true;
+        DetachStudioDescriptors();
         try
         {
             _capture.AudioLevelChanged -= OnCaptureLevelChanged;
