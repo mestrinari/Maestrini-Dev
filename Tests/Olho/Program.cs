@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using MaestriniDev.Apresentacao.Modulos.Olho;
+using MaestriniDev.Infraestrutura.Video;
 using MaestriniDev.Windows;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
@@ -11,11 +12,33 @@ using Windows.Media.Capture.Frames;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            if (args.Length > 0 && args[0] == "--camera")
+            {
+                var duracao = TimeSpan.FromSeconds(args.Length == 2 ? int.Parse(args[1]) : 120);
+                ExecutarNaUi(() => CameraChecks.HomologarCameraAsync(duracao, Check));
+                return 0;
+            }
+            if (args.Length > 0 && args[0] == "--camera-rastreamento")
+            {
+                var duracao = TimeSpan.FromSeconds(args.Length == 2 ? int.Parse(args[1]) : 20);
+                ExecutarNaUi(() => CameraChecks.HomologarRastreamentoAsync(duracao, Check));
+                return 0;
+            }
+            if (args.Length > 0 && args[0] == "--monitores-olho")
+            {
+                var monitores = CatalogoMonitoresOlhoWindows.Listar();
+                Check(monitores.Count > 0 && monitores.Count(monitor => monitor.Primario) == 1,
+                    $"O Windows retornou {monitores.Count} monitor(es) com um destino primário");
+                foreach (var monitor in monitores)
+                    Check(monitor.Limites.Valido, $"{monitor.Descricao}, origem ({monitor.Limites.OrigemX}, {monitor.Limites.OrigemY}) px");
+                return 0;
+            }
+
             Check(typeof(MediaCapture).FullName == "Windows.Media.Capture.MediaCapture" &&
                   typeof(MediaFrameReader).FullName == "Windows.Media.Capture.Frames.MediaFrameReader",
                 "A projeção WinRT da captura e do leitor está disponível");
@@ -65,6 +88,8 @@ internal static class Program
                 reaberta.Close();
             }
 
+            ExecutarNaUi(() => CameraChecks.ExecutarAsync(Check));
+            ExecutarNaUi(() => OnnxChecks.ExecutarAsync(Check));
             return 0;
         }
         catch (Exception erro)
@@ -72,6 +97,16 @@ internal static class Program
             Console.Error.WriteLine(erro);
             return 1;
         }
+    }
+
+    private static void ExecutarNaUi(Func<Task> executar)
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var espera = new DispatcherFrame();
+        var tarefa = dispatcher.InvokeAsync(executar).Task.Unwrap();
+        _ = tarefa.ContinueWith(_ => espera.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(espera);
+        tarefa.GetAwaiter().GetResult();
     }
 
     private static void Clicar(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

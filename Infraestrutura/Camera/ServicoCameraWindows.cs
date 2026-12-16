@@ -6,8 +6,10 @@ using WinRT;
 
 namespace MaestriniDev.Infraestrutura.Camera;
 
-internal sealed class ServicoCameraWindows : IServicoCameraOlho
+internal sealed class ServicoCameraWindows(TimeProvider? relogio = null) : IServicoCameraOlho
 {
+    private readonly TimeProvider _relogio = relogio ?? TimeProvider.System;
+
     public async Task<IReadOnlyList<CameraOlho>> ListarAsync()
     {
         var cameras = new List<CameraOlho>();
@@ -35,7 +37,7 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
         if (grupo is null)
             throw new InvalidOperationException("A câmera selecionada saiu da lista. Atualize as câmeras.");
 
-        var captura = new Captura(quadroRecebido, capturaFalhou);
+        var captura = new Captura(quadroRecebido, capturaFalhou, _relogio);
         try
         {
             await captura.IniciarAsync(grupo, camera.FonteId, cancelamento);
@@ -56,7 +58,8 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
         }
     }
 
-    internal static QuadroPreviaOlho CopiarBgra(ReadOnlySpan<byte> origem, int offset, int stride, int largura, int altura)
+    internal static QuadroPreviaOlho CopiarBgra(ReadOnlySpan<byte> origem, int offset, int stride, int largura, int altura,
+        long? recebidoEm = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(largura);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(altura);
@@ -77,10 +80,10 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
                 origem.Slice(offset + linha * stride, tamanhoLinha).CopyTo(pixels.AsSpan(linha * tamanhoLinha));
         }
 
-        return new QuadroPreviaOlho(largura, altura, tamanhoLinha, pixels);
+        return new QuadroPreviaOlho(largura, altura, tamanhoLinha, pixels, recebidoEm);
     }
 
-    private static unsafe QuadroPreviaOlho CopiarBitmap(SoftwareBitmap bitmap)
+    private static unsafe QuadroPreviaOlho CopiarBitmap(SoftwareBitmap bitmap, long recebidoEm)
     {
         using var buffer = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
         using var referencia = buffer.CreateReference();
@@ -89,7 +92,7 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
         // IMemoryBufferByteAccess expõe o endereço e a capacidade enquanto a referência do plano estiver aberta.
         var iid = new Guid("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
         var objeto = ((IWinRTObject)referencia).NativeObject;
-        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(objeto.ThisPtr, ref iid, out nint acesso));
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(objeto.ThisPtr, in iid, out nint acesso));
         try
         {
             var tabela = *(nint**)acesso;
@@ -101,7 +104,7 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
                 throw new InvalidOperationException("A câmera retornou um buffer de vídeo vazio.");
 
             return CopiarBgra(new ReadOnlySpan<byte>(endereco, checked((int)capacidade)), plano.StartIndex,
-                plano.Stride, bitmap.PixelWidth, bitmap.PixelHeight);
+                plano.Stride, bitmap.PixelWidth, bitmap.PixelHeight, recebidoEm);
         }
         finally
         {
@@ -109,7 +112,8 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
         }
     }
 
-    private sealed class Captura(Action<QuadroPreviaOlho> quadroRecebido, Action<Exception> capturaFalhou) : ICapturaCameraOlho
+    private sealed class Captura(Action<QuadroPreviaOlho> quadroRecebido, Action<Exception> capturaFalhou,
+        TimeProvider relogio) : ICapturaCameraOlho
     {
         private readonly object _sincronizacao = new();
         private readonly MediaCapture _captura = new();
@@ -162,18 +166,19 @@ internal sealed class ServicoCameraWindows : IServicoCameraOlho
                 try
                 {
                     using var quadro = leitor.TryAcquireLatestFrame();
+                    long recebidoEm = relogio.GetTimestamp();
                     using var bitmap = quadro?.VideoMediaFrame?.SoftwareBitmap;
                     if (bitmap is null)
                         return;
 
                     if (bitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8 && bitmap.BitmapAlphaMode == BitmapAlphaMode.Ignore)
                     {
-                        quadroRecebido(CopiarBitmap(bitmap));
+                        quadroRecebido(CopiarBitmap(bitmap, recebidoEm));
                     }
                     else
                     {
                         using var convertido = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
-                        quadroRecebido(CopiarBitmap(convertido));
+                        quadroRecebido(CopiarBitmap(convertido, recebidoEm));
                     }
                 }
                 catch (Exception erro)

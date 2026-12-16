@@ -23,6 +23,7 @@ $projects = @(
     'MusicTutor.Core/MusicTutor.Core.Tests.csproj'
     'MusicRhythm.Core/MusicRhythm.Core.Tests.csproj'
     'HttpFlow.Core/HttpFlow.Core.Tests.csproj'
+    'Olho.Core/Olho.Core.Tests.csproj'
 )
 
 $typographyProject = 'Tipografia/Tipografia.Tests.csproj'

@@ -2,7 +2,7 @@ namespace MaestriniDev.Infraestrutura.Camera;
 
 internal sealed record CameraOlho(string GrupoId, string FonteId, string Nome);
 
-internal sealed record QuadroPreviaOlho(int Largura, int Altura, int Stride, byte[] Pixels);
+internal sealed record QuadroPreviaOlho(int Largura, int Altura, int Stride, byte[] Pixels, long? RecebidoEm = null);
 
 internal interface IServicoCameraOlho
 {

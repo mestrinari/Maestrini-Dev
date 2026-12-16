@@ -1,0 +1,33 @@
+{
+  "origem": "https://github.com/opencv/opencv_zoo",
+  "revisao": "48b10fa505aeb51fbd127fc60a5c660040e823b7",
+  "onnxRuntime": "1.32.0",
+  "palma": {
+    "arquivo": "palm_detection_mediapipe_2023feb.onnx",
+    "origem": "models/palm_detection_mediapipe/palm_detection_mediapipe_2023feb.onnx",
+    "bytes": 3905734,
+    "sha256": "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c",
+    "licenca": "Apache-2.0",
+    "arquivoLicenca": "LICENSE-palma.txt",
+    "entrada": { "nome": "input_1", "tipo": "float32", "dimensoes": [1, 192, 192, 3], "significado": "Imagem RGB NHWC entre 0 e 1" },
+    "saidas": [
+      { "nome": "Identity", "tipo": "float32", "dimensoes": [1, 2016, 18], "significado": "Regressão da caixa e sete pontos de palma por âncora" },
+      { "nome": "Identity_1", "tipo": "float32", "dimensoes": [1, 2016, 1], "significado": "Logit de detecção por âncora" }
+    ]
+  },
+  "mao": {
+    "arquivo": "handpose_estimation_mediapipe_2023feb.onnx",
+    "origem": "models/handpose_estimation_mediapipe/handpose_estimation_mediapipe_2023feb.onnx",
+    "bytes": 4099621,
+    "sha256": "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c",
+    "licenca": "Apache-2.0",
+    "arquivoLicenca": "LICENSE-mao.txt",
+    "entrada": { "nome": "input_1", "tipo": "float32", "dimensoes": [1, 224, 224, 3], "significado": "Recorte RGB NHWC entre 0 e 1" },
+    "saidas": [
+      { "nome": "Identity", "tipo": "float32", "dimensoes": [1, 63], "significado": "21 triplas em coordenadas de imagem, índice 8 para a ponta do indicador" },
+      { "nome": "Identity_1", "tipo": "float32", "dimensoes": [1, 1], "significado": "Escore de presença da mão" },
+      { "nome": "Identity_2", "tipo": "float32", "dimensoes": [1, 1], "significado": "Lateralidade" },
+      { "nome": "Identity_3", "tipo": "float32", "dimensoes": [1, 63], "significado": "21 triplas em coordenadas 3D do mundo" }
+    ]
+  }
+}

@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Maestrini Dev.csproj" />
+    <Compile Include="../Olho.Core/RastreadorSimulado.cs" Link="RastreadorSimulado.cs" />
+    <None Update="ImagensE3\*.jpg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
