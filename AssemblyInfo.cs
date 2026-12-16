@@ -11,3 +11,4 @@ using System.Windows;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ImageEditor.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TaskNotes.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Olho.Tests")]

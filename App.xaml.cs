@@ -271,6 +271,7 @@ namespace Maestrini_Dev
                     WorkflowsWindow workflows => await workflows.RequestCloseAsync(applicationExit: true),
                     ConsoleWindow console => await console.RequestCloseAsync(),
                     PetVoiceWindow voice => await voice.RequestCloseAsync(),
+                    MaestriniDev.Apresentacao.Modulos.Olho.JanelaOlho olho => await olho.RequestCloseAsync(),
                     MaestriniDev.Windows.VoiceStudio.PetVoiceCubeWindow voiceCube => await voiceCube.RequestCloseAsync(),
                     MaestriniDev.Windows.VoiceStudio.PetVoicePipWindow voicePip => voicePip.ForceCloseForExit(),
                     _ => CloseWindow(application, window)

@@ -37,6 +37,7 @@ if ($isWindowsHost) {
     $projects += @(
         'TaskNotes/TaskNotes.Tests.csproj'
         'ImageEditor/ImageEditor.Tests.csproj'
+        'Olho/Olho.Tests.csproj'
         $networkValidationProject
     )
 }

@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Maestrini_Dev;
+using MaestriniDev.Apresentacao.Modulos.Olho;
 using MaestriniDev.Models;
 using MaestriniDev.Windows.MusicStudio;
 using MaestriniDev.Windows.VoiceStudio;
@@ -671,6 +673,9 @@ public partial class PetWindow : Window
         ferramentasMenu.Items.Add(CreateMenuItem("🖼️ Abrir Editor de Imagem", () => AbrirOuFocarJanela<Page1Window>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🎬 Conversor Áudio / Vídeo (FFmpeg)", () => AbrirOuFocarJanela<MediaConverterWindow>()));
         ferramentasMenu.Items.Add(CreateMenuItem("🪟 Integração com o Windows…", () => AbrirOuFocarJanela<WindowsIntegrationWindow>()));
+        var controlePorMao = CreateMenuItem("Controle por mão", AbrirOuFocarJanela<JanelaOlho>);
+        AutomationProperties.SetAutomationId(controlePorMao, "controle-por-mao");
+        ferramentasMenu.Items.Add(controlePorMao);
         menu.Items.Add(ferramentasMenu);
         menu.Items.Add(new Separator());
 

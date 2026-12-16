@@ -1,0 +1,49 @@
+<Window x:Class="MaestriniDev.Apresentacao.Modulos.Olho.JanelaOlho"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Panda · Controle por mão"
+        Width="660" Height="460" MinWidth="440" MinHeight="320"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="0,0,0,6">
+            <Label DockPanel.Dock="Left" Content="Câmera" Target="{Binding ElementName=SeletorCamera}"
+                   Padding="0,5,8,5" />
+            <Button x:Name="AtualizarCameras" DockPanel.Dock="Right" Content="Atualizar câmeras"
+                    Margin="8,0,0,0" Padding="10,5" Click="AtualizarCameras_Click" />
+            <ComboBox x:Name="SeletorCamera" DisplayMemberPath="Nome" VerticalContentAlignment="Center" />
+        </DockPanel>
+
+        <TextBlock x:Name="EstadoLista" Grid.Row="1" Margin="0,0,0,8" TextWrapping="Wrap" />
+
+        <Border Grid.Row="2" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+            <Image x:Name="ImagemPrevia" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
+                   AutomationProperties.Name="Prévia da câmera">
+                <Image.RenderTransform>
+                    <ScaleTransform ScaleX="-1" />
+                </Image.RenderTransform>
+            </Image>
+        </Border>
+
+        <StackPanel Grid.Row="3" Margin="0,10,0,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="IniciarCamera" Content="Iniciar câmera" IsEnabled="False"
+                            Padding="10,5" Click="IniciarCamera_Click" />
+                    <Button x:Name="PararCamera" Content="Parar câmera" IsEnabled="False"
+                            Margin="8,0,0,0" Padding="10,5" Click="PararCamera_Click" />
+                </StackPanel>
+                <TextBlock x:Name="EstadoCamera" Text="Câmera parada" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock x:Name="DetalheCamera" TextWrapping="Wrap" />
+            <TextBlock x:Name="EstadoCursor" Text="Cursor desativado" Margin="0,4,0,0" />
+        </StackPanel>
+    </Grid>
+</Window>
