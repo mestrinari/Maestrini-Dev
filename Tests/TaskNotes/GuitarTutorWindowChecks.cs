@@ -183,6 +183,7 @@ internal static class GuitarTutorWindowChecks
             window.Close();
         }
         CheckMusicStudioWorkspace(check, wait);
+        PetVoiceStudioChecks.Run(check, wait);
     }
 
     private static void CheckBatchFigures(GuitarTutorWindow window, MusicAnalysisResult basis, Action<bool, string> check)

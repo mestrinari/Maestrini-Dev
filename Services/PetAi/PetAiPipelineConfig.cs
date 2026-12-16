@@ -71,6 +71,13 @@ public sealed class FishAudioConfig
     public bool NormalizeLoudness { get; set; } = false;
 }
 
+public sealed class DefaultVoiceConfig
+{
+    public string Engine { get; set; } = string.Empty;
+    public string Region { get; set; } = "Brasil";
+    public string VoiceId { get; set; } = string.Empty;
+}
+
 public sealed class PetAiPipelineConfig
 {
     internal (string Path, string? Version)? FileSnapshot { get; set; }
@@ -79,6 +86,7 @@ public sealed class PetAiPipelineConfig
     public string KeepAlive { get; set; } = "10m";
     public ProofreaderStageConfig Proofreader { get; set; } = new();
     public FishAudioConfig FishAudio { get; set; } = new();
+    public DefaultVoiceConfig DefaultVoice { get; set; } = new();
     public bool AllowKnowledgeFallback { get; set; } = true;
     public bool EnableInlineFormattingRules { get; set; } = true;
     public List<VoiceInlineFormatRule> InlineFormatRules { get; set; } = CreateDefaultInlineRules();
@@ -353,6 +361,13 @@ public static class PetAiPipelineConfigStore
         config.FishAudio.CustomListTags = config.FishAudio.CustomListTags?.Trim() ?? string.Empty;
         if (!Enum.IsDefined(config.FishAudio.ListIntensity))
             config.FishAudio.ListIntensity = FishAudioListIntensity.Moderate;
+
+        config.DefaultVoice ??= new DefaultVoiceConfig();
+        config.DefaultVoice.Engine = config.DefaultVoice.Engine?.Trim() ?? string.Empty;
+        config.DefaultVoice.Region = string.IsNullOrWhiteSpace(config.DefaultVoice.Region)
+            ? "Brasil"
+            : config.DefaultVoice.Region.Trim();
+        config.DefaultVoice.VoiceId = config.DefaultVoice.VoiceId?.Trim() ?? string.Empty;
 
         return config;
     }

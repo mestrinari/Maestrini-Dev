@@ -134,6 +134,7 @@ public partial class PetVoiceWindow : Window
         var configurationWarning = ReloadPipelineConfig();
         if (configurationWarning is not null)
             _pipelineConfig.Proofreader.AutoRunAfterTranscription = false;
+        ApplySavedDefaultVoice();
         UpdateAutoProofreadCheck();
         InitializeDraftFields();
         RefreshLiveDraftUi();
@@ -342,7 +343,7 @@ public partial class PetVoiceWindow : Window
 
     private async void Stop_Click(object sender, RoutedEventArgs e) => await FinishRecordingAsync();
 
-    internal async Task FinishRecordingAsync(bool transcribe = false)
+    internal async Task FinishRecordingAsync(bool transcribe = false, bool forceProofread = false)
     {
         if (!_recording || _finalizing)
             return;
@@ -381,14 +382,14 @@ public partial class PetVoiceWindow : Window
         {
             if (UseUbuntu.IsChecked != true && !WhisperLocalModel.IsAvailable(_modelPath))
                 UseUbuntu.IsChecked = true;
-            await TranscribeAsync();
+            await TranscribeAsync(forceProofread);
         }
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (ShowFileDialog(dialog) != true) return;
         try { SelectAudio(dialog.FileName); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { Status.Text = $"Não foi possível importar o WAV. {ex.Message}"; }
@@ -396,10 +397,8 @@ public partial class PetVoiceWindow : Window
 
     private void ConvertMedia_Click(object sender, RoutedEventArgs e)
     {
-        var modal = new MediaConverterWindow(_audioInput.SelectedPath, Services.Media.MediaConversionPreset.WavToMp3Max)
-        {
-            Owner = this
-        };
+        var modal = new MediaConverterWindow(_audioInput.SelectedPath, Services.Media.MediaConversionPreset.WavToMp3Max);
+        AssignOwner(modal);
         modal.ShowDialog();
         if (!string.IsNullOrWhiteSpace(modal.LastConvertedPath)
             && modal.LastConvertedPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
@@ -429,7 +428,7 @@ public partial class PetVoiceWindow : Window
             Filter = "Modelo Whisper GGML (*.bin)|*.bin",
             InitialDirectory = Directory.Exists(WhisperLocalModel.DefaultDirectory) ? WhisperLocalModel.DefaultDirectory : ""
         };
-        if (dialog.ShowDialog(this) != true)
+        if (ShowFileDialog(dialog) != true)
             return;
 
         try
@@ -790,7 +789,7 @@ public partial class PetVoiceWindow : Window
 
     private void AutoProofread_Changed(object sender, RoutedEventArgs e)
     {
-        if (AutoProofreadCheck == null || !IsLoaded || _updatingAutoProofread)
+        if (AutoProofreadCheck == null || !(IsLoaded || AutoProofreadCheck.IsLoaded) || _updatingAutoProofread)
             return;
 
         var previous = _pipelineConfig.Proofreader.AutoRunAfterTranscription;
@@ -808,7 +807,8 @@ public partial class PetVoiceWindow : Window
     {
         try
         {
-            var dialog = new PetAiConfigWindow { Owner = this };
+            var dialog = new PetAiConfigWindow();
+            AssignOwner(dialog);
             dialog.ShowDialog();
             if (dialog.SavedConfig is { } config)
             {
@@ -886,7 +886,7 @@ public partial class PetVoiceWindow : Window
         return true;
     }
 
-    private async Task TranscribeAsync()
+    private async Task TranscribeAsync(bool forceProofread = false)
     {
         if (_audioInput.SelectedPath is not { } audioPath || !CanStartRecording)
             return;
@@ -929,7 +929,7 @@ public partial class PetVoiceWindow : Window
 
             string? knowledgeWarning = null;
             string? reviewWarning = null;
-            var shouldAutoProofread = AutoProofreadCheck?.IsChecked == true && _pipelineConfig.Proofreader.Enabled;
+            var shouldAutoProofread = forceProofread || (AutoProofreadCheck?.IsChecked == true && _pipelineConfig.Proofreader.Enabled);
             if (shouldAutoProofread)
             {
                 var reviewRevision = _turn.TextRevision;
@@ -1044,7 +1044,7 @@ public partial class PetVoiceWindow : Window
 
     private async void Ask_Click(object sender, RoutedEventArgs e) => await AskAsync();
 
-    internal async Task AskAsync()
+    internal async Task AskAsync(bool forceSpeak = false, bool suppressModals = false)
     {
         if (!CanStartRecording)
             return;
@@ -1178,7 +1178,7 @@ public partial class PetVoiceWindow : Window
                     ragHits: turn.RagHits,
                     patches: turn.AppliedPatches);
 
-                await _turn.SpeakReplyAsync(Reply.Text, SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
+                await _turn.SpeakReplyAsync(Reply.Text, forceSpeak || SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
                 return;
             }
 
@@ -1195,11 +1195,13 @@ public partial class PetVoiceWindow : Window
 
             var createsTask = reply.Action == "create_task";
             Reply.Text = createsTask
-                ? await ConfirmAndCreateTaskAsync(PetTaskProposal.Create(reply, text, revision), cancellation.Token)
+                ? (suppressModals
+                    ? (string.IsNullOrWhiteSpace(reply.Reply) ? PetTaskProposal.Create(reply, text, revision).Preview : reply.Reply)
+                    : await ConfirmAndCreateTaskAsync(PetTaskProposal.Create(reply, text, revision), cancellation.Token))
                 : reply.Reply;
             Status.Text = "Resposta recebida.";
-            await _turn.SpeakReplyAsync(Reply.Text, SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
-            if (!createsTask)
+            await _turn.SpeakReplyAsync(Reply.Text, forceSpeak || SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
+            if (!createsTask || suppressModals)
                 cancellation.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -1246,7 +1248,8 @@ public partial class PetVoiceWindow : Window
     private async Task<string> ConfirmAndCreateTaskAsync(PetTaskProposal proposal, CancellationToken cancellationToken)
     {
         Reply.Text = proposal.Preview;
-        var confirmation = new PetTaskConfirmationWindow(proposal) { Owner = this };
+        var confirmation = new PetTaskConfirmationWindow(proposal);
+        AssignOwner(confirmation);
         if (confirmation.ShowDialog() != true)
             return "Criação da tarefa cancelada.";
 
@@ -1271,7 +1274,7 @@ public partial class PetVoiceWindow : Window
             catch (Exception error) when (!_closeRequested && !cancellationToken.IsCancellationRequested &&
                 error is IOException or UnauthorizedAccessException)
             {
-                var retry = MessageBox.Show(this,
+                var retry = ShowOwnedMessageBox(
                     $"Não foi possível salvar a tarefa. {error.Message}\n\nTentar salvar a mesma proposta novamente?",
                     "Falha ao salvar tarefa", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (retry != MessageBoxResult.Yes)
@@ -1319,7 +1322,7 @@ public partial class PetVoiceWindow : Window
     private void VulkanHardware_Changed(object sender, SelectionChangedEventArgs e)
     {
         TriggerVulkanWarmup();
-        if (HardwareMonitorExpander is { IsExpanded: true })
+        if (IsHardwareMonitorActive)
             UpdateVoiceDiagnosticsCard([]);
     }
 
@@ -1372,7 +1375,7 @@ public partial class PetVoiceWindow : Window
 
     private void TriggerVulkanWarmup()
     {
-        if (!IsLoaded || !IsVisible || _closeRequested || !CanStartRecording)
+        if (!IsVoiceSurfaceActive || _closeRequested || !CanStartRecording)
             return;
         if (SelectedVoiceDefinition?.Id != PetVoiceEngine.FishS2Vulkan)
             return;
@@ -1478,7 +1481,7 @@ public partial class PetVoiceWindow : Window
 
     private void HardwareMonitor_Tick(object? sender, EventArgs e)
     {
-        if (_isClosed || !IsVisible || HardwareMonitorExpander is { IsExpanded: false })
+        if (_isClosed || !IsHardwareMonitorActive)
             return;
 
         var monitorToken = _monitorCts.Token;
@@ -1782,7 +1785,7 @@ public partial class PetVoiceWindow : Window
     private async Task SaveFishExportAsync(string fileName, string filter, Func<string, Task> write)
     {
         var dialog = new SaveFileDialog { FileName = fileName, Filter = filter, AddExtension = true, OverwritePrompt = true };
-        if (dialog.ShowDialog(this) != true)
+        if (ShowFileDialog(dialog) != true)
             return;
 
         var destination = dialog.FileName;
@@ -2234,6 +2237,7 @@ public partial class PetVoiceWindow : Window
     {
         _isClosed = true;
         _closeRequested = true;
+        DetachStudioDescriptors();
         _hardwareTimer.Stop();
         StatusTextDescriptor.RemoveValueChanged(Status, LogVoiceStatus);
         try

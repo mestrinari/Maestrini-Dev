@@ -4,7 +4,7 @@
         Title="Pet AI · Voz e transcrição" Width="1080" Height="700"
         MinWidth="820" MinHeight="600" WindowStartupLocation="CenterScreen">
     <DockPanel Margin="18" LastChildFill="True">
-        <Expander DockPanel.Dock="Top" Header="Áudio e transcrição" IsExpanded="True"><StackPanel>
+        <Expander x:Name="AudioCaptureExpander" DockPanel.Dock="Top" Header="Áudio e transcrição" IsExpanded="True"><StackPanel x:Name="AudioCapturePanel">
             <TextBlock Text="Microfone" />
             <DockPanel Margin="0,4,0,12">
                 <Button DockPanel.Dock="Right" x:Name="RefreshButton" Margin="8,0,0,0"
@@ -58,7 +58,7 @@
                          TextChanged="Transcript_Changed" SelectionChanged="Transcript_SelectionChanged"
                          VerticalScrollBarVisibility="Auto" />
                 <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#475569" />
-                <StackPanel Grid.Row="2" Margin="0,10,0,4">
+                <StackPanel x:Name="VoiceControlsPanel" Grid.Row="2" Margin="0,10,0,4">
                     <WrapPanel Margin="0,0,0,6">
                         <ComboBox x:Name="VoiceEngine" Width="190" SelectedValuePath="Tag"
                                   AutomationProperties.Name="Motor de voz" SelectionChanged="VoiceSelection_Changed" />
@@ -125,8 +125,8 @@
             <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="#475569" />
 
             <!-- Coluna direita: Campos Individuais + Consolidação Final -->
-            <Border Grid.Column="2" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
-                <DockPanel LastChildFill="True">
+            <Border x:Name="LiveDraftBorder" Grid.Column="2" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <DockPanel x:Name="LiveDraftHostPanel" LastChildFill="True">
                     <Expander DockPanel.Dock="Top" Header="Controles do campo" IsExpanded="True" Margin="0,6,0,0">
                         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock Text="Campo Vivo · Chamado / Tarefa / Texto" FontWeight="SemiBold" />
@@ -260,7 +260,7 @@
                                          IsUndoEnabled="False" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
                             </DockPanel>
 
-                            <Thumb Grid.Row="3" Cursor="SizeNS" Background="#475569"
+                            <Thumb x:Name="HardwareMonitorResizeThumb" Grid.Row="3" Cursor="SizeNS" Background="#475569"
                                    DragDelta="HardwareMonitorResize_DragDelta" />
                         </Grid>
                     </Expander>

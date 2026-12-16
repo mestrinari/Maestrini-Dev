@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Maestrini_Dev;
 using MaestriniDev.Models;
 using MaestriniDev.Windows.MusicStudio;
+using MaestriniDev.Windows.VoiceStudio;
 using MaestriniDev.Services;
 using MaestriniDev.Windows.TaskNotes;
 
@@ -499,7 +500,8 @@ public partial class PetWindow : Window
         if (_bellyPress is null || !PetImage.IsMouseCaptured || Mouse.LeftButton != MouseButtonState.Pressed)
             return;
 
-        var voice = Application.Current.Windows.OfType<PetVoiceWindow>().FirstOrDefault();
+        var voice = Application.Current.Windows.OfType<PetVoiceWindow>()
+            .FirstOrDefault(window => !window.IsDetachedStudioHost);
         if (voice is { CanStartRecording: false })
         {
             ClearBellyPress();
@@ -655,6 +657,7 @@ public partial class PetWindow : Window
 
         // === CUBOS 3D (acesso direto em 1 clique) ===
         menu.Items.Add(CreateMenuItem("🧊 Abrir Cubo Principal (Módulos)", AbrirCuboPrincipal));
+        menu.Items.Add(CreateMenuItem("🎙️ Abrir Cubo da IA de Voz (3D)", AbrirCuboIaVoz));
         menu.Items.Add(CreateMenuItem("🎸 Abrir Cubo da IA de Música (3D)", AbrirCuboIaMusica));
         menu.Items.Add(CreateMenuItem("📝 Abrir Cubo do Editor de Texto (3D)", AbrirCuboEditorTexto));
         menu.Items.Add(CreateMenuItem("🎨 Abrir Cubo do Editor de Imagem (3D)", AbrirCuboEditorImagem));
@@ -912,6 +915,8 @@ public partial class PetWindow : Window
 
     private static void AbrirCuboIaMusica() => AbrirOuFocarJanela<MusicAiCubeWindow>();
 
+    private static void AbrirCuboIaVoz() => AbrirOuFocarJanela<PetVoiceCubeWindow>();
+
     private static void AbrirCuboEditorTexto()
     {
         var cuboExistente = Application.Current.Windows.OfType<EditorCubeWindow>().FirstOrDefault();
@@ -982,7 +987,8 @@ public partial class PetWindow : Window
     {
         var existente = Application.Current.Windows
             .OfType<TWindow>()
-            .FirstOrDefault(window => window is not GuitarTutorWindow { IsDetachedStudioHost: true });
+            .FirstOrDefault(window => window is not GuitarTutorWindow { IsDetachedStudioHost: true }
+                                   && window is not PetVoiceWindow { IsDetachedStudioHost: true });
         if (existente is not null)
         {
             if (existente.WindowState == WindowState.Minimized)
