@@ -7,7 +7,9 @@ param(
     [switch]$SkipInstaller,
     [switch]$SkipSign,
     [switch]$Laboratory,
-    [string]$CertThumbprint = "FEA0BA91240C642FD1372E295B28B9D52884CED7"
+    [string]$CertThumbprint = "FEA0BA91240C642FD1372E295B28B9D52884CED7",
+    [string]$OutputRoot,
+    [string]$VCRedistPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +17,7 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
+$buildRoot = if ($OutputRoot) { (New-Item -ItemType Directory -Path $OutputRoot).FullName } else { $root }
 
 function Find-SignTool {
     $fromPath = Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
@@ -133,10 +136,15 @@ if (-not $SkipTests) {
 }
 
 # 3. Publicar aplicativo principal para win-x64
-$publishDir = Join-Path $root "publish"
+$publishDir = Join-Path $buildRoot "publish"
 if (Test-Path $publishDir) {
     Write-Host "[3/7] Limpando pasta publish anterior..." -ForegroundColor Cyan
-    Remove-Item $publishDir -Recurse -Force
+    $publishItem = Get-Item -LiteralPath $publishDir
+    if ($publishItem.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        (Split-Path -Parent $publishItem.FullName) -ne $buildRoot) {
+        throw "A pasta publish não está diretamente sob a raiz de build."
+    }
+    Remove-Item -LiteralPath $publishItem.FullName -Recurse -Force
 }
 
 $selfContainedApp = if ($SelfContained -or -not $ClassicInno) { "true" } else { "false" }
@@ -189,6 +197,18 @@ if ($missing.Count -gt 0) {
     throw ("Artefatos obrigatórios ausentes em publish\:`n - " + ($missing -join "`n - "))
 }
 
+$modelDir = Join-Path $publishDir 'assets\Modelos\Olho'
+$models = Get-Content -LiteralPath (Join-Path $modelDir 'manifesto.json') -Raw | ConvertFrom-Json
+foreach ($model in @($models.palma, $models.mao)) {
+    $file = Get-Item -LiteralPath (Join-Path $modelDir $model.arquivo)
+    $license = Get-Item -LiteralPath (Join-Path $modelDir $model.arquivoLicenca)
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    if ($file.Length -ne $model.bytes -or $hash -ne $model.sha256 -or $license.Length -eq 0) {
+        throw "Artefatos do Olho divergentes do manifesto ($($model.arquivo))."
+    }
+    Write-Host "  Olho: $($model.arquivo), SHA-256 $hash, licença $($model.licenca)"
+}
+
 $null = Invoke-CodeSign -TargetPath (Join-Path $publishDir "Maestrini Dev.exe")
 
 # 5. Diagnóstico não-bloqueante de serviços externos (Ollama / WSL)
@@ -211,20 +231,35 @@ if ($SkipInstaller) {
     exit 0
 }
 
-$outDir = Join-Path $root "installer_output"
+$outDir = Join-Path $buildRoot "installer_output"
 $stage = Join-Path $outDir ('.build-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $finalExePath = Join-Path $outDir 'MaestriniDevSetup.exe'
 $innoScript = Join-Path $root 'installer.iss'
 try {
+    $redist = Join-Path $stage 'vc_redist.x64.exe'
+    if ($VCRedistPath) {
+        Copy-Item -LiteralPath $VCRedistPath -Destination $redist
+    } else {
+        Invoke-WebRequest -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -UseBasicParsing -OutFile $redist -TimeoutSec 120
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $redist
+    $redistInfo = (Get-Item -LiteralPath $redist).VersionInfo
+    if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Microsoft Corporation' -or
+        $redistInfo.ProductName -notmatch 'Visual C\+\+.+Redistributable \(x64\)') {
+        throw 'O redistribuível Visual C++ x64 não passou na verificação de assinatura e produto.'
+    }
+    $redistHash = (Get-FileHash -LiteralPath $redist -Algorithm SHA256).Hash
+    Write-Host "  Visual C++ x64 offline: $($redistInfo.ProductVersion), SHA-256 $redistHash"
     if ($ClassicInno) {
         Write-Host "[6/7] Compilando instalador clássico Inno (installer.iss)..." -ForegroundColor Cyan
-        & $iscc "-o$stage" $innoScript
+        & $iscc "-o$stage" "/DPublishSource=$publishDir" "/DVCRedistSource=$redist" $innoScript
         if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar installer.iss." }
         $candidate = Join-Path $stage 'MaestriniDevSetup.exe'
     } else {
         Write-Host "[6/7] Compilando motor Inno silencioso (Maestrini.Engine.exe)..." -ForegroundColor Cyan
-        & $iscc "-o$stage" '/DEngineOutputName=Maestrini.Engine' $innoScript
+        & $iscc "-o$stage" "/DPublishSource=$publishDir" "/DVCRedistSource=$redist" '/DEngineOutputName=Maestrini.Engine' $innoScript
         if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Maestrini.Engine.exe." }
 
         $engineExe = Join-Path $stage 'Maestrini.Engine.exe'

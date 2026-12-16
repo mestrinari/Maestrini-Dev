@@ -1,6 +1,13 @@
 #ifndef EngineOutputName
   #define EngineOutputName "MaestriniDevSetup"
 #endif
+#ifndef PublishSource
+  #define PublishSource "publish"
+#endif
+#ifndef VCRedistSource
+  #error Compile com Build-Installer.ps1 para incluir o redistribuível Visual C++ x64 verificado.
+#endif
+#define VCRedistVersion GetVersionNumbersString(VCRedistSource)
 
 [Setup]
 AppId={{7D3E6B4F-9C8A-4E21-B5F0-1A4D8E2C6B91}
@@ -36,8 +43,9 @@ Name: "contextmenu"; Description: "Adicionar 'Editar no Maestrini Dev' ao menu d
 Name: "autostart"; Description: "Iniciar em segundo plano com o Windows (Panda de plantão)"; GroupDescription: "Ensaio com o Windows:"; Flags: unchecked
 
 [Files]
+Source: "{#VCRedistSource}"; DestName: "vc_redist.x64.exe"; Flags: dontcopy
 ; Copia todos os arquivos da pasta gerada no dotnet publish
-Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,createdump.exe"
+Source: "{#PublishSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,createdump.exe"
 
 [Icons]
 Name: "{group}\Maestrini Dev"; Filename: "{app}\Maestrini Dev.exe"
@@ -215,6 +223,43 @@ begin
     WriteProgressEvent('phaseChanged', 'initializing', 0, 100, 'Acordei! Ligando o motor Inno e afinando a guitarra.');
   end;
   Result := True;
+end;
+
+function RuntimeAtual(const Nome: String; VersaoNecessaria: Int64): Boolean;
+var
+  Versao: Int64;
+begin
+  Result := GetPackedVersion(ExpandConstant('{sys}\') + Nome, Versao) and
+    (ComparePackedVersion(Versao, VersaoNecessaria) >= 0);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Necessaria: Int64;
+  Codigo: Integer;
+begin
+  Result := '';
+  if StrToVersion('{#VCRedistVersion}', Necessaria) and RuntimeAtual('msvcp140.dll', Necessaria) and
+    RuntimeAtual('msvcp140_1.dll', Necessaria) and RuntimeAtual('vcruntime140.dll', Necessaria) and
+    RuntimeAtual('vcruntime140_1.dll', Necessaria) then
+  begin
+    Log('Visual C++ x64 compatível com o ONNX Runtime já disponível.');
+    Exit;
+  end;
+
+  ExtractTemporaryFile('vc_redist.x64.exe');
+  if not Exec(ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart',
+    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Codigo) then
+    Result := 'Não foi possível iniciar o redistribuível Visual C++ x64 (' + IntToStr(Codigo) + ').'
+  else if (Codigo = 3010) or (Codigo = 1641) then
+  begin
+    NeedsRestart := True;
+    Result := 'Reinicie o Windows para concluir o Visual C++ x64 e execute o instalador do Panda novamente.';
+  end
+  else if Codigo <> 0 then
+    Result := 'Falha ao instalar o Visual C++ x64 (' + IntToStr(Codigo) + ').';
+
+  Log('Redistribuível Visual C++ x64, código ' + IntToStr(Codigo));
 end;
 
 procedure CleanupUnselectedTasks();

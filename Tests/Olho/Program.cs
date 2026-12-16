@@ -17,6 +17,45 @@ internal static class Program
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            if (args is ["--cursor-olho"])
+            {
+                ExecutarNaUi(() => CameraChecks.HomologarCursorWindowsAsync(Check));
+                return 0;
+            }
+            if (args is ["--sessao-olho", var segundos, var cenario])
+            {
+                ExecutarNaUi(() => CameraChecks.HomologarSessaoAsync(TimeSpan.FromSeconds(int.Parse(segundos)), cenario, Check));
+                return 0;
+            }
+            if (args is ["--smoke-pacote-olho"])
+            {
+                ExecutarNaUi(async () =>
+                {
+                    var janela = new JanelaOlho();
+                    janela.Show();
+                    try
+                    {
+                        VerificarEstadoInicial(janela);
+                        Check(janela.Coordenador.Calibracao.Configuracao == MaestriniDev.Nucleo.Olho.ConfiguracaoOlho.Padrao,
+                            "O novo processo abriu o Olho com a configuração padrão");
+                        await OnnxChecks.HomologarPublicacaoAsync(Check);
+                    }
+                    finally { await janela.RequestCloseAsync(); }
+                });
+                return 0;
+            }
+            if (args is ["--foco-teste-olho"])
+            {
+                app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                return app.Run(new Window
+                {
+                    Title = "Verificação de foco · Olho",
+                    Width = 420,
+                    Height = 150,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    Content = new TextBlock { Text = "Teste do atalho global do Olho", Margin = new Thickness(24) }
+                });
+            }
             if (args.Length > 0 && args[0] == "--camera")
             {
                 var duracao = TimeSpan.FromSeconds(args.Length == 2 ? int.Parse(args[1]) : 120);

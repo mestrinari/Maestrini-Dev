@@ -17,6 +17,8 @@
                    Padding="0,5,8,5" />
             <Button x:Name="AtualizarCameras" DockPanel.Dock="Right" Content="Atualizar câmeras"
                     Margin="8,0,0,0" Padding="10,5" Click="AtualizarCameras_Click" />
+            <Button x:Name="AbrirAssistente" DockPanel.Dock="Right" Content="Preparar calibração"
+                    Margin="8,0,0,0" Padding="10,5" Click="AbrirAssistente_Click" />
             <ComboBox x:Name="SeletorCamera" DisplayMemberPath="Nome" VerticalContentAlignment="Center" />
         </DockPanel>
 
@@ -24,13 +26,19 @@
 
         <Border Grid.Row="2" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
                 BorderThickness="1" CornerRadius="4" ClipToBounds="True">
-            <Grid>
+            <Grid x:Name="PreviaOlho">
                 <Image x:Name="ImagemPrevia" Stretch="Uniform" AutomationProperties.Name="Prévia da câmera" />
                 <Canvas x:Name="SobreposicaoPrevia" IsHitTestVisible="False">
                     <Rectangle x:Name="RetanguloAreaAtiva" Stroke="#5CFFAD" StrokeThickness="2"
                                StrokeDashArray="4 2" Visibility="Collapsed" />
                     <Ellipse x:Name="MarcadorIndicador" Width="14" Height="14" Fill="#5CFFAD"
                              Stroke="Black" StrokeThickness="2" Visibility="Collapsed" />
+                    <Rectangle x:Name="MarcadorCantoSuperior" Width="22" Height="22" Stroke="#FFD166"
+                               StrokeThickness="3" Visibility="Collapsed" />
+                    <Ellipse x:Name="AlvoVirtualOlho" Width="30" Height="30" Stroke="#FFD166"
+                             StrokeThickness="3" Visibility="Collapsed" />
+                    <Ellipse x:Name="CursorVirtualOlho" Width="14" Height="14" Fill="#72CFFF" Stroke="#08192A"
+                             StrokeThickness="2" Visibility="Collapsed" />
                 </Canvas>
             </Grid>
         </Border>
@@ -49,9 +57,8 @@
             <DockPanel Margin="0,6,0,0">
                 <Button x:Name="RastrearMao" DockPanel.Dock="Right" Content="Rastrear mão" IsEnabled="False"
                         Padding="10,5" Click="RastrearMao_Click" />
-                <TextBlock x:Name="EstadoCursor" Text="Cursor desativado" VerticalAlignment="Center" />
+                <TextBlock x:Name="EstadoRastreamento" TextWrapping="Wrap" VerticalAlignment="Center" />
             </DockPanel>
-            <TextBlock x:Name="EstadoRastreamento" TextWrapping="Wrap" Visibility="Collapsed" />
             <DockPanel Margin="0,8,0,0">
                 <Label DockPanel.Dock="Left" Content="Monitor de destino" Target="{Binding ElementName=SeletorMonitor}"
                        Padding="0,4,8,4" />
@@ -70,6 +77,20 @@
             </WrapPanel>
             <TextBlock x:Name="EstadoCalibracao" TextWrapping="Wrap" Margin="0,5,0,0" />
             <TextBlock x:Name="DestinoPrevisto" Text="Destino previsto: —" Margin="0,2,0,0" />
+            <WrapPanel Margin="0,6,0,0">
+                <Button x:Name="ConfirmarAreaAtiva" Content="Confirmar área atual" Margin="0,3,6,0" Padding="8,4"
+                        Visibility="Collapsed" Click="ConfirmarArea_Click" />
+                <Button x:Name="AtivarControleCursor" Content="Ativar controle do mouse" Margin="0,3,6,0" Padding="8,4"
+                        IsEnabled="False" Click="AtivarCursor_Click" />
+                <Button x:Name="DesativarControleCursor" Content="Desativar controle do mouse" Margin="0,3,0,0" Padding="8,4"
+                        IsEnabled="False" Click="DesativarCursor_Click" />
+            </WrapPanel>
+            <TextBlock x:Name="EstadoCursor" Text="Cursor desativado" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <DockPanel Margin="0,2,0,0">
+                <Button x:Name="TentarAtalho" Content="Registrar novamente" DockPanel.Dock="Right" Padding="8,4"
+                        Visibility="Collapsed" Click="RegistrarAtalho_Click" />
+                <TextBlock x:Name="EstadoAtalho" TextWrapping="Wrap" VerticalAlignment="Center" Visibility="Collapsed" />
+            </DockPanel>
         </StackPanel>
     </Grid>
 </Window>

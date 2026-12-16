@@ -10,7 +10,7 @@ using MaestriniDev.Infraestrutura.Video;
 using MaestriniDev.Infraestrutura.Visao;
 using MaestriniDev.Nucleo.Olho;
 
-internal static class CameraChecks
+internal static partial class CameraChecks
 {
     private static readonly CameraOlho Primeira = new("grupo-1", "fonte-1", "Câmera USB");
     private static readonly CameraOlho Segunda = new("grupo-2", "fonte-2", "Câmera USB");
@@ -23,6 +23,8 @@ internal static class CameraChecks
         await VerificarJanelaAsync(check);
         await VerificarRastreamentoNaJanelaAsync(check);
         await VerificarCalibracaoNaJanelaAsync(check);
+        await VerificarCursorNaJanelaAsync(check);
+        await VerificarAssistenteNaJanelaAsync(check);
     }
 
     private static void VerificarCopiaERenderizacao(Action<bool, string> check)
@@ -327,7 +329,7 @@ internal static class CameraChecks
 
     private static async Task VerificarCalibracaoNaJanelaAsync(Action<bool, string> check)
     {
-        var camera = new CameraSimulada { Candidatas = [Primeira] };
+        var camera = new CameraSimulada { Candidatas = [Primeira, Segunda] };
         var relogio = new RelogioManualOlho();
         var rastreador = new RastreadorSimulado();
         var esquerdo = new MonitorOlho("esquerdo", "Esquerdo", false, new LimitesMonitorOlho(-2560, 0, 2560, 1440));
@@ -417,6 +419,20 @@ internal static class CameraChecks
             relogio.Avancar(151);
             await EsperarAsync(() => destino.Text.EndsWith('—'));
             check(imagem.Source is not null, "O destino previsto expira sem apagar a prévia");
+
+            Clicar(superior);
+            for (int i = 0; i < CalibradorOlho.PontosPorCanto; i++)
+                await EnviarPontoAsync(new(.25, .25));
+            check(inferior.IsEnabled, "A sessão atual pode preparar um canto sem confirmar uma nova área");
+            seletor.SelectedItem = Segunda;
+            var iniciar = Obter<Button>(janela, "IniciarCamera");
+            await EsperarAsync(() => iniciar.IsEnabled);
+            Clicar(iniciar);
+            abertura = camera.Aberturas[1];
+            abertura.Concluir();
+            await EnviarPontoAsync(new(1, 1));
+            check(superior.IsEnabled && !inferior.IsEnabled && destino.Text.Contains("(-1, 979)"),
+                "Trocar de câmera cancela o canto provisório e inicia a previsão pela posição absoluta da nova sessão");
         }
         finally
         {

@@ -12,6 +12,11 @@ try
     await VerificarFalhaERecuperacaoAsync();
     await VerificarCancelamentoAsync();
     CalibracaoChecks.Executar(Check);
+    ControleCursorChecks.Executar(Check);
+    await ControleCursorChecks.VerificarSubstituicaoAsync(Check);
+    MetricasChecks.Executar(Check);
+    TesteFundoChecks.Executar(Check);
+    EnsaioPonteiroChecks.Executar(Check);
     return 0;
 }
 catch (Exception erro)

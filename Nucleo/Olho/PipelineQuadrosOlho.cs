@@ -2,7 +2,11 @@ using System.Diagnostics;
 
 namespace MaestriniDev.Nucleo.Olho;
 
-internal readonly record struct PreviaQuadroOlho(QuadroCamera Quadro, AmostraRastreamento? Amostra);
+internal readonly record struct PreviaQuadroOlho(QuadroCamera Quadro, AmostraRastreamento? Amostra,
+    MedicaoAmostraOlho? Medicao = null);
+internal readonly record struct MedicaoAmostraOlho(long InicioAnalise, bool ControleAtivo);
+internal readonly record struct InterrupcoesRastreamentoOlho(IdentidadeQuadro? Pausa, AmostraRastreamento? Desarme,
+    MotivoParadaCursorOlho MotivoPausa = MotivoParadaCursorOlho.SemMao);
 
 internal readonly record struct ContadoresQuadrosOlho(int Locacoes, long EntradaSubstituida, long PreviaSubstituida,
     long AmostrasRejeitadas);
@@ -18,6 +22,8 @@ internal sealed class PipelineQuadrosOlho
     private SemaphoreSlim? _quadroDisponivel;
     private QuadroCamera? _entrada;
     private PreviaQuadroOlho? _previa;
+    private TesteFundoOlho? _testeFundo;
+    private InterrupcoesRastreamentoOlho _interrupcoes;
     private long _sequencia;
     private int _locacoes;
     private long _entradaSubstituida;
@@ -31,11 +37,35 @@ internal sealed class PipelineQuadrosOlho
         _sessaoId = sessaoId;
         _relogio = relogio;
         _cancelamento = cancelamento;
+        Metricas = new MetricasSessaoOlho(relogio);
         if (rastreador is not null)
             AtivarRastreamento(rastreador);
     }
 
     public Task AnaliseEncerrada { get; private set; } = Task.CompletedTask;
+    public MetricasSessaoOlho Metricas { get; }
+
+    internal TesteFundoOlho IniciarTesteFundo()
+    {
+        lock (_sincronizacao)
+        {
+            _testeFundo?.Interromper();
+            return _testeFundo = new TesteFundoOlho(_relogio);
+        }
+    }
+
+    internal void InvalidarTesteFundo()
+    {
+        lock (_sincronizacao)
+        {
+            _testeFundo?.Interromper();
+            _testeFundo = null;
+        }
+    }
+    public long UltimaSequencia
+    {
+        get { lock (_sincronizacao) return _sequencia; }
+    }
 
     public bool AtivarRastreamento(IRastreadorMao rastreador)
     {
@@ -81,6 +111,7 @@ internal sealed class PipelineQuadrosOlho
                 anterior.Dispose();
                 _entradaSubstituida++;
             }
+            Metricas.Receber(anterior is not null, Volatile.Read(ref _locacoes));
         }
     }
 
@@ -117,7 +148,7 @@ internal sealed class PipelineQuadrosOlho
                     inicioAnterior = _relogio.GetTimestamp();
                 }
 
-                await AnalisarQuadroAsync(rastreador, quadro).ConfigureAwait(false);
+                await AnalisarQuadroAsync(rastreador, quadro, inicioAnterior.Value).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_cancelamento.IsCancellationRequested)
@@ -130,7 +161,7 @@ internal sealed class PipelineQuadrosOlho
         }
     }
 
-    private async Task AnalisarQuadroAsync(IRastreadorMao rastreador, QuadroCamera quadro)
+    private async Task AnalisarQuadroAsync(IRastreadorMao rastreador, QuadroCamera quadro, long inicio)
     {
         bool transferido = false;
         try
@@ -146,21 +177,43 @@ internal sealed class PipelineQuadrosOlho
                     return;
 
                 Trace.TraceWarning("Olho, sessão {0}: falha de rastreamento (0x{1:X8}).", _sessaoId, erro.HResult);
+                Metricas.RegistrarErro("Rastreamento", erro.HResult);
                 amostra = new AmostraRastreamento(quadro.Identidade, EstadoAmostra.Falha);
             }
+            long fim = _relogio.GetTimestamp();
 
             lock (_sincronizacao)
             {
                 if (_encerrado || _cancelamento.IsCancellationRequested)
                     return;
 
+                _testeFundo?.Registrar(quadro.Identidade, amostra);
                 if (_previa is { } anterior)
                 {
+                    if (anterior.Medicao is { } medicaoAnterior && Expirou(anterior.Quadro.Identidade.RecebidoEm))
+                        Metricas.DescartarPorAtraso(medicaoAnterior.InicioAnalise, medicaoAnterior.ControleAtivo);
                     anterior.Quadro.Dispose();
                     _previaSubstituida++;
+                    Metricas.SubstituirPrevia();
                 }
 
-                _previa = new PreviaQuadroOlho(quadro, ValidarAmostra(quadro, amostra));
+                bool marcacaoValida = amostra.Identidade == quadro.Identidade && amostra.Marcacao is not null;
+                bool controleAtivo = Metricas.Analisar(amostra.Estado, inicio, fim, marcacaoValida);
+                MedicaoAmostraOlho? medicao = marcacaoValida ? new(inicio, controleAtivo) : null;
+                var validada = ValidarAmostra(quadro, amostra);
+                if (medicao is { } vencida && validada is null)
+                {
+                    Metricas.DescartarPorAtraso(vencida.InicioAnalise, vencida.ControleAtivo);
+                    medicao = null;
+                }
+                // A prévia é substituível. Interrupções de segurança sobrevivem à troca do quadro exibido.
+                if (amostra.Identidade == quadro.Identidade && amostra.Estado is EstadoAmostra.Ambigua or EstadoAmostra.Falha)
+                    _interrupcoes = _interrupcoes with { Desarme = amostra };
+                else if (validada?.Marcacao is null)
+                    _interrupcoes = _interrupcoes with { Pausa = quadro.Identidade, MotivoPausa = marcacaoValida
+                        ? MotivoParadaCursorOlho.AmostraVencida : MotivoParadaCursorOlho.SemMao };
+
+                _previa = new PreviaQuadroOlho(quadro, validada, medicao);
                 transferido = true;
             }
         }
@@ -171,10 +224,14 @@ internal sealed class PipelineQuadrosOlho
         }
     }
 
-    public PreviaQuadroOlho? RetirarPrevia()
+    public PreviaQuadroOlho? RetirarPrevia() => RetirarPrevia(out _);
+
+    public PreviaQuadroOlho? RetirarPrevia(out InterrupcoesRastreamentoOlho interrupcoes)
     {
         lock (_sincronizacao)
         {
+            interrupcoes = _interrupcoes;
+            _interrupcoes = default;
             if (_quadroDisponivel is null && _entrada is { } quadro)
             {
                 _entrada = null;
@@ -186,10 +243,25 @@ internal sealed class PipelineQuadrosOlho
             if (previa is { Amostra: { } amostra } pronta && Expirou(amostra.Identidade.RecebidoEm))
             {
                 _amostrasRejeitadas++;
-                return pronta with { Amostra = null };
+                if (pronta.Medicao is { } vencida)
+                    Metricas.DescartarPorAtraso(vencida.InicioAnalise, vencida.ControleAtivo);
+                return pronta with { Amostra = null, Medicao = null };
             }
 
             return previa;
+        }
+    }
+
+    public bool TentarExecutarSemInterrupcao(IdentidadeQuadro identidade, Func<bool> executar)
+    {
+        lock (_sincronizacao)
+        {
+            if (_encerrado || identidade.SessaoId != _sessaoId ||
+                _interrupcoes.Pausa?.Sequencia > identidade.Sequencia ||
+                _interrupcoes.Desarme?.Identidade.Sequencia > identidade.Sequencia)
+                return false;
+
+            return executar();
         }
     }
 
@@ -218,6 +290,9 @@ internal sealed class PipelineQuadrosOlho
             _entrada = null;
             _previa?.Quadro.Dispose();
             _previa = null;
+            _interrupcoes = default;
+            _testeFundo?.Interromper();
+            _testeFundo = null;
         }
     }
 }

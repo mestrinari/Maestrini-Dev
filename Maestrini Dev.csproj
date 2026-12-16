@@ -77,6 +77,8 @@
       <RequiredPublishFile Include="Tools/Asr/asr.py;Tools/Asr/default-profile.json;Tools/Asr/model-catalog.json" />
       <RequiredPublishFile Include="Tools/Formatter/format.mjs;Tools/Formatter/node_modules/prettier/index.mjs;Tools/MusicAudio/analyze_music.py;Tools/MusicAudio/analyze_piano.py;Tools/MusicAudio/separate_stems.py;Tools/MusicAudio/separate_guitar_timbres.py;Tools/MusicAudio/separate_guitar_banquet.py;Tools/MusicAudio/track_beats.py;Tools/MusicAudio/detect_onsets.py;Tools/MusicAudio/measure_loudness.py;Tools/MusicAudio/segment_tempo.py;Tools/MusicAudio/segment_structure.py" />
       <RequiredPublishFile Include="runtimes/$(RuntimeIdentifier)/whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-base-whisper.dll;runtimes/$(RuntimeIdentifier)/ggml-cpu-whisper.dll" />
+      <RequiredPublishFile Include="assets/Modelos/Olho/manifesto.json;assets/Modelos/Olho/LICENSE-palma.txt;assets/Modelos/Olho/LICENSE-mao.txt;assets/Modelos/Olho/palm_detection_mediapipe_2023feb.onnx;assets/Modelos/Olho/handpose_estimation_mediapipe_2023feb.onnx" />
+      <RequiredPublishFile Include="Microsoft.ML.OnnxRuntime.dll;onnxruntime.dll;onnxruntime_providers_shared.dll" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
       <PublishedPandaManifest Include="$(PublishRoot)assets/Panda/colecao-metal-panda/**/pet.json" />
     </ItemGroup>
     <Error Condition="!Exists('$(PublishRoot)%(RequiredPublishFile.Identity)')" Text="Missing published file: %(RequiredPublishFile.Identity)" />

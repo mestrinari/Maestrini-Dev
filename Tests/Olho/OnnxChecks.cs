@@ -12,6 +12,32 @@ internal static class OnnxChecks
 {
     private const double ToleranciaDiagonal = 0.03;
 
+    internal static QuadroPreviaOlho[] CriarQuadrosHomologacao()
+    {
+        var mao = Carregar("pointing_up.jpg");
+        return [.. Enumerable.Range(0, 8).Select(i => CriarPrevia(Compor(mao, new Rect(120 + 32 * i, 128, 216, 227))))];
+    }
+
+    internal static async Task HomologarPublicacaoAsync(Action<bool, string> check)
+    {
+        var manifesto = ManifestoOnnxOlho.Ler();
+        using var rastreador = (RastreadorMaoOnnx)await RastreadorMaoOnnx.PrepararAsync(CancellationToken.None);
+        using var quadro = CriarQuadro(Carregar("pointing_up.jpg"), 1);
+        var resultado = await rastreador.RastrearAsync(quadro, CancellationToken.None);
+        check(resultado.Estado == EstadoAmostra.Valida && OrtEnv.Instance().GetVersionString() == manifesto.OnnxRuntime,
+            $"O ONNX Runtime CPU {manifesto.OnnxRuntime} abriu os modelos publicados e detectou o indicador ({resultado.Estado})");
+
+        using var processo = Process.GetCurrentProcess();
+        var locais = processo.Modules.Cast<ProcessModule>().ToArray();
+        foreach (string nome in new[] { "coreclr.dll", "onnxruntime.dll" })
+        {
+            string? local = locais.FirstOrDefault(modulo => nome.Equals(modulo.ModuleName, StringComparison.OrdinalIgnoreCase))?.FileName;
+            string esperado = Path.Combine(AppContext.BaseDirectory, nome);
+            check(Environment.Is64BitProcess && string.Equals(local, esperado, StringComparison.OrdinalIgnoreCase),
+                $"{nome}: carregada do pacote x64. Esperada: {esperado}. Obtida: {local}");
+        }
+    }
+
     public static async Task ExecutarAsync(Action<bool, string> check)
     {
         var manifesto = ManifestoOnnxOlho.Ler();
@@ -85,6 +111,18 @@ internal static class OnnxChecks
             var amostra = await rastreador.RastrearAsync(quadro, CancellationToken.None);
             check(amostra.Estado == EstadoAmostra.Ambigua && amostra.Marcacao is null,
                 $"Duas mãos visíveis: {amostra.Estado}, {Stopwatch.GetElapsedTime(inicio).TotalMilliseconds:0.0} ms");
+        }
+
+        var quaseEscuro = Desenhar(640, 480, dc =>
+        {
+            dc.DrawImage(Compor(apontando, inclinado, rotacao), new Rect(0, 0, 640, 480));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(250, 0, 0, 0)), null, new Rect(0, 0, 640, 480));
+        });
+        using (var quadro = CriarQuadro(quaseEscuro, ++sequencia))
+        {
+            var amostra = await rastreador.RastrearAsync(quadro, CancellationToken.None);
+            check(amostra.Estado == EstadoAmostra.SemMao && amostra.Marcacao is null,
+                $"Uma mão inclinada em quadro escurecido para cerca de 2% do brilho deixa de produzir ponto ({amostra.Estado})");
         }
 
         VerificarContratoEIntegridade(manifesto, check);

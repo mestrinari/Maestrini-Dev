@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Windows.Threading;
 using MaestriniDev.Infraestrutura.Camera;
+using MaestriniDev.Infraestrutura.Entrada;
 using MaestriniDev.Nucleo.Olho;
 
 namespace MaestriniDev.Apresentacao.Modulos.Olho;
@@ -9,6 +11,7 @@ internal enum EstadoCapturaOlho { Parada, Iniciando, Capturando, Parando, Falha 
 
 internal sealed class CoordenadorOlho
 {
+    private enum EstadoValidacaoFundo { NaoIniciado, Pendente, Aprovado }
     internal static readonly TimeSpan TempoPrimeiroQuadro = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan TempoSemQuadro = TimeSpan.FromSeconds(2);
     private static long _proximoId;
@@ -19,20 +22,43 @@ internal sealed class CoordenadorOlho
     private readonly RenderizadorPreviaOlho _previa;
     private readonly IRastreadorMao? _rastreador;
     private readonly Func<CancellationToken, Task<IRastreadorMao>>? _prepararRastreador;
+    private readonly ISaidaCursorOlho? _saidaCursor;
+    private readonly ControleCursorOlho _cursor;
     private Sessao? _sessao;
     private TaskCompletionSource? _parada;
     private long? _recebimentoDaMarcacao;
+    private CameraOlho? _ultimaCameraIniciada;
+    private bool _atalhoDisponivel;
+    private int? _erroMovimento;
+    private bool _assistenteAberto;
+    private bool _ensaioRealPermitido;
+    internal event Action<PontoTelaOlho>? CursorEmitido;
+    internal event Action<MotivoParadaCursorOlho>? CursorDesativado;
+    private EstadoValidacaoFundo _validacaoFundo;
+    private TesteFundoOlho? _testeFundo;
+    private AmostraRastreamento? _amostraExibida;
+    internal int VersaoContextoFundo { get; private set; }
+    internal long InstanteAtual => _relogio.GetTimestamp();
+    internal TimeProvider Relogio => _relogio;
+    internal event Action<AmostraRastreamento?>? AmostraExibida;
+
+    internal AmostraRastreamento? LerAmostraExibida(long depoisDe) =>
+        _amostraExibida is { } amostra && amostra.Identidade.RecebidoEm > depoisDe &&
+        ConfiguracaoOlho.AmostraFresca(_relogio, amostra.Identidade.RecebidoEm) ? amostra : null;
 
     public CoordenadorOlho(IServicoCameraOlho camera, RenderizadorPreviaOlho previa, Dispatcher dispatcher,
         TimeProvider relogio, IRastreadorMao? rastreador = null,
-        Func<CancellationToken, Task<IRastreadorMao>>? prepararRastreador = null)
+        Func<CancellationToken, Task<IRastreadorMao>>? prepararRastreador = null, ISaidaCursorOlho? saidaCursor = null)
     {
         _camera = camera;
         _previa = previa;
         _relogio = relogio;
         _rastreador = rastreador;
         _prepararRastreador = prepararRastreador;
+        _saidaCursor = saidaCursor;
+        _cursor = new ControleCursorOlho(relogio);
         Calibracao = new CalibracaoJanelaOlho(relogio);
+        Calibracao.ParametrosAlterados += ParametrosAlterados;
         _temporizador = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(34)
@@ -44,12 +70,174 @@ internal sealed class CoordenadorOlho
     public string Detalhe { get; private set; } = "";
     public string DetalheRastreamento { get; private set; } = "";
     public CalibracaoJanelaOlho Calibracao { get; }
+    public bool CursorArmado => _cursor.Armado;
+    internal ResumoSessaoOlho? UltimoDiagnostico { get; private set; }
+    internal ResumoSessaoOlho? LerDiagnostico() => _sessao?.Pipeline.Metricas.Ler();
+    internal void ReiniciarDiagnostico() => _sessao?.Pipeline.Metricas.Reiniciar();
+    public bool ConfirmacaoAreaPendente { get; private set; }
+    public bool PodeConfirmarArea => ConfirmacaoAreaPendente && RastreamentoAtivo && Calibracao.Monitor is not null &&
+        Calibracao.Configuracao.Valida;
+    public bool PodeAtivarCursor => _saidaCursor is not null && _atalhoDisponivel && !CursorArmado &&
+        !BloqueioAssistente && !ConfirmacaoAreaPendente && RastreamentoAtivo && Calibracao.Configuracao.Valida &&
+        Calibracao.Monitor?.Limites.Valido == true;
+    private bool BloqueioAssistente => (_assistenteAberto && !_ensaioRealPermitido) || _validacaoFundo == EstadoValidacaoFundo.Pendente;
+    internal void PermitirEnsaioReal(bool permitir)
+    {
+        DesativarCursor();
+        _ensaioRealPermitido = permitir && _assistenteAberto;
+    }
+    public string DetalheCursor => _validacaoFundo == EstadoValidacaoFundo.Pendente && !_assistenteAberto
+        ? "Cursor desativado · conclua o teste do fundo no assistente"
+        : _cursor.Estado switch
+    {
+        EstadoCursorOlho.AguardandoMao => "Aguardando mão para ativar o cursor",
+        EstadoCursorOlho.Ativo => "Cursor ativo",
+        EstadoCursorOlho.Pausado => "Cursor pausado · aguardando mão",
+        _ => _cursor.Motivo switch
+        {
+            MotivoParadaCursorOlho.Atalho => "Cursor desativado pelo atalho global",
+            MotivoParadaCursorOlho.PrimeiroEngateExpirado => "Cursor desativado · mão não engatou em 5 s",
+            MotivoParadaCursorOlho.MaoPerdida => "Cursor desativado · rastreamento perdido",
+            MotivoParadaCursorOlho.MaoAmbigua => "Cursor desativado · mais de uma mão detectada",
+            MotivoParadaCursorOlho.FalhaRastreamento => "Cursor desativado · falha no rastreamento",
+            MotivoParadaCursorOlho.CameraParada => "Cursor desativado · captura interrompida",
+            MotivoParadaCursorOlho.FalhaCamera => "Cursor desativado · falha na câmera",
+            MotivoParadaCursorOlho.ParametrosAlterados => "Cursor desativado · confirme a área ativa",
+            MotivoParadaCursorOlho.TopologiaAlterada => "Cursor desativado · a configuração dos monitores mudou",
+            MotivoParadaCursorOlho.FalhaMovimento => $"Cursor desativado · falha ao mover (Win32 {_erroMovimento})",
+            _ => "Cursor desativado"
+        }
+    };
     public bool Ocupado => _sessao is not null || _parada is not null;
     public bool RastreamentoAtivo => Estado == EstadoCapturaOlho.Capturando &&
         (_rastreador is not null || _sessao?.RastreadorPreparado is not null);
     public bool PodeRastrear => Estado == EstadoCapturaOlho.Capturando && _prepararRastreador is not null &&
         _sessao is { PreparandoRastreador: false, RastreadorPreparado: null };
     public event Action? EstadoMudou;
+    public event Action? MonitoresDesatualizados;
+
+    internal void AbrirAssistente()
+    {
+        _assistenteAberto = true;
+        if (CursorArmado)
+            Desarmar(MotivoParadaCursorOlho.Manual, _sessao);
+        EstadoMudou?.Invoke();
+    }
+
+    internal TesteFundoOlho? IniciarTesteFundo()
+    {
+        if (!_assistenteAberto || !RastreamentoAtivo || Calibracao.Monitor?.Limites.Valido != true || _sessao is not { } sessao)
+            return null;
+
+        if (!sessao.TentarComCapturaValida(() =>
+        {
+            _testeFundo = sessao.Pipeline.IniciarTesteFundo();
+            return true;
+        }))
+            return null;
+
+        _validacaoFundo = EstadoValidacaoFundo.Pendente;
+        return _testeFundo;
+    }
+
+    internal bool ConfirmarTesteFundo(TesteFundoOlho teste)
+    {
+        if (!_assistenteAberto || !RastreamentoAtivo || !ReferenceEquals(_testeFundo, teste) ||
+            teste.Ler().Estado != EstadoTesteFundoOlho.Aprovado || _sessao is not { } sessao)
+            return false;
+
+        return sessao.TentarComCapturaValida(() =>
+        {
+            _validacaoFundo = EstadoValidacaoFundo.Aprovado;
+            CancelarTesteFundo();
+            return true;
+        });
+    }
+
+    internal void CancelarTesteFundo()
+    {
+        if (_testeFundo is not { } teste)
+            return;
+
+        _sessao?.Pipeline.InvalidarTesteFundo();
+        Trace.TraceInformation("Olho, sessão {0}: teste do fundo {1}", _sessao?.Id, JsonSerializer.Serialize(teste.Ler()));
+        _testeFundo = null;
+    }
+
+    internal void FecharAssistente()
+    {
+        PermitirEnsaioReal(false);
+        CancelarTesteFundo();
+        _assistenteAberto = false;
+        _amostraExibida = null;
+        EstadoMudou?.Invoke();
+    }
+
+    private void InvalidarValidacaoFundo()
+    {
+        VersaoContextoFundo++;
+        if (_validacaoFundo != EstadoValidacaoFundo.NaoIniciado)
+            _validacaoFundo = EstadoValidacaoFundo.Pendente;
+        CancelarTesteFundo();
+    }
+
+    public void DefinirDisponibilidadeAtalho(bool disponivel)
+    {
+        _atalhoDisponivel = disponivel;
+        if (!disponivel && _cursor.Armado)
+            Desarmar(MotivoParadaCursorOlho.Manual, _sessao);
+        EstadoMudou?.Invoke();
+    }
+
+    public void AtivarCursor()
+    {
+        _temporizador.Dispatcher.VerifyAccess();
+        if (PodeAtivarCursor && _sessao is { } sessao && Calibracao.Monitor is { } monitor &&
+            sessao.TentarComCapturaValida(() => _cursor.Armar(sessao.Id, sessao.Pipeline.UltimaSequencia,
+                Calibracao.Configuracao, monitor.Limites)))
+        {
+            sessao.Pipeline.Metricas.AlterarCursor(_cursor.Estado, _cursor.Motivo);
+            EstadoMudou?.Invoke();
+        }
+    }
+
+    public void DesativarCursor(MotivoParadaCursorOlho motivo = MotivoParadaCursorOlho.Manual)
+    {
+        _temporizador.Dispatcher.VerifyAccess();
+        Desarmar(motivo, _sessao);
+        CursorDesativado?.Invoke(motivo);
+        EstadoMudou?.Invoke();
+    }
+
+    private void Desarmar(MotivoParadaCursorOlho motivo, Sessao? sessao)
+    {
+        var anterior = (_cursor.Estado, _cursor.Motivo);
+        _cursor.Desarmar(motivo);
+        if ((_cursor.Estado, _cursor.Motivo) != anterior)
+            sessao?.Pipeline.Metricas.AlterarCursor(_cursor.Estado, _cursor.Motivo);
+    }
+
+    public void ConfirmarArea()
+    {
+        if (PodeConfirmarArea)
+            Calibracao.ConfirmarAreaAtual();
+    }
+
+    public void InvalidarTopologia()
+    {
+        InvalidarValidacaoFundo();
+        Calibracao.CancelarColeta();
+        ConfirmacaoAreaPendente = true;
+        DesativarCursor(MotivoParadaCursorOlho.TopologiaAlterada);
+    }
+
+    private void ParametrosAlterados(MudancaCalibracaoOlho mudanca)
+    {
+        if (mudanca is MudancaCalibracaoOlho.Monitor or MudancaCalibracaoOlho.Espelhamento)
+            InvalidarValidacaoFundo();
+        ConfirmacaoAreaPendente = mudanca != MudancaCalibracaoOlho.AreaConfirmada;
+        DesativarCursor(ConfirmacaoAreaPendente ? MotivoParadaCursorOlho.ParametrosAlterados : MotivoParadaCursorOlho.Manual);
+    }
 
     public void Iniciar(CameraOlho camera)
     {
@@ -57,6 +245,18 @@ internal sealed class CoordenadorOlho
         if (Ocupado)
             return;
 
+        if (_ultimaCameraIniciada is { } anterior && (anterior.GrupoId != camera.GrupoId || anterior.FonteId != camera.FonteId))
+        {
+            ConfirmacaoAreaPendente = true;
+            _cursor.Desarmar(MotivoParadaCursorOlho.ParametrosAlterados);
+        }
+        else if (!ConfirmacaoAreaPendente)
+        {
+            _cursor.Desarmar(MotivoParadaCursorOlho.Nenhum);
+        }
+
+        _ultimaCameraIniciada = camera;
+        UltimoDiagnostico = null;
         var sessao = new Sessao(Interlocked.Increment(ref _proximoId), _relogio, _rastreador);
         _sessao = sessao;
         sessao.Abertura = AbrirAsync(camera, sessao);
@@ -102,6 +302,7 @@ internal sealed class CoordenadorOlho
                 return;
 
             sessao.PreparandoRastreador = false;
+            sessao.Pipeline.Metricas.RegistrarErro("Preparacao", erro.HResult);
             Trace.TraceWarning("Olho, sessão {0}: falha ao preparar o rastreamento. {1}", sessao.Id, erro);
             PublicarRastreamento($"Rastreamento indisponível. {erro.Message}");
         }
@@ -127,11 +328,19 @@ internal sealed class CoordenadorOlho
             return;
         }
 
-        var (previa, falha, recebeuQuadro) = sessao.LerPrevia(sessao.Abertura.IsCompletedSuccessfully);
+        var (previa, falha, recebeuQuadro, interrupcoes) = sessao.LerPrevia(sessao.Abertura.IsCompletedSuccessfully);
         if (falha is not null)
         {
             await EncerrarAsync(falha);
             return;
+        }
+
+        var estadoCursorAnterior = (_cursor.Estado, _cursor.Motivo);
+        _cursor.ReceberInterrupcoes(interrupcoes);
+        if ((_cursor.Estado, _cursor.Motivo) != estadoCursorAnterior)
+        {
+            sessao.Pipeline.Metricas.AlterarCursor(_cursor.Estado, _cursor.Motivo);
+            EstadoMudou?.Invoke();
         }
 
         if (_recebimentoDaMarcacao is long recebidoEm && sessao.Pipeline.Expirou(recebidoEm))
@@ -156,7 +365,15 @@ internal sealed class CoordenadorOlho
             using var quadro = disponivel.Quadro;
             var amostra = disponivel.Amostra;
             _previa.Exibir(quadro, amostra);
+            if (_assistenteAberto)
+            {
+                _amostraExibida = amostra;
+                AmostraExibida?.Invoke(amostra);
+            }
             Calibracao.Receber(amostra);
+            bool emitiu = AtualizarCursor(sessao, amostra ?? new AmostraRastreamento(quadro.Identidade, EstadoAmostra.SemMao));
+            if (!emitiu && disponivel.Medicao is { } medicao && sessao.Pipeline.Expirou(quadro.Identidade.RecebidoEm))
+                sessao.Pipeline.Metricas.DescartarPorAtraso(medicao.InicioAnalise, medicao.ControleAtivo);
             _recebimentoDaMarcacao = amostra?.Marcacao is not null ? quadro.Identidade.RecebidoEm : null;
             string detalhe = $"{sessao.Abertura.Result.Formato} · Prévia {quadro.Largura} × {quadro.Altura}";
             if (Estado != EstadoCapturaOlho.Capturando || Detalhe != detalhe)
@@ -179,6 +396,68 @@ internal sealed class CoordenadorOlho
         }
     }
 
+    private bool AtualizarCursor(Sessao sessao, AmostraRastreamento amostra)
+    {
+        if (!PodeEmitir(sessao) || _saidaCursor is not { } saida || Calibracao.Monitor is not { } monitor)
+            return false;
+
+        var metricas = sessao.Pipeline.Metricas;
+        long? emitidoEm = null;
+        PontoTelaOlho destinoEmitido = default;
+        var anterior = (_cursor.Estado, _cursor.Motivo);
+        if (_cursor.Receber(amostra) is { } comando)
+        {
+            destinoEmitido = comando.Destino;
+            var alvo = new AlvoCursorOlho(monitor.Id, monitor.Limites);
+            ResultadoSaidaCursorOlho resultado = default;
+            sessao.TentarComCapturaValida(() => sessao.Pipeline.TentarExecutarSemInterrupcao(comando.Identidade, () =>
+            {
+                resultado = saida.Mover(comando.Destino, alvo, () =>
+                {
+                    if (!PodeEmitir(sessao) || !_cursor.Consumir(comando))
+                        return false;
+
+                    emitidoEm = _relogio.GetTimestamp();
+                    return true;
+                });
+                return true;
+            }));
+
+            if (resultado.Erro is int erro)
+            {
+                emitidoEm = null;
+                metricas.RegistrarErro("CursorWin32", erro);
+                Trace.TraceWarning("Olho, sessão {0}: falha ao mover o cursor (Win32 {1}).", sessao.Id, erro);
+                _erroMovimento = erro;
+                if (erro == ControladorCursorOlhoWindows.MonitorInvalido)
+                {
+                    InvalidarTopologia();
+                    MonitoresDesatualizados?.Invoke();
+                    anterior = (_cursor.Estado, _cursor.Motivo);
+                }
+                else
+                {
+                    _cursor.Desarmar(MotivoParadaCursorOlho.FalhaMovimento);
+                }
+            }
+        }
+
+        if (emitidoEm is long instante)
+        {
+            metricas.Mover(amostra.Identidade.RecebidoEm, instante);
+            CursorEmitido?.Invoke(destinoEmitido);
+        }
+        if ((_cursor.Estado, _cursor.Motivo) != anterior)
+        {
+            metricas.AlterarCursor(_cursor.Estado, _cursor.Motivo);
+            EstadoMudou?.Invoke();
+        }
+        return emitidoEm.HasValue;
+    }
+
+    private bool PodeEmitir(Sessao sessao) => ReferenceEquals(_sessao, sessao) && _cursor.Armado &&
+        _atalhoDisponivel && !BloqueioAssistente && !ConfirmacaoAreaPendente && RastreamentoAtivo;
+
     public Task PararAsync() => EncerrarAsync(null);
 
     private Task EncerrarAsync(Exception? falha)
@@ -193,8 +472,12 @@ internal sealed class CoordenadorOlho
             return Task.CompletedTask;
         }
 
+        InvalidarValidacaoFundo();
         _sessao = null;
+        _amostraExibida = null;
         sessao.Invalidar();
+        if (falha is not null || _cursor.Armado)
+            Desarmar(falha is not null ? MotivoParadaCursorOlho.FalhaCamera : MotivoParadaCursorOlho.CameraParada, sessao);
         _temporizador.Stop();
         _previa.Limpar();
         _recebimentoDaMarcacao = null;
@@ -247,8 +530,12 @@ internal sealed class CoordenadorOlho
         }
 
         var contadores = sessao.Pipeline.Contadores;
-        Trace.TraceInformation("Olho, sessão {0}: descartes na entrada {1}, descartes na prévia {2}, amostras rejeitadas {3}, locações pendentes {4}.",
-            sessao.Id, contadores.EntradaSubstituida, contadores.PreviaSubstituida, contadores.AmostrasRejeitadas, contadores.Locacoes);
+        if (falha is not null)
+            sessao.Pipeline.Metricas.RegistrarErro("Captura", falha.HResult);
+        UltimoDiagnostico = sessao.Pipeline.Metricas.Ler();
+        string? formato = sessao.Abertura.IsCompletedSuccessfully ? sessao.Abertura.Result.Formato : null;
+        Trace.TraceInformation("Olho, sessão {0}: formato {1}, locações pendentes {2}, métricas {3}",
+            sessao.Id, formato, contadores.Locacoes, JsonSerializer.Serialize(UltimoDiagnostico));
         sessao.Cancelamento.Dispose();
         _parada = null;
         if (falha is null)
@@ -345,15 +632,26 @@ internal sealed class CoordenadorOlho
             }
         }
 
-        public (PreviaQuadroOlho? Previa, Exception? Falha, bool RecebeuQuadro) LerPrevia(bool leituraLiberada)
+        public (PreviaQuadroOlho? Previa, Exception? Falha, bool RecebeuQuadro, InterrupcoesRastreamentoOlho Interrupcoes)
+            LerPrevia(bool leituraLiberada)
         {
             lock (_sincronizacao)
             {
                 VerificarPrazo(_relogio.GetTimestamp());
                 if (_falha is not null || !leituraLiberada)
-                    return (null, _falha, false);
+                    return (null, _falha, false, default);
 
-                return (Pipeline.RetirarPrevia(), null, _ultimoQuadro is not null);
+                var previa = Pipeline.RetirarPrevia(out var interrupcoes);
+                return (previa, null, _ultimoQuadro is not null, interrupcoes);
+            }
+        }
+
+        public bool TentarComCapturaValida(Func<bool> executar)
+        {
+            lock (_sincronizacao)
+            {
+                VerificarPrazo(_relogio.GetTimestamp());
+                return !_invalida && _falha is null && executar();
             }
         }
 

@@ -12,18 +12,29 @@ internal sealed class RenderizadorPreviaOlho
     private readonly Canvas? _sobreposicao;
     private readonly FrameworkElement? _marcador;
     private readonly FrameworkElement? _retanguloArea;
+    private readonly FrameworkElement? _marcadorCanto;
+    private readonly FrameworkElement? _cursorEnsaio;
+    private readonly FrameworkElement? _alvoEnsaio;
     private bool _espelhada;
     private AreaAtivaOlho _area = AreaAtivaOlho.Padrao;
+    private AreaAtivaOlho? _areaProposta;
     private WriteableBitmap? _bitmap;
     private PontoOlho? _marcacao;
+    private PontoOlho? _canto;
+    private PontoOlho? _ponteiroVirtual;
+    private PontoOlho? _alvoVirtual;
 
     public RenderizadorPreviaOlho(Image imagem, Canvas? sobreposicao = null, FrameworkElement? marcador = null,
-        bool espelhada = true, FrameworkElement? retanguloArea = null)
+        bool espelhada = true, FrameworkElement? retanguloArea = null, FrameworkElement? marcadorCanto = null,
+        FrameworkElement? cursorEnsaio = null, FrameworkElement? alvoEnsaio = null)
     {
         _imagem = imagem;
         _sobreposicao = sobreposicao;
         _marcador = marcador;
         _retanguloArea = retanguloArea;
+        _marcadorCanto = marcadorCanto;
+        _cursorEnsaio = cursorEnsaio;
+        _alvoEnsaio = alvoEnsaio;
         _espelhada = espelhada;
         _imagem.RenderTransformOrigin = new Point(0.5, 0.5);
         _imagem.RenderTransform = new ScaleTransform(espelhada ? -1 : 1, 1);
@@ -60,6 +71,64 @@ internal sealed class RenderizadorPreviaOlho
     {
         PosicionarArea();
         PosicionarMarcacao();
+        PosicionarCanto();
+        PosicionarEnsaio();
+    }
+
+    internal void MostrarEnsaio(PontoOlho? cursor, PontoOlho? alvo)
+    {
+        _ponteiroVirtual = cursor;
+        _alvoVirtual = alvo;
+        PosicionarEnsaio();
+    }
+
+    private void PosicionarEnsaio()
+    {
+        var area = _areaProposta ?? _area;
+        Posicionar(_alvoEnsaio, _alvoVirtual);
+        Posicionar(_cursorEnsaio, _ponteiroVirtual);
+
+        void Posicionar(FrameworkElement? marcador, PontoOlho? relativo)
+        {
+            if (marcador is null)
+                return;
+
+            if (relativo is not { } p || ProjetarNaPrevia(
+                new PontoOlho(area.Esquerda + p.X * area.Largura, area.Topo + p.Y * area.Altura), espelhada: false) is not { } ponto)
+            {
+                marcador.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            Canvas.SetLeft(marcador, ponto.X - marcador.Width / 2);
+            Canvas.SetTop(marcador, ponto.Y - marcador.Height / 2);
+            marcador.Visibility = Visibility.Visible;
+        }
+    }
+
+    internal void MostrarCanto(PontoOlho? canto)
+    {
+        if (_canto == canto)
+            return;
+
+        _canto = canto;
+        PosicionarCanto();
+    }
+
+    private void PosicionarCanto()
+    {
+        if (_marcadorCanto is not { } marcador)
+            return;
+
+        if (_canto is not { } orientado || ProjetarNaPrevia(orientado, espelhada: false) is not { } ponto)
+        {
+            marcador.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Canvas.SetLeft(marcador, ponto.X - marcador.Width / 2);
+        Canvas.SetTop(marcador, ponto.Y - marcador.Height / 2);
+        marcador.Visibility = Visibility.Visible;
     }
 
     private void PosicionarArea()
@@ -67,9 +136,10 @@ internal sealed class RenderizadorPreviaOlho
         if (_retanguloArea is null || _sobreposicao is null)
             return;
 
-        if (_bitmap is null || !_area.Valida ||
-            ProjetarNaPrevia(new PontoOlho(_area.Esquerda, _area.Topo), espelhada: false) is not { } superior ||
-            ProjetarNaPrevia(new PontoOlho(_area.Direita, _area.Base), espelhada: false) is not { } inferior)
+        var area = _areaProposta ?? _area;
+        if (_bitmap is null || !area.Valida ||
+            ProjetarNaPrevia(new PontoOlho(area.Esquerda, area.Topo), espelhada: false) is not { } superior ||
+            ProjetarNaPrevia(new PontoOlho(area.Direita, area.Base), espelhada: false) is not { } inferior)
         {
             _retanguloArea.Visibility = Visibility.Collapsed;
             return;
@@ -80,6 +150,16 @@ internal sealed class RenderizadorPreviaOlho
         _retanguloArea.Width = inferior.X - superior.X;
         _retanguloArea.Height = inferior.Y - superior.Y;
         _retanguloArea.Visibility = Visibility.Visible;
+    }
+
+    internal void MostrarAreaProposta(AreaAtivaOlho? area)
+    {
+        if (_areaProposta == area)
+            return;
+
+        _areaProposta = area;
+        PosicionarArea();
+        PosicionarEnsaio();
     }
 
     private void PosicionarMarcacao()
@@ -113,6 +193,9 @@ internal sealed class RenderizadorPreviaOlho
     {
         _imagem.Source = null;
         _bitmap = null;
+        MostrarEnsaio(null, null);
+        MostrarAreaProposta(null);
+        MostrarCanto(null);
         PosicionarArea();
         LimparMarcacao();
     }

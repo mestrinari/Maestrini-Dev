@@ -1,7 +1,7 @@
 namespace MaestriniDev.Nucleo.Olho;
 
 internal enum CantoCalibracaoOlho { SuperiorEsquerdo, InferiorDireito }
-internal enum ResultadoCalibracaoOlho { SemMudanca, Coletando, SuperiorRegistrado, AreaInvalida, AreaConfirmada }
+internal enum ResultadoCalibracaoOlho { SemMudanca, Coletando, SuperiorRegistrado, AreaInvalida, AreaProposta, AreaConfirmada }
 
 internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
 {
@@ -11,12 +11,15 @@ internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
     private long _ultimaSequencia;
     private long? _ultimoDaColeta;
     private PontoOlho? _superior;
+    private long? _depoisDe;
+    private bool _revisarArea;
 
     public int Quantidade { get; private set; }
     public CantoCalibracaoOlho? Coletando { get; private set; }
     public bool TemCantoSuperior => _superior is not null;
+    internal PontoOlho? CantoSuperior => _superior;
 
-    public bool Iniciar(CantoCalibracaoOlho canto)
+    public bool Iniciar(CantoCalibracaoOlho canto, long? depoisDe = null, bool revisarArea = false)
     {
         if (canto == CantoCalibracaoOlho.InferiorDireito && _superior is null)
             return false;
@@ -25,6 +28,8 @@ internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
             _superior = null;
 
         LimparColeta();
+        _depoisDe = depoisDe;
+        _revisarArea = revisarArea;
         Coletando = canto;
         return true;
     }
@@ -37,6 +42,7 @@ internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
 
         _ultimaSequencia = id.Sequencia;
         if (Coletando is not { } canto || amostra.Marcacao is not { } ponto || id.RecebidoEm < _ultimoDaColeta ||
+            id.RecebidoEm <= _depoisDe ||
             !ConfiguracaoOlho.AmostraFresca(relogio, id.RecebidoEm))
             return (ResultadoCalibracaoOlho.SemMudanca, null);
 
@@ -60,6 +66,9 @@ internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
         if (!area.Valida)
             return (ResultadoCalibracaoOlho.AreaInvalida, null);
 
+        if (_revisarArea)
+            return (ResultadoCalibracaoOlho.AreaProposta, area);
+
         _superior = null;
         return (ResultadoCalibracaoOlho.AreaConfirmada, area);
     }
@@ -75,9 +84,14 @@ internal sealed class CalibradorOlho(long sessaoId, TimeProvider relogio)
 
     public void Cancelar()
     {
+        CancelarColetaAtual();
+        _superior = null;
+    }
+
+    internal void CancelarColetaAtual()
+    {
         LimparColeta();
         Coletando = null;
-        _superior = null;
     }
 
     private void LimparColeta()

@@ -1,0 +1,191 @@
+<Window x:Class="MaestriniDev.Apresentacao.Modulos.Olho.JanelaAssistenteOlho" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Preparar calibração · Olho" Width="920" Height="590" MinWidth="680" MinHeight="490"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
+        Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="MinHeight" Value="32" />
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="ResultadoCenario" TargetType="ComboBox">
+            <Setter Property="SelectedIndex" Value="0" />
+            <Setter Property="Margin" Value="0,4,0,8" />
+            <Setter Property="ItemsSource">
+                <Setter.Value><x:Array Type="{x:Type sys:String}" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+                    <sys:String>Pendente</sys:String><sys:String>Aprovado manualmente</sys:String><sys:String>Falhou</sys:String><sys:String>Não se aplica</sys:String>
+                </x:Array></Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="24" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,0,16">
+            <TextBlock x:Name="Etapa" Text="Etapa 1 de 10" Margin="0,0,0,4" />
+            <TextBlock x:Name="TituloEtapa" Text="Preparar câmera e tela" FontSize="24" FontWeight="SemiBold"
+                       AutomationProperties.HeadingLevel="Level1" />
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="2*" MinWidth="245" />
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
+                        BorderBrush="{DynamicResource {x:Static SystemColors.InactiveBorderBrushKey}}"
+                        BorderThickness="1" ClipToBounds="True">
+                    <Rectangle x:Name="Video" AutomationProperties.Name="Prévia da câmera" />
+                </Border>
+                <TextBlock Grid.Row="1" x:Name="EstadoVideo" Margin="0,8,0,0" />
+            </Grid>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <Grid Margin="0,0,4,0">
+                    <StackPanel x:Name="PainelPreparacao">
+                        <TextBlock Text="Posicione a câmera para ver a mão com conforto. Confira a imagem e escolha a tela que o Olho vai controlar." Margin="0,0,0,12" />
+                        <Label Content="_Câmera" Target="{Binding ElementName=Camera}" Padding="0,0,0,4" />
+                        <ComboBox x:Name="Camera" DisplayMemberPath="Nome" MinHeight="30" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="IniciarVideo" Content="Iniciar prévia" Click="IniciarVideo_Click" Margin="0,0,6,6" />
+                            <Button x:Name="PararVideo" Content="Parar prévia" Click="PararVideo_Click" Margin="0,0,6,6" />
+                            <Button x:Name="AtualizarLista" Content="Atualizar câmeras" Click="AtualizarLista_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
+                        <TextBlock x:Name="EstadoListaCamera" Margin="0,2,0,8" />
+                        <Label Content="_Monitor de destino" Target="{Binding ElementName=Monitor}" Padding="0,6,0,4" />
+                        <ComboBox x:Name="Monitor" DisplayMemberPath="Descricao" MinHeight="30" />
+                        <CheckBox x:Name="Espelhar" Content="_Espelhar prévia" Click="Espelhar_Click" Margin="0,12,0,0" />
+                        <TextBlock x:Name="AvisoPreparacao" Margin="0,12,0,0" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelReal" Visibility="Collapsed">
+                        <TextBlock Text="Ative o cursor para atingir o centro e os quatro cantos da tela selecionada. Use Ctrl+Alt+Shift+F10 para parar a qualquer momento." Margin="0,0,0,12" />
+                        <TextBlock x:Name="EstadoReal" Margin="0,0,0,8" />
+                        <TextBlock x:Name="AlvoReal" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <Button x:Name="MinimizarTeste" Content="Minimizar para testar atalho" Click="MinimizarTeste_Click" Margin="0,0,0,8" />
+                        <TextBlock Text="Após minimizar, coloque outro aplicativo em foco e pressione o atalho. Restaure esta janela para continuar." Margin="0,0,0,12" />
+                        <Button x:Name="IrHomologacao" Content="Homologar condições de uso" Click="IrHomologacao_Click" IsEnabled="False" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelHomologacao" Visibility="Collapsed">
+                        <TextBlock Text="Use luz frontal, fundo estável e uma mão visível. Inicie a medição e mova o indicador por cinco minutos. Se o controle desativar, a ativação é manual." Margin="0,0,0,8" />
+                        <Button x:Name="IniciarHomologacao" Content="Iniciar medição de 5 minutos" Click="IniciarHomologacao_Click" />
+                        <TextBlock x:Name="EstadoHomologacao" Margin="0,8,0,0" />
+                        <TextBlock x:Name="ResultadoMetricas" Margin="0,8,0,8" />
+                        <TextBlock Text="Depois, confira a pausa e a parada em cada condição. Registre o resultado na revisão. A desconexão pode encerrar a captura." Margin="0,0,0,8" />
+                        <Button x:Name="IrRevisao" Content="Parar captura e revisar resultados" Click="IrRevisao_Click" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelRevisao" Visibility="Collapsed">
+                        <TextBlock x:Name="ResumoFinal" Margin="0,0,0,12" />
+                        <TextBlock Text="Luz baixa · movimento interrompido ao perder qualidade" /><ComboBox x:Name="LuzBaixa" Style="{StaticResource ResultadoCenario}" />
+                        <TextBlock Text="Mão inclinada · marcador acompanha o indicador" /><ComboBox x:Name="MaoInclinada" Style="{StaticResource ResultadoCenario}" />
+                        <TextBlock Text="Segundo plano · interface e atalho respondem" /><ComboBox x:Name="SegundoPlano" Style="{StaticResource ResultadoCenario}" />
+                        <TextBlock Text="Desconexão da câmera · cursor desativa" /><ComboBox x:Name="Desconexao" Style="{StaticResource ResultadoCenario}" />
+                        <TextBlock Text="Segundo monitor · DPI misto e origem negativa" /><ComboBox x:Name="DpiMisto" Style="{StaticResource ResultadoCenario}" />
+                        <TextBlock Text="Segunda execução · cursor desativado e webcam disponível" /><ComboBox x:Name="SegundaExecucao" Style="{StaticResource ResultadoCenario}" />
+                        <Button x:Name="ExportarRelatorio" Content="Exportar relatório" Click="ExportarRelatorio_Click" />
+                        <TextBlock x:Name="EstadoExportacao" Margin="0,8,0,0" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelEngate" Visibility="Collapsed">
+                        <TextBlock Text="Use os botões para simular uma mão e avançar o relógio. O cursor do Windows permanece desativado." Margin="0,0,0,12" />
+                        <TextBlock x:Name="ProgressoEngate" Margin="0,0,0,8" />
+                        <TextBlock x:Name="EstadoEngate" FontSize="18" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
+                        <TextBlock x:Name="InstrucaoEngate" Margin="0,0,0,12" />
+                        <Button x:Name="AcaoEngate" Click="AcaoEngate_Click" HorizontalAlignment="Left" />
+                        <Button x:Name="RepetirEngate" Content="Repetir ensaio de engate" Click="RepetirEngate_Click" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelEnsaio" Visibility="Collapsed">
+                        <TextBlock Text="O ponto azul representa o cursor virtual. Leve-o ao alvo amarelo." Margin="0,0,0,12" />
+                        <TextBlock x:Name="ProgressoEnsaio" Margin="0,0,0,8" />
+                        <TextBlock x:Name="TituloAlvoEnsaio" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock x:Name="EstadoEnsaio" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,12" />
+                        <ProgressBar x:Name="BarraEstabilidade" Height="8" Minimum="0" Maximum="1" Visibility="Collapsed"
+                                     AutomationProperties.Name="Tempo estável em segundos" Margin="0,0,0,12" />
+                        <Button x:Name="RepetirEnsaio" Content="Repetir ensaio" Click="RepetirEnsaio_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelCantoInferior" Visibility="Collapsed">
+                        <TextBlock Text="Aponte para um ponto confortável na parte inferior direita da prévia. Mantenha o indicador imóvel durante a captura." Margin="0,0,0,12" />
+                        <TextBlock x:Name="ProgressoCantoInferior" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <ProgressBar x:Name="BarraCantoInferior" Height="8" Minimum="0" Maximum="5"
+                                     AutomationProperties.Name="Amostras capturadas no canto inferior direito" />
+                        <TextBlock x:Name="EstadoCantoInferior" AutomationProperties.LiveSetting="Polite" Margin="0,8,0,12" />
+                        <Button x:Name="CapturarCantoInferiorAssistente" Content="Capturar canto" Click="CapturarCantoInferiorAssistente_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelCantoSuperior" Visibility="Collapsed">
+                        <TextBlock Text="Aponte para um ponto confortável acima e à esquerda na prévia. Mantenha o indicador imóvel durante a captura."
+                                   Margin="0,0,0,12" />
+                        <TextBlock x:Name="ProgressoCantoSuperior" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <ProgressBar x:Name="BarraCantoSuperior" Height="8" Minimum="0" Maximum="5"
+                                     AutomationProperties.Name="Amostras capturadas no canto superior esquerdo" />
+                        <TextBlock x:Name="EstadoCantoSuperior" AutomationProperties.LiveSetting="Polite" Margin="0,8,0,12" />
+                        <Button x:Name="CapturarCantoAssistente" Content="Capturar canto" Click="CapturarCantoAssistente_Click"
+                                HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <StackPanel x:Name="PainelIndicador" Visibility="Collapsed">
+                        <TextBlock x:Name="ProgressoIndicador" Margin="0,0,0,8" />
+                        <TextBlock x:Name="TituloChecagem" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock x:Name="InstrucaoIndicador" Margin="0,0,0,12" />
+                        <TextBlock x:Name="EstadoIndicador" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
+                        <Button x:Name="ConfirmarIndicador" Content="Confirmar observação" Click="ConfirmarIndicador_Click"
+                                HorizontalAlignment="Left" IsEnabled="False" />
+                        <Button x:Name="RepetirIndicador" Content="Repetir conferência" Click="RepetirIndicador_Click"
+                                HorizontalAlignment="Left" Margin="0,8,0,0" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="PainelFundo" Visibility="Collapsed">
+                        <TextBlock Text="Retire todas as mãos do enquadramento e mantenha o fundo como pretende usar. Observe a prévia por dois minutos." />
+                        <TextBlock x:Name="EstadoModelo" Margin="0,8,0,8" />
+                        <Button x:Name="PrepararModelo" Content="Tentar preparar rastreamento" Click="PrepararModelo_Click"
+                                HorizontalAlignment="Left" Visibility="Collapsed" />
+                        <TextBlock x:Name="TempoFundo" Text="02:00 restantes" FontSize="20" FontWeight="SemiBold" Margin="0,4,0,4" />
+                        <ProgressBar x:Name="ProgressoFundo" Height="8" Minimum="0" Maximum="120"
+                                     AutomationProperties.Name="Tempo decorrido no teste do fundo em segundos" />
+                        <TextBlock x:Name="ContagemFundo" Margin="0,8,0,0" />
+                        <TextBlock x:Name="EstadoFundo" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel x:Name="PainelOcorrencias" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Label Content="_Ocorrências" Target="{Binding ElementName=Ocorrencias}" Padding="0,0,0,4" />
+                            <ListBox x:Name="Ocorrencias" Height="76" SelectionChanged="OcorrenciaSelecionada" />
+                            <TextBlock x:Name="ObservacaoSelecionada" Margin="0,4,0,0" />
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button x:Name="HaviaMao" Content="Havia uma mão" Click="HaviaMao_Click" Margin="0,0,6,4" />
+                                <Button x:Name="QuadroSemMao" Content="O quadro estava sem mãos" Click="QuadroSemMao_Click" Margin="0,0,6,4" />
+                                <Button x:Name="ObservacaoIncerta" Content="Não consegui verificar" Click="ObservacaoIncerta_Click" Margin="0,0,0,4" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,16,0,0" LastChildFill="False">
+            <Button x:Name="Cancelar" DockPanel.Dock="Left" Content="Cancelar" IsCancel="True" />
+            <Button x:Name="Voltar" DockPanel.Dock="Left" Content="Voltar" Click="Voltar_Click" Margin="8,0,0,0" Visibility="Collapsed" />
+            <Button x:Name="Continuar" DockPanel.Dock="Right" Content="Testar fundo" Click="Continuar_Click" IsEnabled="False" />
+            <Button x:Name="IniciarFundo" DockPanel.Dock="Right" Content="Iniciar teste de 120 s" Click="IniciarFundo_Click" Visibility="Collapsed" />
+            <Button x:Name="ConferirIndicador" DockPanel.Dock="Right" Content="Conferir indicador" Click="ConferirIndicador_Click" Visibility="Collapsed" />
+            <Button x:Name="PrepararCantoSuperior" DockPanel.Dock="Right" Content="Preparar canto superior esquerdo" Click="PrepararCantoSuperior_Click" Visibility="Collapsed" />
+            <Button x:Name="PrepararCantoInferior" DockPanel.Dock="Right" Content="Preparar canto inferior direito" Click="PrepararCantoInferior_Click" Visibility="Collapsed" />
+            <Button x:Name="EnsaiarArea" DockPanel.Dock="Right" Content="Ensaiar área" Click="EnsaiarArea_Click" Visibility="Collapsed" />
+            <Button x:Name="PrepararEngate" DockPanel.Dock="Right" Content="Ensaiar engate e parada" Click="PrepararEngate_Click" Visibility="Collapsed" />
+            <Button x:Name="PrepararReal" DockPanel.Dock="Right" Content="Confirmar área e testar cursor" Click="PrepararReal_Click" Visibility="Collapsed" />
+            <Button x:Name="AtivarReal" DockPanel.Dock="Right" Content="Ativar cursor real" Click="AtivarReal_Click" Visibility="Collapsed" />
+            <Button x:Name="PararReal" DockPanel.Dock="Right" Content="Parar cursor" Click="PararReal_Click" Visibility="Collapsed" Margin="0,0,8,0" />
+            <Button x:Name="Concluir" DockPanel.Dock="Right" Content="Concluir" Click="Concluir_Click" Visibility="Collapsed" />
+            <Button x:Name="Repetir" DockPanel.Dock="Right" Content="Repetir teste" Click="Repetir_Click" Margin="0,0,8,0" Visibility="Collapsed" />
+        </DockPanel>
+    </Grid>
+</Window>

@@ -2,9 +2,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using MaestriniDev.Infraestrutura.Camera;
+using MaestriniDev.Infraestrutura.Entrada;
 using MaestriniDev.Infraestrutura.Video;
 using MaestriniDev.Infraestrutura.Visao;
 using MaestriniDev.Nucleo.Olho;
@@ -13,37 +15,67 @@ namespace MaestriniDev.Apresentacao.Modulos.Olho;
 
 public partial class JanelaOlho : Window
 {
+    internal CoordenadorOlho Coordenador => _coordenador;
+    internal void MostrarCantoAssistente(PontoOlho? canto) => _renderizador.MostrarCanto(canto);
+    internal void MostrarAreaAssistente(AreaAtivaOlho? area) => _renderizador.MostrarAreaProposta(area);
+    internal void MostrarEnsaioAssistente(PontoOlho? cursor, PontoOlho? alvo) => _renderizador.MostrarEnsaio(cursor, alvo);
     private readonly IServicoCameraOlho _camera;
     private readonly CoordenadorOlho _coordenador;
     private readonly RenderizadorPreviaOlho _renderizador;
     private readonly Func<IReadOnlyList<MonitorOlho>> _listarMonitores;
     private readonly bool _monitorarTopologia;
+    private readonly Func<HwndSource, Action, IAtalhoParadaOlho>? _registrarAtalho;
+    private HwndSource? _fonteAtalho;
+    private IAtalhoParadaOlho? _atalho;
     private bool _atualizandoMonitores;
     private bool _listando;
     private bool _fechando;
     private bool _fecharConfirmado;
     private bool _fechada;
     private Task<bool>? _fechamento;
+    private JanelaAssistenteOlho? _assistente;
 
-    public JanelaOlho() : this(new ServicoCameraWindows(), TimeProvider.System, prepararRastreador: RastreadorMaoOnnx.PrepararAsync) { }
+    public JanelaOlho() : this(new ServicoCameraWindows(), TimeProvider.System, prepararRastreador: RastreadorMaoOnnx.PrepararAsync,
+        saidaCursor: new ControladorCursorOlhoWindows()) { }
 
     internal JanelaOlho(IServicoCameraOlho camera, TimeProvider relogio, IRastreadorMao? rastreador = null,
         Func<CancellationToken, Task<IRastreadorMao>>? prepararRastreador = null,
-        Func<IReadOnlyList<MonitorOlho>>? listarMonitores = null)
+        Func<IReadOnlyList<MonitorOlho>>? listarMonitores = null, ISaidaCursorOlho? saidaCursor = null,
+        Func<HwndSource, Action, IAtalhoParadaOlho>? registrarAtalho = null)
     {
         InitializeComponent();
         _camera = camera;
         _listarMonitores = listarMonitores ?? CatalogoMonitoresOlhoWindows.Listar;
         _monitorarTopologia = listarMonitores is null;
+        _registrarAtalho = registrarAtalho ?? (saidaCursor is null ? null : static (fonte, parar) => new AtalhoParadaOlho(fonte, parar));
         _renderizador = new RenderizadorPreviaOlho(ImagemPrevia, SobreposicaoPrevia, MarcadorIndicador,
-            retanguloArea: RetanguloAreaAtiva);
-        _coordenador = new CoordenadorOlho(camera, _renderizador, Dispatcher, relogio, rastreador, prepararRastreador);
+            retanguloArea: RetanguloAreaAtiva, marcadorCanto: MarcadorCantoSuperior,
+            cursorEnsaio: CursorVirtualOlho, alvoEnsaio: AlvoVirtualOlho);
+        _coordenador = new CoordenadorOlho(camera, _renderizador, Dispatcher, relogio, rastreador, prepararRastreador, saidaCursor);
         _coordenador.EstadoMudou += AtualizarControles;
+        _coordenador.MonitoresDesatualizados += AtualizarMonitores;
         _coordenador.Calibracao.Alterada += AtualizarControles;
         EspelharPrevia.IsChecked = _coordenador.Calibracao.Configuracao.Espelhada;
         Loaded += JanelaCarregada;
         SeletorCamera.SelectionChanged += SelecaoAlterada;
         SeletorMonitor.SelectionChanged += MonitorAlterado;
+    }
+
+    protected override void OnSourceInitialized(EventArgs args)
+    {
+        base.OnSourceInitialized(args);
+        _fonteAtalho = PresentationSource.FromVisual(this) as HwndSource;
+        RegistrarAtalho();
+    }
+
+    private void RegistrarAtalho()
+    {
+        if (_registrarAtalho is null || _fonteAtalho is null || _fechando || _atalho?.Registrado == true)
+            return;
+
+        _atalho?.Dispose();
+        _atalho = _registrarAtalho(_fonteAtalho, () => _coordenador.DesativarCursor(MotivoParadaCursorOlho.Atalho));
+        _coordenador.DefinirDisponibilidadeAtalho(_atalho.Registrado);
     }
 
     private async void JanelaCarregada(object sender, RoutedEventArgs args)
@@ -78,7 +110,14 @@ public partial class JanelaOlho : Window
         AtualizarControles();
     }
 
-    private void TopologiaAlterada(object? sender, EventArgs args) => _ = Dispatcher.InvokeAsync(AtualizarMonitores);
+    private void TopologiaAlterada(object? sender, EventArgs args) => _ = Dispatcher.InvokeAsync(() =>
+    {
+        if (_fechando || _fechada)
+            return;
+
+        _coordenador.InvalidarTopologia();
+        AtualizarMonitores();
+    }, DispatcherPriority.Send);
 
     private void MonitorAlterado(object sender, SelectionChangedEventArgs args)
     {
@@ -153,15 +192,55 @@ public partial class JanelaOlho : Window
         AtualizarControles();
     }
 
-    private void IniciarCamera_Click(object sender, RoutedEventArgs args)
+    private void IniciarCamera_Click(object sender, RoutedEventArgs args) => IniciarCapturaSelecionada();
+
+    internal bool IniciarCapturaSelecionada()
     {
-        if (!_listando && !_fechando && !_fechada && SeletorCamera.SelectedItem is CameraOlho camera)
-            _coordenador.Iniciar(camera);
+        if (_listando || _fechando || _fechada || _coordenador.Ocupado || SeletorCamera.SelectedItem is not CameraOlho camera)
+            return false;
+
+        _coordenador.Iniciar(camera);
+        return true;
+    }
+
+    private async void AbrirAssistente_Click(object sender, RoutedEventArgs args)
+    {
+        if (_fechando || _fechada || _assistente is not null)
+            return;
+
+        var assistente = new JanelaAssistenteOlho(this) { Owner = this };
+        _assistente = assistente;
+        _coordenador.AbrirAssistente();
+        bool concluido = false;
+        try
+        {
+            concluido = assistente.ShowDialog() == true;
+        }
+        finally
+        {
+            if (!concluido && assistente.IniciouCaptura && !_fechando && !_fechada)
+                await _coordenador.PararAsync();
+
+            _assistente = null;
+            _coordenador.FecharAssistente();
+        }
     }
 
     private async void PararCamera_Click(object sender, RoutedEventArgs args) => await _coordenador.PararAsync();
 
     private async void RastrearMao_Click(object sender, RoutedEventArgs args) => await _coordenador.RastrearMaoAsync();
+
+    private void AtivarCursor_Click(object sender, RoutedEventArgs args)
+    {
+        if (!_fechando && !_fechada)
+            _coordenador.AtivarCursor();
+    }
+
+    private void DesativarCursor_Click(object sender, RoutedEventArgs args) => _coordenador.DesativarCursor();
+
+    private void ConfirmarArea_Click(object sender, RoutedEventArgs args) => _coordenador.ConfirmarArea();
+
+    private void RegistrarAtalho_Click(object sender, RoutedEventArgs args) => RegistrarAtalho();
 
     private void AtualizarControles()
     {
@@ -180,6 +259,7 @@ public partial class JanelaOlho : Window
         bool interativo = !_fechando && !_listando;
         SeletorCamera.IsEnabled = interativo && estado != EstadoCapturaOlho.Parando && SeletorCamera.HasItems;
         AtualizarCameras.IsEnabled = interativo && !_coordenador.Ocupado;
+        AbrirAssistente.IsEnabled = !_fechando && _assistente is null;
         IniciarCamera.IsEnabled = AtualizarCameras.IsEnabled && SeletorCamera.SelectedItem is CameraOlho;
         PararCamera.IsEnabled = interativo && estado is EstadoCapturaOlho.Iniciando or EstadoCapturaOlho.Capturando;
         RastrearMao.IsEnabled = interativo && _coordenador.PodeRastrear;
@@ -193,13 +273,34 @@ public partial class JanelaOlho : Window
         EstadoCalibracao.Text = SeletorMonitor.HasItems || !string.IsNullOrEmpty(calibracao.Mensagem)
             ? calibracao.Mensagem : "Nenhum monitor de destino disponível.";
         DestinoPrevisto.Text = calibracao.Destino is { } destino ? $"Destino previsto: ({destino.X}, {destino.Y}) px" : "Destino previsto: —";
+        EstadoCursor.Text = _coordenador.DetalheCursor;
+        AtivarControleCursor.IsEnabled = interativo && _coordenador.PodeAtivarCursor;
+        DesativarControleCursor.IsEnabled = interativo && _coordenador.CursorArmado;
+        ConfirmarAreaAtiva.Visibility = _coordenador.ConfirmacaoAreaPendente ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmarAreaAtiva.IsEnabled = interativo && _coordenador.PodeConfirmarArea;
+        TentarAtalho.Visibility = _atalho is { Registrado: false } ? Visibility.Visible : Visibility.Collapsed;
+        TentarAtalho.IsEnabled = interativo;
+        EstadoAtalho.Text = _atalho switch
+        {
+            { Registrado: true } => $"Parada global · {AtalhoParadaOlho.Teclas}",
+            { Erro: 1409 } => $"{AtalhoParadaOlho.Teclas} está ocupado (Win32 1409).",
+            { } atalho => $"{AtalhoParadaOlho.Teclas} indisponível (Win32 {atalho.Erro}).",
+            _ => ""
+        };
+        EstadoAtalho.Visibility = _atalho is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     protected override void OnClosing(CancelEventArgs args)
     {
         base.OnClosing(args);
-        if (args.Cancel || _fecharConfirmado || (!_fechando && !_coordenador.Ocupado))
+        if (args.Cancel)
             return;
+
+        if (_fecharConfirmado || (!_fechando && !_coordenador.Ocupado))
+        {
+            LiberarAtalho();
+            return;
+        }
 
         args.Cancel = true;
         _ = RequestCloseAsync();
@@ -213,8 +314,10 @@ public partial class JanelaOlho : Window
             return _fechamento;
 
         _fechando = true;
+        _assistente?.Close();
+        Task parada = _coordenador.PararAsync();
         AtualizarControles();
-        _fechamento = FecharAsync(_coordenador.PararAsync());
+        _fechamento = FecharAsync(parada);
         return _fechamento;
     }
 
@@ -244,7 +347,19 @@ public partial class JanelaOlho : Window
         if (_monitorarTopologia)
             SystemEvents.DisplaySettingsChanged -= TopologiaAlterada;
         _coordenador.EstadoMudou -= AtualizarControles;
+        _coordenador.MonitoresDesatualizados -= AtualizarMonitores;
         _coordenador.Calibracao.Alterada -= AtualizarControles;
+        LiberarAtalho();
         base.OnClosed(args);
+    }
+
+    private void LiberarAtalho()
+    {
+        if (_atalho is not { } atalho)
+            return;
+
+        _atalho = null;
+        atalho.Dispose();
+        _coordenador.DefinirDisponibilidadeAtalho(false);
     }
 }
