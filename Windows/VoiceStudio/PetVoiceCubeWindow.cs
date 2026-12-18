@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Shapes;
 using MaestriniDev.Services;
 using MaestriniDev.Services.PetAi;
 
@@ -28,14 +29,12 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
     private readonly TranslateTransform3D _translation = new();
 
     private readonly Dictionary<Button, PetVoiceStudioModule> _moduleButtons = [];
-    private readonly TextBlock _activeVoiceText = new()
-    {
-        Foreground = Brush("#C9DEF0"),
-        FontSize = 11,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-    private Button? _frontRecordButton;
+    private readonly List<TextBlock> _activeVoiceTexts = [];
+    private readonly List<StackPanel> _recordColumns = [];
+    private readonly List<Button> _stopFlowButtons = [];
+    private readonly List<Button> _recordButtons = [];
+    private readonly List<Button> _pauseButtons = [];
+    private readonly List<Button> _abortButtons = [];
 
     private TaskCompletionSource<bool>? _deferredClose;
     private bool _closingConfirmed;
@@ -125,21 +124,79 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
     {
         var headerText = _workspace.Host.StudioFrontHeaderText;
         var isRecording = _workspace.Host.StudioIsRecording;
+        var isPaused = _workspace.Host.StudioIsRecordingPaused;
+        var isAiRunning = _workspace.Host.StudioIsAiRunning;
         var isBusy = _workspace.Host.StudioIsBusy;
 
-        _activeVoiceText.Text = headerText;
-        _activeVoiceText.Foreground = isRecording
-            ? Brush("#FCA5A5")
-            : isBusy
-                ? Brush("#93C5FD")
-                : Brush("#C9DEF0");
-        _activeVoiceText.ToolTip = headerText;
+        var headerForeground = isPaused
+            ? Brush("#FCD34D")
+            : isRecording
+                ? Brush("#FCA5A5")
+                : isBusy || isAiRunning
+                    ? Brush("#93C5FD")
+                    : Brush("#C9DEF0");
 
-        if (_frontRecordButton is not null)
+        foreach (var activeVoiceText in _activeVoiceTexts)
         {
-            _frontRecordButton.Content = isRecording ? "Parar" : "Gravar";
-            _frontRecordButton.Background = isRecording ? Brush("#7F1D1D") : Brush("#1D4A6E");
-            _frontRecordButton.BorderBrush = isRecording ? Brush("#F87171") : Brush("#62C9FF");
+            activeVoiceText.Text = headerText;
+            activeVoiceText.Foreground = headerForeground;
+            activeVoiceText.ToolTip = headerText;
+        }
+
+        var showStopFlow = isAiRunning && !isRecording;
+        foreach (var recordColumn in _recordColumns)
+            recordColumn.Visibility = showStopFlow ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var stopFlowButton in _stopFlowButtons)
+            stopFlowButton.Visibility = showStopFlow ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var recordButton in _recordButtons)
+        {
+            recordButton.Content = isPaused ? "Enviar" : isRecording ? "Parar" : "Gravar";
+            recordButton.Background = isPaused
+                ? Brush("#1E4E3D")
+                : isRecording
+                    ? Brush("#7F1D1D")
+                    : Brush("#1D4A6E");
+            recordButton.BorderBrush = isPaused
+                ? Brush("#4ADE80")
+                : isRecording
+                    ? Brush("#F87171")
+                    : Brush("#62C9FF");
+            recordButton.ToolTip = isPaused
+                ? "Finalizar gravação pausada, transcrever, enviar ao Panda e falar"
+                : isRecording
+                    ? "Parar gravação, transcrever, enviar ao Panda e falar"
+                    : "Gravar e ao parar: transcrever, revisar PT-BR, enviar ao Panda e falar";
+        }
+
+        foreach (var pauseButton in _pauseButtons)
+        {
+            pauseButton.IsEnabled = isRecording;
+            if ((pauseButton.Tag as bool?) != isPaused)
+            {
+                pauseButton.Content = isPaused ? CreateResumeIcon() : CreatePauseIcon();
+                pauseButton.Tag = isPaused;
+            }
+            pauseButton.Background = isPaused
+                ? Brush("#854D0E")
+                : isRecording
+                    ? Brush("#1E3A5F")
+                    : Brush("#1D334D");
+            pauseButton.BorderBrush = isPaused
+                ? Brush("#FACC15")
+                : isRecording
+                    ? Brush("#62C9FF")
+                    : Brush("#4A78A8");
+            pauseButton.ToolTip = isPaused
+                ? "Continuar gravação pausada"
+                : "Pausar gravação (interrompe sem salvar, podendo continuar depois)";
+        }
+
+        foreach (var abortButton in _abortButtons)
+        {
+            abortButton.IsEnabled = isRecording;
+            abortButton.Background = isRecording ? Brush("#7F1D1D") : Brush("#3F1D24");
+            abortButton.BorderBrush = isRecording ? Brush("#F87171") : Brush("#8B3A46");
         }
 
         foreach (var (button, module) in _moduleButtons)
@@ -150,15 +207,79 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
         }
     }
 
-    private void BuildFaces()
+    private UIElement CreateVoiceBar()
     {
-        var voiceBar = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 1, 0, 4) };
-        _frontRecordButton = new Button
+        var voiceBar = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 1, 0, 3) };
+
+        var recordColumn = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+
+        var miniControls = new UniformGrid
+        {
+            Columns = 2,
+            Rows = 1,
+            Margin = new Thickness(0, 0, 0, 2)
+        };
+
+        var pauseButton = new Button
+        {
+            Width = 23,
+            Height = 15,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 1, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Content = CreatePauseIcon(),
+            Tag = false,
+            IsEnabled = false,
+            Background = Brush("#1D334D"),
+            Foreground = Brushes.White,
+            BorderBrush = Brush("#4A78A8"),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand,
+            ToolTip = "Pausar gravação (interrompe sem salvar, podendo continuar depois)"
+        };
+        pauseButton.Click += (_, _) => _workspace.Host.StudioTogglePauseRecord();
+        _pauseButtons.Add(pauseButton);
+        miniControls.Children.Add(pauseButton);
+
+        var abortButton = new Button
+        {
+            Width = 23,
+            Height = 15,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            Margin = new Thickness(1, 0, 0, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Content = CreateStopIcon(),
+            IsEnabled = false,
+            Background = Brush("#3F1D24"),
+            Foreground = Brushes.White,
+            BorderBrush = Brush("#8B3A46"),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand,
+            ToolTip = "Cancelar e abortar gravação (descarta o áudio)"
+        };
+        abortButton.Click += (_, _) => _workspace.Host.StudioAbortRecord();
+        _abortButtons.Add(abortButton);
+        miniControls.Children.Add(abortButton);
+
+        var recordButton = new Button
         {
             Content = "Gravar",
-            Padding = new Thickness(8, 2, 8, 2),
-            Margin = new Thickness(4, 0, 0, 0),
-            FontSize = 11,
+            MinWidth = 48,
+            MinHeight = 0,
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(0),
+            FontSize = 10,
             FontWeight = FontWeights.SemiBold,
             Background = Brush("#1D4A6E"),
             Foreground = Brushes.White,
@@ -167,30 +288,129 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
             Cursor = Cursors.Hand,
             ToolTip = "Gravar e ao parar: transcrever, revisar PT-BR, enviar ao Panda e falar"
         };
-        _frontRecordButton.Click += (_, _) => _workspace.Host.StudioToggleRecord();
-        DockPanel.SetDock(_frontRecordButton, Dock.Right);
-        voiceBar.Children.Add(_frontRecordButton);
+        recordButton.Click += (_, _) => _workspace.Host.StudioToggleRecord();
+        _recordButtons.Add(recordButton);
+
+        recordColumn.Children.Add(miniControls);
+        recordColumn.Children.Add(recordButton);
+        _recordColumns.Add(recordColumn);
+        DockPanel.SetDock(recordColumn, Dock.Right);
+        voiceBar.Children.Add(recordColumn);
+
+        var stopFlowButton = new Button
+        {
+            Content = "■ Parar fluxo",
+            MinWidth = 64,
+            MinHeight = 0,
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(4, 0, 0, 0),
+            FontSize = 9.5,
+            FontWeight = FontWeights.Bold,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Visibility = Visibility.Collapsed,
+            Background = Brush("#991B1B"),
+            Foreground = Brushes.White,
+            BorderBrush = Brush("#FCA5A5"),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand,
+            ToolTip = "Interromper a IA atual e cancelar as próximas etapas do fluxo"
+        };
+        stopFlowButton.Click += (_, _) => _workspace.Host.StudioStopAiFlow();
+        _stopFlowButtons.Add(stopFlowButton);
+        DockPanel.SetDock(stopFlowButton, Dock.Right);
+        voiceBar.Children.Add(stopFlowButton);
 
         var pickVoiceButton = new Button
         {
             Content = "Voz ▾",
-            Padding = new Thickness(6, 2, 6, 2),
+            MinHeight = 0,
+            Padding = new Thickness(5, 1, 5, 1),
             Margin = new Thickness(4, 0, 0, 0),
-            FontSize = 10.5,
+            FontSize = 9.5,
             FontWeight = FontWeights.SemiBold,
             Background = Brush("#173350"),
             Foreground = Brushes.White,
             BorderBrush = Brush("#4A78A8"),
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Bottom,
             ToolTip = "Escolher voz padrão do Panda (sem modal)"
         };
         pickVoiceButton.Click += (_, _) => OpenDefaultVoicePickerMenu();
         DockPanel.SetDock(pickVoiceButton, Dock.Right);
         voiceBar.Children.Add(pickVoiceButton);
 
-        voiceBar.Children.Add(_activeVoiceText);
+        var activeVoiceText = new TextBlock
+        {
+            Foreground = Brush("#C9DEF0"),
+            FontSize = 9.5,
+            Margin = new Thickness(0, 0, 0, 2),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+        _activeVoiceTexts.Add(activeVoiceText);
+        voiceBar.Children.Add(activeVoiceText);
 
+        return voiceBar;
+    }
+
+    private static UIElement CreatePauseIcon()
+    {
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        panel.Children.Add(new Rectangle
+        {
+            Width = 2.2,
+            Height = 7,
+            RadiusX = 0.5,
+            RadiusY = 0.5,
+            Fill = Brushes.White,
+            Margin = new Thickness(0, 0, 2, 0),
+            IsHitTestVisible = false
+        });
+        panel.Children.Add(new Rectangle
+        {
+            Width = 2.2,
+            Height = 7,
+            RadiusX = 0.5,
+            RadiusY = 0.5,
+            Fill = Brushes.White,
+            IsHitTestVisible = false
+        });
+        return panel;
+    }
+
+    private static UIElement CreateResumeIcon() => new System.Windows.Shapes.Path
+    {
+        Data = Geometry.Parse("M 0,0 L 6,3.5 L 0,7 Z"),
+        Width = 6,
+        Height = 7,
+        Stretch = Stretch.Fill,
+        Fill = Brushes.White,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false
+    };
+
+    private static UIElement CreateStopIcon() => new Rectangle
+    {
+        Width = 6.5,
+        Height = 6.5,
+        RadiusX = 1,
+        RadiusY = 1,
+        Fill = Brushes.White,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false
+    };
+
+    private void BuildFaces()
+    {
         AddFace("VOZ AI",
             [
                 ("Áudio & STT", "module:AudioCapture"),
@@ -200,7 +420,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Campo Vivo", "module:LiveDraft"),
                 ("Janela Completa", "action:full-window")
             ],
-            0, 0, 0, 0, 0.86, voiceBar);
+            0, 0, 0, 0, 0.86, CreateVoiceBar());
 
         AddFace("CONTROLE",
             [
@@ -211,7 +431,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Ouvir Resposta", "action:speak"),
                 ("Parar Voz", "action:stop-speaking")
             ],
-            0, 90, 0.86, 0, 0, voiceBar);
+            0, 90, 0.86, 0, 0, CreateVoiceBar());
 
         AddFace("CAMPO VIVO",
             [
@@ -222,7 +442,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Abrir no Editor", "draft:editor"),
                 ("Abrir em Tarefas", "draft:tasks")
             ],
-            0, 180, 0, 0, -0.86, voiceBar);
+            0, 180, 0, 0, -0.86, CreateVoiceBar());
 
         AddFace("FISH & IA",
             [
@@ -233,7 +453,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Configurar IAs…", "action:config-ai"),
                 ("Converter Mídia", "action:converter")
             ],
-            0, -90, -0.86, 0, 0, voiceBar);
+            0, -90, -0.86, 0, 0, CreateVoiceBar());
 
         AddFace("PIPS",
             [
@@ -244,7 +464,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Kit Conversa (3 PiPs)", "kit:chat"),
                 ("Ocultar Módulos", "pip:hide-all")
             ],
-            -90, 0, 0, 0.86, 0, voiceBar);
+            -90, 0, 0, 0.86, 0, CreateVoiceBar());
 
         AddFace("MONITOR",
             [
@@ -255,7 +475,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Cancelar Operação", "action:cancel"),
                 ("Fechar Estúdio", "action:close")
             ],
-            90, 0, 0, -0.86, 0, voiceBar);
+            90, 0, 0, -0.86, 0, CreateVoiceBar());
     }
 
     private void AddFace(
@@ -295,12 +515,12 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
             BorderBrush = Brush("#62C9FF"),
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10)
+            Padding = new Thickness(8)
         };
 
         var layout = new Grid();
         var hasExtra = headerExtra is not null;
-        layout.RowDefinitions.Add(new RowDefinition { Height = hasExtra ? GridLength.Auto : new GridLength(32) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = hasExtra ? GridLength.Auto : new GridLength(28) });
         if (hasExtra)
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -309,10 +529,10 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
         {
             Text = title,
             Foreground = Brush("#6ED8FF"),
-            FontSize = hasExtra ? 15 : 17,
+            FontSize = hasExtra ? 13.5 : 15,
             FontWeight = FontWeights.Bold,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = hasExtra ? new Thickness(0, 0, 0, 2) : new Thickness(0)
+            Margin = hasExtra ? new Thickness(0, 0, 0, 1) : new Thickness(0)
         };
         layout.Children.Add(heading);
 
@@ -329,12 +549,25 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
         {
             var button = new Button
             {
-                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+                Content = new TextBlock
+                {
+                    Text = label,
+                    Margin = new Thickness(0),
+                    LineHeight = 11.5,
+                    LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center
+                },
                 ToolTip = label,
                 Tag = action,
-                Margin = new Thickness(hasExtra ? 2.5 : 3),
-                FontSize = hasExtra ? 12 : 12.5,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(3, 2, 3, 2),
+                Margin = new Thickness(2),
+                FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 Background = Brush("#233B56"),
                 Foreground = Brushes.White,
                 BorderBrush = Brush("#436B90"),

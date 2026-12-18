@@ -38,7 +38,14 @@
             </WrapPanel>
             <TextBlock Text="Transcrição editável" Margin="0,0,0,4" />
         </StackPanel></Expander>
-        <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,10,0,0" TextWrapping="Wrap" />
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="True">
+            <Button x:Name="StopFlowButton" DockPanel.Dock="Right" Content="■ Parar fluxo"
+                    Margin="8,0,0,0" Padding="10,4" Visibility="Collapsed"
+                    Background="#991B1B" BorderBrush="#FCA5A5" Foreground="White" FontWeight="SemiBold"
+                    ToolTip="Interromper a IA atual e cancelar as próximas etapas do fluxo"
+                    Click="StopFlow_Click" />
+            <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MinWidth="200" />

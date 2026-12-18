@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -69,6 +70,8 @@ public partial class PetWindow : Window
     private readonly DispatcherTimer _animTimer = new();
     private readonly DispatcherTimer _behaviorTimer = new();
     private readonly DispatcherTimer _holdTimer = new() { Interval = HoldThreshold };
+    private readonly DispatcherTimer _singleClickReactionTimer = new() { Interval = TimeSpan.FromMilliseconds(320) };
+    private readonly PetDoubleClickTracker _doubleClickTracker = new();
 
     private PetState _state = PetState.Idle;
     private int _frameIndex;
@@ -78,6 +81,8 @@ public partial class PetWindow : Window
     private bool _speaking;
     private bool _capturingRegion;
     private Point? _bellyPress;
+    private Point? _dragPress;
+    private bool _suppressNextLeftButtonUp;
     private PetVoiceWindow? _heldVoice;
     private BitmapImage[]? _transformationFrames;
     private int _transformationIndex = -1;
@@ -102,6 +107,7 @@ public partial class PetWindow : Window
         _animTimer.Tick += OnAnimationTick;
         _behaviorTimer.Tick += OnBehaviorTick;
         _holdTimer.Tick += AdvanceHeldRecording;
+        _singleClickReactionTimer.Tick += OnSingleClickReactionTick;
         _behaviorTimer.Interval = TimeSpan.FromSeconds(5);
 
         Loaded += OnLoaded;
@@ -118,6 +124,9 @@ public partial class PetWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _singleClickReactionTimer.Stop();
+        _doubleClickTracker.Reset();
+        _dragPress = null;
         var voice = ClearBellyPress();
         if (voice is { IsVisible: false })
             _ = voice.RequestCloseAsync();
@@ -262,7 +271,7 @@ public partial class PetWindow : Window
 
             _currentPet = pet;
             Title = $"{pet.DisplayName} — Maestrini Dev";
-            PetImage.ToolTip = $"{pet.DisplayName}\nClique direito: menu\nDuplo clique: Cabeça = Violão · Mão dir. = Texto · Mão esq. = Imagem\nPerna dir. = Tarefas · Perna esq. = HTTP · Tronco = Print";
+            PetImage.ToolTip = $"{pet.DisplayName}\nClique direito: menu\nDuplo clique: Cabeça = Cubo de Voz · Mão dir. = Texto · Mão esq. = Imagem\nPerna dir. = Tarefas · Perna esq. = HTTP · Tronco = Print";
 
             foreach (var (id, item) in _petMenuItems)
                 item.IsChecked = id.Equals(pet.Id, StringComparison.OrdinalIgnoreCase);
@@ -391,7 +400,7 @@ public partial class PetWindow : Window
     {
         _behaviorTimer.Interval = TimeSpan.FromSeconds(_random.Next(4, 10));
 
-        if (_speaking || _bellyPress is not null || _state != PetState.Idle)
+        if (_speaking || _bellyPress is not null || _dragPress is not null || _capturingRegion || _state != PetState.Idle)
             return;
 
         var roll = _random.Next(100);
@@ -422,39 +431,54 @@ public partial class PetWindow : Window
         }
     }
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    private static TimeSpan ResolveDoubleClickWindow() =>
+        TimeSpan.FromMilliseconds(Math.Clamp((int)GetDoubleClickTime(), 400, 650));
+
     private void PetImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
+        _singleClickReactionTimer.Stop();
+        var point = e.GetPosition(PetImage);
+        var width = PetImage.ActualWidth;
+        var height = PetImage.ActualHeight;
+        var zone = PetBodyHitTest.ResolveZone(point.X, point.Y, width, height);
+
+        if (_doubleClickTracker.RegisterClick(DateTime.UtcNow, point.X, point.Y, zone, e.ClickCount, ResolveDoubleClickWindow()))
         {
+            _suppressNextLeftButtonUp = true;
+            _dragPress = null;
             ClearBellyPress();
-            var clickPoint = e.GetPosition(PetImage);
-            var zone = PetBodyHitTest.ResolveZone(
-                clickPoint.X,
-                clickPoint.Y,
-                PetImage.ActualWidth,
-                PetImage.ActualHeight);
             ExecuteDoubleClickZone(zone);
             e.Handled = true;
             return;
         }
 
+        _suppressNextLeftButtonUp = false;
         _didDrag = false;
-        var point = e.GetPosition(PetImage);
-        var width = PetImage.ActualWidth;
-        var height = PetImage.ActualHeight;
+        if (_state is PetState.WalkLeft or PetState.WalkRight)
+            SetState(PetState.Idle);
+
         var belly = new Point(width * 0.5, height * 0.58);
         if ((point - belly).Length <= Math.Min(width, height) * 0.17 && PetImage.CaptureMouse())
         {
             _bellyPress = point;
+            _dragPress = null;
             _holdTimer.Interval = HoldThreshold;
             _holdTimer.Start();
-            if (_state is PetState.WalkLeft or PetState.WalkRight)
-                SetState(PetState.Idle);
             e.Handled = true;
             return;
         }
 
-        DragPet();
+        if (!_preferences.PositionLocked && PetImage.CaptureMouse())
+        {
+            _dragPress = point;
+            e.Handled = true;
+            return;
+        }
+
+        e.Handled = true;
     }
 
     private void DragPet()
@@ -477,6 +501,7 @@ public partial class PetWindow : Window
         if (Math.Abs(Left - startLeft) > 3 || Math.Abs(Top - startTop) > 3)
         {
             _didDrag = true;
+            _doubleClickTracker.Reset();
             _preferences.Left = Left;
             _preferences.Top = Top;
             PetCatalogService.SavePreferences(_preferences);
@@ -485,15 +510,30 @@ public partial class PetWindow : Window
 
     private void PetImage_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_bellyPress is not { } start || _transformationIndex >= 0)
-            return;
+        if (_bellyPress is { } bellyStart && _transformationIndex < 0)
+        {
+            var offset = e.GetPosition(PetImage) - bellyStart;
+            if (offset.Length <= 8)
+                return;
 
-        var offset = e.GetPosition(PetImage) - start;
-        if (offset.Length <= 8)
+            _doubleClickTracker.Reset();
+            ClearBellyPress();
+            DragPet();
             return;
+        }
 
-        ClearBellyPress();
-        DragPet();
+        if (_dragPress is { } dragStart)
+        {
+            var offset = e.GetPosition(PetImage) - dragStart;
+            if (offset.Length <= 6)
+                return;
+
+            _dragPress = null;
+            _doubleClickTracker.Reset();
+            if (PetImage.IsMouseCaptured)
+                PetImage.ReleaseMouseCapture();
+            DragPet();
+        }
     }
 
     private void AdvanceHeldRecording(object? sender, EventArgs e)
@@ -524,6 +564,8 @@ public partial class PetWindow : Window
 
         if (hasNextFrame)
         {
+            _doubleClickTracker.Reset();
+            _singleClickReactionTimer.Stop();
             _transformationFrames ??= LoadTransformationFrames();
             TransformationImage.Source = _transformationFrames[++_transformationIndex];
             _transformationPulse = 0;
@@ -535,6 +577,8 @@ public partial class PetWindow : Window
             return;
         }
 
+        _doubleClickTracker.Reset();
+        _singleClickReactionTimer.Stop();
         _heldVoice = voice ?? new PetVoiceWindow();
         _heldVoice.RecordingFinished += HeldVoice_RecordingFinished;
         _heldVoice.StartRecording();
@@ -564,6 +608,7 @@ public partial class PetWindow : Window
     {
         _holdTimer.Stop();
         _bellyPress = null;
+        _dragPress = null;
         var voice = _heldVoice;
         _heldVoice = null;
         if (voice is not null)
@@ -586,6 +631,7 @@ public partial class PetWindow : Window
     {
         try
         {
+            _dragPress = null;
             if (_bellyPress is null)
                 return;
 
@@ -607,10 +653,20 @@ public partial class PetWindow : Window
     {
         try
         {
+            _dragPress = null;
+            if (_suppressNextLeftButtonUp)
+            {
+                _suppressNextLeftButtonUp = false;
+                ClearBellyPress();
+                e.Handled = true;
+                return;
+            }
+
             var wasTransforming = _transformationIndex >= 0;
             var voice = ClearBellyPress();
             if (voice is not null)
             {
+                _doubleClickTracker.Reset();
                 e.Handled = true;
                 if (!IsVoiceWindowAlive(voice))
                     return;
@@ -625,6 +681,7 @@ public partial class PetWindow : Window
 
             if (wasTransforming)
             {
+                _doubleClickTracker.Reset();
                 e.Handled = true;
                 return;
             }
@@ -632,16 +689,27 @@ public partial class PetWindow : Window
             if (_didDrag)
             {
                 _didDrag = false;
+                _doubleClickTracker.Reset();
                 return;
             }
 
-            PetState[] reactions = [PetState.Wave, PetState.Jump, PetState.Glasses, PetState.Review, PetState.Grumpy];
-            SetState(reactions[_random.Next(reactions.Length)]);
+            _singleClickReactionTimer.Stop();
+            _singleClickReactionTimer.Start();
         }
         catch (Exception error)
         {
             System.Diagnostics.Debug.WriteLine($"Falha ao tratar clique no Pet: {error}");
         }
+    }
+
+    private void OnSingleClickReactionTick(object? sender, EventArgs e)
+    {
+        _singleClickReactionTimer.Stop();
+        if (_bellyPress is not null || _dragPress is not null || _speaking || _capturingRegion || _transformationIndex >= 0)
+            return;
+
+        PetState[] reactions = [PetState.Wave, PetState.Jump, PetState.Glasses, PetState.Review, PetState.Grumpy];
+        SetState(reactions[_random.Next(reactions.Length)]);
     }
 
     private void UpdateCursor()
@@ -860,7 +928,7 @@ public partial class PetWindow : Window
         switch (zone)
         {
             case PetBodyZone.Head:
-                AbrirOuFocarJanela<GuitarTutorWindow>();
+                AbrirCuboIaVoz();
                 break;
             case PetBodyZone.RightHand:
                 AbrirEditorTextoDoPanda();
@@ -875,7 +943,7 @@ public partial class PetWindow : Window
                 AbrirOuFocarJanela<ApiWindow>();
                 break;
             case PetBodyZone.Torso:
-                CapturarRegiaoSemPet();
+                Dispatcher.BeginInvoke(CapturarRegiaoSemPet);
                 break;
             default:
                 AbrirCuboPrincipal();
@@ -885,6 +953,7 @@ public partial class PetWindow : Window
 
     private async void CapturarRegiaoSemPet()
     {
+        _singleClickReactionTimer.Stop();
         if (_capturingRegion)
             return;
 

@@ -12,6 +12,7 @@ TestScreenshotDeduplicator();
 TestWindowsIntegrationSettingsStore();
 TestUnreadableScreenshotPreferences();
 TestPetBodyHitTest();
+TestPetDoubleClickTracker();
 if (OperatingSystem.IsWindows())
     await TestShutdownCoordinationAsync();
 
@@ -371,7 +372,60 @@ static void TestPetBodyHitTest()
     Check(PetBodyHitTest.ResolveZone(10, 10, 0, 100) is null, "Largura zero deve retornar null.");
     Check(PetBodyHitTest.ResolveZone(10, 10, 100, -5) is null, "Altura negativa deve retornar null.");
     Check(PetBodyHitTest.ResolveZone(double.NaN, 10, 100, 100) is null, "NaN deve retornar null.");
+    Check(PetBodyHitTest.GetZoneActionLabel(PetBodyZone.Head) == "Cabeça: Cubo de Voz",
+        "Duplo clique na cabeça aponta para o Cubo de Voz.");
 
     Console.WriteLine("PASS: mapeamento de regiões do PetWindow (PetBodyHitTest).");
+}
+
+static void TestPetDoubleClickTracker()
+{
+    var tracker = new PetDoubleClickTracker();
+    var t0 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+    var window = TimeSpan.FromMilliseconds(500);
+
+    // 1. Dois cliques na barriga com wpfClickCount=1 (após CaptureMouse/ReleaseMouseCapture) e drift de 10px
+    Check(!tracker.RegisterClick(t0, 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Primeiro clique no tronco aguarda o segundo.");
+    Check(tracker.RegisterClick(t0.AddMilliseconds(220), 104, 126, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Segundo clique no tronco com wpfClickCount=1 e drift de 10px dispara duplo clique.");
+
+    // 2. Mesma zona (Torso) dentro de 28px
+    Check(!tracker.RegisterClick(t0.AddSeconds(2), 90, 115, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Novo primeiro clique no tronco.");
+    Check(tracker.RegisterClick(t0.AddSeconds(2).AddMilliseconds(250), 114, 115, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Segundo clique na mesma zona (24px) dispara duplo clique.");
+
+    // 3. Zonas diferentes > 16px de distância não disparam
+    Check(!tracker.RegisterClick(t0.AddSeconds(4), 96, 35, PetBodyZone.Head, wpfClickCount: 1, window),
+        "Clique na cabeça.");
+    Check(!tracker.RegisterClick(t0.AddSeconds(4).AddMilliseconds(180), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Segundo clique em outra zona > 16px não dispara duplo clique.");
+
+    // 4. Intervalo maior que a janela não dispara
+    Check(!tracker.RegisterClick(t0.AddSeconds(5), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Clique após expirar janela não dispara.");
+
+    // 5. Triplo clique: 1=false, 2=true, 3=false
+    tracker.Reset();
+    Check(!tracker.RegisterClick(t0.AddSeconds(7), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Triplo clique: 1o clique retorna false.");
+    Check(tracker.RegisterClick(t0.AddSeconds(7).AddMilliseconds(150), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Triplo clique: 2o clique retorna true.");
+    Check(!tracker.RegisterClick(t0.AddSeconds(7).AddMilliseconds(300), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Triplo clique: 3o clique inicia nova contagem sem duplicar.");
+
+    // 6. Reset após arraste/hold limpa o clique anterior
+    tracker.Reset();
+    Check(!tracker.RegisterClick(t0.AddSeconds(8), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Após Reset(), próximo clique retorna false.");
+
+    // 7. ClickCount nativo >= 2 sempre dispara e reseta estado
+    Check(tracker.RegisterClick(t0.AddSeconds(10), 96, 120, PetBodyZone.Torso, wpfClickCount: 2, window),
+        "ClickCount nativo = 2 sempre dispara.");
+    Check(!tracker.RegisterClick(t0.AddSeconds(10).AddMilliseconds(100), 96, 120, PetBodyZone.Torso, wpfClickCount: 1, window),
+        "Após ClickCount=2, próximo clique retorna false.");
+
+    Console.WriteLine("PASS: rastreador de duplo clique do PetWindow (PetDoubleClickTracker).");
 }
 

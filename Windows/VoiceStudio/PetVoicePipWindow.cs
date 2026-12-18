@@ -75,18 +75,19 @@ public sealed class PetVoicePipWindow : Window
 
         _cancelButton = new Button
         {
-            Content = "Cancelar",
+            Content = "Parar fluxo",
             Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(6, 0, 0, 0),
             FontSize = 11,
             MinHeight = 24,
-            Background = Brush("#5A2229"),
+            Background = Brush("#991B1B"),
             Foreground = Brushes.White,
-            BorderBrush = Brush("#A84B57"),
+            BorderBrush = Brush("#FCA5A5"),
             Cursor = Cursors.Hand,
+            ToolTip = "Interromper a IA atual e cancelar as próximas etapas do fluxo",
             Visibility = Visibility.Collapsed
         };
-        _cancelButton.Click += (_, _) => _host.StudioCancel();
+        _cancelButton.Click += (_, _) => _host.StudioStopAiFlow();
         DockPanel.SetDock(_cancelButton, Dock.Right);
         barLayout.Children.Add(_cancelButton);
 
@@ -118,17 +119,18 @@ public sealed class PetVoicePipWindow : Window
         Content = root;
 
         IsVisibleChanged += (_, _) => VisibilityStateChanged?.Invoke(this, EventArgs.Empty);
-        SyncStatus(_host.StudioActiveVoiceSummary, _host.StudioStatusText, _host.StudioIsBusy, _host.StudioIsRecording);
+        SyncStatus(_host.StudioActiveVoiceSummary, _host.StudioStatusText, _host.StudioIsBusy, _host.StudioIsRecording, _host.StudioIsRecordingPaused, _host.StudioIsAiRunning);
     }
 
-    public void SyncStatus(string voiceSummary, string status, bool isBusy, bool isRecording)
+    public void SyncStatus(string voiceSummary, string status, bool isBusy, bool isRecording, bool isPaused = false, bool isAiRunning = false)
     {
         _voiceText.Text = isRecording ? voiceSummary : $"🎙 {voiceSummary}";
-        _voiceText.Foreground = isRecording ? Brush("#FCA5A5") : Brush("#6ED8FF");
+        _voiceText.Foreground = isPaused ? Brush("#FCD34D") : isRecording ? Brush("#FCA5A5") : Brush("#6ED8FF");
         _voiceText.ToolTip = voiceSummary;
         _statusText.Text = status;
         _statusText.ToolTip = status;
-        _cancelButton.Visibility = isBusy ? Visibility.Visible : Visibility.Collapsed;
+        _cancelButton.Content = isAiRunning ? "Parar fluxo" : "Cancelar";
+        _cancelButton.Visibility = (isAiRunning || isBusy) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void SetPipMode(bool active)

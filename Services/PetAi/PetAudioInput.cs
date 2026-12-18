@@ -17,6 +17,7 @@ internal sealed class PetAudioInput : IDisposable
     internal long Revision { get; private set; }
     internal Task<string>? RecordingCompletion => _capture.RecordingCompletion;
     internal bool ReachedDurationLimit => _capture.ReachedDurationLimit;
+    internal bool IsPaused => _capture.IsPaused;
 
     internal void StartRecording(int device, string? slot = null)
     {
@@ -27,6 +28,9 @@ internal sealed class PetAudioInput : IDisposable
         _capture.StartRecording(path, device);
     }
 
+    internal bool PauseRecording() => _capture.PauseRecording();
+    internal bool ResumeRecording() => _capture.ResumeRecording();
+    internal Task AbortRecordingAsync() => _capture.AbortRecordingAsync();
     internal Task<string> StopRecordingAsync() => _capture.StopRecordingAsync();
 
     internal void Import(string path)

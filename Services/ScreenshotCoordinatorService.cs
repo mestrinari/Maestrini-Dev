@@ -48,19 +48,25 @@ public sealed class ScreenshotCoordinatorService : IDisposable
         previousHotkeys?.Dispose();
         if (_settings.EnableGlobalPrintScreenHotkey || _settings.EnableSecondaryRegionHotkey)
         {
-            var hotkeys = new GlobalScreenshotHotkeyService(
-                _settings.EnableGlobalPrintScreenHotkey,
-                _settings.EnableSecondaryRegionHotkey);
-            _hotkeys = hotkeys;
-            hotkeys.RegionCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+            try
             {
-                if (ReferenceEquals(_hotkeys, hotkeys) &&
-                    (_settings.EnableGlobalPrintScreenHotkey || _settings.EnableSecondaryRegionHotkey)) CaptureRegion();
-            });
-            hotkeys.FullscreenCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+                var hotkeys = new GlobalScreenshotHotkeyService(
+                    _settings.EnableGlobalPrintScreenHotkey,
+                    _settings.EnableSecondaryRegionHotkey);
+                _hotkeys = hotkeys;
+                hotkeys.RegionCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+                {
+                    if (ReferenceEquals(_hotkeys, hotkeys) &&
+                        (_settings.EnableGlobalPrintScreenHotkey || _settings.EnableSecondaryRegionHotkey)) CaptureRegion();
+                });
+                hotkeys.FullscreenCaptureRequested += () => _dispatcher.BeginInvoke(() =>
+                {
+                    if (ReferenceEquals(_hotkeys, hotkeys) && _settings.EnableGlobalPrintScreenHotkey) CaptureFullscreen();
+                });
+            }
+            catch
             {
-                if (ReferenceEquals(_hotkeys, hotkeys) && _settings.EnableGlobalPrintScreenHotkey) CaptureFullscreen();
-            });
+            }
         }
 
         var previousFolderWatcher = _folderWatcher;
@@ -68,9 +74,15 @@ public sealed class ScreenshotCoordinatorService : IDisposable
         previousFolderWatcher?.Dispose();
         if (_settings.WatchScreenshotsFolder)
         {
-            var watcher = new ScreenshotsFolderWatcherService();
-            _folderWatcher = watcher;
-            watcher.ScreenshotFileCaptured += (_, bytes) => OnScreenshotFileCaptured(watcher, bytes);
+            try
+            {
+                var watcher = new ScreenshotsFolderWatcherService();
+                _folderWatcher = watcher;
+                watcher.ScreenshotFileCaptured += (_, bytes) => OnScreenshotFileCaptured(watcher, bytes);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -92,13 +104,19 @@ public sealed class ScreenshotCoordinatorService : IDisposable
         }
 
         if (_clipboardWatcher is not null) return;
-        var watcher = new ClipboardScreenshotWatcherService();
-        _clipboardWatcher = watcher;
-        watcher.ScreenshotCaptured += (bitmap, label) => _dispatcher.BeginInvoke(() =>
+        try
         {
-            if (ReferenceEquals(_clipboardWatcher, watcher) && _settings.ShouldWatchClipboardImages(_clipboardPaused))
-                HandleCapturedBitmap(bitmap, label, fromExternalSource: true);
-        });
+            var watcher = new ClipboardScreenshotWatcherService();
+            _clipboardWatcher = watcher;
+            watcher.ScreenshotCaptured += (bitmap, label) => _dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(_clipboardWatcher, watcher) && _settings.ShouldWatchClipboardImages(_clipboardPaused))
+                    HandleCapturedBitmap(bitmap, label, fromExternalSource: true);
+            });
+        }
+        catch
+        {
+        }
     }
 
     public void CaptureRegion()

@@ -37,8 +37,10 @@ public sealed class PetVoiceStudioWorkspace
         var status = _host.StudioStatusText;
         var isBusy = _host.StudioIsBusy;
         var isRecording = _host.StudioIsRecording;
+        var isPaused = _host.StudioIsRecordingPaused;
+        var isAiRunning = _host.StudioIsAiRunning;
         foreach (var window in _windows.Values)
-            window.SyncStatus(voiceSummary, status, isBusy, isRecording);
+            window.SyncStatus(voiceSummary, status, isBusy, isRecording, isPaused, isAiRunning);
     }
 
     private Window? ResolveDialogOwner()
@@ -71,7 +73,7 @@ public sealed class PetVoiceStudioWorkspace
 
         window.Show();
         window.Activate();
-        window.SyncStatus(_host.StudioActiveVoiceSummary, _host.StudioStatusText, _host.StudioIsBusy, _host.StudioIsRecording);
+        window.SyncStatus(_host.StudioActiveVoiceSummary, _host.StudioStatusText, _host.StudioIsBusy, _host.StudioIsRecording, _host.StudioIsRecordingPaused, _host.StudioIsAiRunning);
 
         if (startInPip.HasValue)
             window.SetPipMode(startInPip.Value);

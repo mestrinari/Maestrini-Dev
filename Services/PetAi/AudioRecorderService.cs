@@ -18,9 +18,11 @@ public sealed class AudioRecorderService : IDisposable
     private PcmRecordingLimit? _lengthLimit;
     private bool _receivedFirstBuffer;
     private bool _stopRequested;
+    private bool _abortRequested;
     private bool _disposed;
 
     public bool IsRecording { get; private set; }
+    public bool IsPaused { get; private set; }
     internal bool ReachedDurationLimit => _lengthLimit?.Reached == true;
     internal Task<string>? RecordingCompletion => _recordingStoppedTcs?.Task;
 
@@ -78,6 +80,8 @@ public sealed class AudioRecorderService : IDisposable
                 _lengthLimit = new PcmRecordingLimit(waveIn.WaveFormat, PreparedWaveInput.MaximumDuration);
                 _receivedFirstBuffer = false;
                 _stopRequested = false;
+                _abortRequested = false;
+                IsPaused = false;
 
                 waveIn.DataAvailable += OnDataAvailable;
                 waveIn.RecordingStopped += OnRecordingStopped;
@@ -88,6 +92,8 @@ public sealed class AudioRecorderService : IDisposable
             catch
             {
                 IsRecording = false;
+                IsPaused = false;
+                _abortRequested = false;
                 _recordingStoppedTcs = null;
                 _currentOutputPath = null;
                 _lengthLimit = null;
@@ -95,6 +101,70 @@ public sealed class AudioRecorderService : IDisposable
                 catch (Exception) { /* Preserve the error that prevented the recording from starting. */ }
                 throw;
             }
+        }
+    }
+
+    public bool PauseRecording()
+    {
+        lock (_sync)
+        {
+            if (!IsRecording || _stopRequested || IsPaused)
+                return false;
+
+            IsPaused = true;
+        }
+
+        AudioLevelChanged?.Invoke(0);
+        return true;
+    }
+
+    public bool ResumeRecording()
+    {
+        lock (_sync)
+        {
+            if (!IsRecording || _stopRequested || !IsPaused)
+                return false;
+
+            IsPaused = false;
+            return true;
+        }
+    }
+
+    public async Task AbortRecordingAsync()
+    {
+        Task<string>? completion;
+        IWaveIn? waveIn = null;
+
+        lock (_sync)
+        {
+            if (!IsRecording || _waveIn is null)
+                return;
+
+            completion = _recordingStoppedTcs?.Task;
+            if (!_stopRequested)
+            {
+                _stopRequested = true;
+                _abortRequested = true;
+                IsPaused = false;
+                if (!_receivedFirstBuffer)
+                {
+                    if (completion is not null)
+                        _ = WatchStopAsync(_waveIn, completion, waitingForFirstBuffer: true);
+                }
+                else
+                {
+                    waveIn = _waveIn;
+                }
+            }
+        }
+
+        if (waveIn is not null && completion is not null)
+            IssueStop(waveIn, completion);
+
+        if (completion is not null)
+        {
+            try { await completion.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
         }
     }
 
@@ -152,30 +222,37 @@ public sealed class AudioRecorderService : IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        double level;
-        bool limitReached;
+        double level = 0;
+        var emitLevel = false;
+        var limitReached = false;
         Task<string>? deferredStop;
         lock (_sync)
         {
             if (!ReferenceEquals(sender, _waveIn) || _recordingFile is null || _lengthLimit is null || e.BytesRecorded <= 0)
                 return;
 
-            int bytes = _lengthLimit.Take(e.BytesRecorded);
-            if (bytes == 0)
-                return;
-
-            _recordingFile.Write(e.Buffer, bytes);
-            level = ComputePeakLevel(e.Buffer, bytes);
-            limitReached = _lengthLimit.Reached;
             deferredStop = !_receivedFirstBuffer && _stopRequested ? _recordingStoppedTcs?.Task : null;
             _receivedFirstBuffer = true;
+
+            if (!IsPaused && !_abortRequested)
+            {
+                int bytes = _lengthLimit.Take(e.BytesRecorded);
+                if (bytes > 0)
+                {
+                    _recordingFile.Write(e.Buffer, bytes);
+                    level = ComputePeakLevel(e.Buffer, bytes);
+                    emitLevel = true;
+                }
+                limitReached = _lengthLimit.Reached;
+            }
         }
 
         if (deferredStop is not null && sender is IWaveIn input)
             IssueStop(input, deferredStop);
         else if (limitReached && sender is IWaveIn recorder)
             _ = StopRecordingAsync(recorder);
-        AudioLevelChanged?.Invoke(level);
+        if (emitLevel)
+            AudioLevelChanged?.Invoke(level);
     }
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e) => CompleteRecording(sender, e.Exception);
@@ -184,19 +261,25 @@ public sealed class AudioRecorderService : IDisposable
     {
         TaskCompletionSource<string>? tcs;
         string outputPath;
+        bool aborted;
         lock (_sync)
         {
             if (_waveIn is null || !ReferenceEquals(sender, _waveIn) || (onlyBeforeFirstBuffer && _receivedFirstBuffer))
                 return;
 
-            try { CleanupRecorderHandles(publishRecording: error is null); }
+            aborted = _abortRequested;
+            try { CleanupRecorderHandles(publishRecording: !aborted && error is null); }
             catch (Exception cleanupError) { error ??= cleanupError; }
             IsRecording = false;
+            IsPaused = false;
+            _abortRequested = false;
             tcs = _recordingStoppedTcs;
             outputPath = _currentOutputPath ?? string.Empty;
         }
 
-        if (error is not null)
+        if (aborted)
+            tcs?.TrySetCanceled();
+        else if (error is not null)
             tcs?.TrySetException(error);
         else
             tcs?.TrySetResult(outputPath);
@@ -261,6 +344,8 @@ public sealed class AudioRecorderService : IDisposable
             finally
             {
                 IsRecording = false;
+                IsPaused = false;
+                _abortRequested = false;
                 tcs?.TrySetCanceled();
             }
         }

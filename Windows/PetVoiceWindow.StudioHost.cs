@@ -39,7 +39,7 @@ public partial class PetVoiceWindow
         get
         {
             if (_recording)
-                return "● Gravando…";
+                return IsRecordingPaused ? "⏸ Pausado" : "● Gravando…";
 
             var engine = SelectedVoiceDefinition?.Label ?? "Voz";
             var voice = PiperModel?.SelectedItem is PetLocalVoice local ? local.DisplayName : "Padrão";
@@ -52,13 +52,15 @@ public partial class PetVoiceWindow
 
     internal bool StudioIsBusy => !CanStartRecording;
     internal bool StudioIsRecording => _recording;
+    internal bool StudioIsRecordingPaused => IsRecordingPaused;
+    internal bool StudioIsAiRunning => IsAnyAiRunning;
 
     internal string StudioFrontHeaderText
     {
         get
         {
             if (_recording)
-                return "● Gravando…";
+                return IsRecordingPaused ? "⏸ Pausado" : "● Gravando…";
             if (!CanStartRecording)
                 return StudioStatusText;
             return $"🎙 {StudioActiveVoiceSummary}";
@@ -374,22 +376,42 @@ public partial class PetVoiceWindow
         }
     }
 
+    internal void StudioTogglePauseRecord() => TogglePauseRecording();
+
+    internal void StudioAbortRecord()
+    {
+        if (_recording)
+            _ = AbortRecordingAsync();
+    }
+
+    internal void StudioStopAiFlow() => StopAiFlow();
+
     internal async Task StudioFinishRecordAndConverseAsync()
     {
         if (!_recording || _finalizing)
             return;
 
-        await FinishRecordingAsync(transcribe: true, forceProofread: true);
-        if (_closeRequested || !CanStartRecording)
-            return;
+        _flowStopRequested = false;
+        _studioFlowRunning = true;
+        UpdateButtons();
+        try
+        {
+            await FinishRecordingAsync(transcribe: true, forceProofread: true);
+            if (_closeRequested || _flowStopRequested || !CanStartRecording)
+                return;
 
-        if (string.IsNullOrWhiteSpace(Transcript.Text))
-            return;
+            if (string.IsNullOrWhiteSpace(Transcript.Text))
+                return;
 
-        Transcript.SelectionLength = 0;
-        _transcriptSelection = (0, 0);
-        await AskAsync(forceSpeak: true, suppressModals: true);
-        RaiseStudioStateChanged();
+            Transcript.SelectionLength = 0;
+            _transcriptSelection = (0, 0);
+            await AskAsync(forceSpeak: true, suppressModals: true);
+        }
+        finally
+        {
+            _studioFlowRunning = false;
+            UpdateButtons();
+        }
     }
 
     internal void StudioOpenWav() => Open_Click(this, new RoutedEventArgs());
@@ -414,7 +436,10 @@ public partial class PetVoiceWindow
 
     internal void StudioCancel()
     {
-        Cancel_Click(this, new RoutedEventArgs());
+        if (IsAnyAiRunning || _recording)
+            StudioStopAiFlow();
+        else
+            Cancel_Click(this, new RoutedEventArgs());
         RaiseStudioStateChanged();
     }
 

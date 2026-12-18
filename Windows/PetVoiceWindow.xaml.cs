@@ -74,6 +74,8 @@ public partial class PetVoiceWindow : Window
     private (int Start, int Length) _transcriptSelection;
     private bool _recording;
     private bool _finalizing;
+    private bool _studioFlowRunning;
+    private bool _flowStopRequested;
     private bool _closeRequested;
     private bool _isClosed;
     private TaskCompletionSource<bool>? _deferredClose;
@@ -297,6 +299,57 @@ public partial class PetVoiceWindow : Window
         if (OpenDraftEditorButton != null) OpenDraftEditorButton.IsEnabled = _liveDraft.IsActive || _draftFields.Any(f => !string.IsNullOrWhiteSpace(f.Value));
         if (OpenDraftTaskButton != null) OpenDraftTaskButton.IsEnabled = idle && (_liveDraft.IsActive || _draftFields.Any(f => !string.IsNullOrWhiteSpace(f.Value)));
         if (ClearDraftButton != null) ClearDraftButton.IsEnabled = idle && _liveDraft.IsActive;
+        if (StopFlowButton != null)
+            StopFlowButton.Visibility = IsAnyAiRunning ? Visibility.Visible : Visibility.Collapsed;
+        RaiseStudioStateChanged();
+    }
+
+    internal bool IsAnyAiRunning =>
+        _studioFlowRunning ||
+        _turn.Operation is not null ||
+        _turn.Speech is not null ||
+        _turn.Playback is { StopRequested: false } ||
+        _speechTimer.IsEnabled;
+
+    private void StopFlow_Click(object sender, RoutedEventArgs e) => StopAiFlow();
+
+    internal void StopAiFlow()
+    {
+        _flowStopRequested = true;
+        var stoppedAnything = false;
+
+        if (_recording && !_finalizing)
+        {
+            _ = AbortRecordingAsync();
+            stoppedAnything = true;
+        }
+
+        if (TryCancelPendingQuery(status: null))
+            stoppedAnything = true;
+
+        if (_turn.Operation is { IsCancellationRequested: false } operation)
+        {
+            operation.Cancel();
+            stoppedAnything = true;
+        }
+
+        if (_speechTimer.IsEnabled || _turn.Speech is not null || _turn.Playback is { StopRequested: false })
+        {
+            try
+            {
+                StopSpeaking();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Falha ao interromper voz no fluxo: {ex.Message}");
+            }
+            stoppedAnything = true;
+        }
+
+        if (stoppedAnything || _studioFlowRunning)
+            Status.Text = "Fluxo de IA interrompido. Próximas etapas canceladas.";
+
+        UpdateButtons();
     }
 
     internal bool CanStartRecording =>
@@ -309,11 +362,16 @@ public partial class PetVoiceWindow : Window
         if (!CanStartRecording)
             return;
 
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
+
         try
         {
             if (Microphones.SelectedIndex < 0)
                 throw new InvalidOperationException("Nenhum microfone disponível.");
 
+            if (!_studioFlowRunning)
+                _flowStopRequested = false;
             StopSpeaking();
             _audioInput.StartRecording(Microphones.SelectedIndex);
             _recording = true;
@@ -330,6 +388,7 @@ public partial class PetVoiceWindow : Window
     }
 
     internal bool IsRecording => _recording;
+    internal bool IsRecordingPaused => _recording && _audioInput.IsPaused;
     internal event EventHandler? RecordingFinished;
 
     private async Task ObserveRecordingCompletionAsync(Task<string> completion)
@@ -337,8 +396,74 @@ public partial class PetVoiceWindow : Window
         try { await completion; }
         catch (Exception) { /* FinishRecordingAsync reports the original error. */ }
 
-        if (ReferenceEquals(completion, _audioInput.RecordingCompletion))
+        if (!completion.IsCanceled && ReferenceEquals(completion, _audioInput.RecordingCompletion))
             await FinishRecordingAsync();
+    }
+
+    internal bool TogglePauseRecording()
+    {
+        if (!_recording || _finalizing)
+            return false;
+
+        if (_audioInput.IsPaused)
+        {
+            if (!_audioInput.ResumeRecording())
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(_recordingSlotKey))
+            {
+                var targetLabel = _draftFields.FirstOrDefault(f => f.Key == _recordingSlotKey)?.Label ?? _recordingSlotKey;
+                Status.Text = $"Gravando resposta direta para '{targetLabel}'… Clique em Parar quando terminar.";
+            }
+            else
+            {
+                Status.Text = "Gravando…";
+            }
+        }
+        else
+        {
+            if (!_audioInput.PauseRecording())
+                return false;
+
+            Status.Text = "Gravação pausada (não salva). Retome quando quiser continuar.";
+        }
+
+        UpdateButtons();
+        RaiseStudioStateChanged();
+        return true;
+    }
+
+    internal async Task AbortRecordingAsync()
+    {
+        if (!_recording || _finalizing)
+            return;
+
+        _finalizing = true;
+        UpdateButtons();
+        RaiseStudioStateChanged();
+        try
+        {
+            await _audioInput.AbortRecordingAsync();
+            Status.Text = "Gravação cancelada e descartada.";
+        }
+        catch (Exception ex)
+        {
+            Status.Text = $"Não foi possível cancelar a gravação. {ex.Message}";
+        }
+        finally
+        {
+            _recording = false;
+            _finalizing = false;
+            _recordingSlotKey = null;
+            foreach (var item in _draftFields)
+                item.IsRecording = false;
+            UpdateButtons();
+            RecordingFinished?.Invoke(this, EventArgs.Empty);
+            RaiseStudioStateChanged();
+        }
+
+        if (_closeRequested)
+            FinishDeferredClose();
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e) => await FinishRecordingAsync();
@@ -374,11 +499,12 @@ public partial class PetVoiceWindow : Window
             }
             UpdateButtons();
             RecordingFinished?.Invoke(this, EventArgs.Empty);
+            RaiseStudioStateChanged();
         }
 
         if (_closeRequested)
             FinishDeferredClose();
-        else if (selected && transcribe)
+        else if (!_flowStopRequested && selected && transcribe)
         {
             if (UseUbuntu.IsChecked != true && !WhisperLocalModel.IsAvailable(_modelPath))
                 UseUbuntu.IsChecked = true;
@@ -584,6 +710,9 @@ public partial class PetVoiceWindow : Window
         if (!CanStartRecording)
             return;
 
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
+
         if (Microphones.SelectedIndex < 0)
         {
             Status.Text = "Selecione um microfone para gravar a resposta deste campo.";
@@ -592,6 +721,8 @@ public partial class PetVoiceWindow : Window
 
         try
         {
+            if (!_studioFlowRunning)
+                _flowStopRequested = false;
             StopSpeaking();
             _audioInput.StartRecording(Microphones.SelectedIndex, slotKey);
             _recording = true;
@@ -683,6 +814,9 @@ public partial class PetVoiceWindow : Window
     {
         if (!CanStartRecording)
             return;
+
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
 
         foreach (var item in _draftFields)
         {
@@ -830,6 +964,9 @@ public partial class PetVoiceWindow : Window
         if (string.IsNullOrWhiteSpace(raw) || !CanStartRecording)
             return;
 
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
+
         var revision = _turn.TextRevision;
         _turn.RawTranscript ??= Transcript.Text;
         using var pipeline = _turn.EnterPipeline();
@@ -891,6 +1028,9 @@ public partial class PetVoiceWindow : Window
         if (_audioInput.SelectedPath is not { } audioPath || !CanStartRecording)
             return;
 
+        if (!_studioFlowRunning && !_finalizing)
+            _flowStopRequested = false;
+
         var revision = _turn.TextRevision;
         using var pipeline = _turn.EnterPipeline();
         using var cancellation = _turn.BeginOperation();
@@ -926,6 +1066,12 @@ public partial class PetVoiceWindow : Window
 
             Transcript.Text = transcript;
             _hasTranscriptForCurrentAudio = true;
+
+            if (_flowStopRequested || cancellation.IsCancellationRequested)
+            {
+                Status.Text = "Fluxo de IA interrompido.";
+                return;
+            }
 
             string? knowledgeWarning = null;
             string? reviewWarning = null;
@@ -977,6 +1123,9 @@ public partial class PetVoiceWindow : Window
                 Status.Text = $"Transcrição concluída em {started.Elapsed.TotalSeconds:F1} s. Revise o texto acima.";
             }
 
+            if (_flowStopRequested || cancellation.IsCancellationRequested)
+                return;
+
             if (_pipelineConfig.EnableInlineFormattingRules && !string.IsNullOrWhiteSpace(Transcript.Text))
             {
                 var formatted = VoiceFormattingRuleEngine.Apply(Transcript.Text, _pipelineConfig.InlineFormatRules);
@@ -1007,7 +1156,7 @@ public partial class PetVoiceWindow : Window
         }
         catch (OperationCanceledException)
         {
-            Status.Text = "Transcrição cancelada.";
+            Status.Text = _flowStopRequested ? "Fluxo de IA interrompido." : "Transcrição cancelada.";
         }
         catch (TimeoutException error)
         {
@@ -1048,6 +1197,9 @@ public partial class PetVoiceWindow : Window
     {
         if (!CanStartRecording)
             return;
+
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
 
         var text = TranscriptExcerpt.Trim();
         if (text.Length == 0)
@@ -1178,6 +1330,9 @@ public partial class PetVoiceWindow : Window
                     ragHits: turn.RagHits,
                     patches: turn.AppliedPatches);
 
+                if (_flowStopRequested || cancellation.IsCancellationRequested)
+                    return;
+
                 await _turn.SpeakReplyAsync(Reply.Text, forceSpeak || SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
                 return;
             }
@@ -1200,6 +1355,9 @@ public partial class PetVoiceWindow : Window
                     : await ConfirmAndCreateTaskAsync(PetTaskProposal.Create(reply, text, revision), cancellation.Token))
                 : reply.Reply;
             Status.Text = "Resposta recebida.";
+            if (_flowStopRequested || cancellation.IsCancellationRequested)
+                return;
+
             await _turn.SpeakReplyAsync(Reply.Text, forceSpeak || SpeakAutomatically.IsChecked == true, cancellation, SpeakTextAsync);
             if (!createsTask || suppressModals)
                 cancellation.Token.ThrowIfCancellationRequested();
@@ -1207,7 +1365,7 @@ public partial class PetVoiceWindow : Window
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             if (_turn.Operation == cancellation)
-                Status.Text = "Consulta cancelada.";
+                Status.Text = _flowStopRequested ? "Fluxo de IA interrompido." : "Consulta cancelada.";
         }
         catch (Exception ex)
         {
@@ -1446,6 +1604,7 @@ public partial class PetVoiceWindow : Window
     {
         if (_turn.LastFishOutput is not { } last || _turn.Speech is not null || _closeRequested)
             return;
+        _flowStopRequested = false;
         Stream? pending = null;
         try
         {
@@ -1867,6 +2026,9 @@ public partial class PetVoiceWindow : Window
         if (!CanStartRecording || string.IsNullOrWhiteSpace(currentText))
             return;
 
+        if (!_studioFlowRunning)
+            _flowStopRequested = false;
+
         using var pipeline = _turn.EnterPipeline();
         using var operation = _turn.BeginOperation();
         UpdateButtons();
@@ -1914,6 +2076,7 @@ public partial class PetVoiceWindow : Window
 
     private async void Speak_Click(object sender, RoutedEventArgs e)
     {
+        _flowStopRequested = false;
         var text = Reply.SelectionLength > 0 ? Reply.SelectedText : Reply.Text;
         await SpeakTextAsync(text);
     }
@@ -1921,7 +2084,11 @@ public partial class PetVoiceWindow : Window
     internal string TranscriptExcerpt => Transcript.SelectionLength > 0 ? Transcript.SelectedText : Transcript.Text;
     internal long TranscriptRequestRevision => _turn.RequestRevision;
 
-    private async void ReadTranscript_Click(object sender, RoutedEventArgs e) => await SpeakTextAsync(TranscriptExcerpt);
+    private async void ReadTranscript_Click(object sender, RoutedEventArgs e)
+    {
+        _flowStopRequested = false;
+        await SpeakTextAsync(TranscriptExcerpt);
+    }
 
     private void StopSpeaking_Click(object sender, RoutedEventArgs e)
     {

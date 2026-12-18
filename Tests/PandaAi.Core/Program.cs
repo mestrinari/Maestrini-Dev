@@ -1645,6 +1645,70 @@ try
             $"{scenario}: uma nova gravação confirmada é publicada normalmente");
     }
 
+    var pausePath = Path.Combine(waveDirectory.FullName, "pausa-retomada.wav");
+    var pauseInput = new FakeWaveInput();
+    using (var recorder = new AudioRecorderService(_ => pauseInput, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)))
+    {
+        recorder.StartRecording(pausePath);
+        pauseInput.Emit(new byte[32]);
+        Check(recorder.PauseRecording() && recorder.IsPaused && !recorder.PauseRecording(),
+            "pausar gravação ativa marca IsPaused e ignora pausa duplicada");
+        pauseInput.Emit(new byte[64]);
+        Check(recorder.ResumeRecording() && !recorder.IsPaused && !recorder.ResumeRecording(),
+            "retomar gravação pausada limpa IsPaused");
+        pauseInput.Emit(new byte[32]);
+        var stop = recorder.StopRecordingAsync();
+        pauseInput.SignalStopped();
+        Check(await stop.WaitAsync(TimeSpan.FromSeconds(5)) == pausePath && !recorder.IsRecording && !recorder.IsPaused,
+            "parar gravação após pausa/retomada publica o WAV normalmente");
+        using var pausedWave = new WaveFileReader(pausePath);
+        Check(pausedWave.Length == 64, "trechos emitidos durante a pausa não entram no WAV final");
+    }
+
+    var abortPath = Path.Combine(waveDirectory.FullName, "abortada.wav");
+    var abortInput = new FakeWaveInput();
+    using (var recorder = new AudioRecorderService(_ => abortInput, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)))
+    {
+        recorder.StartRecording(abortPath);
+        abortInput.Emit(new byte[64]);
+        var aborting = recorder.AbortRecordingAsync();
+        abortInput.SignalStopped();
+        await aborting.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(!recorder.IsRecording && !recorder.IsPaused && abortInput.DisposeCount == 1 &&
+              !File.Exists(abortPath) && !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
+            "abortar gravação descarta o temporário sem publicar o WAV e libera o dispositivo");
+    }
+
+    foreach (var abortBeforeFirstBuffer in new[] { false, true })
+    {
+        var abortWhilePausedPath = Path.Combine(waveDirectory.FullName, $"abort-pausada-{abortBeforeFirstBuffer}.wav");
+        var currentInput = new FakeWaveInput();
+        using var recorder = new AudioRecorderService(_ => currentInput, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        recorder.StartRecording(abortWhilePausedPath);
+        if (!abortBeforeFirstBuffer)
+        {
+            currentInput.Emit(new byte[32]);
+            Check(recorder.PauseRecording() && recorder.IsPaused, "pausa antes de abortar funciona");
+        }
+        var aborting = recorder.AbortRecordingAsync();
+        if (abortBeforeFirstBuffer)
+            currentInput.Emit(new byte[32]);
+        currentInput.SignalStopped();
+        await aborting.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(!recorder.IsRecording && !recorder.IsPaused && currentInput.DisposeCount == 1 &&
+              !File.Exists(abortWhilePausedPath) && !Directory.EnumerateFiles(waveDirectory.FullName, "*.wav.tmp").Any(),
+            $"abortar ({(abortBeforeFirstBuffer ? "antes do 1o bloco" : "pausada")}) limpa estado sem salvar WAV");
+
+        var nextPath = Path.Combine(waveDirectory.FullName, $"apos-abort-{abortBeforeFirstBuffer}.wav");
+        currentInput = new FakeWaveInput();
+        recorder.StartRecording(nextPath);
+        currentInput.Emit(new byte[32]);
+        var stop = recorder.StopRecordingAsync();
+        currentInput.SignalStopped();
+        Check(await stop.WaitAsync(TimeSpan.FromSeconds(5)) == nextPath,
+            "nova gravação após abortar funciona normalmente");
+    }
+
     var originalWave = Path.Combine(waveDirectory.FullName, "original.wav");
     using (var writer = new WaveFileWriter(originalWave, new WaveFormat(16000, 16, 1)))
         writer.Write(new byte[32], 0, 32);

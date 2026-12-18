@@ -55,7 +55,7 @@ public static class PetBodyHitTest
 
     public static string GetZoneActionLabel(PetBodyZone zone) => zone switch
     {
-        PetBodyZone.Head => "Cabeça: Tutor de Violão",
+        PetBodyZone.Head => "Cabeça: Cubo de Voz",
         PetBodyZone.RightHand => "Mão direita: Editor de Texto",
         PetBodyZone.LeftHand => "Mão esquerda: Editor de Imagem",
         PetBodyZone.Torso => "Tronco: Print de região",
@@ -63,5 +63,52 @@ public static class PetBodyHitTest
         PetBodyZone.LeftLeg => "Perna esquerda: HTTP",
         _ => string.Empty
     };
+}
+
+public sealed class PetDoubleClickTracker
+{
+    public const double DefaultMaxDistance = 16.0;
+    public const double SameZoneMaxDistance = 28.0;
+
+    private DateTime? _lastClickUtc;
+    private double _lastX;
+    private double _lastY;
+    private PetBodyZone? _lastZone;
+
+    public bool RegisterClick(DateTime utcNow, double x, double y, PetBodyZone? zone, int wpfClickCount, TimeSpan window)
+    {
+        if (wpfClickCount >= 2)
+        {
+            Reset();
+            return true;
+        }
+
+        if (_lastClickUtc is { } previous && utcNow >= previous && utcNow - previous <= window)
+        {
+            var dx = x - _lastX;
+            var dy = y - _lastY;
+            var distSq = dx * dx + dy * dy;
+            var sameZone = zone is not null && zone == _lastZone;
+
+            if (distSq <= DefaultMaxDistance * DefaultMaxDistance ||
+                (sameZone && distSq <= SameZoneMaxDistance * SameZoneMaxDistance))
+            {
+                Reset();
+                return true;
+            }
+        }
+
+        _lastClickUtc = utcNow;
+        _lastX = x;
+        _lastY = y;
+        _lastZone = zone;
+        return false;
+    }
+
+    public void Reset()
+    {
+        _lastClickUtc = null;
+        _lastZone = null;
+    }
 }
 
