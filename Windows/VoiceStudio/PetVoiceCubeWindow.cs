@@ -211,7 +211,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Ouvir Resposta", "action:speak"),
                 ("Parar Voz", "action:stop-speaking")
             ],
-            0, 90, 0.86, 0, 0);
+            0, 90, 0.86, 0, 0, voiceBar);
 
         AddFace("CAMPO VIVO",
             [
@@ -222,7 +222,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Abrir no Editor", "draft:editor"),
                 ("Abrir em Tarefas", "draft:tasks")
             ],
-            0, 180, 0, 0, -0.86);
+            0, 180, 0, 0, -0.86, voiceBar);
 
         AddFace("FISH & IA",
             [
@@ -233,7 +233,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Configurar IAs…", "action:config-ai"),
                 ("Converter Mídia", "action:converter")
             ],
-            0, -90, -0.86, 0, 0);
+            0, -90, -0.86, 0, 0, voiceBar);
 
         AddFace("PIPS",
             [
@@ -244,7 +244,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Kit Conversa (3 PiPs)", "kit:chat"),
                 ("Ocultar Módulos", "pip:hide-all")
             ],
-            -90, 0, 0, 0.86, 0);
+            -90, 0, 0, 0.86, 0, voiceBar);
 
         AddFace("MONITOR",
             [
@@ -255,7 +255,7 @@ public sealed class PetVoiceCubeWindow : Window, ICubeHost
                 ("Cancelar Operação", "action:cancel"),
                 ("Fechar Estúdio", "action:close")
             ],
-            90, 0, 0, -0.86, 0);
+            90, 0, 0, -0.86, 0, voiceBar);
     }
 
     private void AddFace(
