@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using MaestriniDev.Services.PetAi;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+public sealed record LyricsHealthReport(
+    [property: JsonPropertyName("schema_version")] string SchemaVersion,
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("versions")] IReadOnlyDictionary<string, string> Versions,
+    [property: JsonPropertyName("cached_models")] IReadOnlyList<string> CachedModels,
+    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// Executa reconhecimento e alinhamento fino (palavra por palavra) de letras em canal de voz
+/// usando faster-whisper + wav2vec2 CTC no WSL Ubuntu.
+/// </summary>
+public static class WslLyricsService
+{
+    private const int MaximumOutputBytes = 4 * 1024 * 1024;
+    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan LyricsTimeout = TimeSpan.FromMinutes(20);
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false
+    };
+
+    public static Task<LyricsHealthReport> RunHealthCheckAsync(CancellationToken cancellationToken = default) =>
+        RunHealthCheckAsync(new MusicWslConfiguration(), cancellationToken);
+
+    internal static async Task<LyricsHealthReport> RunHealthCheckAsync(
+        MusicWslConfiguration configuration,
+        CancellationToken cancellationToken = default)
+    {
+        var start = configuration.BuildLyricsHealthStartInfo();
+        using var output = new MemoryStream();
+        await PetProcessRunner.RunAsync(
+            start,
+            Stream.Null,
+            output,
+            MaximumOutputBytes,
+            "Karaokê (lyrics) health no WSL",
+            HealthTimeout,
+            cancellationToken).ConfigureAwait(false);
+
+        return DeserializeJson<LyricsHealthReport>(output, "Karaokê (lyrics) health no WSL");
+    }
+
+    public static Task<KaraokeLyricsDocument> TranscribeAndAlignAsync(
+        string vocalsWindowsPath,
+        string model = "large-v3",
+        string language = "auto",
+        bool useCtcAlignment = true,
+        bool allowDownload = true,
+        CancellationToken cancellationToken = default) =>
+        TranscribeAndAlignAsync(
+            vocalsWindowsPath,
+            model,
+            language,
+            useCtcAlignment,
+            allowDownload,
+            new MusicWslConfiguration(),
+            cancellationToken);
+
+    internal static async Task<KaraokeLyricsDocument> TranscribeAndAlignAsync(
+        string vocalsWindowsPath,
+        string model,
+        string language,
+        bool useCtcAlignment,
+        bool allowDownload,
+        MusicWslConfiguration configuration,
+        CancellationToken cancellationToken = default)
+    {
+        var fullVocals = Path.GetFullPath(vocalsWindowsPath);
+        if (!File.Exists(fullVocals))
+            throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.", fullVocals);
+
+        var start = configuration.BuildLyricsTranscribeStartInfo(fullVocals, model, language, useCtcAlignment, allowDownload);
+        using var output = new MemoryStream();
+        await PetProcessRunner.RunAsync(
+            start,
+            Stream.Null,
+            output,
+            MaximumOutputBytes,
+            "Reconhecimento de letra (Karaokê) no WSL",
+            LyricsTimeout,
+            cancellationToken).ConfigureAwait(false);
+
+        var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Reconhecimento de letra (Karaokê) no WSL");
+        var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
+        await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
+        return doc;
+    }
+
+    public static Task<KaraokeLyricsDocument> AlignCustomLyricsAsync(
+        string vocalsWindowsPath,
+        string lyricsText,
+        string language = "pt",
+        bool allowDownload = true,
+        CancellationToken cancellationToken = default) =>
+        AlignCustomLyricsAsync(
+            vocalsWindowsPath,
+            lyricsText,
+            language,
+            allowDownload,
+            new MusicWslConfiguration(),
+            cancellationToken);
+
+    internal static async Task<KaraokeLyricsDocument> AlignCustomLyricsAsync(
+        string vocalsWindowsPath,
+        string lyricsText,
+        string language,
+        bool allowDownload,
+        MusicWslConfiguration configuration,
+        CancellationToken cancellationToken = default)
+    {
+        var fullVocals = Path.GetFullPath(vocalsWindowsPath);
+        if (!File.Exists(fullVocals))
+            throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.", fullVocals);
+        if (string.IsNullOrWhiteSpace(lyricsText))
+            throw new ArgumentException("Informe a letra para alinhar.", nameof(lyricsText));
+
+        var folder = Path.GetDirectoryName(fullVocals)!;
+        var tempLyrics = Path.Combine(folder, $".panda-lyrics-input-{Guid.NewGuid():N}.txt");
+        try
+        {
+            await File.WriteAllTextAsync(tempLyrics, lyricsText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken)
+                .ConfigureAwait(false);
+
+            var start = configuration.BuildLyricsAlignStartInfo(fullVocals, tempLyrics, language, allowDownload);
+            using var output = new MemoryStream();
+            await PetProcessRunner.RunAsync(
+                start,
+                Stream.Null,
+                output,
+                MaximumOutputBytes,
+                "Alinhamento fino de letra (Karaokê) no WSL",
+                LyricsTimeout,
+                cancellationToken).ConfigureAwait(false);
+
+            var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Alinhamento fino de letra (Karaokê) no WSL");
+            var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
+            await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
+            return doc;
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempLyrics)) File.Delete(tempLyrics);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static T DeserializeJson<T>(MemoryStream output, string provider)
+    {
+        var json = Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();
+        if (string.IsNullOrWhiteSpace(json))
+            throw new InvalidDataException($"{provider} não retornou dados JSON.");
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOptions)
+                ?? throw new InvalidDataException($"{provider} retornou JSON nulo.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException($"{provider} retornou JSON inválido.", error);
+        }
+    }
+}
+

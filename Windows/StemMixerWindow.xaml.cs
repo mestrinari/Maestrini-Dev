@@ -95,6 +95,7 @@ public partial class StemMixerWindow : Window
             _displayedSecond = -1;
             UpdateTimeText();
             UpdateMixdownButtons();
+            InitializeKaraoke();
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -173,6 +174,7 @@ public partial class StemMixerWindow : Window
         };
         _playingRequested = seconds.HasValue;
         _meterTimer.Stop();
+        _karaokeTimer.Stop();
         _seekTimer.Stop();
         OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = PlayButton.IsEnabled = false;
         StopButton.IsEnabled = _playingRequested;
@@ -196,6 +198,11 @@ public partial class StemMixerWindow : Window
             {
                 StatusText.Text = finalMessage ?? (seconds.HasValue ? "Fim da mixagem." : "Mixagem parada.");
                 return;
+            }
+            if (position <= 0.1)
+            {
+                _vocalScoring.Reset();
+                _sungTrail.Clear();
             }
 
             var requestedFrame = _mixer.FrameAt(position);
@@ -241,6 +248,7 @@ public partial class StemMixerWindow : Window
             var outputName = wasapi ? "WASAPI compartilhado" : "WaveOut";
             StatusText.Text = loop.HasValue ? $"Repetindo trecho por {outputName}." : $"Reproduzindo por {outputName}.";
             _meterTimer.Start();
+            StartKaraokeTimerIfActive();
         }
         catch (Exception error)
         {
@@ -329,6 +337,8 @@ public partial class StemMixerWindow : Window
     {
         UpdateTimeText();
         UpdateWaveformCursor();
+        if (!_playingRequested || _draggingPosition)
+            UpdateKaraokeDisplayForPosition(e.NewValue);
         if (_displayingPosition || _draggingPosition || !_playingRequested) return;
         _seekTimer.Stop();
         _seekTimer.Start();
@@ -405,7 +415,8 @@ public partial class StemMixerWindow : Window
     {
         base.OnClosing(e);
         var hasPendingWork = _output is not null || _buffer is not null || _switchGate.CurrentCount == 0
-            || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false };
+            || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false }
+            || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false };
         if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
@@ -426,6 +437,7 @@ public partial class StemMixerWindow : Window
             await Dispatcher.Yield();
             _mixdownCancellation?.Cancel();
             CancelWaveformLoad();
+            CancelKaraokeWork();
             await ChangePlaybackAsync(null);
             if (_mixdownTask is { } mixdownTask)
             {
@@ -435,6 +447,16 @@ public partial class StemMixerWindow : Window
             if (_waveformTask is { } waveformTask)
             {
                 try { await waveformTask; }
+                catch { }
+            }
+            if (_karaokeTask is { } karaokeTask)
+            {
+                try { await karaokeTask; }
+                catch { }
+            }
+            if (_pitchTask is { } pitchTask)
+            {
+                try { await pitchTask; }
                 catch { }
             }
             Close();
@@ -457,8 +479,11 @@ public partial class StemMixerWindow : Window
     {
         _closed = true;
         _meterTimer.Stop();
+        _karaokeTimer.Stop();
         _seekTimer.Stop();
+        _vocalMonitor.Dispose();
         CancelWaveformLoad();
+        CancelKaraokeWork();
         var mixdown = _mixdownCancellation;
         _mixdownCancellation = null;
         mixdown?.Cancel();

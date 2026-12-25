@@ -1,18 +1,26 @@
 <Window x:Class="MaestriniDev.Windows.StemMixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Panda · Mesa de stems" Width="920" Height="460" MinWidth="640" MinHeight="330"
+        Title="Panda · Mesa de stems" Width="1040" Height="740" MinWidth="720" MinHeight="520"
         WindowStartupLocation="CenterOwner" Background="#101B2B" Foreground="#FFFFFF">
     <Window.Resources>
         <ResourceDictionary Source="/Maestrini Dev;component/Resources/NativeTheme.xaml" />
     </Window.Resources>
-    <DockPanel Margin="16">
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="KaraokeRow" Height="0" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="120" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
             <WrapPanel>
                 <Button x:Name="PlayButton" Content="Ouvir mixagem" Click="Play_Click" Margin="0,0,6,0" />
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
                 <Button x:Name="SaveSessionButton" Content="Salvar sessão…" Click="SaveSession_Click" Margin="0,0,12,0"
                         ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
+                <Button x:Name="KaraokeToggleButton" Content="Karaokê" Click="ToggleKaraoke_Click" Margin="0,0,12,0"
+                        ToolTip="Abre o painel redimensionável de letra sincronizada e afinação vocal." />
                 <Button x:Name="UndoTimingButton" Content="Desfazer" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
                         ToolTip="Desfaz o último corte, deslocamento ou fade aplicado à mesa." />
                 <Button x:Name="RedoTimingButton" Content="Refazer" Click="RedoTiming_Click" IsEnabled="False" Margin="0,0,12,0"
@@ -121,7 +129,123 @@
                 </StackPanel>
             </Border>
         </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Border x:Name="KaraokePanel" Grid.Row="1" Visibility="Collapsed" Background="#152238" Padding="10" CornerRadius="4">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="140" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <WrapPanel Grid.Row="0" VerticalAlignment="Center">
+                    <TextBlock Text="Modelo:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="KaraokeModelBox" Width="170" SelectedIndex="2" SelectedValuePath="Tag" Margin="0,0,8,0"
+                              AutomationProperties.Name="Modelo de reconhecimento de voz">
+                        <ComboBoxItem Content="medium (em cache)" Tag="medium" ToolTip="Já instalado localmente; mais rápido na CPU." />
+                        <ComboBoxItem Content="large-v3-turbo (rápido)" Tag="large-v3-turbo" ToolTip="Alta qualidade com menor tempo de processamento." />
+                        <ComboBoxItem Content="large-v3 (máx. precisão)" Tag="large-v3" ToolTip="Maior precisão para voz cantada; baixa na primeira execução." />
+                    </ComboBox>
+                    <TextBlock Text="Idioma:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="KaraokeLanguageBox" Width="102" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,8,0"
+                              AutomationProperties.Name="Idioma da letra">
+                        <ComboBoxItem Content="Auto" Tag="auto" />
+                        <ComboBoxItem Content="Português" Tag="pt" />
+                        <ComboBoxItem Content="Inglês" Tag="en" />
+                        <ComboBoxItem Content="Espanhol" Tag="es" />
+                    </ComboBox>
+                    <CheckBox x:Name="KaraokeCtcAlignBox" IsChecked="True" Foreground="#FFFFFF" Content="Alinhamento fino (wav2vec2)"
+                              VerticalAlignment="Center" Margin="0,0,8,0"
+                              ToolTip="Refina o tempo exato de cada palavra usando alinhamento fonético forçado." />
+                    <Button x:Name="KaraokeRecognizeButton" Content="Reconhecer letra (voz)" Click="KaraokeRecognize_Click" Margin="0,0,6,0" />
+                    <Button x:Name="KaraokeCancelButton" Content="Cancelar" Click="KaraokeCancel_Click" Visibility="Collapsed" Margin="0,0,6,0" />
+                    <Button x:Name="KaraokeEditButton" Content="Editar / Realinhar" Click="KaraokeEditToggle_Click" Margin="0,0,6,0" IsEnabled="False" />
+                    <Button x:Name="KaraokeExportLrcButton" Content="Exportar .LRC…" Click="KaraokeExportLrc_Click" Margin="0,0,10,0" IsEnabled="False" />
+                    <TextBlock Text="Voz na base:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="KaraokeVoiceModeBox" Width="138" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,10,0"
+                              SelectionChanged="KaraokeVoiceMode_Changed" AutomationProperties.Name="Modo da faixa de voz"
+                              ToolTip="Opcional: mantenha normal, reduza para voz guia ou mute.">
+                        <ComboBoxItem Content="Normal (0 dB)" Tag="normal" />
+                        <ComboBoxItem Content="Voz guia (-12 dB)" Tag="guide" />
+                        <ComboBoxItem Content="Voz muda" Tag="mute" />
+                    </ComboBox>
+                    <TextBlock Text="Sincronia:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <Slider x:Name="KaraokeOffsetSlider" Minimum="-300" Maximum="300" Value="0" Width="88" TickFrequency="10"
+                            IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="KaraokeOffset_Changed"
+                            AutomationProperties.Name="Ajuste fino de sincronia em milissegundos" />
+                    <TextBlock x:Name="KaraokeOffsetText" Text="0 ms" VerticalAlignment="Center" Width="52" Margin="6,0,0,0" />
+                </WrapPanel>
+                <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                    <WrapPanel VerticalAlignment="Center">
+                        <Button x:Name="KaraokeLearnPitchButton" Content="Aprender notas da voz" Click="KaraokeLearnPitch_Click" Margin="0,0,8,0"
+                                ToolTip="Extrai a curva de notas reais (Hz/MIDI) do canal vocals para validar sua afinação." />
+                        <TextBlock Text="Precisão:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="KaraokeStrictnessBox" Width="216" SelectedIndex="2" SelectedValuePath="Tag" Margin="0,0,8,0"
+                                  SelectionChanged="KaraokeStrictness_Changed" AutomationProperties.Name="Nível de precisão da afinação">
+                            <ComboBoxItem Content="Aluno de canto (±20¢)" Tag="conservatory" />
+                            <ComboBoxItem Content="Estudo / Intermediário (±40¢)" Tag="study" />
+                            <ComboBoxItem Content="Karaokê Normal (±65¢)" Tag="normal" />
+                            <ComboBoxItem Content="Churrasco de FDS (±115¢)" Tag="bbq" />
+                        </ComboBox>
+                        <Slider x:Name="KaraokeToleranceSlider" Minimum="15" Maximum="150" Value="65" Width="92" TickFrequency="5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="KaraokeTolerance_Changed"
+                                AutomationProperties.Name="Tolerância de afinação em cents" />
+                        <TextBlock x:Name="KaraokeToleranceText" Text="±65¢" VerticalAlignment="Center" Width="46" Margin="6,0,8,0" />
+                        <CheckBox x:Name="KaraokeAllowOctaveBox" IsChecked="True" Foreground="#FFFFFF" Content="Aceitar oitava"
+                                  VerticalAlignment="Center" Margin="0,0,10,0"
+                                  ToolTip="Permite cantar uma oitava acima ou abaixo da voz original sem perder pontos." />
+                        <TextBlock Text="Mic:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <ComboBox x:Name="KaraokeMicBox" Width="168" Margin="0,0,6,0" AutomationProperties.Name="Microfone do karaokê" />
+                        <Button x:Name="KaraokeMicToggleButton" Content="Ativar microfone" Click="KaraokeMicToggle_Click" Margin="0,0,6,0" />
+                        <ProgressBar x:Name="KaraokeMicLevelBar" Maximum="1" Width="64" Height="10" VerticalAlignment="Center"
+                                     AutomationProperties.Name="Nível do microfone" />
+                    </WrapPanel>
+                    <Grid Margin="0,6,0,0" Height="74">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="210" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#0B1220" CornerRadius="4" Padding="10,6" Margin="0,0,8,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Alvo: " Foreground="#94A3B8" FontSize="12" />
+                                    <TextBlock x:Name="KaraokeTargetNoteText" Text="—" Foreground="#7DD3FC" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                    <TextBlock Text="Você: " Foreground="#94A3B8" FontSize="12" />
+                                    <TextBlock x:Name="KaraokeSungNoteText" Text="—" Foreground="#FFD166" FontSize="13" FontWeight="SemiBold" />
+                                </StackPanel>
+                                <TextBlock x:Name="KaraokeTuningFeedbackText" Text="Microfone desligado" Foreground="#CBD5E1" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,2" />
+                                <TextBlock x:Name="KaraokeScoreText" Text="Placar: —" Foreground="#5EEAD4" FontSize="12" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Background="#080E1A" CornerRadius="4" Padding="2">
+                            <Canvas x:Name="KaraokePitchCanvas" Height="68" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" />
+                        </Border>
+                    </Grid>
+                </StackPanel>
+                <Border Grid.Row="2" Background="#0B1220" CornerRadius="6" Padding="14,10" Margin="0,8,0,0">
+                    <ScrollViewer x:Name="KaraokeLyricsScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                        <StackPanel x:Name="KaraokeLinesContainer" />
+                    </ScrollViewer>
+                </Border>
+                <StackPanel Grid.Row="3" Margin="0,6,0,0">
+                    <TextBlock x:Name="KaraokeStatusText" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel x:Name="KaraokeEditorPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                        <TextBlock Text="Corrija ou cole a letra abaixo (uma frase por linha) e clique em Realinhar no áudio:"
+                                   Foreground="#CBD5E1" FontSize="12" Margin="0,0,0,4" />
+                        <TextBox x:Name="KaraokeEditorBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110"
+                                 VerticalScrollBarVisibility="Auto" Background="#0B1220" Foreground="#FFFFFF"
+                                 BorderBrush="#334155" Padding="8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button x:Name="KaraokeRealignButton" Content="Realinhar letra no áudio" Click="KaraokeRealign_Click" Margin="0,0,8,0" />
+                            <Button Content="Fechar editor" Click="KaraokeEditToggle_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <GridSplitter x:Name="KaraokeSplitter" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                      Background="#243B5A" Cursor="SizeNS" Visibility="Collapsed" Margin="0,4"
+                      ToolTip="Arraste para redimensionar a área do karaokê e a mesa de stems." />
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="TracksList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -181,5 +305,5 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
-    </DockPanel>
+    </Grid>
 </Window>

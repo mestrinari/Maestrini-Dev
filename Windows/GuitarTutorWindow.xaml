@@ -790,6 +790,18 @@
                             <Button x:Name="OpenStemsFolderButton" Content="Abrir Pasta" Margin="6,0,0,0"
                                     Padding="10,4" Click="OpenStemsFolder_Click" />
                         </WrapPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="URL:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <Button x:Name="DownloadAndSeparateUrlButton" DockPanel.Dock="Right" Content="Baixar e Separar"
+                                    Padding="10,4" Margin="6,0,0,0" Click="DownloadAndSeparateUrl_Click"
+                                    ToolTip="Baixa o áudio da URL em WAV (yt-dlp + ffmpeg) e já envia para separar os stems no Demucs." />
+                            <Button x:Name="DownloadStemUrlButton" DockPanel.Dock="Right" Content="Baixar WAV"
+                                    Padding="10,4" Margin="6,0,0,0" Click="DownloadStemUrl_Click"
+                                    ToolTip="Baixa apenas o áudio da URL em WAV e seleciona como música para separar." />
+                            <TextBox x:Name="StemUrlBox" VerticalContentAlignment="Center" Padding="6,4"
+                                     AutomationProperties.Name="URL da música para baixar"
+                                     ToolTip="Cole uma URL (YouTube, etc.) para baixar o áudio em WAV e enviar para os stems." />
+                        </DockPanel>
                         <TextBlock x:Name="StemInputLabel" TextWrapping="Wrap"
                                    Text="Escolha uma música (.wav/.mp3/.flac) ou use o áudio já aberto acima." />
                         <DockPanel Margin="0,2,0,4">

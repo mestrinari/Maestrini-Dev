@@ -16,6 +16,8 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
 
     private const string DefaultPython = "/home/mestrinari/AI-LAB/venvs/audio-fast/bin/python";
     private const string DefaultStemsPython = "/home/mestrinari/AI-LAB/venvs/audio-stems/bin/python";
+    private const string DefaultLyricsPython = "/home/mestrinari/AI-LAB/venvs/ia-base/bin/python";
+    private const string DefaultLyricsCache = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/HuggingFace";
     private const string DefaultDemucsCache = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Audio/Demucs";
     private const string DefaultBtcRepo = "/home/mestrinari/AI-LAB/repos/BTC-ISMIR19";
     private const string DefaultBtcCheckpoint = "/mnt/d/Laboratorio/03-Inteligencia-Artificial/Modelos/Audio/BTC/btc_model_large_voca.pt";
@@ -186,6 +188,85 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
     }
     internal string ResolveStemsScriptWslPath() =>
         ResolveBundledScript("MAESTRINI_STEMS_SCRIPT_WSL", "separate_stems.py");
+    internal string ResolveLyricsScriptWslPath() =>
+        ResolveBundledScript("MAESTRINI_LYRICS_SCRIPT_WSL", "transcribe_lyrics.py");
+    internal string ResolveDownloadUrlScriptWslPath() =>
+        ResolveBundledScript("MAESTRINI_DOWNLOAD_URL_SCRIPT_WSL", "download_url_audio.py");
+
+    public ProcessStartInfo BuildDownloadUrlHealthStartInfo() =>
+        CreateDownloadUrl("health");
+
+    public ProcessStartInfo BuildDownloadUrlStartInfo(string url, string outputWindowsDir)
+    {
+        var start = CreateDownloadUrl("download");
+        start.ArgumentList.Add("--url");
+        start.ArgumentList.Add(url);
+        start.ArgumentList.Add("--output-dir");
+        start.ArgumentList.Add(ConvertWindowsPathToWsl(outputWindowsDir));
+        return start;
+    }
+
+    private ProcessStartInfo CreateDownloadUrl(string mode)
+    {
+        var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
+        var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
+        var python = WslExecutable("MAESTRINI_STEMS_PYTHON", Read("MAESTRINI_STEMS_PYTHON") ?? DefaultStemsPython);
+        var scriptPath = ResolveDownloadUrlScriptWslPath();
+        return WslPythonProcess.Create(distro, user, python, scriptPath, "--mode", mode);
+    }
+
+    public ProcessStartInfo BuildLyricsHealthStartInfo() =>
+        CreateLyrics("health");
+
+    public ProcessStartInfo BuildLyricsTranscribeStartInfo(
+        string vocalsWindowsPath,
+        string model = "large-v3",
+        string language = "auto",
+        bool useCtcAlignment = true,
+        bool allowDownload = true)
+    {
+        var start = CreateLyrics("transcribe");
+        start.ArgumentList.Add("--input");
+        start.ArgumentList.Add(ConvertWindowsPathToWsl(vocalsWindowsPath));
+        start.ArgumentList.Add("--model");
+        start.ArgumentList.Add(model);
+        start.ArgumentList.Add("--language");
+        start.ArgumentList.Add(string.IsNullOrWhiteSpace(language) ? "auto" : language.Trim());
+        if (!useCtcAlignment)
+            start.ArgumentList.Add("--no-ctc-align");
+        if (allowDownload)
+            start.ArgumentList.Add("--allow-download");
+        return start;
+    }
+
+    public ProcessStartInfo BuildLyricsAlignStartInfo(
+        string vocalsWindowsPath,
+        string lyricsWindowsPath,
+        string language = "pt",
+        bool allowDownload = true)
+    {
+        var start = CreateLyrics("align");
+        start.ArgumentList.Add("--input");
+        start.ArgumentList.Add(ConvertWindowsPathToWsl(vocalsWindowsPath));
+        start.ArgumentList.Add("--lyrics-file");
+        start.ArgumentList.Add(ConvertWindowsPathToWsl(lyricsWindowsPath));
+        start.ArgumentList.Add("--language");
+        start.ArgumentList.Add(string.IsNullOrWhiteSpace(language) ? "pt" : language.Trim());
+        if (allowDownload)
+            start.ArgumentList.Add("--allow-download");
+        return start;
+    }
+
+    private ProcessStartInfo CreateLyrics(string mode)
+    {
+        var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
+        var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
+        var python = WslExecutable("MAESTRINI_LYRICS_PYTHON", Read("MAESTRINI_LYRICS_PYTHON") ?? DefaultLyricsPython);
+        var scriptPath = ResolveLyricsScriptWslPath();
+        var cacheDir = WslDirectory("MAESTRINI_LYRICS_CACHE_WSL", Read("MAESTRINI_LYRICS_CACHE_WSL") ?? DefaultLyricsCache);
+        return WslPythonProcess.Create(distro, user, python, scriptPath,
+            "--mode", mode, "--cache-dir", cacheDir);
+    }
 
     private string ResolveBundledScript(string envVar, string fileName)
     {

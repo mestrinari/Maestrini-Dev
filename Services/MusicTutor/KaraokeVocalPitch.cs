@@ -1,0 +1,547 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using NAudio.Wave;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+public sealed record VocalPitchPoint(
+    [property: JsonPropertyName("t")] double TimeSeconds,
+    [property: JsonPropertyName("hz")] double Hz,
+    [property: JsonPropertyName("midi")] double Midi,
+    [property: JsonPropertyName("conf")] double Confidence);
+
+public sealed record VocalPitchReference(
+    [property: JsonPropertyName("schema_version")] string SchemaVersion,
+    [property: JsonPropertyName("engine")] string Engine,
+    [property: JsonPropertyName("duration_seconds")] double DurationSeconds,
+    [property: JsonPropertyName("step_seconds")] double StepSeconds,
+    [property: JsonPropertyName("points")] IReadOnlyList<VocalPitchPoint> Points);
+
+public sealed record VocalStrictnessPreset(
+    string Id,
+    string DisplayName,
+    double ToleranceCents,
+    bool DefaultAllowOctave)
+{
+    public static IReadOnlyList<VocalStrictnessPreset> All { get; } =
+    [
+        new("conservatory", "Aluno de canto (Conservatório · ±20¢)", 20.0, false),
+        new("study", "Estudo / Intermediário (±40¢)", 40.0, false),
+        new("normal", "Karaokê Normal (±65¢)", 65.0, true),
+        new("bbq", "Churrasco de FDS (±115¢)", 115.0, true)
+    ];
+
+    public static VocalStrictnessPreset Default => All[2];
+}
+
+public enum VocalTuningStatus
+{
+    Instrumental,
+    Silent,
+    Perfect,
+    InTune,
+    SlightlySharp,
+    SlightlyFlat,
+    OffPitch
+}
+
+public sealed record VocalEvaluationResult(
+    VocalTuningStatus Status,
+    double? TargetHz,
+    double? TargetMidi,
+    double? SungHz,
+    double? SungMidi,
+    double? CentsError,
+    double FrameScore);
+
+public static class VocalPitchAnalyzer
+{
+    public const string SidecarFileName = "vocals.pitch.json";
+    public const double MinVocalHz = 75.0;
+    public const double MaxVocalHz = 1200.0;
+
+    private static readonly string[] NoteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false,
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false
+    };
+
+    public static string DefaultSidecarPath(string vocalsWindowsPath)
+    {
+        var full = Path.GetFullPath(vocalsWindowsPath);
+        var directory = Path.GetDirectoryName(full)
+            ?? throw new ArgumentException("Caminho inválido para o arquivo de voz.", nameof(vocalsWindowsPath));
+        return Path.Combine(directory, SidecarFileName);
+    }
+
+    public static double HzToMidi(double hz) => 69.0 + 12.0 * Math.Log2(hz / 440.0);
+
+    public static string MidiToNoteName(double midi)
+    {
+        if (!double.IsFinite(midi))
+            return "—";
+        var rounded = (int)Math.Round(midi, MidpointRounding.AwayFromZero);
+        var index = ((rounded % 12) + 12) % 12;
+        var octave = (rounded / 12) - 1;
+        return $"{NoteNames[index]}{octave}";
+    }
+
+    public static VocalPitchReference BuildFromAnalysis(
+        MusicAnalysisResult analysis,
+        double stepSeconds = 0.04,
+        double minConfidence = 0.50)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
+        if (stepSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(stepSeconds));
+
+        var engines = analysis.Tuner?.Engines;
+        if (engines is null || engines.Count == 0)
+            throw new InvalidOperationException("A análise não retornou contorno de afinação (SwiftF0/PESTO).");
+
+        PitchEngineResult? chosen = null;
+        if (engines.TryGetValue("swiftf0", out var swift) && swift.Frames.Count > 0)
+            chosen = swift;
+        else if (engines.TryGetValue("pesto", out var pesto) && pesto.Frames.Count > 0)
+            chosen = pesto;
+        else
+            chosen = engines.Values.FirstOrDefault(e => e.Frames.Count > 0);
+
+        if (chosen is null || chosen.Frames.Count == 0)
+            return new VocalPitchReference("1.0", "none", analysis.DurationSeconds, stepSeconds, []);
+
+        var buckets = new SortedDictionary<long, List<PitchFrame>>();
+        foreach (var frame in chosen.Frames)
+        {
+            if (!double.IsFinite(frame.TimeSeconds) || !double.IsFinite(frame.Hz) || !double.IsFinite(frame.Confidence))
+                continue;
+            if (frame.Hz is < MinVocalHz or > MaxVocalHz || frame.Confidence < minConfidence)
+                continue;
+
+            var bucketIndex = (long)Math.Floor(Math.Max(0.0, frame.TimeSeconds) / stepSeconds);
+            if (!buckets.TryGetValue(bucketIndex, out var list))
+            {
+                list = [];
+                buckets[bucketIndex] = list;
+            }
+            list.Add(frame);
+        }
+
+        var points = new List<VocalPitchPoint>(buckets.Count);
+        foreach (var (bucketIndex, list) in buckets)
+        {
+            list.Sort((a, b) => a.Hz.CompareTo(b.Hz));
+            var mid = list.Count / 2;
+            var medianHz = list.Count % 2 == 1
+                ? list[mid].Hz
+                : (list[mid - 1].Hz + list[mid].Hz) * 0.5;
+            var avgConf = list.Average(f => f.Confidence);
+            var timeSeconds = Math.Round((bucketIndex + 0.5) * stepSeconds, 3);
+            points.Add(new VocalPitchPoint(
+                timeSeconds,
+                Math.Round(medianHz, 2),
+                Math.Round(HzToMidi(medianHz), 3),
+                Math.Round(avgConf, 3)));
+        }
+
+        return new VocalPitchReference("1.0", chosen.Engine, analysis.DurationSeconds, stepSeconds, points);
+    }
+
+    public static VocalPitchPoint? FindTargetAt(
+        VocalPitchReference? reference,
+        double sourceSeconds,
+        double maxGapSeconds = 0.12)
+    {
+        if (reference is null || reference.Points.Count == 0 || !double.IsFinite(sourceSeconds))
+            return null;
+
+        var points = reference.Points;
+        var lo = 0;
+        var hi = points.Count - 1;
+        while (lo <= hi)
+        {
+            var mid = lo + ((hi - lo) >> 1);
+            var t = points[mid].TimeSeconds;
+            if (t < sourceSeconds)
+                lo = mid + 1;
+            else if (t > sourceSeconds)
+                hi = mid - 1;
+            else
+                return points[mid];
+        }
+
+        VocalPitchPoint? best = null;
+        var bestDist = double.MaxValue;
+        if (hi >= 0)
+        {
+            var d = Math.Abs(sourceSeconds - points[hi].TimeSeconds);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = points[hi];
+            }
+        }
+        if (lo < points.Count)
+        {
+            var d = Math.Abs(points[lo].TimeSeconds - sourceSeconds);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = points[lo];
+            }
+        }
+
+        return bestDist <= maxGapSeconds ? best : null;
+    }
+
+    public static async Task<VocalPitchReference> LearnFromVocalsAsync(
+        string vocalsWindowsPath,
+        CancellationToken cancellationToken = default)
+    {
+        var fullVocals = Path.GetFullPath(vocalsWindowsPath);
+        if (!File.Exists(fullVocals))
+            throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.", fullVocals);
+
+        var options = new MusicAnalysisOptions(
+            MusicAnalysisMode.Tuner,
+            Engines: ["swiftf0"],
+            Pitch: new PitchFilterParameters(
+                EnableHighpass: true,
+                HighpassCutoffHz: 70.0,
+                MinPitchHz: MinVocalHz,
+                MaxPitchHz: MaxVocalHz,
+                SwiftF0Confidence: 0.55,
+                PestoConfidence: 0.55));
+
+        var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(fullVocals, options, cancellationToken)
+            .ConfigureAwait(false);
+
+        var reference = BuildFromAnalysis(analysis);
+        var sidecar = DefaultSidecarPath(fullVocals);
+        await SaveAsync(sidecar, reference, cancellationToken).ConfigureAwait(false);
+        return reference;
+    }
+
+    public static async Task SaveAsync(string path, VocalPitchReference reference, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, $".panda-pitch-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var json = JsonSerializer.SerializeToUtf8Bytes(reference, JsonOptions);
+            await File.WriteAllBytesAsync(temp, json, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temp, fullPath, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    public static async Task<VocalPitchReference?> TryLoadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath))
+            return null;
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
+            var reference = JsonSerializer.Deserialize<VocalPitchReference>(bytes, JsonOptions);
+            return reference?.Points is null ? null : reference;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}
+
+public static class VocalPitchEvaluator
+{
+    public static VocalEvaluationResult Evaluate(
+        VocalPitchPoint? target,
+        double? sungHz,
+        double toleranceCents,
+        bool allowOctaveEquivalence)
+    {
+        if (target is null)
+            return new VocalEvaluationResult(VocalTuningStatus.Instrumental, null, null, sungHz,
+                sungHz is > 0 ? VocalPitchAnalyzer.HzToMidi(sungHz.Value) : null, null, 0.0);
+
+        if (sungHz is not double hz || !double.IsFinite(hz) || hz <= 0)
+            return new VocalEvaluationResult(VocalTuningStatus.Silent, target.Hz, target.Midi, null, null, null, 0.0);
+
+        var sungMidi = VocalPitchAnalyzer.HzToMidi(hz);
+        var cents = 1200.0 * Math.Log2(hz / target.Hz);
+        if (allowOctaveEquivalence)
+            cents -= 1200.0 * Math.Round(cents / 1200.0);
+
+        var abs = Math.Abs(cents);
+        var halfTol = toleranceCents * 0.5;
+        VocalTuningStatus status;
+        double score;
+
+        if (abs <= halfTol)
+        {
+            status = VocalTuningStatus.Perfect;
+            score = 1.0;
+        }
+        else if (abs <= toleranceCents)
+        {
+            status = VocalTuningStatus.InTune;
+            score = 0.75 + 0.25 * (1.0 - (abs - halfTol) / Math.Max(1.0, halfTol));
+        }
+        else if (abs <= toleranceCents * 1.8)
+        {
+            status = cents > 0 ? VocalTuningStatus.SlightlySharp : VocalTuningStatus.SlightlyFlat;
+            score = 0.25 + 0.35 * (1.0 - (abs - toleranceCents) / Math.Max(1.0, toleranceCents * 0.8));
+        }
+        else
+        {
+            status = VocalTuningStatus.OffPitch;
+            score = 0.0;
+        }
+
+        return new VocalEvaluationResult(status, target.Hz, target.Midi, hz, sungMidi, cents, Math.Clamp(score, 0.0, 1.0));
+    }
+}
+
+public sealed class VocalScoringSession
+{
+    public int ScoredFrames { get; private set; }
+    public int InTuneFrames { get; private set; }
+    public double ScoreSum { get; private set; }
+    public int CurrentStreak { get; private set; }
+    public int BestStreak { get; private set; }
+
+    public double ScorePercent => ScoredFrames == 0 ? 0.0 : 100.0 * ScoreSum / ScoredFrames;
+
+    public void Record(VocalEvaluationResult result)
+    {
+        if (result.Status == VocalTuningStatus.Instrumental)
+            return;
+
+        ScoredFrames++;
+        ScoreSum += result.FrameScore;
+
+        if (result.Status is VocalTuningStatus.Perfect or VocalTuningStatus.InTune)
+        {
+            InTuneFrames++;
+            CurrentStreak++;
+            if (CurrentStreak > BestStreak)
+                BestStreak = CurrentStreak;
+        }
+        else
+        {
+            CurrentStreak = 0;
+        }
+    }
+
+    public void Reset()
+    {
+        ScoredFrames = 0;
+        InTuneFrames = 0;
+        ScoreSum = 0.0;
+        CurrentStreak = 0;
+        BestStreak = 0;
+    }
+}
+
+/// <summary>
+/// Monitor de microfone em tempo real para validação vocal no Karaokê.
+/// </summary>
+public sealed class LiveVocalMonitor : IDisposable
+{
+    public const int SampleRate = 44100;
+    public const int WindowSamples = 4096;
+
+    private readonly object _sync = new();
+    private readonly float[] _ringBuffer = new float[WindowSamples];
+    private readonly float[] _analysisWindow = new float[WindowSamples];
+    private readonly PitchSmoother _smoother = new(capacity: 3);
+    private IWaveIn? _waveIn;
+    private int _ringWritePos;
+    private int _filledSamples;
+    private double _rmsGate = 0.010;
+    private bool _disposed;
+
+    private RealtimePitchReading? _latestReading;
+    private long _latestTimestampTicks;
+    private double _latestLevel;
+
+    public bool IsRunning { get; private set; }
+    public double LatestLevel => Volatile.Read(ref _latestLevel);
+
+    public RealtimePitchReading? GetFreshReading(TimeSpan? maxAge = null)
+    {
+        var reading = Volatile.Read(ref _latestReading);
+        if (reading is null)
+            return null;
+
+        var ageTicks = DateTime.UtcNow.Ticks - Volatile.Read(ref _latestTimestampTicks);
+        var limit = (maxAge ?? TimeSpan.FromMilliseconds(260)).Ticks;
+        return ageTicks <= limit ? reading : null;
+    }
+
+    public void Start(int deviceIndex = 0, double rmsGate = 0.010)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (IsRunning)
+                return;
+
+            _rmsGate = Math.Clamp(rmsGate, 0.002, 0.1);
+            var waveIn = new WaveInEvent
+            {
+                DeviceNumber = deviceIndex,
+                WaveFormat = new WaveFormat(SampleRate, 16, 1),
+                BufferMilliseconds = 45
+            };
+            _waveIn = waveIn;
+            _ringWritePos = 0;
+            _filledSamples = 0;
+            _smoother.Reset();
+            Volatile.Write(ref _latestReading, null);
+            Volatile.Write(ref _latestLevel, 0.0);
+
+            waveIn.DataAvailable += OnDataAvailable;
+            waveIn.RecordingStopped += OnRecordingStopped;
+
+            try
+            {
+                IsRunning = true;
+                waveIn.StartRecording();
+            }
+            catch
+            {
+                IsRunning = false;
+                DisposeWaveIn(waveIn);
+                _waveIn = null;
+                throw;
+            }
+        }
+    }
+
+    public void Stop()
+    {
+        IWaveIn? waveIn;
+        lock (_sync)
+        {
+            if (!IsRunning || _waveIn is null)
+                return;
+            waveIn = _waveIn;
+            _waveIn = null;
+            IsRunning = false;
+        }
+
+        try { waveIn.StopRecording(); }
+        catch { }
+        finally
+        {
+            DisposeWaveIn(waveIn);
+            Volatile.Write(ref _latestReading, null);
+            Volatile.Write(ref _latestLevel, 0.0);
+        }
+    }
+
+    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    {
+        if (e.BytesRecorded < 2)
+            return;
+
+        RealtimePitchReading? smoothed = null;
+        double peak = 0.0;
+
+        lock (_sync)
+        {
+            if (!IsRunning)
+                return;
+
+            var sampleCount = e.BytesRecorded / 2;
+            for (var i = 0; i < sampleCount; i++)
+            {
+                var raw = BitConverter.ToInt16(e.Buffer, i * 2) / 32768f;
+                var abs = Math.Abs(raw);
+                if (abs > peak)
+                    peak = abs;
+
+                _ringBuffer[_ringWritePos] = raw;
+                _ringWritePos = (_ringWritePos + 1) % WindowSamples;
+                if (_filledSamples < WindowSamples)
+                    _filledSamples++;
+            }
+
+            if (_filledSamples >= WindowSamples)
+            {
+                var tail = WindowSamples - _ringWritePos;
+                Array.Copy(_ringBuffer, _ringWritePos, _analysisWindow, 0, tail);
+                if (_ringWritePos > 0)
+                    Array.Copy(_ringBuffer, 0, _analysisWindow, tail, _ringWritePos);
+
+                var detected = RealtimePitchDetector.Detect(_analysisWindow, SampleRate, _rmsGate, yinThreshold: 0.16);
+                if (detected is { Hz: >= VocalPitchAnalyzer.MinVocalHz and <= VocalPitchAnalyzer.MaxVocalHz })
+                    smoothed = _smoother.Push(detected);
+                else
+                    smoothed = _smoother.Push(null);
+            }
+        }
+
+        Volatile.Write(ref _latestLevel, Math.Clamp(peak, 0.0, 1.0));
+        if (smoothed is not null)
+        {
+            Volatile.Write(ref _latestReading, smoothed);
+            Volatile.Write(ref _latestTimestampTicks, DateTime.UtcNow.Ticks);
+        }
+    }
+
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    {
+        lock (_sync)
+        {
+            IsRunning = false;
+            _waveIn = null;
+        }
+        Volatile.Write(ref _latestReading, null);
+        Volatile.Write(ref _latestLevel, 0.0);
+    }
+
+    private void DisposeWaveIn(IWaveIn waveIn)
+    {
+        waveIn.DataAvailable -= OnDataAvailable;
+        waveIn.RecordingStopped -= OnRecordingStopped;
+        waveIn.Dispose();
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+        }
+        Stop();
+    }
+}
+

@@ -263,6 +263,9 @@ public partial class GuitarTutorWindow : Window
              _piperPlayback is { StopRequested: false });
         PickStemInputButton.IsEnabled = idle;
         StemModelBox.IsEnabled = idle;
+        StemUrlBox.IsEnabled = idle;
+        DownloadStemUrlButton.IsEnabled = idle;
+        DownloadAndSeparateUrlButton.IsEnabled = idle;
         SeparateStemsButton.IsEnabled = idle && (_stemInputPath ?? _audioPath) is not null;
         UseSelectedStemButton.IsEnabled = idle && StemsListBox.SelectedItem is StemFileInfo;
         SplitGuitarStereoButton.IsEnabled = idle && FindGuitarStem() is not null;
@@ -891,20 +894,31 @@ public partial class GuitarTutorWindow : Window
         UpdateButtons();
     }
 
-    private async void SeparateStems_Click(object sender, RoutedEventArgs e)
+    private async void DownloadStemUrl_Click(object sender, RoutedEventArgs e) =>
+        await DownloadUrlCoreAsync(autoSeparate: false);
+
+    private async void DownloadAndSeparateUrl_Click(object sender, RoutedEventArgs e) =>
+        await DownloadUrlCoreAsync(autoSeparate: true);
+
+    private async Task DownloadUrlCoreAsync(bool autoSeparate)
     {
-        var inputPath = _stemInputPath ?? _audioPath;
-        if (!IsIdle || string.IsNullOrWhiteSpace(inputPath))
+        if (!IsIdle)
             return;
 
-        var model = ((ComboBoxItem)StemModelBox.SelectedItem).Tag?.ToString() ?? "htdemucs_6s";
-        var outputRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaestriniDev", "MusicTutor", "Stems");
+        string validatedUrl;
+        try
+        {
+            validatedUrl = WslAudioDownloadService.ValidateUrl(StemUrlBox.Text);
+        }
+        catch (ArgumentException error)
+        {
+            StatusText.Text = error.Message;
+            return;
+        }
 
-        MusicAiParameterProfile aiProfile;
-        try { aiProfile = ReadCurrentAiProfile(AudioSettingsArea.Demucs); }
-        catch (FormatException error) { StatusText.Text = error.Message; return; }
+        var downloadsRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev", "MusicTutor", "Downloads");
 
         StopSpeaking();
         _lastFeedback = null;
@@ -912,33 +926,56 @@ public partial class GuitarTutorWindow : Window
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         UpdateButtons();
-        StatusText.Text = $"Separando instrumentos com Demucs ({model}) no WSL CPU…";
+        StatusText.Text = "Baixando áudio da URL (yt-dlp + ffmpeg no WSL)…";
 
         try
         {
-            var result = await WslStemSeparationService.SeparateCachedAsync(
-                inputPath, outputRoot, CreateRhythmStore(), model, demucsParameters: aiProfile.Demucs, cancellationToken: cancellation.Token);
-            _lastStemsOutputDir = result.OutputDirectory;
-            StemsListBox.ItemsSource = result.Stems;
-            GuitarStereoStatus.Text = string.Empty;
-            StemsListBox.SelectedItem =
-                result.Stems.FirstOrDefault(s => s.Name.Equals("guitar", StringComparison.OrdinalIgnoreCase))
-                ?? result.Stems.FirstOrDefault();
+            var downloaded = await WslAudioDownloadService.DownloadAsWavAsync(
+                validatedUrl, downloadsRoot, cancellation.Token);
+            _stemInputPath = downloaded.WindowsPath;
+            StemInputLabel.Text = $"Música baixada: {downloaded.Title} ({Path.GetFileName(downloaded.WindowsPath)})";
 
-            var indexWarning = "";
-            try
+            if (autoSeparate)
             {
-                var song = await _knowledgeStore.RegisterStemLinksAsync(inputPath, result.Stems.Select(s => s.WindowsPath).ToArray(), cancellation.Token);
-                if (_audioPath == inputPath)
-                    ShowKnowledgeSong(song);
+                await SeparateStemsCoreAsync(downloaded.WindowsPath, cancellation.Token);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            else
             {
-                RagSongStatusText.Text = $"Falha ao vincular stems à base RAG: {error.Message}";
-                indexWarning = " " + RagSongStatusText.Text;
+                StatusText.Text = $"Áudio baixado em WAV ({downloaded.LatencyMs / 1000.0:F1} s). Clique em \"Separar Instrumentos\" para processar no Demucs.";
             }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Download de áudio cancelado.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Falha ao baixar áudio da URL: {ex.Message}";
+        }
+        finally
+        {
+            _operation = null;
+            UpdateButtons();
+            FinishDeferredClose();
+        }
+    }
 
-            StatusText.Text = $"Separação concluída ({result.Stems.Count} stems em {result.LatencyMs / 1000.0:F1} s)." + indexWarning;
+    private async void SeparateStems_Click(object sender, RoutedEventArgs e)
+    {
+        var inputPath = _stemInputPath ?? _audioPath;
+        if (!IsIdle || string.IsNullOrWhiteSpace(inputPath))
+            return;
+
+        StopSpeaking();
+        _lastFeedback = null;
+        TutorFeedbackBox.Clear();
+        using var cancellation = new CancellationTokenSource();
+        _operation = cancellation;
+        UpdateButtons();
+
+        try
+        {
+            await SeparateStemsCoreAsync(inputPath, cancellation.Token);
         }
         catch (OperationCanceledException)
         {
@@ -954,6 +991,44 @@ public partial class GuitarTutorWindow : Window
             UpdateButtons();
             FinishDeferredClose();
         }
+    }
+
+    private async Task SeparateStemsCoreAsync(string inputPath, CancellationToken cancellationToken)
+    {
+        var model = ((ComboBoxItem)StemModelBox.SelectedItem).Tag?.ToString() ?? "htdemucs_6s";
+        var outputRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaestriniDev", "MusicTutor", "Stems");
+
+        MusicAiParameterProfile aiProfile;
+        try { aiProfile = ReadCurrentAiProfile(AudioSettingsArea.Demucs); }
+        catch (FormatException error) { StatusText.Text = error.Message; return; }
+
+        StatusText.Text = $"Separando instrumentos com Demucs ({model}) no WSL CPU…";
+
+        var result = await WslStemSeparationService.SeparateCachedAsync(
+            inputPath, outputRoot, CreateRhythmStore(), model, demucsParameters: aiProfile.Demucs, cancellationToken: cancellationToken);
+        _lastStemsOutputDir = result.OutputDirectory;
+        StemsListBox.ItemsSource = result.Stems;
+        GuitarStereoStatus.Text = string.Empty;
+        StemsListBox.SelectedItem =
+            result.Stems.FirstOrDefault(s => s.Name.Equals("guitar", StringComparison.OrdinalIgnoreCase))
+            ?? result.Stems.FirstOrDefault();
+
+        var indexWarning = "";
+        try
+        {
+            var song = await _knowledgeStore.RegisterStemLinksAsync(inputPath, result.Stems.Select(s => s.WindowsPath).ToArray(), cancellationToken);
+            if (_audioPath == inputPath)
+                ShowKnowledgeSong(song);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            RagSongStatusText.Text = $"Falha ao vincular stems à base RAG: {error.Message}";
+            indexWarning = " " + RagSongStatusText.Text;
+        }
+
+        StatusText.Text = $"Separação concluída ({result.Stems.Count} stems em {result.LatencyMs / 1000.0:F1} s)." + indexWarning;
     }
 
     private async void UseSelectedStem_Click(object sender, RoutedEventArgs e)

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using NAudio.Wave;
@@ -5,7 +6,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace MaestriniDev.Services.MusicTutor;
 
-internal sealed class StemMixTrack(string name, string path, bool enabled)
+internal sealed class StemMixTrack(string name, string path, bool enabled) : INotifyPropertyChanged
 {
     private volatile bool _enabled = enabled;
     private volatile bool _muted;
@@ -14,13 +15,66 @@ internal sealed class StemMixTrack(string name, string path, bool enabled)
     private volatile float _pan;
     private float _peak;
 
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public string Name { get; } = name;
     public string Path { get; } = path;
-    public bool Enabled { get => _enabled; set => _enabled = value; }
-    public bool Muted { get => _muted; set => _muted = value; }
-    public bool Solo { get => _solo; set => _solo = value; }
-    public float VolumeDb { get => _volumeDb; set => _volumeDb = value; }
-    public float Pan { get => _pan; set => _pan = value; }
+
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value) return;
+            _enabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Enabled)));
+        }
+    }
+
+    public bool Muted
+    {
+        get => _muted;
+        set
+        {
+            if (_muted == value) return;
+            _muted = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Muted)));
+        }
+    }
+
+    public bool Solo
+    {
+        get => _solo;
+        set
+        {
+            if (_solo == value) return;
+            _solo = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Solo)));
+        }
+    }
+
+    public float VolumeDb
+    {
+        get => _volumeDb;
+        set
+        {
+            if (Math.Abs(_volumeDb - value) < 1e-4f) return;
+            _volumeDb = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VolumeDb)));
+        }
+    }
+
+    public float Pan
+    {
+        get => _pan;
+        set
+        {
+            if (Math.Abs(_pan - value) < 1e-4f) return;
+            _pan = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Pan)));
+        }
+    }
+
     public float TakePeak() => Interlocked.Exchange(ref _peak, 0);
     internal void ReportPeak(float peak) => StemMixer.ReportPeak(ref _peak, peak);
 }

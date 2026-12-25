@@ -25,6 +25,10 @@
     <Compile Include="../../Services/MusicTutor/MusicWslConfiguration.cs" />
     <Compile Include="../../Services/MusicTutor/WslMusicAnalysisService.cs" />
     <Compile Include="../../Services/MusicTutor/WslStemSeparationService.cs" />
+    <Compile Include="../../Services/MusicTutor/KaraokeLyrics.cs" />
+    <Compile Include="../../Services/MusicTutor/KaraokeVocalPitch.cs" />
+    <Compile Include="../../Services/MusicTutor/WslLyricsService.cs" />
+    <Compile Include="../../Services/MusicTutor/WslAudioDownloadService.cs" />
     <Compile Include="../../Services/MusicTutor/StereoGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/GuidedGuitarSeparation.cs" />
     <Compile Include="../../Services/MusicTutor/StemLoopRegion.cs" />
