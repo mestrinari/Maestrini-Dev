@@ -34,6 +34,21 @@ internal static class KaraokeVocalPitchChecks
         var gap = VocalPitchAnalyzer.FindTargetAt(reference, 0.30);
         assert(gap is null, "FindTargetAt returns null during instrumental/silence gaps");
 
+        // Janela temporal para transição de nota / latência acústica
+        var transitionRef = new VocalPitchReference("1.0", "swiftf0", 2.0, 0.04,
+        [
+            new VocalPitchPoint(1.00, 440.0, 69.0, 0.95),  // A4
+            new VocalPitchPoint(1.15, 523.25, 72.0, 0.95)  // C5
+        ]);
+        var windowHit = VocalPitchAnalyzer.FindBestTargetInWindow(transitionRef, 1.15, 0.22, 440.0, allowOctaveEquivalence: true);
+        assert(windowHit is not null && Math.Abs(windowHit.Hz - 440.0) < 0.01,
+            "FindBestTargetInWindow picks matching note inside latency tolerance window");
+        var windowEval = VocalPitchEvaluator.Evaluate(windowHit, 440.0, 65.0, allowOctaveEquivalence: true);
+        assert(windowEval.Status == VocalTuningStatus.Perfect,
+            "Matched note in window evaluates as Perfect");
+        var windowMiss = VocalPitchAnalyzer.FindBestTargetInWindow(transitionRef, 0.40, 0.22, 440.0, allowOctaveEquivalence: true);
+        assert(windowMiss is null, "FindBestTargetInWindow returns null outside vocal regions");
+
         // Presets: Conservatório (±20¢) vs Churrasco de FDS (±115¢)
         var target = new VocalPitchPoint(1.0, 440.0, 69.0, 0.95);
         var slightlySharpHz = 440.0 * Math.Pow(2.0, 35.0 / 1200.0); // +35 cents

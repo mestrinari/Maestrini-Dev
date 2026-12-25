@@ -55,6 +55,7 @@ public partial class StemMixerWindow
     private int _lastActiveWordIndex = -1;
     private double _karaokeOffsetMs;
     private double _toleranceCents = VocalStrictnessPreset.Default.ToleranceCents;
+    private double _timeToleranceSeconds = VocalStrictnessPreset.Default.TimeToleranceSeconds;
 
     private sealed record WordVisual(
         KaraokeWord Word,
@@ -222,6 +223,7 @@ public partial class StemMixerWindow
         try
         {
             _toleranceCents = preset.ToleranceCents;
+            _timeToleranceSeconds = preset.TimeToleranceSeconds;
             if (KaraokeToleranceSlider is not null)
                 KaraokeToleranceSlider.Value = preset.ToleranceCents;
             if (KaraokeToleranceText is not null)
@@ -694,16 +696,24 @@ public partial class StemMixerWindow
         var micRunning = _vocalMonitor.IsRunning;
         KaraokeMicLevelBar.Value = micRunning ? _vocalMonitor.LatestLevel : 0;
 
-        var target = maybeSourceSeconds is double src && _vocalPitchRef is not null
-            ? VocalPitchAnalyzer.FindTargetAt(_vocalPitchRef, src)
+        var reading = micRunning ? _vocalMonitor.GetFreshReading() : null;
+        var sungHz = reading?.Hz;
+        var allowOctave = KaraokeAllowOctaveBox.IsChecked == true;
+
+        double? pitchEvalSeconds = maybeSourceSeconds is double src
+            ? (micRunning ? Math.Max(0.0, src - LiveVocalMonitor.EstimatedInputLatencySeconds) : src)
+            : null;
+
+        var target = pitchEvalSeconds is double evalTime && _vocalPitchRef is not null
+            ? (micRunning
+                ? VocalPitchAnalyzer.FindBestTargetInWindow(_vocalPitchRef, evalTime, _timeToleranceSeconds, sungHz, allowOctave)
+                : VocalPitchAnalyzer.FindTargetAt(_vocalPitchRef, evalTime))
             : null;
 
         KaraokeTargetNoteText.Text = target is not null
             ? VocalPitchAnalyzer.MidiToNoteName(target.Midi)
             : "—";
 
-        var reading = micRunning ? _vocalMonitor.GetFreshReading() : null;
-        var sungHz = reading?.Hz;
         KaraokeSungNoteText.Text = sungHz is > 0
             ? VocalPitchAnalyzer.MidiToNoteName(VocalPitchAnalyzer.HzToMidi(sungHz.Value))
             : "—";
@@ -717,13 +727,12 @@ public partial class StemMixerWindow
         }
         else
         {
-            var allowOctave = KaraokeAllowOctaveBox.IsChecked == true;
             var eval = VocalPitchEvaluator.Evaluate(target, sungHz, _toleranceCents, allowOctave);
 
             if (fromPlaybackTimer && _vocalPitchRef is not null)
                 _vocalScoring.Record(eval);
 
-            if (fromPlaybackTimer && maybeSourceSeconds is double trailTime && eval.SungMidi is double sm)
+            if (fromPlaybackTimer && pitchEvalSeconds is double trailTime && eval.SungMidi is double sm)
             {
                 _sungTrail.Enqueue((trailTime, sm, eval.Status));
                 while (_sungTrail.Count > 0 && trailTime - _sungTrail.Peek().SourceSeconds > 2.5)

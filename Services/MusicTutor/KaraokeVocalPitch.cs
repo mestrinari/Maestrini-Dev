@@ -28,14 +28,15 @@ public sealed record VocalStrictnessPreset(
     string Id,
     string DisplayName,
     double ToleranceCents,
-    bool DefaultAllowOctave)
+    bool DefaultAllowOctave,
+    double TimeToleranceSeconds)
 {
     public static IReadOnlyList<VocalStrictnessPreset> All { get; } =
     [
-        new("conservatory", "Aluno de canto (Conservatório · ±20¢)", 20.0, false),
-        new("study", "Estudo / Intermediário (±40¢)", 40.0, false),
-        new("normal", "Karaokê Normal (±65¢)", 65.0, true),
-        new("bbq", "Churrasco de FDS (±115¢)", 115.0, true)
+        new("conservatory", "Aluno de canto (Conservatório · ±20¢)", 20.0, false, 0.10),
+        new("study", "Estudo / Intermediário (±40¢)", 40.0, false, 0.15),
+        new("normal", "Karaokê Normal (±65¢)", 65.0, true, 0.22),
+        new("bbq", "Churrasco de FDS (±115¢)", 115.0, true, 0.30)
     ];
 
     public static VocalStrictnessPreset Default => All[2];
@@ -202,6 +203,69 @@ public static class VocalPitchAnalyzer
         }
 
         return bestDist <= maxGapSeconds ? best : null;
+    }
+
+    public static VocalPitchPoint? FindBestTargetInWindow(
+        VocalPitchReference? reference,
+        double centerSourceSeconds,
+        double windowSeconds,
+        double? sungHz,
+        bool allowOctaveEquivalence)
+    {
+        if (reference is null || reference.Points.Count == 0 || !double.IsFinite(centerSourceSeconds))
+            return null;
+
+        var points = reference.Points;
+        var minT = centerSourceSeconds - Math.Max(0.0, windowSeconds);
+        var maxT = centerSourceSeconds + Math.Max(0.0, windowSeconds);
+
+        var lo = 0;
+        var hi = points.Count - 1;
+        while (lo <= hi)
+        {
+            var mid = lo + ((hi - lo) >> 1);
+            if (points[mid].TimeSeconds < minT)
+                lo = mid + 1;
+            else
+                hi = mid - 1;
+        }
+
+        if (lo >= points.Count || points[lo].TimeSeconds > maxT)
+            return null;
+
+        var hasSung = sungHz is double hz && double.IsFinite(hz) && hz > 0;
+        VocalPitchPoint? best = null;
+        var bestCents = double.MaxValue;
+        var bestTimeDist = double.MaxValue;
+
+        for (var i = lo; i < points.Count && points[i].TimeSeconds <= maxT; i++)
+        {
+            var pt = points[i];
+            var timeDist = Math.Abs(pt.TimeSeconds - centerSourceSeconds);
+            if (!hasSung)
+            {
+                if (timeDist < bestTimeDist)
+                {
+                    bestTimeDist = timeDist;
+                    best = pt;
+                }
+                continue;
+            }
+
+            var cents = 1200.0 * Math.Log2(sungHz!.Value / pt.Hz);
+            if (allowOctaveEquivalence)
+                cents -= 1200.0 * Math.Round(cents / 1200.0);
+            var absCents = Math.Abs(cents);
+
+            if (absCents + 1e-6 < bestCents || (Math.Abs(absCents - bestCents) <= 1e-6 && timeDist < bestTimeDist))
+            {
+                bestCents = absCents;
+                bestTimeDist = timeDist;
+                best = pt;
+            }
+        }
+
+        return best;
     }
 
     public static async Task<VocalPitchReference> LearnFromVocalsAsync(
@@ -374,11 +438,14 @@ public sealed class LiveVocalMonitor : IDisposable
 {
     public const int SampleRate = 44100;
     public const int WindowSamples = 4096;
+    public const double EstimatedInputLatencySeconds = 0.14;
+    private const double MinDetectorConfidence = 0.78;
 
     private readonly object _sync = new();
     private readonly float[] _ringBuffer = new float[WindowSamples];
     private readonly float[] _analysisWindow = new float[WindowSamples];
-    private readonly PitchSmoother _smoother = new(capacity: 3);
+    private readonly float[] _filteredWindow = new float[WindowSamples];
+    private readonly PitchSmoother _smoother = new(capacity: 2);
     private IWaveIn? _waveIn;
     private int _ringWritePos;
     private int _filledSamples;
@@ -499,8 +566,9 @@ public sealed class LiveVocalMonitor : IDisposable
                 if (_ringWritePos > 0)
                     Array.Copy(_ringBuffer, 0, _analysisWindow, tail, _ringWritePos);
 
-                var detected = RealtimePitchDetector.Detect(_analysisWindow, SampleRate, _rmsGate, yinThreshold: 0.16);
-                if (detected is { Hz: >= VocalPitchAnalyzer.MinVocalHz and <= VocalPitchAnalyzer.MaxVocalHz })
+                ApplyHighpass85Hz(_analysisWindow, _filteredWindow);
+                var detected = RealtimePitchDetector.Detect(_filteredWindow, SampleRate, _rmsGate, yinThreshold: 0.16);
+                if (detected is { Hz: >= VocalPitchAnalyzer.MinVocalHz and <= VocalPitchAnalyzer.MaxVocalHz, Confidence: >= MinDetectorConfidence })
                     smoothed = _smoother.Push(detected);
                 else
                     smoothed = _smoother.Push(null);
@@ -513,6 +581,18 @@ public sealed class LiveVocalMonitor : IDisposable
             Volatile.Write(ref _latestReading, smoothed);
             Volatile.Write(ref _latestTimestampTicks, DateTime.UtcNow.Ticks);
         }
+    }
+
+    private static void ApplyHighpass85Hz(float[] input, float[] output)
+    {
+        // Filtro passa-altas de 1ª ordem (~85 Hz em 44.1 kHz) para atenuar rumble de sala/caixa de som
+        const float rc = 1f / (2f * MathF.PI * 85f);
+        const float dt = 1f / SampleRate;
+        const float alpha = rc / (rc + dt);
+
+        output[0] = input[0];
+        for (var i = 1; i < input.Length; i++)
+            output[i] = alpha * (output[i - 1] + input[i] - input[i - 1]);
     }
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)
