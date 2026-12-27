@@ -222,8 +222,7 @@ public partial class StemMixerWindow
         if (trackIndex == _vocalsTrackIndex && trackIndex >= 0)
         {
             var voiceNotes = draft.Events.Where(e => e.Kind == "note").OrderBy(e => e.Start).ToArray();
-            if (voiceNotes.Zip(voiceNotes.Skip(1)).Any(pair => pair.Second.Start < pair.First.End - 0.000001))
-                throw new FormatException("A melodia vocal deve ter uma nota por vez. Separe as vozes ou corrija as sobreposições antes de aplicar.");
+
             if (voiceNotes.Sum(e => (e.End - e.Start) / step + 1) > 1_000_000) throw new FormatException("Revisão vocal muito extensa.");
         }
     }
@@ -252,6 +251,8 @@ public partial class StemMixerWindow
         else if (_vocalsTrackIndex >= 0 && _rows[_vocalsTrackIndex].Track.Id == draft.TrackId)
         {
             ArchiveVoiceOriginal(_vocalPitchRef);
+            var orderedNotes = draft.Events.Where(e => e.Kind == "note").OrderBy(e => e.Start).ToArray();
+            var monophonic = !orderedNotes.Zip(orderedNotes.Skip(1)).Any(pair => pair.Second.Start < pair.First.End - 0.000001);
             var points = new List<VocalPitchPoint>();
             foreach (var note in draft.Events.Where(e => e.Kind == "note"))
             {
@@ -262,7 +263,7 @@ public partial class StemMixerWindow
                     points.Add(new(time, hz, midi, note.Confidence ?? 0));
                 }
             }
-            _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual", _vocalPitchRef?.DurationSeconds ??
+            if (monophonic) _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual", _vocalPitchRef?.DurationSeconds ??
                 Math.Max(0.01, draft.Events.Select(e => e.End).DefaultIfEmpty(0).Max()), step, points.OrderBy(p => p.TimeSeconds).ToArray(), true);
             _vocalScoring.Reset(); _sungTrail.Clear(); UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }

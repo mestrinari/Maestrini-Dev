@@ -77,13 +77,28 @@ internal sealed partial class MusicEventReviewWindow
             PrepareReviewRequested?.Invoke(); RecordHistory();
             var items = (includeHidden ? _events : _grid.Items.OfType<MusicReviewEvent>()).ToArray();
             var revision = MusicEventReview.LyricsRevision(_lyrics);
-            var current = items.Where(e => e.LyricsRevision is null || e.LyricsRevision == revision).ToArray();
+            var unresolved = 0;
+            foreach (var item in items.Where(e => e.Kind == "note" && e.LyricsRevision is not null && e.LyricsRevision != revision))
+            {
+                if (_lyrics is not null && item.LineIndex is int line)
+                {
+                    try
+                    {
+                        var check = item.Clone(); MusicEventReview.Bind(check, _lyrics, line, item.WordIndex, item.LyricScope, item.CharacterStart ?? 0, item.CharacterLength ?? 1);
+                        if (check.LyricText == item.LyricText) { item.LyricsRevision = revision; item.WordText = check.WordText; item.PhraseText = check.PhraseText; }
+                        else unresolved++;
+                    }
+                    catch (FormatException) { unresolved++; }
+                }
+                else unresolved++;
+            }
+            var current = items.Where(e => e.Kind != "word" || e.LyricsRevision is null || e.LyricsRevision == revision).ToArray();
             foreach (var item in current) MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] });
             if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
             foreach (var item in current) item.Reviewed = true;
             Result.Stale = false; _graphDirty = true; _grid.Items.Refresh(); RecordHistory(); Draw(); DraftChanged?.Invoke();
             if (!ApplyReviewNow()) return false;
-            _status.Text = $"{current.Length} evento(s) revisados e aplicados à mesa e à partitura." + (current.Length < items.Length ? $" {items.Length-current.Length} vínculo(s) antigos da letra continuam pendentes." : "");
+            _status.Text = $"{current.Length} evento(s) revisados e aplicados à mesa e à partitura." + (unresolved > 0 ? $" {unresolved} vínculo(s) antigos da letra foram preservados e não serão usados na letra da partitura até serem corrigidos." : "");
             return true;
         }
         catch (Exception error) when (error is FormatException or InvalidOperationException) { _status.Text = error.Message; return false; }

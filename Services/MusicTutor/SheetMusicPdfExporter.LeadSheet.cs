@@ -32,12 +32,12 @@ public static partial class SheetMusicPdfExporter
         }
         sb.AppendLine(FormattableString.Invariant($"0 0 0 rg BT /{(bold ? "F2" : "F1")} {size} Tf {x:0.##} {y:0.##} Td ({escaped}) Tj ET"));
     }
-    internal static LeadPrintLayout LayoutTimedLabels(int start, int end, IEnumerable<(int Tick, string Text, int Size)> labels, double left, double width)
+    internal static LeadPrintLayout LayoutTimedLabels(int start, int end, IEnumerable<(int Tick, string Text, int Size)> labels, double left, double width, double minimumGap = 6)
     {
         var columns = labels.Where(l => l.Tick >= start && l.Tick < end).GroupBy(l => l.Tick)
             .Select(g => (Tick: g.Key, Width: Math.Max(9, g.Max(v => LeadWidth(v.Text, v.Size))))).OrderBy(v => v.Tick).ToArray();
         if (columns.Length == 0) return new(new Dictionary<int, double>(), 24);
-        var gaps = columns.Zip(columns.Skip(1), (a, b) => (a.Width + b.Width) / 2 + 6).ToArray();
+        var gaps = columns.Zip(columns.Skip(1), (a, b) => (a.Width + b.Width) / 2 + minimumGap).ToArray();
         var firstPad = Math.Max(9, columns[0].Width / 2 + 2); var lastPad = Math.Max(9, columns[^1].Width / 2 + 2);
         var required = firstPad + lastPad + gaps.Sum(); var slack = Math.Max(0, width - required);
         var result = new Dictionary<int, double>(); var at = left + firstPad + slack * (columns[0].Tick - start) / Math.Max(1, end - start);
@@ -52,8 +52,42 @@ public static partial class SheetMusicPdfExporter
         foreach (var chord in bar.Chords) yield return (chord.Tick, chord.Text, 11);
         foreach (var lyric in bar.Lyrics) yield return (lyric.Tick, lyric.Text, font);
     }
+    private static IReadOnlyList<LeadBar> PrintableLeadBars(ReviewedLeadSheet sheet)
+    {
+        var output = new List<LeadBar>();
+        IEnumerable<LeadSymbol> Clip(LeadSymbol symbol, int start, int end)
+        {
+            var at = Math.Max(start, symbol.Tick); var until = Math.Min(end, symbol.Tick + symbol.Duration);
+            var parts = new List<(int Tick, int Duration, string Figure, int Flags, bool Dot, bool Triplet)>();
+            while (at < until)
+            {
+                var available = until - at;
+                var normal = new[] { (96,"whole",0,false,false),(72,"half",0,true,false),(48,"half",0,false,false),(36,"quarter",0,true,false),(24,"quarter",0,false,false),(18,"eighth",1,true,false),(12,"eighth",1,false,false),(9,"16th",2,true,false),(6,"16th",2,false,false),(3,"32nd",3,false,false) };
+                var value = normal.FirstOrDefault(v => v.Item1 <= available && (available % 3 == 0 || v.Item1 % 24 == 0));
+                if (value.Item1 == 0) value = new[] { (64,"whole",0,false,true),(32,"half",0,false,true),(16,"quarter",0,false,true),(8,"eighth",1,false,true),(4,"16th",2,false,true),(2,"32nd",3,false,true),(1,"64th",4,false,true) }.First(v => v.Item1 <= available);
+                parts.Add((at,value.Item1,value.Item2,value.Item3,value.Item4,value.Item5)); at += value.Item1;
+            }
+            for (var i = 0; i < parts.Count; i++) { var part = parts[i]; yield return symbol with { Tick = part.Tick, Duration = part.Duration, Figure = part.Figure, Flags = part.Flags, Dotted = part.Dot, Triplet = part.Triplet,
+                TieIn = symbol.Midi is not null && (symbol.TieIn || symbol.Tick < start || i > 0), TieOut = symbol.Midi is not null && (symbol.TieOut || symbol.Tick + symbol.Duration > end || i + 1 < parts.Count) }; }
+        }
+        void Add(LeadBar bar, int depth)
+        {
+            if (LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, 6), 0, 0, minimumGap: 2).RequiredWidth <= StaffWidth - 59 || depth >= 16) { output.Add(bar); return; }
+            var times = LeadLabels(bar, 6).Select(l => l.Tick).Distinct().Order().ToArray();
+            if (times.Length < 2) { output.Add(bar); return; }
+            var cut = times[times.Length / 2];
+            if (cut <= bar.StartTick || cut >= bar.StartTick + bar.Ticks) { output.Add(bar); return; }
+            LeadBar Part(int start, int end, bool continuation) => new(bar.Number, start, end - start,
+                bar.Symbols.Where(n => n.Tick < end && n.Tick + n.Duration > start).SelectMany(n => Clip(n,start,end)).ToArray(),
+                bar.Chords.Where(c => c.Tick >= start && c.Tick < end).ToArray(), bar.Lyrics.Where(l => l.Tick >= start && l.Tick < end).ToArray(), continuation);
+            Add(Part(bar.StartTick,cut,bar.Continuation),depth+1); Add(Part(cut,bar.StartTick+bar.Ticks,true),depth+1);
+        }
+        foreach (var bar in sheet.Bars) Add(bar,0);
+        return output;
+    }
     internal static byte[] ExportReviewedLeadSheet(ReviewedLeadSheet sheet, List<string>? previewPages = null, List<LeadPreviewHit>? hits = null)
     {
+        var printBars = PrintableLeadBars(sheet);
         var pages = new List<string>(); var sb = new StringBuilder(); var row = 0; var barIndex = 0; const int lyricFont = 9;
         var lyricIndices = sheet.Lyrics.Select((l, i) => (l.Id, i)).ToDictionary(x => x.Id, x => x.i);
         void NewPage()
@@ -61,19 +95,19 @@ public static partial class SheetMusicPdfExporter
             if (sb.Length > 0) { LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); }
             sb = new StringBuilder(); row = 0; LeadHeader(sb, sheet, "Melodia vocal, sílabas e acordes");
         }
-        var relativeNotes = sheet.Bars.SelectMany(b => b.Symbols).Where(n => n.Midi is not null).Select(n => NoteY(n.Midi!.Value, 0, false, sheet.Options.PreferFlats)).ToArray();
+        var relativeNotes = printBars.SelectMany(b => b.Symbols).Where(n => n.Midi is not null).Select(n => NoteY(n.Midi!.Value, 0, false, sheet.Options.PreferFlats)).ToArray();
         var lyricOffset = Math.Min(-34, relativeNotes.DefaultIfEmpty(0).Min() - 22);
         var chordOffset = Math.Max(40, relativeNotes.DefaultIfEmpty(0).Max() + 16); var measureOffset = chordOffset + 15;
         var rowHeight = Math.Max(124, chordOffset + 20 - lyricOffset + 32); var firstBottom = 724 - measureOffset;
         var rowsPerPage = Math.Clamp((int)Math.Floor((firstBottom + lyricOffset - 60) / rowHeight) + 1, 1, 6);
         NewPage();
-        while (barIndex < sheet.Bars.Count)
+        while (barIndex < printBars.Count)
         {
             if (row == rowsPerPage) NewPage();
             var count = 0; var needed = new List<double>(); var available = StaffWidth - 47;
-            while (count < sheet.Options.BarsPerSystem && barIndex + count < sheet.Bars.Count)
+            while (count < sheet.Options.BarsPerSystem && barIndex + count < printBars.Count)
             {
-                var b = sheet.Bars[barIndex + count]; var need = Math.Max(88, LayoutTimedLabels(b.StartTick, b.StartTick + b.Ticks, LeadLabels(b, lyricFont), 0, 0).RequiredWidth + 12);
+                var b = printBars[barIndex + count]; var need = Math.Max(88, LayoutTimedLabels(b.StartTick, b.StartTick + b.Ticks, LeadLabels(b, lyricFont), 0, 0).RequiredWidth + 12);
                 if (count > 0 && needed.Sum() + need > available) break;
                 needed.Add(need); count++; if (needed.Sum() >= available) break;
             }
@@ -87,13 +121,14 @@ public static partial class SheetMusicPdfExporter
             if (needed.Sum() > available) widths[0] = available;
             for (var bi = 0; bi < count; bi++)
             {
-                var bar = sheet.Bars[barIndex + bi]; var width = widths[bi];
+                var bar = printBars[barIndex + bi]; var width = widths[bi];
                 var font = lyricFont;
                 var layout = LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, font), left + 5, width - 10);
                 while (layout.RequiredWidth > width - 10 && font > 6) { font--; layout = LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, font), left + 5, width - 10); }
+                if (layout.RequiredWidth > width - 9 && sheet.Options.DetailedTiming == true) layout = LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, font), left + 5, width - 10, minimumGap: 2);
                 if (layout.RequiredWidth > width - 9) throw new FormatException($"O compasso {bar.Number} está denso demais. Divida os vínculos longos da letra em sílabas ou refine a revisão.");
                 double X(int tick) => layout.Positions.TryGetValue(tick, out var at) ? at : left + 8 + (tick - bar.StartTick) / (double)bar.Ticks * (width - 16);
-                LeadText(sb, bar.Number.ToString(CultureInfo.InvariantCulture), left + 2, bottom + measureOffset, 7);
+                LeadText(sb, (bar.Number <= 0 ? "Anacruse" : bar.Number.ToString(CultureInfo.InvariantCulture)) + (bar.Continuation ? " cont." : ""), left + 2, bottom + measureOffset, 7);
                 foreach (var chord in bar.Chords) hits?.Add(new(chord.Id, "chord", pages.Count, X(chord.Tick)-LeadWidth(chord.Text,11)/2-2, bottom+chordOffset-3, LeadWidth(chord.Text,11)+4, 16, sheet.SecondsAt(chord.Tick), sheet.SecondsAt(chord.EndTick)));
                 foreach (var chord in bar.Chords) LeadText(sb, chord.Text, X(chord.Tick) - LeadWidth(chord.Text, 11) / 2, bottom + chordOffset, 11, true);
                 var accidentalState = new Dictionary<int, int>(); var key = BuildKeyAccidentalMap(0);
@@ -144,7 +179,7 @@ public static partial class SheetMusicPdfExporter
                 AppendLine(sb, left + width, bottom, left + width, bottom + 24);
                 left += width;
             }
-            if (barIndex + count == sheet.Bars.Count) { sb.AppendLine("1.5 w"); AppendLine(sb, 550, bottom, 550, bottom + 24); }
+            if (barIndex + count == printBars.Count) { sb.AppendLine("1.5 w"); AppendLine(sb, 550, bottom, 550, bottom + 24); }
             barIndex += count; row++;
         }
         LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); previewPages?.AddRange(pages); return AssemblePdfDocument(pages);

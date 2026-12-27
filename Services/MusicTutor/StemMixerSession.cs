@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NAudio.Wave;
@@ -8,6 +8,7 @@ namespace MaestriniDev.Services.MusicTutor;
 internal sealed class KaraokeViewLayout
 {
     public ReviewedLeadSheetOptions? LeadSheet { get; set; }
+    public LeadSheetArrangement? ScoreArrangement { get; set; }
     public Dictionary<string, bool> Expanded { get; set; } = [];
     public Dictionary<string, double> Sizes { get; set; } = [];
     public Dictionary<string, string> Grids { get; set; } = [];

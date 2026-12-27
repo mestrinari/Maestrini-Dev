@@ -36,7 +36,7 @@ public partial class StemMixerWindow
             _eventReview.Drafts[trackId] = mergedDraft;
             editor?.MergeIncomingAnalysis(mergedDraft);
         }
-        RefreshEventOverlays(); MarkPackageChanged();
+        UpdateDetectedLeadSheetTiming(); RefreshEventOverlays(); MarkPackageChanged(); _ = RefreshLeadSheetPreviewsAsync();
     }
     private async Task<JsonElement> AnalyzeInstrumentAsync(int index, bool notes, bool rhythm, bool chords, CancellationToken token)
     {

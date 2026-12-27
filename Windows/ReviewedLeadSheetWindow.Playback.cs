@@ -46,7 +46,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         // Preserve exact source endpoints while retaining separate hit areas for tied note fragments.
         var peers=_previewHits[_tabs.SelectedIndex].Where(h=>h.EventId==hit.EventId&&h.Kind==hit.Kind).ToArray();
         var first=peers.Min(h=>h.Start);var last=peers.Max(h=>h.End);
-        return (Math.Abs(hit.Start-first)<0.00001?source.Start:Math.Clamp(hit.Start,source.Start,source.End),
+        return (Math.Abs(hit.Start-first)<0.00001?Math.Max(_playbackOptions?.OriginSeconds ?? 0,source.Start):Math.Clamp(hit.Start,source.Start,source.End),
             Math.Abs(hit.End-last)<0.00001?source.End:Math.Clamp(hit.End,source.Start,source.End));
     }
     private void UpdatePlayback()
@@ -68,7 +68,7 @@ internal sealed partial class ReviewedLeadSheetWindow
             if(root.GetProperty("generation").GetInt32()!=_generation)return;
             var index=Array.IndexOf(_views,view);
             if(index!=_tabs.SelectedIndex)return;
-            if(root.TryGetProperty("op",out var command)&&command.GetString() is "undo" or "redo") {await NavigateScoreHistory(command.GetString()=="redo");return;}
+            if(root.TryGetProperty("op",out var command)&&command.GetString() is "undo" or "redo") { if (_arrangement is not null && !_showOriginal) throw new InvalidOperationException("Volte à versão original para editar seus eventos. A simplificada é uma versão separada da partitura."); await NavigateScoreHistory(command.GetString()=="redo");return;}
             var key=root.GetProperty("key").GetInt32();
             if(index!=_tabs.SelectedIndex||key<0||key>=_previewHits[index].Count||_playbackOptions is null)return;
             var hit=_previewHits[index][key];
@@ -76,12 +76,18 @@ internal sealed partial class ReviewedLeadSheetWindow
             {
                 if(root.TryGetProperty("op",out var op) && op.GetString()=="edit")
                 {
+                    if (_arrangement is not null && !_showOriginal) throw new InvalidOperationException("Compare com o original para editar as notas da análise; depois gere uma nova simplificação.");
                     var value=root.GetProperty("value").GetString() ?? "";
                     if(value.Length>500)throw new FormatException("Use até 500 caracteres por evento.");
                     _edit?.Invoke(_playbackOptions,hit,source,value);
                     await GenerateAsync();
                 }
-                else _seek?.Invoke(_playbackOptions,hit with {Start=PlaybackRange(hit).Start},source);
+                else
+                {
+                    if (source.Kind == "note") _selectedPreviewNote = source.Id;
+                    var navigation = _arrangement is not null && !_showOriginal ? _arrangement.OriginalEvents.FirstOrDefault(item => item.Id == source.Id || "notation-lyric:" + item.Id == source.Id) ?? source : source;
+                    _seek?.Invoke(_playbackOptions,hit with { EventId = navigation.Id, Start = PlaybackRange(hit).Start },navigation);
+                }
             }
             _lastPlaybackMessage="";UpdatePlayback();
         }

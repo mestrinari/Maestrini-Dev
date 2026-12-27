@@ -3,12 +3,12 @@ using System.Globalization;
 namespace MaestriniDev.Services.MusicTutor;
 
 internal sealed record ReviewedLeadSheetOptions(string Title = "", string Author = "", double Bpm = 120, int Numerator = 4, int Denominator = 4,
-    int Subdivision = 16, double OriginSeconds = 0, int BarsPerSystem = 4, bool PreferFlats = false, string VoiceTrackId = "", string ChordTrackId = "master");
+    int Subdivision = 16, double OriginSeconds = 0, int BarsPerSystem = 4, bool PreferFlats = false, string VoiceTrackId = "", string ChordTrackId = "master", bool TimingManual = false, bool? DetailedTiming = null, bool SimplifiedNotation = false, double? DownbeatAnchorSeconds = null, string? DownbeatAnchorId = null);
 internal sealed record ReviewedLeadSheetSource(IReadOnlyList<MusicReviewEvent> Events, IReadOnlyList<string> Warnings);
 internal sealed record LeadSyllable(string Id, string Text, int Tick, int EndTick, string? NoteId, string WordKey, bool JoinPrevious, int? Line);
 internal sealed record LeadSymbol(string SourceId, int Tick, int Duration, int? Midi, string Figure, int Flags, bool Dotted, bool TieIn, bool TieOut, bool Triplet);
 internal sealed record LeadChord(string Id, string Text, int Tick, int EndTick);
-internal sealed record LeadBar(int Number, int StartTick, int Ticks, IReadOnlyList<LeadSymbol> Symbols, IReadOnlyList<LeadChord> Chords, IReadOnlyList<LeadSyllable> Lyrics);
+internal sealed record LeadBar(int Number, int StartTick, int Ticks, IReadOnlyList<LeadSymbol> Symbols, IReadOnlyList<LeadChord> Chords, IReadOnlyList<LeadSyllable> Lyrics, bool Continuation = false);
 internal sealed record ReviewedLeadSheet(ReviewedLeadSheetOptions Options, IReadOnlyList<LeadBar> Bars, IReadOnlyList<LeadSyllable> Lyrics,
     IReadOnlyList<LeadChord> Chords, IReadOnlyList<string> Warnings, int ApprovedNotes)
 {
@@ -18,8 +18,25 @@ internal sealed record ReviewedLeadSheet(ReviewedLeadSheetOptions Options, IRead
 
 internal static class ReviewedLeadSheetBuilder
 {
+    private static ReviewedLeadSheetSource CropForNotation(ReviewedLeadSheetSource source, double origin)
+    {
+        if (origin <= 0) return source;
+        var affected = source.Events.Count(e => e.Start < origin);
+        return new(source.Events.Where(e => e.End > origin).Select(e => { var copy = e.Clone(); copy.Start = Math.Max(origin, copy.Start); return copy; }).ToArray(),
+            affected == 0 ? source.Warnings : source.Warnings.Append($"{affected} evento(s) anteriores ao início ficaram fora da prévia ou foram recortados somente para a notação; os originais foram preservados.").ToArray());
+    }
+    internal static ReviewedLeadSheet BuildPreview(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
+    {
+        try { return Build(source, options with { DetailedTiming = false }); }
+        catch (FormatException error) when (options.DetailedTiming != false && (error.Message.StartsWith("A voz tem notas sobrepostas") || error.Message.StartsWith("Duas notas") || error.Message.StartsWith("Duas sílabas") || error.Message.StartsWith("Acordes diferentes")))
+        {
+            var detailed = Build(source, options with { DetailedTiming = true, Subdivision = 96 });
+            return detailed with { Warnings = detailed.Warnings.Append("Prévia detalhada com grade temporal fina e notas simultâneas. Os eventos originais foram preservados; confira o ritmo antes da edição final.").ToArray() };
+        }
+    }
     internal static ReviewedLeadSheet BuildLyrics(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
     {
+        source = CropForNotation(source, options.OriginSeconds);
         string Key(MusicReviewEvent e) => e.LineIndex is int li && e.WordIndex is int wi ? $"line:{li}:word:{wi}" : e.SourceWordId ?? e.Id;
         var approved = source.Events.Where(e => e.Reviewed).ToArray();
         var anchors = approved.Where(e => e.Kind == "note" && !string.IsNullOrWhiteSpace(e.LyricText)
@@ -59,18 +76,22 @@ internal static class ReviewedLeadSheetBuilder
             chords.Where(c => c.Tick >= i * ticks && c.Tick < (i + 1) * ticks).ToArray(), lyrics.Where(l => l.Tick >= i * ticks && l.Tick < (i + 1) * ticks).ToArray())).ToArray();
         return new(options, bars, lyrics, chords, source.Warnings, 0);
     }
+    internal static int PickupMeasures(ReviewedLeadSheetOptions options, int barTicks) => options.DownbeatAnchorSeconds is double anchor
+        ? Math.Max(0, (int)Math.Round((anchor-options.OriginSeconds)*options.Bpm/60*24/barTicks)) : 0;
     private static void ValidateOptions(ReviewedLeadSheetOptions options)
     {
         if (!double.IsFinite(options.Bpm) || options.Bpm < 20 || options.Bpm > 400) throw new FormatException("Informe um andamento entre 20 e 400 BPM.");
         if (options.Numerator < 1 || options.Numerator > 16 || options.Denominator is not (2 or 4 or 8 or 16)) throw new FormatException("Compasso inválido.");
-        if (options.Subdivision is not (4 or 8 or 16 or 32 or 12)) throw new FormatException("Escolha uma divisão de quantização válida.");
-        if (!double.IsFinite(options.OriginSeconds) || options.OriginSeconds < 0) throw new FormatException("O início da grade deve ser um tempo positivo ou zero.");
+        if (options.Subdivision is not (4 or 8 or 16 or 32 or 12) && !(options.DetailedTiming == true && options.Subdivision == 96)) throw new FormatException("Escolha uma divisão de quantização válida.");
+        if (!double.IsFinite(options.OriginSeconds) || options.OriginSeconds < 0 && options.DownbeatAnchorSeconds is null) throw new FormatException("O início da grade deve ser um tempo positivo ou zero.");
+        if (options.DownbeatAnchorSeconds is double anchor && (!double.IsFinite(anchor) || anchor < 0)) throw new FormatException("Referência do tempo 1 inválida.");
         if (options.BarsPerSystem < 1 || options.BarsPerSystem > 4) throw new FormatException("Use de 1 a 4 compassos por sistema.");
     }
     private sealed record Vocal(string Id, int Start, int End, int Midi);
     internal static ReviewedLeadSheet Build(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
     {
         ValidateOptions(options);
+        source = CropForNotation(source, options.OriginSeconds);
         var events = source.Events.Where(e => e.Reviewed).Select(e => e.Clone()).ToArray();
         if (events.Length == 0) throw new FormatException("Marque notas, acordes ou palavras como revisados antes de gerar.");
         MusicEventReview.Validate(new TrackEventReview { TimeBase = "timeline", Events = events.ToList() });
@@ -84,16 +105,19 @@ internal static class ReviewedLeadSheetBuilder
         }
         var warnings = source.Warnings.ToList();
         var rawNotes = events.Where(e => e.Kind == "note").OrderBy(e => e.Start).ToArray();
-        if (rawNotes.Zip(rawNotes.Skip(1)).Any(p => p.Second.Start < p.First.End - 0.00001)) throw new FormatException("A voz tem notas sobrepostas. Corrija a melodia antes de gerar a partitura.");
+        if (options.DetailedTiming != true && rawNotes.Zip(rawNotes.Skip(1)).Any(p => p.Second.Start < p.First.End - 0.00001)) throw new FormatException("A voz tem notas sobrepostas. Corrija a melodia antes de gerar a partitura.");
         var vocals = rawNotes.Select(n => new Vocal(n.Id, Q(n.Start), Math.Max(Q(n.Start) + step, Q(n.End)), (int)Math.Round(n.Midi ?? KaraokeAnalysisEditing.ParseNote(n.Label)))).ToList();
         for (var i = 1; i < vocals.Count; i++)
         {
+            if (options.DetailedTiming == true && vocals[i].Start <= vocals[i - 1].Start) vocals[i] = vocals[i] with { Start = vocals[i-1].Start + 1, End = Math.Max(vocals[i-1].Start + 2, vocals[i].End) };
             if (vocals[i].Start <= vocals[i - 1].Start) throw new FormatException("Duas notas caíram no mesmo ponto da grade. Use uma divisão mais fina ou ajuste o BPM.");
-            if (vocals[i - 1].End > vocals[i].Start) vocals[i - 1] = vocals[i - 1] with { End = vocals[i].Start };
+            if (options.DetailedTiming != true && vocals[i - 1].End > vocals[i].Start) vocals[i - 1] = vocals[i - 1] with { End = vocals[i].Start };
         }
         KaraokeAnalysisEditing.ValidateChords(events.Where(e => e.Kind == "chord").OrderBy(e => e.Start).Select(e => new SummarizedChordSegment(e.Label, null, e.Start, e.End)) .ToArray());
+        int ChordTick(double time) => options.SimplifiedNotation ? Math.Max(0, (int)Math.Round((time-options.OriginSeconds)*options.Bpm/60*24)) : Q(time);
         var chords = events.Where(e => e.Kind == "chord").OrderBy(e => e.Start)
-            .Select(e => new LeadChord(e.Id, e.Label, Q(e.Start), Math.Max(Q(e.Start) + step, Q(e.End)))).ToArray();
+            .Select(e => new LeadChord(e.Id, e.Label, ChordTick(e.Start), Math.Max(ChordTick(e.Start) + (options.SimplifiedNotation ? 1 : step), ChordTick(e.End)))).ToArray();
+        if (options.DetailedTiming == true) for (var i = 1; i < chords.Length; i++) if (chords[i].Tick <= chords[i-1].Tick) chords[i] = chords[i] with { Tick = chords[i-1].Tick + 1, EndTick = Math.Max(chords[i-1].Tick + 2, chords[i].EndTick) };
         if (chords.GroupBy(c => c.Tick).Any(g => g.Select(c => c.Text).Distinct().Count() > 1)) throw new FormatException("Acordes diferentes coincidem na grade. Refine a quantização.");
         chords = chords.DistinctBy(c => (c.Tick, c.Text)).ToArray();
         var lyrics = new List<LeadSyllable>();
@@ -110,10 +134,12 @@ internal static class ReviewedLeadSheetBuilder
             var key = WordKey(word); if (anchored.Any(n => WordKey(n) == key)) continue;
             var tick = Q(word.Start); var end = Math.Max(tick + step, Q(word.End));
             var note = vocals.FirstOrDefault(n => tick >= n.Start && tick < n.End) ?? vocals.FirstOrDefault(n => n.Start >= tick && n.Start < end);
-            var printTick = note is not null && tick < note.Start ? note.Start : tick;
+            var printTick = options.SimplifiedNotation ? Math.Max(0, (int)Math.Round((word.Start - options.OriginSeconds) * options.Bpm / 60 * 24)) : note is not null && tick < note.Start ? note.Start : tick;
+            if (options.SimplifiedNotation) while (lyrics.Any(l => l.Tick == printTick)) printTick++;
             lyrics.Add(new(word.Id, word.Label, printTick, end, note?.Id, key, word.JoinWithPrevious, word.LineIndex));
         }
         lyrics = lyrics.OrderBy(l => l.Tick).ThenBy(l => l.Id).ToList();
+        if (options.DetailedTiming == true) for (var i = 1; i < lyrics.Count; i++) if (lyrics[i].Tick <= lyrics[i-1].Tick) lyrics[i] = lyrics[i] with { Tick = lyrics[i-1].Tick + 1, EndTick = Math.Max(lyrics[i-1].Tick + 2, lyrics[i].EndTick) };
         if (lyrics.GroupBy(l => l.Tick).Any(g => g.Count() > 1)) throw new FormatException("Duas sílabas coincidem na grade. Refine a quantização ou corrija os vínculos da letra.");
         if (rawNotes.Length == 0) warnings.Add("Sem notas vocais revisadas: a pauta contém pausas.");
         if (lyrics.Count == 0) warnings.Add("Sem sílabas ou palavras revisadas. Vincule a letra às notas ou revise os eventos de palavras.");
@@ -122,7 +148,7 @@ internal static class ReviewedLeadSheetBuilder
         var atoms = new List<Vocal>();
         foreach (var note in vocals)
         {
-            var cuts = lyrics.Where(l => l.NoteId == note.Id && l.Tick > note.Start && l.Tick < note.End).Select(l => l.Tick).Prepend(note.Start).Append(note.End).Distinct().Order().ToArray();
+            var cuts = (options.SimplifiedNotation ? Enumerable.Empty<LeadSyllable>() : lyrics).Where(l => l.NoteId == note.Id && l.Tick > note.Start && l.Tick < note.End).Select(l => l.Tick).Prepend(note.Start).Append(note.End).Distinct().Order().ToArray();
             for (var i = 0; i + 1 < cuts.Length; i++) atoms.Add(note with { Start = cuts[i], End = cuts[i + 1] });
         }
         int barTicks = options.Numerator * 96 / options.Denominator;
@@ -137,10 +163,10 @@ internal static class ReviewedLeadSheetBuilder
                 var start = Math.Max(barStart, note.Start); var end = Math.Min(barStart + barTicks, note.End);
                 if (start > cursor) AddRun(null, cursor, start, null, false, false);
                 AddRun(note.Id, start, end, note.Midi, note.Start < barStart, note.End > barStart + barTicks);
-                cursor = end;
+                cursor = Math.Max(cursor, end);
             }
             if (cursor < barStart + barTicks) AddRun(null, cursor, barStart + barTicks, null, false, false);
-            bars.Add(new(number, barStart, barTicks, segments, chords.Where(c => c.Tick >= barStart && c.Tick < barStart + barTicks).ToArray(), lyrics.Where(l => l.Tick >= barStart && l.Tick < barStart + barTicks).ToArray()));
+            bars.Add(new(number - PickupMeasures(options, barTicks), barStart, barTicks, segments, chords.Where(c => c.Tick >= barStart && c.Tick < barStart + barTicks).ToArray(), lyrics.Where(l => l.Tick >= barStart && l.Tick < barStart + barTicks).ToArray()));
             void AddRun(string? id, int start, int end, int? midi, bool tieIn, bool tieOut)
             {
                 var at = start; var parts = new List<(int Tick, int Length, string Figure, int Flags, bool Dot, bool Triplet)>();
@@ -151,7 +177,7 @@ internal static class ReviewedLeadSheetBuilder
                     var candidates = new[] { (96, "whole", 0, false, false), (72, "half", 0, true, false), (48, "half", 0, false, false), (36, "quarter", 0, true, false),
                         (24, "quarter", 0, false, false), (18, "eighth", 1, true, false), (12, "eighth", 1, false, false), (9, "16th", 2, true, false), (6, "16th", 2, false, false), (3, "32nd", 3, false, false) };
                     var chosen = candidates.FirstOrDefault(c => c.Item1 <= available && (available % 3 == 0 || c.Item1 % 24 == 0));
-                    if (options.Subdivision == 12 && (available % 3 != 0 || chosen.Item1 == 0)) chosen = new[] { (64, "whole", 0, false, true), (32, "half", 0, false, true), (16, "quarter", 0, false, true), (8, "eighth", 1, false, true), (4, "16th", 2, false, true), (2, "32nd", 3, false, true), (1, "64th", 4, false, true) }.First(c => c.Item1 <= available);
+                    if (options.Subdivision is 12 or 96 && (available % 3 != 0 || chosen.Item1 == 0)) chosen = new[] { (64, "whole", 0, false, true), (32, "half", 0, false, true), (16, "quarter", 0, false, true), (8, "eighth", 1, false, true), (4, "16th", 2, false, true), (2, "32nd", 3, false, true), (1, "64th", 4, false, true) }.First(c => c.Item1 <= available);
                     if (chosen.Item1 == 0) throw new FormatException("Duração fora da grade de notação.");
                     parts.Add((at, chosen.Item1, chosen.Item2, chosen.Item3, chosen.Item4, chosen.Item5)); at += chosen.Item1;
                 }

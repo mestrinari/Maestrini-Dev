@@ -114,7 +114,11 @@ internal sealed partial class MusicEventReviewWindow : Window
                 Binding = new Binding(path) { ValidatesOnExceptions = true, UpdateSourceTrigger = UpdateSourceTrigger.LostFocus } });
         _grid.Columns.Add(new DataGridTextColumn { Header = "Vínculo", Binding = new Binding("LyricScopeLabel"), IsReadOnly = true });
         _grid.Columns.Add(new DataGridTextColumn { Header = "Confiança IA", Binding = new Binding("Confidence"), IsReadOnly = true });
-        _grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Revisado", Binding = new Binding("Reviewed") });
+        var reviewCheckStyle = new Style(typeof(CheckBox), (Style)FindResource(typeof(CheckBox)));
+        reviewCheckStyle.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty, true)); reviewCheckStyle.Setters.Add(new Setter(UIElement.FocusableProperty, true));
+        reviewCheckStyle.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center));
+        reviewCheckStyle.Setters.Add(new EventSetter(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => { if (!_loading) { _graphDirty = true; QueueHistory(); DraftChanged?.Invoke(); } })));
+        _grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Revisado", Binding = new Binding("Reviewed") { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged }, ElementStyle = reviewCheckStyle, EditingElementStyle = reviewCheckStyle });
         _grid.CellEditEnding += (_, e) => { if (e.Column.Header as string != "Revisado" && e.Row.Item is MusicReviewEvent item) { item.Reviewed = false; _graphDirty = true; Dispatcher.BeginInvoke(new Action(Draw)); } };
         _grid.CellEditEnding += (_, e) => { if (!_loading && e.EditAction == DataGridEditAction.Commit) { DraftChanged?.Invoke(); QueueHistory(); } };
         AddEditingTools(actions);

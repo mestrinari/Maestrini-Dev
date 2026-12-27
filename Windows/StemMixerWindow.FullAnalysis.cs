@@ -139,6 +139,7 @@ public partial class StemMixerWindow
     }
     private void RefreshFullAnalysisViews()
     {
+        UpdateDetectedLeadSheetTiming();
         foreach(var (id,editor) in _eventEditors)
             if(!_eventReview.Drafts.ContainsKey(id)&&_eventReview.Tracks.TryGetValue(id,out var review)){editor.AcceptApplied(WithReviewWords(id,review));editor.UpdateLyricsContext(_karaokeDoc);}
         UpdateKaraokeHarmonyCard();RefreshEventOverlays();UpdateKaraokeDisplayForPosition(PositionSlider.Value);

@@ -22,9 +22,9 @@ public partial class StemMixerWindow
             if (review.Stale) { warnings.Add("Uma análise desatualizada foi excluída. Revise os eventos novamente."); return; }
             foreach (var item in review.Events.Where(e => e.Reviewed && kinds.Contains(e.Kind)))
             {
-                if (item.LyricsRevision is not null && item.LyricsRevision != revision) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
+                if (item.Kind != "note" && item.LyricsRevision is not null && item.LyricsRevision != revision) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
                 var range = ReviewedTimelineRange(review, item); if (range.Start is not double start || range.End <= range.Start) continue;
-                var copy = item.Clone(); copy.Start = start; copy.End = range.End!.Value; if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); events.Add(copy);
+                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && copy.LyricsRevision != revision) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value; if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); events.Add(copy);
             }
         }
         if (_rows.Any(r => r.Track.Id == voiceId)) Add(voiceId, "note", "word", "beat");
@@ -37,6 +37,7 @@ public partial class StemMixerWindow
     private ReviewedLeadSheetWindow? CreateReviewedLeadSheetWindow()
     {
         if (_rows.Length == 0) { KaraokeStatusText.Text = "Abra uma música e revise os eventos antes de gerar."; return null; }
+        UpdateDetectedLeadSheetTiming();
         var context = BuildMaestroContext(); var generation = _packageLoadGeneration;
         var voices = _rows.ToDictionary(r => r.Track.Id, r => r.Track.Name); var harmony = new Dictionary<string, string> { [MasterReviewId] = "Acordes da mixagem" };
         foreach (var row in _rows) harmony[row.Track.Id] = row.Track.Name;
@@ -68,6 +69,12 @@ public partial class StemMixerWindow
         _leadSheetWindows.Add(window);
         window.Closed+=(_,_)=>_leadSheetWindows.Remove(window);
         ConfigureScoreEditing(window,generation);
+        window.ConfigureSimplification(_viewLayout.ScoreArrangement, (arrangement, settings) =>
+        {
+            if (_closed || generation != _packageLoadGeneration) throw new InvalidOperationException("A sessão mudou. Reabra a partitura antes de aplicar.");
+            _viewLayout.ScoreArrangement = arrangement; _viewLayout.LeadSheet = settings; MarkPackageChanged();
+        });
+        window.ConfigureDetectedTiming(() => DetectLeadSheetTiming(window.VoiceTrackId));
         window.ConfigureReviewShortcuts(id => OpenEventReview(id));
         return window;
     }
