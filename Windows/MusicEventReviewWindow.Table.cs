@@ -23,14 +23,16 @@ internal sealed partial class MusicEventReviewWindow
     { ["Kind"] = "Tipo", ["Start"] = "Início", ["End"] = "Fim", ["Label"] = "Nota/acorde", ["Midi"] = "Altura MIDI",
       ["PhraseText"] = "Frase", ["WordText"] = "Palavra", ["LyricText"] = "Letra/sílaba", ["LyricStart"]="Início letra",["LyricEnd"]="Fim letra",["LyricScopeLabel"] = "Vínculo", ["Confidence"] = "Confiança IA", ["Reviewed"] = "Revisado" };
     private static string ColumnKey(DataGridColumn column) => column is DataGridBoundColumn { Binding: Binding binding } ? binding.Path.Path : "Kind";
-    private string? _scoreRevealId;
-    internal void SelectScoreEvent(string id)
+    private HashSet<string> _scoreRevealIds=[];
+    internal void SelectScoreEvent(string id)=>SelectScoreEvents([id]);
+    internal void SelectScoreEvents(IEnumerable<string> ids)
     {
-        Commit(); _scoreRevealId=id; _graph.RevealScoreEvent(id);
-        CollectionViewSource.GetDefaultView(_events).Refresh();
-        SelectEvent(id,null);
+        if(!Commit())return;_scoreRevealIds=ids.ToHashSet();_graph.RevealScoreEvents(_scoreRevealIds);
+        CollectionViewSource.GetDefaultView(_events).Refresh();_grid.SelectedItems.Clear();
+        foreach(var item in _events.Where(e=>_scoreRevealIds.Contains(e.Id)))_grid.SelectedItems.Add(item);
+        if(_grid.SelectedItems.Count>0)_grid.ScrollIntoView(_grid.SelectedItems[0]);Draw();
     }
-    private bool IsEventVisible(MusicReviewEvent item) => item.Id==_scoreRevealId || (item.Kind switch { "note" => _tableState.Notes, "chord" => _tableState.Chords, "beat" => _tableState.Beats, "word" => _tableState.Words, _ => true });
+    private bool IsEventVisible(MusicReviewEvent item) => _scoreRevealIds.Contains(item.Id) || (item.Kind switch { "note" => _tableState.Notes, "chord" => _tableState.Chords, "beat" => _tableState.Beats, "word" => _tableState.Words, _ => true });
     private FrameworkElement CreateTablePanel()
     {
         var panel = new DockPanel(); var toolbar = new StackPanel(); DockPanel.SetDock(toolbar, Dock.Top); panel.Children.Add(toolbar);

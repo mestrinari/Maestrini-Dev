@@ -161,7 +161,7 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
             _hosts[index].Content ??= view;
             await (_viewInit[index] ??= InitializeViewAsync(view));
             if (_closed || generation != _generation) return;
-            var name = $"preview-{generation}-{index}.html"; await File.WriteAllTextAsync(Path.Combine(_folder,name),LeadSheetInteractivePreview.Html(_previewPages[index],_previewHits[index],generation,_playbackSources,_playbackOptions));
+            var name = $"preview-{generation}-{index}.html"; await File.WriteAllTextAsync(Path.Combine(_folder,name),LeadSheetInteractivePreview.Html(_previewPages[index],_previewHits[index],generation,_playbackSources,_playbackOptions,_scoreSelection));
             if (_closed || generation != _generation) return;
             _hosts[index].Opacity = 1; view.CoreWebView2.Navigate(Origin + name);
         }

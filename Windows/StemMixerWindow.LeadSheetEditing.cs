@@ -35,14 +35,21 @@ public partial class StemMixerWindow
             if(_eventEditors.TryGetValue(draft.TrackId,out var editor)){editor.AcceptApplied(applied);editor.UpdateLyricsContext(_karaokeDoc);}
             RefreshEventOverlays();MarkPackageChanged();_ = RefreshLeadSheetPreviewsAsync(window);return Read(draft.TrackId).Clone();
         }
-        window.ConfigureTimingEditing((settings,hit,original,start,end)=>
+        window.ConfigureBatchTimingEditing((settings,changes)=>
         {
             Guard();
-            var id=original.Kind=="chord"?settings.ChordTrackId:settings.VoiceTrackId;
-            var latest=CaptureLeadSheetSource(settings.VoiceTrackId,settings.ChordTrackId).Events.FirstOrDefault(e=>e.Id==original.Id);
+            if(changes.Count==0)return;
+            string Track(LeadTimingChange c)=>c.Original.Kind=="chord"?settings.ChordTrackId:settings.VoiceTrackId;
+            var id=Track(changes[0]);if(changes.Any(c=>Track(c)!=id))throw new FormatException("Mova uma trilha por vez.");
+            var source=CaptureLeadSheetSource(settings.VoiceTrackId,settings.ChordTrackId).Events.ToDictionary(e=>e.Id);
+            var before=Read(id).Clone();var candidate=before.Clone();
+            foreach(var change in changes)
+            {
+            var hit=change.Hit;var original=change.Original;var start=change.Start;var end=change.End;
+            var latest=source.GetValueOrDefault(original.Id);
             if(latest is null||JsonSerializer.Serialize(latest)!=JsonSerializer.Serialize(original))throw new InvalidOperationException("O evento mudou. Atualize a prévia antes de arrastar.");
             if(!double.IsFinite(start)||!double.IsFinite(end)||start<0||end<=start||end>PositionSlider.Maximum+0.000001)throw new FormatException("O intervalo deve ficar dentro do áudio e ter duração positiva.");
-            var before=Read(id).Clone();var candidate=before.Clone();var item=candidate.Events.First(e=>e.Id==original.Id);
+            var item=candidate.Events.First(e=>e.Id==original.Id);
             double Clock(double time)
             {
                 if(candidate.TimeBase=="timeline")return time;
@@ -58,9 +65,10 @@ public partial class StemMixerWindow
                 if(item.LyricScope=="word"&&candidate.Events.FirstOrDefault(e=>e.Kind=="word"&&e.LineIndex==item.LineIndex&&e.WordIndex==item.WordIndex) is {} word){word.Start=from;word.End=until;}
             }
             else{item.Start=from;item.End=until;}
+            }
             MusicEventReview.Validate(candidate);
             var after=Apply(candidate);undo.Add(new(id,before,after));if(undo.Count>40)undo.RemoveAt(0);redo.Clear();
-            if(_eventEditors.TryGetValue(id,out var editor))editor.SelectScoreEvent(item.Id);
+            if(_eventEditors.TryGetValue(id,out var editor))editor.SelectScoreEvents(changes.Select(c=>c.Original.Id));
         });
         window.ConfigureEditing((settings,hit,original,value)=>
         {

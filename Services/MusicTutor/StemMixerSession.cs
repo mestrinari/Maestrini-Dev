@@ -67,6 +67,7 @@ internal sealed class EventTableSort
 
 internal sealed class WaveformViewState
 {
+    public bool BeatGrid {get;set;}=true;
     public bool SnapRhythm {get;set;}=true;
     public bool SnapLyrics {get;set;}=true;
     public int SnapDivision {get;set;}=2;

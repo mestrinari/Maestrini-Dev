@@ -68,14 +68,14 @@ public sealed partial class InstrumentWaveformView : UserControl
         var root = new Grid(); root.RowDefinitions.Add(new() { Height = GridLength.Auto }); root.RowDefinitions.Add(new());
         var tools = new WrapPanel();
         foreach (var item in new UIElement[] { new TextBlock { Text = "Zoom" }, _zoom, new TextBlock { Text = "Altura" }, _verticalZoom,
-            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics, _snapDivision, _rhythmInfo, _status, _boundaryStatus }) tools.Children.Add(item);
+            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _beatGrid, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics, _snapDivision, _rhythmInfo, _status, _boundaryStatus }) tools.Children.Add(item);
         _snapDivision.SelectionChanged+=(_,_)=>{if(!_restoringView)ViewChanged?.Invoke();};
         root.Children.Add(tools);
         _scroll = new ScrollViewer { Content = _plot, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, CanContentScroll = false };
         Grid.SetRow(_scroll, 1); root.Children.Add(_scroll); Content = root;
         _cursor.RenderTransform = _cursorTransform;
         foreach (var slider in new[] { _zoom, _verticalZoom, _noteShare }) slider.ValueChanged += (_, _) => { Schedule(); if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke(); };
-        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics }) box.Click += (_, _) =>
+        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _beatGrid, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics }) box.Click += (_, _) =>
         {
             Schedule();
             if (box == _showWords) WordVisibilityChanged?.Invoke(_showWords.IsChecked == true);
@@ -118,9 +118,10 @@ public sealed partial class InstrumentWaveformView : UserControl
         DrawBoundaries(); Schedule();
     }
     internal void SetWordVisibility(bool words) { if ((_showWords.IsChecked == true) == words) return; _showWords.IsChecked = words; DrawBoundaries(); Schedule(); }
-    private string? _scoreRevealId;
-    internal void RevealScoreEvent(string id) { _scoreRevealId=id; DrawBoundaries(); Schedule(); }
-    private bool EventVisible(MusicReviewEvent item) => item.Id==_scoreRevealId || KindVisible(item.Kind);
+    private HashSet<string> _scoreRevealIds=[];
+    internal void RevealScoreEvent(string id)=>RevealScoreEvents([id]);
+    internal void RevealScoreEvents(IEnumerable<string> ids){_scoreRevealIds=ids.ToHashSet();DrawBoundaries();Schedule();}
+    private bool EventVisible(MusicReviewEvent item) => _scoreRevealIds.Contains(item.Id) || KindVisible(item.Kind);
     private bool KindVisible(string kind) => kind switch { "note" => _showNotes.IsChecked == true, "chord" => _showChords.IsChecked == true, "beat" => _showBeats.IsChecked == true, "word" => _showWords.IsChecked == true, _ => true };
     internal void SetBoundaryEditing(string? id, string? edge)
     {
@@ -160,12 +161,12 @@ public sealed partial class InstrumentWaveformView : UserControl
     }
     internal WaveformViewState CaptureView() => new() { Zoom = _zoom.Value, VerticalZoom = _verticalZoom.Value, NoteShare = _noteShare.Value,
         HorizontalOffset = _pendingView?.HorizontalOffset ?? _scroll.HorizontalOffset, VerticalOffset = _pendingView?.VerticalOffset ?? _scroll.VerticalOffset,
-        Words = _showWords.IsChecked == true, Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true, SnapRhythm=_snapRhythm.IsChecked==true, SnapLyrics=_snapLyrics.IsChecked==true, SnapDivision=_snapDivision.SelectedIndex };
+        Words = _showWords.IsChecked == true, Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true, SnapRhythm=_snapRhythm.IsChecked==true, SnapLyrics=_snapLyrics.IsChecked==true, SnapDivision=_snapDivision.SelectedIndex, BeatGrid=_beatGrid.IsChecked==true };
     internal void RestoreView(WaveformViewState state)
     {
         _restoringView = true; _restoreScrollPending = true;
         try { _zoom.Value = Math.Clamp(state.Zoom, 1, 128); _verticalZoom.Value = Math.Clamp(state.VerticalZoom, 1, 6); _noteShare.Value = Math.Clamp(state.NoteShare, 0.2, 0.85);
-            _showWords.IsChecked = state.Words; _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _snapRhythm.IsChecked=state.SnapRhythm; _snapLyrics.IsChecked=state.SnapLyrics; _snapDivision.SelectedIndex=Math.Clamp(state.SnapDivision,0,3); _pendingView = state; Schedule(); }
+            _showWords.IsChecked = state.Words; _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _beatGrid.IsChecked=state.BeatGrid; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _snapRhythm.IsChecked=state.SnapRhythm; _snapLyrics.IsChecked=state.SnapLyrics; _snapDivision.SelectedIndex=Math.Clamp(state.SnapDivision,0,3); _pendingView = state; Schedule(); }
         finally { _restoringView = false; }
     }
     internal void SetEvents(IEnumerable<MusicReviewEvent> events) { _events = events.Select(e => e.Clone()).ToArray(); Schedule(); }

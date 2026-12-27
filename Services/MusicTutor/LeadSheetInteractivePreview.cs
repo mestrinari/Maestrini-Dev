@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace MaestriniDev.Services.MusicTutor;
+internal sealed record LeadTimingChange(LeadPreviewHit Hit,MusicReviewEvent Original,double Start,double End);
 internal sealed record LeadTimePoint(double X,double Time);
 internal sealed record LeadPreviewLane(double Left,double Top,double Width,double Height,IReadOnlyList<LeadTimePoint> Points);
 internal sealed record LeadPreviewHit(string EventId, string Kind, int Page, double X, double Y, double Width, double Height, double Start, double End,LeadPreviewLane? Lane=null);
@@ -45,7 +46,7 @@ internal static partial class LeadSheetInteractivePreview
         }
         return result.Append("</g>").ToString();
     }
-    internal static string Html(IReadOnlyList<string> pages,IReadOnlyList<LeadPreviewHit> hits,int generation, IReadOnlyDictionary<string,MusicReviewEvent>? sources = null,ReviewedLeadSheetOptions? options=null)
+    internal static string Html(IReadOnlyList<string> pages,IReadOnlyList<LeadPreviewHit> hits,int generation, IReadOnlyDictionary<string,MusicReviewEvent>? sources = null,ReviewedLeadSheetOptions? options=null,IReadOnlyCollection<string>? selection=null)
     {
         var html=new StringBuilder("<!doctype html><meta charset='utf-8'><style>body{margin:12px;background:#333}svg{display:block;background:white;width:100%;max-width:1100px;margin:12px auto}.hit{fill:transparent;cursor:pointer;stroke:transparent}.hit.active{fill:#ffc24788;stroke:#db8b00}.lyric.active{fill:#60aaff77;stroke:#1975bc}.chord.active{fill:#55dd8888;stroke:#168844}.hit:focus{stroke:#467ed0;stroke-width:2}</style>");
         for(var p=0;p<pages.Count;p++)
@@ -57,7 +58,7 @@ internal static partial class LeadSheetInteractivePreview
             }
             html.Append("</svg>");
         }
-        html.Append(DragMarkup(hits,sources,options));
+        html.Append(DragMarkup(hits,sources,options,selection));
         html.Append("<script>const generation=").Append(generation).Append(";function select(e){if(window.scoreSuppressClickUntil>Date.now())return;const k=e.target.dataset.key;if(k!==undefined)chrome.webview.postMessage({generation,key:Number(k)});}document.addEventListener('click',select);document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if((e.ctrlKey||e.metaKey)&&(e.key.toLowerCase()==='z'||e.key.toLowerCase()==='y')){e.preventDefault();chrome.webview.postMessage({generation,op:e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo'});return;}if(e.key==='Enter'||e.key===' '){e.preventDefault();select(e)}});document.addEventListener('dblclick',edit);document.addEventListener('contextmenu',e=>{if(e.target.dataset.key!==undefined){e.preventDefault();edit(e);}});document.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();edit(e);}});function edit(e){if(window.scoreSuppressClickUntil>Date.now())return;const el=e.target;if(el.dataset.key===undefined||document.querySelector('#score-edit'))return;const input=document.createElement('input');input.id='score-edit';input.value=el.dataset.value;input.setAttribute('aria-label','Editar nota, sílaba ou acorde');const r=el.getBoundingClientRect();Object.assign(input.style,{position:'fixed',left:Math.max(4,Math.min(r.left,innerWidth-210))+'px',top:Math.max(4,r.top-6)+'px',width:'190px',padding:'8px',zIndex:10,fontSize:'16px'});document.body.append(input);input.focus();input.select();input.addEventListener('keydown',k=>{if(k.key==='Escape'){input.remove();el.focus();}if(k.key==='Enter'){k.preventDefault();chrome.webview.postMessage({generation,key:Number(el.dataset.key),op:'edit',value:input.value});input.remove();}});input.addEventListener('blur',()=>input.remove());}chrome.webview.addEventListener('message',e=>{document.querySelectorAll('.active').forEach(x=>x.classList.remove('active'));for(const k of e.data.keys)document.getElementById('h'+k)?.classList.add('active');const el=document.getElementById('h'+e.data.follow);if(el&&e.data.scroll&&!window.scoreDragging){const r=el.getBoundingClientRect();if(r.top<30||r.bottom>innerHeight-30)el.scrollIntoView({block:'center'});}});</script>");
         return html.ToString();
     }

@@ -4,6 +4,7 @@ using MaestriniDev.Services.MusicTutor;
 namespace MaestriniDev.Windows;
 public sealed partial class InstrumentWaveformView
 {
+    private readonly CheckBox _beatGrid=new(){Content="Linhas de batida",IsChecked=true,ToolTip="Grade visual independente dos eventos de batida e do zoom."};
     private readonly TextBlock _rhythmInfo=new(){FontSize=10,VerticalAlignment=System.Windows.VerticalAlignment.Center};
     private readonly CheckBox _snapRhythm=new(){Content="Encaixar no ritmo",IsChecked=true,ToolTip="Grade do BPM e limites de acordes. Alt: movimento livre."};
     private readonly CheckBox _snapLyrics=new(){Content="Encaixar voz/letra",IsChecked=true,ToolTip="Encaixa notas nos limites de palavras/sílabas e palavras nas notas. Alt: movimento livre."};
@@ -30,12 +31,13 @@ public sealed partial class InstrumentWaveformView
             var line=new System.Windows.Shapes.Line{X1=x,X2=x,Y1=18,Y2=_plot.Height,Stroke=System.Windows.Media.Brushes.SlateGray,Opacity=0.25,IsHitTestVisible=false};_plot.Children.Add(line);
             var label=new TextBlock{Text=TimeSpan.FromSeconds(t).ToString(@"mm\:ss\.f"),Foreground=System.Windows.Media.Brushes.White,FontSize=10,IsHitTestVisible=false};Canvas.SetLeft(label,x+2);Canvas.SetTop(label,1);_plot.Children.Add(label);
         }
-        var beat=60/bpm;if(beat/secondsPerPixel<12)return;
-        var first=(long)Math.Ceiling((left*secondsPerPixel-grid.Origin)/beat);
-        for(var i=first;grid.Origin+i*beat<=Math.Min(Duration,right*secondsPerPixel);i++)
+        var beat=60/bpm;if(_beatGrid.IsChecked!=true)return;
+        var stride=Math.Max(1,(int)Math.Ceiling(5*secondsPerPixel/beat));
+        var first=(long)Math.Ceiling((left*secondsPerPixel-grid.Origin)/beat/stride)*stride;
+        for(var i=first;grid.Origin+i*beat<=Math.Min(Duration,right*secondsPerPixel);i+=stride)
         {
             var t=grid.Origin+i*beat;if(t<0)continue;var x=t/Duration*_plot.Width;
-            _plot.Children.Add(new System.Windows.Shapes.Line{X1=x,X2=x,Y1=18,Y2=_plot.Height,Stroke=System.Windows.Media.Brushes.DarkCyan,Opacity=0.3,IsHitTestVisible=false});
+            _plot.Children.Add(new System.Windows.Shapes.Line{X1=x,X2=x,Y1=18,Y2=_plot.Height,Stroke=System.Windows.Media.Brushes.DeepSkyBlue,Opacity=0.55,StrokeThickness=1,Tag="beat-grid",IsHitTestVisible=false});
         }
     }
     internal double SnapTime(string id,double time,bool bypass=false)

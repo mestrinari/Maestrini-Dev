@@ -23,7 +23,7 @@ internal sealed partial class ReviewedLeadSheetWindow
     {
         _edit=edit;_history=history;
         var controls=(WrapPanel)((DockPanel)Content).Children[0];
-        controls.Children.Add(new TextBlock{Text="Arraste para mover · bordas ajustam início/fim · Alt: livre · duplo clique/F2: texto",VerticalAlignment=System.Windows.VerticalAlignment.Center});
+        controls.Children.Add(new TextBlock{Text="Ctrl: selecionar · Shift: intervalo · arraste o grupo · bordas ajustam início/fim · Alt: livre · duplo clique/F2: texto",VerticalAlignment=System.Windows.VerticalAlignment.Center});
         controls.Children.Add(_undoScore);controls.Children.Add(_redoScore);
         _undoScore.Click+=async (_,_)=>await NavigateScoreHistory(false);
         _redoScore.Click+=async (_,_)=>await NavigateScoreHistory(true);
@@ -79,6 +79,14 @@ internal sealed partial class ReviewedLeadSheetWindow
             var index=Array.IndexOf(_views,view);
             if(index!=_tabs.SelectedIndex)return;
             if(root.TryGetProperty("op",out var command)&&command.GetString() is "undo" or "redo") { await NavigateScoreHistory(command.GetString()=="redo");return;}
+            if(root.TryGetProperty("op",out var selectionOp)&&selectionOp.GetString()=="selection")
+            {
+                _scoreSelection.Clear();foreach(var element in root.GetProperty("keys").EnumerateArray().Take(10000)){var selected=element.GetInt32();if(selected>=0&&selected<_previewHits[index].Count){var h=_previewHits[index][selected];_scoreSelection.Add(h.Kind+":"+h.EventId);}}return;
+            }
+            if(root.TryGetProperty("op",out var batchOp)&&batchOp.GetString()=="time-group")
+            {
+                await EditTimingGroupAsync(root.GetProperty("keys").EnumerateArray().Take(10001).Select(k=>k.GetInt32()).ToArray(),root.GetProperty("key").GetInt32(),root.GetProperty("delta").GetDouble(),!root.TryGetProperty("snap",out var groupSnap)||groupSnap.GetBoolean());return;
+            }
             var key=root.GetProperty("key").GetInt32();
             if(index!=_tabs.SelectedIndex||key<0||key>=_previewHits[index].Count||_playbackOptions is null)return;
             var hit=_previewHits[index][key];
