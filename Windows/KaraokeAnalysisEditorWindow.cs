@@ -47,6 +47,7 @@ internal sealed class KaraokeAnalysisEditorWindow : Window
         }
         var start = Field("Início (s)", Math.Max(0, sourcePosition).ToString("0.###", CultureInfo.InvariantCulture));
         var end = Field("Fim (s)", Math.Min(pitch?.DurationSeconds ?? 0, sourcePosition + 0.5).ToString("0.###", CultureInfo.InvariantCulture));
+        NumericFieldKeyboard.SetStep(start,0.01);NumericFieldKeyboard.SetStep(end,0.01);
         var note = Field("Nota", "C4"); var correct = new Button { Content = "Corrigir trecho", IsEnabled = pitch is not null }; correction.Children.Add(correct);
         var points = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserAddRows = false, EnableRowVirtualization = true };
         points.Columns.Add(new DataGridTextColumn { Header = "Tempo (s)", Binding = new Binding("TimeSeconds") });

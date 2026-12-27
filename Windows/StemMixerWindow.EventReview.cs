@@ -56,8 +56,9 @@ public partial class StemMixerWindow
         if (_karaokeDoc is null) return;
         var revision = MusicEventReview.LyricsRevision(_karaokeDoc);
         var words = _karaokeDoc.Lines.SelectMany((line, li) => line.Words.Select((word, wi) => (Word: word, Line: li, Index: wi))).ToArray();
-        foreach (var item in review.Events.Where(e => e.Kind == "note" && e.LyricsRevision is null))
+        foreach (var item in review.Events.Where(e => e.Kind == "note" && !e.Reviewed && e.LyricsRevision is null))
         {
+            if(KaraokeSyllableAlignment.Suggest(item,_karaokeDoc,item.Start,item.End))continue;
             var matching = words.Select(w => (w, Overlap: Math.Min(item.End, w.Word.End) - Math.Max(item.Start, w.Word.Start))).OrderByDescending(w => w.Overlap).FirstOrDefault();
             if (matching.Overlap > 0) MusicEventReview.Bind(item, _karaokeDoc, matching.w.Line, matching.w.Index, "word", 0, 0, revision);
         }
@@ -119,6 +120,8 @@ public partial class StemMixerWindow
             async (kind, owner, token) => { var result = await ReanalyzeReviewAsync(id, kind, owner, token); return result is null ? null : WithReviewWords(id, result); }, _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner, ShowActivated = !_selectingFromScore };
         var display = TrackDisplaySettings(id);
         dialog.RestoreLayout(_viewLayout, "editor:" + id);
+        dialog.ConfigureSnap(()=>ReviewSnapGrid(id,dialog.Result.TimeBase),()=>ReviewLyricBoundaries(id,dialog.Result.TimeBase));
+        dialog.ConfigureSyllables(()=>ReviewSyllables(id,dialog.Result.TimeBase));
         dialog.TryApplyDisplaySettings(display);
         _eventEditors[id] = dialog;
         dialog.DraftChanged += MarkPackageChanged;

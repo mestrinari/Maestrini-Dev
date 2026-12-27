@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Globalization;
@@ -23,6 +23,10 @@ public sealed class MusicReviewEvent
     [System.Text.Json.Serialization.JsonIgnore]
     public string LyricScopeLabel => LyricScope switch { "phrase" => "Frase", "syllable" => "Sílaba", "letter" => "Letra", _ => "Palavra" };
     public string LyricText { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? LyricStart {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? LyricEnd {get;set;}
     public string PhraseText { get; set; } = "";
     public string WordText { get; set; } = "";
     public int? LineIndex { get; set; }
@@ -52,6 +56,7 @@ public sealed class TrackEventReview
 public sealed class MusicReviewState
 {
     public KaraokeLyricsDocument? OriginalLyrics { get; set; }
+    public List<KaraokeLyricsDocument> LyricsAnalyses {get;set;}=[];
     public int Version { get; set; } = 1;
     public Dictionary<string, TrackEventReview> Tracks { get; set; } = [];
     public Dictionary<string, TrackEventReview> Drafts { get; set; } = [];
@@ -62,7 +67,7 @@ public sealed class MusicReviewState
     public Dictionary<string, VocalPitchReference> VoiceReferences { get; set; } = [];
     public Dictionary<string, int> VoiceReferenceIds { get; set; } = [];
     public Dictionary<string, JsonElement> HarmonyReferences { get; set; } = [];
-    public MusicReviewState Clone() => new() { OriginalLyrics = OriginalLyrics, Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()), Drafts = Drafts.ToDictionary(p => p.Key, p => p.Value.Clone()),
+    public MusicReviewState Clone() => new() { OriginalLyrics = OriginalLyrics, LyricsAnalyses=LyricsAnalyses.ToList(), Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()), Drafts = Drafts.ToDictionary(p => p.Key, p => p.Value.Clone()),
         Revisions = Revisions.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Clone()).ToList()),
         OriginalVoiceRuns = OriginalVoiceRuns.ToList(), OriginalHarmonyRuns = OriginalHarmonyRuns.ToList(), RawVoiceRuns = RawVoiceRuns.ToList(),
         VoiceReferences = new(VoiceReferences), VoiceReferenceIds = new(VoiceReferenceIds), HarmonyReferences = new(HarmonyReferences) };
@@ -179,6 +184,8 @@ internal static class MusicEventReview
         item.CharacterStart = scope is "syllable" or "letter" ? characterStart : null;
         item.CharacterLength = scope is "syllable" or "letter" ? characterLength : null;
         item.LyricsRevision = revision ?? LyricsRevision(document); item.Reviewed = false;
+        item.LyricStart=item.LyricEnd=null;
+
     }
 
     internal static void Validate(TrackEventReview review)
@@ -190,6 +197,7 @@ internal static class MusicEventReview
             if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("note" or "chord" or "beat" or "word") || !double.IsFinite(item.Start)
                 || !double.IsFinite(item.End) || item.Start < 0 || item.End <= item.Start)
                 throw new FormatException("Cada evento deve ter início ≥ 0 e fim maior que o início.");
+            if(item.LyricStart.HasValue!=item.LyricEnd.HasValue||item.LyricStart is double ls&&(!double.IsFinite(ls)||ls<0||item.LyricEnd is not double le||!double.IsFinite(le)||le<=ls))throw new FormatException("O trecho da letra deve ter início ≥ 0 e fim maior que o início.");
             if (item.Kind == "word" && (string.IsNullOrWhiteSpace(item.Label) || string.IsNullOrEmpty(item.SourceWordId))) throw new FormatException("Palavra sem texto ou referência de origem.");
             if (item.Kind == "note") item.Midi = KaraokeAnalysisEditing.ParseNote(item.Label);
             if (item.Kind == "chord") KaraokeAnalysisEditing.ValidateChords([new(item.Label, null, item.Start, item.End)]);

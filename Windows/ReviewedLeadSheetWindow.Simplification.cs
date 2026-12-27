@@ -20,10 +20,10 @@ internal sealed partial class ReviewedLeadSheetWindow
     private readonly TextBlock _simplifyInfo = new() { Text="A análise original não será alterada. Gere a prévia antes de aplicar.", TextWrapping=TextWrapping.Wrap };
     internal void ConfigureSimplification(LeadSheetArrangement? saved,Action<LeadSheetArrangement?,ReviewedLeadSheetOptions> apply)
     {
-        _applyArrangement=apply;
+        _applyArrangement=apply; NumericFieldKeyboard.SetStep(_minimumBeats,0.125); NumericFieldKeyboard.SetStep(_repeatGap,0.025);
         var root=(DockPanel)Content;var panel=new StackPanel();var tools=new WrapPanel();panel.Children.Add(tools);
         void Field(string text,FrameworkElement control){tools.Children.Add(new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,4,0)});tools.Children.Add(control);}
-        Field("Nota mínima (tempos)",_minimumBeats);Field("Intervalo para unir",_repeatGap);Field("Ritmo",_simplifyGrid);tools.Children.Add(_mergeRepeated);tools.Children.Add(_protectLyrics);
+        Field("Grade de notas e palavras",_simplifyGrid);tools.Children.Add(new TextBlock{Text="Todas as notas são preservadas; somente os tempos da partitura são arredondados.",TextWrapping=TextWrapping.Wrap});
         var anchors=new WrapPanel();panel.Children.Add(anchors);
         anchors.Children.Add(new TextBlock{Text="Referência do tempo 1:",VerticalAlignment=VerticalAlignment.Center});anchors.Children.Add(_anchorNotes);
         var pin=new Button{Content="Fixar nota no tempo 1"};var selected=new Button{Content="Usar nota clicada na prévia"};var clear=new Button{Content="Limpar referência"};anchors.Children.Add(pin);anchors.Children.Add(selected);anchors.Children.Add(clear);
@@ -48,7 +48,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         try
         {
             var current=_source((string?)_voice.SelectedValue??"",(string?)_harmony.SelectedValue??"master");
-            if(saved is not null&&saved.Options.VoiceTrackId==_voice.SelectedValue as string&&saved.Options.ChordTrackId==_harmony.SelectedValue as string&&saved.SourceFingerprint==LeadSheetSimplifier.Fingerprint(current.Events)&&Math.Abs(saved.Options.Bpm-ReadOptions().Bpm)<0.000001)
+            if(saved is not null&&saved.Version>=2&&saved.Options.VoiceTrackId==_voice.SelectedValue as string&&saved.Options.ChordTrackId==_harmony.SelectedValue as string&&saved.SourceFingerprint==LeadSheetSimplifier.Fingerprint(current.Events)&&Math.Abs(saved.Options.Bpm-ReadOptions().Bpm)<0.000001)
             {
                 _arrangement=saved;_arrangementApplied=true;_showOriginal=false;
                 _minimumBeats.Text=saved.Settings.MinimumBeats.ToString(CultureInfo.InvariantCulture);_repeatGap.Text=saved.Settings.RepeatGapBeats.ToString(CultureInfo.InvariantCulture);
@@ -143,10 +143,10 @@ internal sealed partial class ReviewedLeadSheetWindow
     }
     private void UpdateSimplificationState()
     {
-        _undoScore.IsEnabled = _redoScore.IsEnabled = _arrangement is null || _showOriginal;
+        _undoScore.IsEnabled = _redoScore.IsEnabled = true;
         _applySimplified.IsEnabled=_arrangement is not null&&!_showOriginal&&!_arrangementApplied&&_score is not null&&!_busy&&ParametersMatch();
         if(_arrangement is null){_simplifyInfo.Text="A análise original não será alterada. Escolha a nota do tempo 1 e gere a prévia antes de aplicar.";return;}
         var s=_arrangement.Stats;
-        _simplifyInfo.Text=$"{(_showOriginal?"Original":"Simplificada")}: {s.OriginalNotes} → {s.SimplifiedNotes} notas. {s.RepetitionsJoined} uniões, {s.ShortNotesAbsorbed} notas curtas absorvidas, {s.IsolatedNotesRemoved} isoladas omitidas. "+(_arrangementApplied?"Versão aplicada à partitura; salve o .panda.":"Somente prévia: ainda não aplicada.");
+        _simplifyInfo.Text=$"{(_showOriginal?"Original":"Simplificada")}: {s.OriginalNotes} → {s.SimplifiedNotes} notas. Nenhuma nota excluída; {s.GridCollisions} coincidências na grade preservadas. "+(_arrangementApplied?"Versão aplicada à partitura; salve o .panda.":"Somente prévia: ainda não aplicada.");
     }
 }

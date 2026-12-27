@@ -130,5 +130,13 @@ internal sealed partial class MusicEventReviewWindow
         current.WordsIncluded = updated.WordsIncluded; current.WordSourceIds = updated.WordSourceIds.ToList(); current.SourceLyricsRevision = updated.SourceLyricsRevision;
         Load(current); UpdateLyricsContext(lyrics); DraftChanged?.Invoke(); _status.Text = "Palavras atualizadas pela letra atual. As alterações anteriores estão no Desfazer.";
     }
+    internal void UpdateSyllableContext(string previous,KaraokeLyricsDocument document)
+    {
+        var revision=MusicEventReview.LyricsRevision(document);
+        void Migrate(TrackEventReview state){if(state.SourceLyricsRevision==previous)state.SourceLyricsRevision=revision;foreach(var item in state.Events)if(item.LyricsRevision==previous)item.LyricsRevision=revision;}
+        foreach(var state in _undo.Concat(_redo).Append(_historyCurrent).Append(Result))Migrate(state);
+        foreach(var item in _events)if(item.LyricsRevision==previous)item.LyricsRevision=revision;
+        UpdateLyricsContext(document);_graphDirty=true;Draw();
+    }
     internal void UpdateLyricsContext(KaraokeLyricsDocument? lyrics) { _lyrics = lyrics; if (_phrasesCombo is not null) _phrasesCombo.ItemsSource = lyrics?.Lines.Select(l => l.Text).ToArray(); }
 }

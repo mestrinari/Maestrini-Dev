@@ -63,7 +63,14 @@ public partial class StemMixerWindow
                     // Source/timeline conversion can introduce sub-microsecond roundoff; do not turn approval into a lyric edit.
                     if (Math.Abs(start.Value - original[wi].Start) < 0.000001) start = original[wi].Start;
                     if (Math.Abs(end!.Value - original[wi].End) < 0.000001) end = original[wi].End;
-                    words.Add(new(item.Label, start.Value, end!.Value, original[wi].Confidence, item.JoinWithPrevious));
+                    var source=original[wi];var syllables=source.Syllables;
+                    if(item.Label!=source.Text)syllables=null;
+                    else if(syllables is not null&&(start!=source.Start||end!=source.End))
+                    {
+                        var scale=(end.Value-start.Value)/Math.Max(0.000001,source.End-source.Start);
+                        syllables=syllables.Select(s=>s with{Start=start.Value+(s.Start-source.Start)*scale,End=start.Value+(s.End-source.Start)*scale}).ToArray();
+                    }
+                    words.Add(new(item.Label, start.Value, end!.Value, source.Confidence, item.JoinWithPrevious,syllables));
                 }
             }
             words = words.OrderBy(w => w.Start).ToList();

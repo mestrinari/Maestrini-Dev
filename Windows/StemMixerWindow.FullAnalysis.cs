@@ -81,6 +81,13 @@ public partial class StemMixerWindow
             var doc=await WslLyricsService.TranscribeAndAlignAsync(_rows[_vocalsTrackIndex].Track.Path,KaraokeModelBox.SelectedValue as string??"large-v3",KaraokeLanguageBox.SelectedValue as string??"auto",KaraokeCtcAlignBox.IsChecked==true,allowDownload:true,token);
             Guard(token);ApplyKaraokeDocument(doc,"Letra e sincronia geradas.");return $"{doc.Lines.Count} linhas.";
         });
+        if(lyrics&&_vocalsTrackIndex>=0)Add("Sílabas e tempos da letra",async token=>
+        {
+            if(_karaokeDoc is null)return "Sem letra para alinhar.";
+            if(_karaokeDoc.Lines.SelectMany(l=>l.Words).Any(w=>w.Syllables is {Count:>0}))return "Alinhamento silábico existente preservado.";
+            var original=_karaokeDoc;var result=await WslLyricsService.AlignSyllablesAsync(_rows[_vocalsTrackIndex].Track.Path,original,KaraokeLanguageBox.SelectedValue as string??"auto",token);
+            Guard(token);if(!ReferenceEquals(original,_karaokeDoc))throw new InvalidOperationException("A letra mudou durante o alinhamento.");ApplySyllableDocument(original,result);return "Sílabas sugeridas por CTC; correções preservadas.";
+        });
         if(voice&&_vocalsTrackIndex>=0)Add("Notas da voz",async token=>
         {
             var id=_rows[_vocalsTrackIndex].Track.Id;var detected=await VocalPitchAnalyzer.LearnDetailedAsync(_rows[_vocalsTrackIndex].Track.Path,token,_detectionSettings);Guard(token);

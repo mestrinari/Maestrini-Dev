@@ -38,6 +38,7 @@ internal sealed partial class MusicEventReviewWindow : Window
     private Task? _pendingAnalysis;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private bool _busy;
+    private readonly Func<double,double?> _toLyricTime;
     private Action<TrackEventReview>? _validateReview;
     internal event Action? PrepareReviewRequested;
     internal MusicEventReviewWindow(string title, TrackEventReview review, KaraokeLyricsDocument? lyrics,
@@ -45,7 +46,7 @@ internal sealed partial class MusicEventReviewWindow : Window
         Func<string, Window, CancellationToken, Task<TrackEventReview?>> reanalyze, IEnumerable<TrackEventReview> previous, string? selectedEventId = null,
         IReadOnlyDictionary<string, string>? trackChoices = null, Action<TrackEventReview>? validate = null)
     {
-        _lyrics = lyrics; _validateReview = validate;
+        _lyrics = lyrics; _validateReview = validate; _toLyricTime=toLyricTime;
         Result = review.Clone(); _events = new(Result.Events.OrderBy(e => e.Start)); _historyCurrent = Snapshot();
         _baselineJson = JsonSerializer.Serialize(review.Events.OrderBy(e => e.Start)); _baselineAnalysisId = review.AnalysisId;
         _events.CollectionChanged += (_, _) => { _graphDirty = true; if (!_loading) { DraftChanged?.Invoke(); QueueHistory(); } };
@@ -109,7 +110,7 @@ internal sealed partial class MusicEventReviewWindow : Window
         merge.Click += (_, _) => { try { MergeSelected(mergeLabel.Text); } catch (FormatException error) { _status.Text = error.Message; } };
         _grid.Columns.Add(new DataGridComboBoxColumn { Header = "Tipo", ItemsSource = new Dictionary<string, string> { ["note"] = "Nota", ["chord"] = "Acorde", ["beat"] = "Batida", ["word"] = "Palavra" },
             DisplayMemberPath = "Value", SelectedValuePath = "Key", SelectedValueBinding = new Binding("Kind") });
-        foreach (var (label, path) in new[] { ("Início (s)", "Start"), ("Fim (s)", "End"), ("Nota/acorde", "Label"), ("Frase", "PhraseText"), ("Palavra", "WordText"), ("Letra/sílaba/trecho", "LyricText") })
+        foreach (var (label, path) in new[] { ("Início (s)", "Start"), ("Fim (s)", "End"), ("Nota/acorde", "Label"), ("Frase", "PhraseText"), ("Palavra", "WordText"), ("Letra/sílaba/trecho", "LyricText"), ("Início letra (s)", "LyricStart"), ("Fim letra (s)", "LyricEnd") })
             _grid.Columns.Add(new DataGridTextColumn { Header = label, IsReadOnly = path is "PhraseText" or "WordText" or "LyricText",
                 Binding = new Binding(path) { ValidatesOnExceptions = true, UpdateSourceTrigger = UpdateSourceTrigger.LostFocus } });
         _grid.Columns.Add(new DataGridTextColumn { Header = "Vínculo", Binding = new Binding("LyricScopeLabel"), IsReadOnly = true });
@@ -135,8 +136,11 @@ internal sealed partial class MusicEventReviewWindow : Window
         links.Children.Add(new TextBlock { Text = "Quantidade:" }); var length = new TextBox { Width = 45, Text = "1" }; links.Children.Add(length);
         var bind = new Button { Content = "Vincular ao selecionado", IsEnabled = _lyrics is not null }; links.Children.Add(bind);
         var unbind = new Button { Content = "Remover vínculo" }; links.Children.Add(unbind);
+        var suggestSyllables=new Button{Content="Sugerir sílabas por tempo (não revisadas)"};links.Children.Add(suggestSyllables);
+        suggestSyllables.Click+=(_,_)=>{if(_lyrics is null||!Commit())return;RecordHistory();var count=0;foreach(var note in _events.Where(n=>n.Kind=="note"&&!n.Reviewed&&n.LyricScope!="syllable")){if(_toLyricTime(note.Start) is double start&&_toLyricTime(note.End) is double end&&KaraokeSyllableAlignment.Suggest(note,_lyrics,start,end))count++;}_graphDirty=true;_grid.Items.Refresh();Draw();RecordHistory();DraftChanged?.Invoke();_status.Text=$"{count} vínculo(s) silábico(s) sugeridos; confira antes de aprovar.";};
         var splitTime = new TextBox { Text = (selectedTime ?? 0).ToString("0.000", CultureInfo.InvariantCulture), Width = 80 }; links.Children.Add(splitTime);
         links.Children.Add(new TextBlock { Text = "Dividir palavra após caractere:" }); links.Children.Add(_splitCharacter);
+        NumericFieldKeyboard.SetStep(character,1);NumericFieldKeyboard.SetStep(length,1);NumericFieldKeyboard.SetStep(splitTime,0.01);NumericFieldKeyboard.SetStep(_splitCharacter,1);
         var split = new Button { Content = "Dividir evento neste tempo" }; links.Children.Add(split);
         split.Click += (_, _) =>
         {
@@ -320,6 +324,8 @@ internal sealed partial class MusicEventReviewWindow : Window
         _status.Text = "Rascunho restaurado. Aplique a revisão para atualizar a mesa.";
     }
     private void UpdateBoundarySelection() => _graph.SetBoundaryEditing((_grid.SelectedItem as MusicReviewEvent)?.Id, _timeEdge);
+    internal void ConfigureSnap(Func<(double Bpm,double Origin)> timing,Func<IEnumerable<double>>? lyrics=null)=>_graph.ConfigureSnap(timing,lyrics);
+    internal void ConfigureSyllables(Func<IEnumerable<(string Text,double Start,double End)>> lyrics)=>_graph.ConfigureSyllables(lyrics);
     internal void AdjustBoundary(string id, string edge, double time)
     {
         try
@@ -329,7 +335,10 @@ internal sealed partial class MusicEventReviewWindow : Window
             var item = _events.FirstOrDefault(e => e.Id == id); if (item is null) return;
             var candidate = item.Clone(); if (edge == "start") candidate.Start = time; else if (edge == "move") { candidate.Start = time; candidate.End = time + item.End - item.Start; } else candidate.End = time;
             MusicEventReview.Validate(new TrackEventReview { Events = [candidate] });
-            item.Start = candidate.Start; item.End = candidate.End; item.Reviewed = false; Refresh(item);
+            item.Start = candidate.Start; item.End = candidate.End; item.Reviewed = false;
+            if(item.Kind=="note"&&_lyrics is not null&&_toLyricTime(item.Start) is double lyricStart&&_toLyricTime(item.End) is double lyricEnd)
+                KaraokeSyllableAlignment.Suggest(item,_lyrics,lyricStart,lyricEnd);
+            Refresh(item);
         }
         catch (FormatException error) { _status.Text = error.Message; _graphDirty = true; Draw(); }
     }
@@ -354,6 +363,7 @@ internal sealed partial class MusicEventReviewWindow : Window
         if (layout.Sizes.TryGetValue(key + ":height", out var height)) Height = Math.Clamp(height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
         } finally { _loading = false; }
     }
+    internal TrackEventReview GetOverlayDraft(){var draft=Result.Clone();draft.Events=_events.Select(e=>e.Clone()).ToList();return draft;}
     internal TrackEventReview GetDraft()
     {
         if (!Commit()) throw new FormatException("Corrija os campos destacados antes de fechar ou salvar a sessão.");

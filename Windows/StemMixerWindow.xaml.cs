@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -54,6 +54,7 @@ public partial class StemMixerWindow : Window
         try
         {
             InitializeComponent();
+            NumericFieldKeyboard.SetStep(LoopStartBox,0.01); NumericFieldKeyboard.SetStep(LoopEndBox,0.01);
             ResizeDeferral.Attach(this);
             _initialSession = session;
             _instrumentAnalyses = session?.InstrumentAnalyses ?? [];

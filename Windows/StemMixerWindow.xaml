@@ -163,6 +163,7 @@
                               VerticalAlignment="Center" Margin="0,0,8,0"
                               ToolTip="Refina o tempo exato de cada palavra usando alinhamento fonético forçado." />
                     <Button x:Name="KaraokeRecognizeButton" Content="Reconhecer letra (voz)" Click="KaraokeRecognize_Click" Margin="0,0,6,0" />
+                    <Button x:Name="KaraokeSyllablesButton" Content="Reconhecer sílabas (tempo)" Click="KaraokeSyllables_Click" Margin="0,0,6,0" ToolTip="Alinha sílabas da letra atual ao áudio por CTC, preservando palavras e correções." />
                     <Button x:Name="KaraokeCancelButton" Content="Cancelar" Click="KaraokeCancel_Click" Visibility="Collapsed" Margin="0,0,6,0" />
                     <Button x:Name="KaraokeEditButton" Content="Editar / Realinhar" Click="KaraokeEditToggle_Click" Margin="0,0,6,0" IsEnabled="False" />
                     <Button x:Name="KaraokeExportLrcButton" Content="Exportar .LRC…" Click="KaraokeExportLrc_Click" Margin="0,0,10,0" IsEnabled="False" />
@@ -419,17 +420,17 @@
                                           Foreground="#FFFFFF" Margin="0,6,0,0">
                                     <WrapPanel VerticalAlignment="Center">
                                         <TextBlock Text="Posição" VerticalAlignment="Center" />
-                                        <TextBox Text="{Binding Offset}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Posição da faixa na mesa" />
+                                        <TextBox local:NumericFieldKeyboard.Step="0.01" Text="{Binding Offset}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Posição da faixa na mesa" />
                                         <TextBlock Text="Início no WAV" VerticalAlignment="Center" />
-                                        <TextBox Text="{Binding TrimStart}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Início no WAV" />
+                                        <TextBox local:NumericFieldKeyboard.Step="0.01" Text="{Binding TrimStart}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Início no WAV" />
                                         <TextBlock Text="Fim no WAV" VerticalAlignment="Center" />
-                                        <TextBox Text="{Binding TrimEnd}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Fim no WAV" />
+                                        <TextBox local:NumericFieldKeyboard.Step="0.01" Text="{Binding TrimEnd}" Width="76" Margin="6,0,10,0" AutomationProperties.Name="Fim no WAV" />
                                         <TextBlock Text="Fade in" VerticalAlignment="Center" />
-                                        <TextBox Text="{Binding FadeIn}" Width="62" Margin="6,0,10,0"
+                                        <TextBox local:NumericFieldKeyboard.Step="0.01" Text="{Binding FadeIn}" Width="62" Margin="6,0,10,0"
                                                  AutomationProperties.Name="Fade de entrada em segundos"
                                                  ToolTip="Sobe o volume a partir do início do trecho ativo. Use 0 para desativar." />
                                         <TextBlock Text="Fade out" VerticalAlignment="Center" />
-                                        <TextBox Text="{Binding FadeOut}" Width="62" Margin="6,0,10,0"
+                                        <TextBox local:NumericFieldKeyboard.Step="0.01" Text="{Binding FadeOut}" Width="62" Margin="6,0,10,0"
                                                  AutomationProperties.Name="Fade de saída em segundos"
                                                  ToolTip="Reduz o volume até o fim do trecho ativo. Use 0 para desativar." />
                                         <Button Content="Aplicar" Click="ApplyTrackTiming_Click" Margin="0,0,6,0" />

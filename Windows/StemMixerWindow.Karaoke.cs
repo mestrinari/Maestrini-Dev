@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -650,6 +650,7 @@ public partial class StemMixerWindow
     {
         KaraokeRecognizeButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
         KaraokeRealignButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
+        KaraokeSyllablesButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
         KaraokeCancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (message is not null)
             KaraokeStatusText.Text = message;
@@ -969,7 +970,7 @@ public partial class StemMixerWindow
     }
 
     private void KaraokePitchCanvas_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        DrawPitchCanvas(PositionSlider.Value);
+        DrawPitchCanvas(_vocalsTrackIndex>=0?_mixer.GetTiming(_vocalsTrackIndex).ToSource(PositionSlider.Value)??0:PositionSlider.Value);
 
     private void DrawPitchCanvas(double centerSourceSeconds)
     {
@@ -991,6 +992,18 @@ public partial class StemMixerWindow
 
         double XAt(double t) => (t - minT) / totalWindow * width;
 
+        var voiceId=_vocalsTrackIndex>=0?_rows[_vocalsTrackIndex].Track.Id:MasterReviewId;
+        var rhythm=ReviewSnapGrid(voiceId,"source");var beatSeconds=60/Math.Clamp(rhythm.Bpm,20,400);
+        var info=new TextBlock{Text=$"{rhythm.Bpm:0.##} BPM · {(_viewLayout.LeadSheet?.Numerator??4)}/{(_viewLayout.LeadSheet?.Denominator??4)}",Foreground=System.Windows.Media.Brushes.White,FontSize=10,IsHitTestVisible=false};Canvas.SetLeft(info,4);Canvas.SetTop(info,1);KaraokePitchCanvas.Children.Add(info);
+        var rulerStep=totalWindow/width*65;var timeStep=new[]{0.1,0.25,0.5,1d,2,5,10}.FirstOrDefault(t=>t>=rulerStep,10);
+        for(var t=Math.Ceiling(minT/timeStep)*timeStep;t<=maxT;t+=timeStep)
+        {
+            var label=new TextBlock{Text=TimeSpan.FromSeconds(t).ToString(@"mm\:ss\.f"),Foreground=System.Windows.Media.Brushes.White,FontSize=9,IsHitTestVisible=false};Canvas.SetLeft(label,Math.Min(width-45,XAt(t)));Canvas.SetTop(label,height-13);KaraokePitchCanvas.Children.Add(label);
+        }
+        for(var index=(long)Math.Ceiling((minT-rhythm.Origin)/beatSeconds);rhythm.Origin+index*beatSeconds<=maxT;index++)
+        {
+            var x=XAt(rhythm.Origin+index*beatSeconds);KaraokePitchCanvas.Children.Add(new Line{X1=x,X2=x,Y1=17,Y2=height-15,Stroke=PitchGridBrush,Opacity=0.5,IsHitTestVisible=false});
+        }
         // Linha do tempo atual
         var playheadX = XAt(centerSourceSeconds);
         KaraokePitchCanvas.Children.Add(new Line
@@ -1030,7 +1043,7 @@ public partial class StemMixerWindow
         double YAt(double midi)
         {
             var norm = Math.Clamp((midi - minMidi) / Math.Max(1.0, maxMidi - minMidi), 0.0, 1.0);
-            return height - 6 - norm * (height - 12);
+            return height - 18 - norm * Math.Max(1,height - 38);
         }
 
         // Linhas horizontais de guia (oitavas / terças)

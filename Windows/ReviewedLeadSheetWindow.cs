@@ -64,6 +64,7 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
         _flats.Click += (_, _) => InvalidatePreview();
         Loaded += async (_, _) => await GenerateAsync();
         Closed += (_, _) => { _closed = true; _playbackTimer.Stop(); foreach (var view in _views) view?.Dispose(); if (_folder is not null && Path.GetFileName(_folder).StartsWith("panda-lead-sheet-", StringComparison.Ordinal)) { try { Directory.Delete(_folder, true); } catch (IOException) { } } };
+        NumericFieldKeyboard.SetStep(_bpm,1); NumericFieldKeyboard.SetStep(_origin,0.01);
         ResizeDeferral.Attach(this);
     }
     internal void ApplyDetectedTiming(double bpm, double origin, bool force = false)
@@ -160,7 +161,7 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
             _hosts[index].Content ??= view;
             await (_viewInit[index] ??= InitializeViewAsync(view));
             if (_closed || generation != _generation) return;
-            var name = $"preview-{generation}-{index}.html"; await File.WriteAllTextAsync(Path.Combine(_folder,name),LeadSheetInteractivePreview.Html(_previewPages[index],_previewHits[index],generation,_playbackSources));
+            var name = $"preview-{generation}-{index}.html"; await File.WriteAllTextAsync(Path.Combine(_folder,name),LeadSheetInteractivePreview.Html(_previewPages[index],_previewHits[index],generation,_playbackSources,_playbackOptions));
             if (_closed || generation != _generation) return;
             _hosts[index].Opacity = 1; view.CoreWebView2.Navigate(Origin + name);
         }

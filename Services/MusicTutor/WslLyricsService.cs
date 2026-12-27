@@ -162,6 +162,20 @@ public static class WslLyricsService
         }
     }
 
+    public static async Task<KaraokeLyricsDocument> AlignSyllablesAsync(string audio,KaraokeLyricsDocument document,string language="auto",CancellationToken cancellationToken=default)
+    {
+        var input=Path.Combine(Path.GetTempPath(),"panda-syllables-"+Guid.NewGuid().ToString("N")+".json");
+        try
+        {
+            await File.WriteAllTextAsync(input,JsonSerializer.Serialize(document),cancellationToken).ConfigureAwait(false);
+            var start=new MusicWslConfiguration().BuildSyllablesStartInfo(audio,input,language);using var output=new MemoryStream();
+            await PetProcessRunner.RunAsync(start,Stream.Null,output,MaximumOutputBytes,"Alinhamento de sílabas por CTC",LyricsTimeout,cancellationToken).ConfigureAwait(false);
+            var result=DeserializeJson<KaraokeLyricsDocument>(output,"Alinhamento silábico");
+            return KaraokeSyllableAlignment.PrepareAugmentation(document,result);
+        }
+        finally{try{File.Delete(input);}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
+
     private static T DeserializeJson<T>(MemoryStream output, string provider)
     {
         var json = Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length).TrimStart('\uFEFF').Trim();

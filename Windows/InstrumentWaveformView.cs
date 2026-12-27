@@ -11,7 +11,7 @@ using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
 
-public sealed class InstrumentWaveformView : UserControl
+public sealed partial class InstrumentWaveformView : UserControl
 {
     public static readonly DependencyProperty AudioPathProperty = DependencyProperty.Register(nameof(AudioPath), typeof(string), typeof(InstrumentWaveformView), new PropertyMetadata(null, (d, _) => ((InstrumentWaveformView)d).ResetSource()));
     public string AudioPath { get => (string)GetValue(AudioPathProperty); set => SetValue(AudioPathProperty, value); }
@@ -68,13 +68,14 @@ public sealed class InstrumentWaveformView : UserControl
         var root = new Grid(); root.RowDefinitions.Add(new() { Height = GridLength.Auto }); root.RowDefinitions.Add(new());
         var tools = new WrapPanel();
         foreach (var item in new UIElement[] { new TextBlock { Text = "Zoom" }, _zoom, new TextBlock { Text = "Altura" }, _verticalZoom,
-            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _status, _boundaryStatus }) tools.Children.Add(item);
+            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics, _snapDivision, _rhythmInfo, _status, _boundaryStatus }) tools.Children.Add(item);
+        _snapDivision.SelectionChanged+=(_,_)=>{if(!_restoringView)ViewChanged?.Invoke();};
         root.Children.Add(tools);
         _scroll = new ScrollViewer { Content = _plot, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, CanContentScroll = false };
         Grid.SetRow(_scroll, 1); root.Children.Add(_scroll); Content = root;
         _cursor.RenderTransform = _cursorTransform;
         foreach (var slider in new[] { _zoom, _verticalZoom, _noteShare }) slider.ValueChanged += (_, _) => { Schedule(); if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke(); };
-        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind }) box.Click += (_, _) =>
+        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _snapRhythm, _snapLyrics }) box.Click += (_, _) =>
         {
             Schedule();
             if (box == _showWords) WordVisibilityChanged?.Invoke(_showWords.IsChecked == true);
@@ -125,7 +126,12 @@ public sealed class InstrumentWaveformView : UserControl
     {
         if (_boundaryId == id && _boundaryEdge == edge) return; _boundaryId = id; _boundaryEdge = edge; DrawBoundaries();
     }
-    internal void CommitBoundary(string id, string edge, double time) => BoundaryChanged?.Invoke(id, edge, time);
+    internal void CommitBoundary(string id, string edge, double time)
+    {
+        var item=_events.FirstOrDefault(e=>e.Id==id);if(item is null)return;
+        var lower=edge=="end"?item.Start+0.001:0;var upper=edge=="start"?item.End-0.001:edge=="move"?Duration-(item.End-item.Start):Duration;
+        if(upper<lower)return;BoundaryChanged?.Invoke(id,edge,Math.Clamp(SnapTime(id,time),lower,upper));
+    }
     private void DrawBoundaries()
     {
         foreach (var visual in _boundaryVisuals) _plot.Children.Remove(visual); _boundaryVisuals.Clear();
@@ -139,27 +145,27 @@ public sealed class InstrumentWaveformView : UserControl
             var original = edge == "start" ? item.Start : item.End; var pending = original;
             var thumb = new Thumb { Tag = edge, Width = 7, Height = _plot.Height, Background = edge == "start" ? Brushes.LimeGreen : Brushes.OrangeRed, Opacity = 0.8, Cursor = Cursors.SizeWE, ToolTip = $"{(edge == "start" ? "Início" : "Fim")}: {original:0.000} s · arraste para ajustar" };
             Panel.SetZIndex(thumb, 1000); Canvas.SetLeft(thumb, original / Duration * _plot.Width - 3);
-            thumb.DragStarted += (_, _) => pending = original;
+            thumb.DragStarted += (_, _) => {pending = original;BeginSnapGesture();};
             thumb.DragDelta += (_, e) =>
             {
                 var lower = edge == "start" ? 0 : item.Start + 0.001; var upper = edge == "start" ? item.End - 0.001 : Duration;
-                if (upper < lower) return; pending = Math.Clamp(pending + e.HorizontalChange / Math.Max(1, _plot.Width) * Duration, lower, upper);
-                Canvas.SetLeft(thumb, pending / Duration * _plot.Width - 3); thumb.ToolTip = $"{pending:0.000} s";
-                var start = edge == "start" ? pending : item.Start; var end = edge == "end" ? pending : item.End;
+                if (upper < lower) return; pending = Math.Clamp(pending + e.HorizontalChange / Math.Max(1, _plot.Width) * Duration, lower, upper); var display=Math.Clamp(SnapTime(item.Id,pending),lower,upper);
+                Canvas.SetLeft(thumb, display / Duration * _plot.Width - 3); thumb.ToolTip = $"{pending:0.000} s";
+                var start = edge == "start" ? display : item.Start; var end = edge == "end" ? display : item.End;
                 Canvas.SetLeft(fill, start / Duration * _plot.Width); fill.Width = Math.Max(1, (end - start) / Duration * _plot.Width);
             };
-            thumb.DragCompleted += (_, e) => { if (!e.Canceled) CommitBoundary(item.Id, edge, pending); else DrawBoundaries(); };
+            thumb.DragCompleted += (_, e) => { try{if (!e.Canceled) CommitBoundary(item.Id, edge, pending); else DrawBoundaries();}finally{EndSnapGesture();} };
             _plot.Children.Add(thumb); _boundaryVisuals.Add(thumb);
         }
     }
     internal WaveformViewState CaptureView() => new() { Zoom = _zoom.Value, VerticalZoom = _verticalZoom.Value, NoteShare = _noteShare.Value,
         HorizontalOffset = _pendingView?.HorizontalOffset ?? _scroll.HorizontalOffset, VerticalOffset = _pendingView?.VerticalOffset ?? _scroll.VerticalOffset,
-        Words = _showWords.IsChecked == true, Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true };
+        Words = _showWords.IsChecked == true, Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true, SnapRhythm=_snapRhythm.IsChecked==true, SnapLyrics=_snapLyrics.IsChecked==true, SnapDivision=_snapDivision.SelectedIndex };
     internal void RestoreView(WaveformViewState state)
     {
         _restoringView = true; _restoreScrollPending = true;
         try { _zoom.Value = Math.Clamp(state.Zoom, 1, 128); _verticalZoom.Value = Math.Clamp(state.VerticalZoom, 1, 6); _noteShare.Value = Math.Clamp(state.NoteShare, 0.2, 0.85);
-            _showWords.IsChecked = state.Words; _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _pendingView = state; Schedule(); }
+            _showWords.IsChecked = state.Words; _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _snapRhythm.IsChecked=state.SnapRhythm; _snapLyrics.IsChecked=state.SnapLyrics; _snapDivision.SelectedIndex=Math.Clamp(state.SnapDivision,0,3); _pendingView = state; Schedule(); }
         finally { _restoringView = false; }
     }
     internal void SetEvents(IEnumerable<MusicReviewEvent> events) { _events = events.Select(e => e.Clone()).ToArray(); Schedule(); }
@@ -220,12 +226,14 @@ public sealed class InstrumentWaveformView : UserControl
         _plot.Width = Math.Max(400, _scroll.ViewportWidth) * _zoom.Value;
         _plot.Height = Math.Max(100, _scroll.ViewportHeight) * _verticalZoom.Value;
         _cursor.Height = _plot.Height;
+        var syllables=_showWords.IsChecked==true?(_syllableTargets?.Invoke()??[]).ToArray():[];
+        var hasSyllables=syllables.Length>0;
         var hasWords = _showWords.IsChecked == true && _events.Any(e => e.Kind == "word");
-        var noteHeight = _behind.IsChecked == true ? _plot.Height - (hasWords ? 60 : 30) : Math.Max(35, _plot.Height * _noteShare.Value);
+        var noteHeight = _behind.IsChecked == true ? _plot.Height - (hasSyllables ? 85 : hasWords ? 60 : 30) : Math.Max(35, _plot.Height * _noteShare.Value);
         var chordY = noteHeight + 2;
-        var waveTop = _behind.IsChecked == true ? 4 : chordY + 24 + (hasWords ? 27 : 0);
+        var waveTop = _behind.IsChecked == true ? 4 : chordY + 24 + (hasWords ? 27 : 0) + (hasSyllables?24:0);
         var waveBottom = _behind.IsChecked == true ? noteHeight : _plot.Height - 3;
-        _plot.Children.Clear(); _eventVisuals.Clear();
+        _plot.Children.Clear(); _eventVisuals.Clear();DrawTimeRuler();
         if (_wave is { Duration: > 0 } && _showWave.IsChecked == true)
         {
             var geometry = new StreamGeometry(); var middle = (waveTop + waveBottom) / 2; var amp = Math.Max(5, (waveBottom - waveTop) / 2);
@@ -246,7 +254,7 @@ public sealed class InstrumentWaveformView : UserControl
         {
             if (!EventVisible(item)) continue;
             var x = Math.Clamp(item.Start / Duration, 0, 1) * _plot.Width;
-            var y = item.Kind == "word" ? chordY + 25 : item.Kind == "chord" ? chordY : item.Kind == "note" ? 4 + (maxMidi - (item.Midi ?? 60)) / Math.Max(1, maxMidi - minMidi) * Math.Max(5, noteHeight - 25) : 0;
+            var y = item.Kind == "word" ? chordY + 25 : item.Kind == "chord" ? chordY : item.Kind == "note" ? 22 + (maxMidi - (item.Midi ?? 60)) / Math.Max(1, maxMidi - minMidi) * Math.Max(5, noteHeight - 43) : 0;
             var label = new Border { Width = item.Kind == "beat" ? 3 : Math.Max(24, (item.End - item.Start) / Duration * _plot.Width), Height = item.Kind == "beat" ? _plot.Height : 21,
                 Background = EventBrush(item, false), BorderThickness = new Thickness(_selectedIds.Contains(item.Id) ? 3 : 0), BorderBrush = Brushes.Gold, Cursor = Cursors.Hand,
                 ToolTip = $"{item.Label} · {item.Start:0.000}–{item.End:0.000} s · {item.LyricText}\nClique: navegar · duplo clique ou botão direito: editar" };
@@ -259,19 +267,25 @@ public sealed class InstrumentWaveformView : UserControl
             var splitAt = (item.Start + item.End) / 2;
             label.ContextMenuOpening += (_, _) => { var point = Mouse.GetPosition(_plot).X / Math.Max(1, _plot.Width) * Duration; splitAt = point > item.Start && point < item.End ? point : (item.Start + item.End) / 2; };
             var divide = new MenuItem { Header = "Dividir neste ponto", IsEnabled = SplitEvent is not null }; divide.Click += (_, _) => SplitEvent?.Invoke(item.Id, splitAt); menu.Items.Add(divide);
-            if (item.Kind == "word")
+            if (item.Kind is "word" or "note" or "chord")
             {
                 var text = label.Child; label.Child = null; var cell = new Grid(); if (text is not null) cell.Children.Add(text);
                 var factory = new FrameworkElementFactory(typeof(Border)); factory.SetValue(Border.BackgroundProperty, Brushes.Transparent);
                 var thumb = new Thumb { Background = Brushes.Transparent, Cursor = Cursors.SizeWE, Template = new ControlTemplate(typeof(Thumb)) { VisualTree = factory } };
                 double pending = item.Start;
-                thumb.PreviewMouseLeftButtonDown += (_, _) => { Focus(); SelectionRequested?.Invoke(item.Id, false); Seek?.Invoke(item.Start); };
-                thumb.DragStarted += (_, _) => pending = item.Start;
-                thumb.DragDelta += (_, e) => { pending = Math.Clamp(pending + e.HorizontalChange / Math.Max(1, _plot.Width) * Duration, 0, Math.Max(0, Duration - (item.End - item.Start))); Canvas.SetLeft(label, pending / Duration * _plot.Width); };
-                thumb.DragCompleted += (_, e) => { if (!e.Canceled && Math.Abs(pending - item.Start) > 0.000001) BoundaryChanged?.Invoke(item.Id, "move", pending); else Schedule(); };
+                thumb.PreviewMouseLeftButtonDown += (_, e) => { if(e.ClickCount==2){EditEvent?.Invoke(item.Id);e.Handled=true;return;} Focus(); SelectionRequested?.Invoke(item.Id, (Keyboard.Modifiers&ModifierKeys.Control)!=0); EventSelected?.Invoke(item.Id); Seek?.Invoke(item.Start); };
+                thumb.DragStarted += (_, _) => {pending = item.Start;BeginSnapGesture();};
+                thumb.DragDelta += (_, e) => { pending = Math.Clamp(pending + e.HorizontalChange / Math.Max(1, _plot.Width) * Duration, 0, Math.Max(0, Duration - (item.End - item.Start))); var display=SnapTime(item.Id,pending); Canvas.SetLeft(label, display / Duration * _plot.Width); };
+                thumb.DragCompleted += (_, e) => { try{if (!e.Canceled && Math.Abs(pending - item.Start) > 0.000001) CommitBoundary(item.Id, "move", pending); else Schedule();}finally{EndSnapGesture();} };
                 cell.Children.Add(thumb); label.Child = cell;
             }
             _eventVisuals.Add(new(item, label)); _plot.Children.Add(label);
+        }
+        foreach(var syllable in syllables.Where(s=>s.Start/Duration*_plot.Width<=right&&s.End/Duration*_plot.Width>=left))
+        {
+            var marker=new Border{Width=Math.Max(3,(syllable.End-syllable.Start)/Duration*_plot.Width),Height=19,Background=Brushes.Khaki,Cursor=Cursors.Hand,ToolTip=$"Sílaba sugerida: {syllable.Text} · {syllable.Start:0.000}–{syllable.End:0.000}s",Child=new TextBlock{Text=syllable.Text,Foreground=Brushes.Black,FontSize=10,ClipToBounds=true}};
+            Canvas.SetLeft(marker,syllable.Start/Duration*_plot.Width);Canvas.SetTop(marker,chordY+(hasWords?49:25));
+            marker.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;Seek?.Invoke(syllable.Start);};_plot.Children.Add(marker);
         }
         _plot.Children.Add(_cursor); SetPosition(_position); DrawBoundaries();
         if (_pendingView is { } view) { _pendingView = null; _restoringView = true; try { _scroll.UpdateLayout(); _scroll.ScrollToHorizontalOffset(Math.Max(0, view.HorizontalOffset)); _scroll.ScrollToVerticalOffset(Math.Max(0, view.VerticalOffset)); } finally { _restoringView = false; Dispatcher.BeginInvoke(new Action(() => _restoreScrollPending = false), DispatcherPriority.ContextIdle); } }

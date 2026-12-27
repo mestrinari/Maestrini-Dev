@@ -21,7 +21,7 @@ internal sealed partial class MusicEventReviewWindow
     private bool _updatingTableControls;
     private static readonly Dictionary<string, string> SortChoices = new()
     { ["Kind"] = "Tipo", ["Start"] = "Início", ["End"] = "Fim", ["Label"] = "Nota/acorde", ["Midi"] = "Altura MIDI",
-      ["PhraseText"] = "Frase", ["WordText"] = "Palavra", ["LyricText"] = "Letra/sílaba", ["LyricScopeLabel"] = "Vínculo", ["Confidence"] = "Confiança IA", ["Reviewed"] = "Revisado" };
+      ["PhraseText"] = "Frase", ["WordText"] = "Palavra", ["LyricText"] = "Letra/sílaba", ["LyricStart"]="Início letra",["LyricEnd"]="Fim letra",["LyricScopeLabel"] = "Vínculo", ["Confidence"] = "Confiança IA", ["Reviewed"] = "Revisado" };
     private static string ColumnKey(DataGridColumn column) => column is DataGridBoundColumn { Binding: Binding binding } ? binding.Path.Path : "Kind";
     private string? _scoreRevealId;
     internal void SelectScoreEvent(string id)

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Windows.Shapes;
 using System.Windows;
@@ -33,6 +33,7 @@ public partial class StemMixerWindow
         view.Tag = row;
         view.SetEvents(EnsureEventReview(row.Track.Id).Events.Select(e => { var copy = e.Clone(); if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); return copy; }));
         if (connected) return;
+        ConfigureWaveSnap(row.Track.Id,view,EnsureEventReview(row.Track.Id).TimeBase);
         var originalViewLayout = _viewLayout;
         view.WordVisibilityChanged += words => { if (view.Tag is TrackRow current) WaveWordVisibilityChanged(current.Track.Id, view, words); };
         view.DeleteEvent += id => { if (view.Tag is TrackRow current) { OpenEventReview(current.Track.Id, null, id); if (_eventEditors.TryGetValue(current.Track.Id, out var editor)) editor.DeleteSelectedEvents(); } };

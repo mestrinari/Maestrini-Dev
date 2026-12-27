@@ -20,7 +20,7 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
         ComboBox Choice(string label, string[] values, string selected)
         { Label(label); var box = new ComboBox { ItemsSource = values, SelectedItem = selected }; panel.Children.Add(box); return box; }
         TextBox Number(string label, double value)
-        { Label(label); var box = new TextBox { Text = value.ToString("G", CultureInfo.InvariantCulture) }; panel.Children.Add(box); return box; }
+        { Label(label); var box = new TextBox { Text = value.ToString("G", CultureInfo.InvariantCulture) }; NumericFieldKeyboard.SetStep(box,label.Contains("Hz")||label.Contains("ms,")?1:0.01); panel.Children.Add(box); return box; }
         Label("Ajusta a detecção no áudio. A tolerância da avaliação do canto continua separada. Os motores selecionados precisam estar instalados no WSL.");
         var chords = Choice("Motor de acordes", ["chordino", "btc"], settings.ChordEngine);
         var duration = Number("Duração mínima do acorde (s, 0.05–3)", settings.MinimumChordSeconds);

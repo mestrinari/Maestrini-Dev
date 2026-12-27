@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 namespace MaestriniDev.Windows;
@@ -23,6 +23,7 @@ public partial class StemMixerWindow
             if (_closed || _closing) return;
             var view = new InstrumentWaveformView { AudioPath = path };
             view.Seek += SeekToKaraokePosition;
+            ConfigureWaveSnap(MasterReviewId,view,"timeline");
             view.EditEvent += id => OpenEventReview(MasterReviewId, EnsureEventReview(MasterReviewId).Events.FirstOrDefault(e => e.Id == id)?.Start, id);
             view.Ready += () => { try { File.Delete(path); } catch (IOException) { } };
             if (_viewLayout.Waves.TryGetValue("master", out var saved)) view.RestoreView(saved);

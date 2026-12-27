@@ -257,6 +257,13 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         return start;
     }
 
+    public ProcessStartInfo BuildSyllablesStartInfo(string audio,string document,string language="auto")
+    {
+        var start=CreateLyrics("syllables");start.ArgumentList.Add("--input");start.ArgumentList.Add(ConvertWindowsPathToWsl(audio));
+        start.ArgumentList.Add("--lyrics-file");start.ArgumentList.Add(ConvertWindowsPathToWsl(document));start.ArgumentList.Add("--language");start.ArgumentList.Add(language);
+        return start;
+    }
+
     private ProcessStartInfo CreateLyrics(string mode)
     {
         var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";

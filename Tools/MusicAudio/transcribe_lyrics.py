@@ -42,7 +42,7 @@ DEFAULT_CTC_REPO = "facebook/wav2vec2-base-960h"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Reconhecimento e alinhamento de letras para karaokê")
-    parser.add_argument("--mode", choices=("health", "transcribe", "align"), default="transcribe")
+    parser.add_argument("--mode", choices=("health", "transcribe", "align", "syllables"), default="transcribe")
     parser.add_argument("--input", default="", help="Caminho WSL do áudio de voz (.wav, .mp3, .flac)")
     parser.add_argument("--model", choices=tuple(WHISPER_REPOS.keys()), default="large-v3")
     parser.add_argument("--language", default="auto", help="Código ISO do idioma (pt, en, es) ou auto")
@@ -73,7 +73,7 @@ def check_health(cache_dir: Path) -> dict[str, Any]:
     warnings: list[str] = []
     ok = True
 
-    for module_name in ("faster_whisper", "torch", "transformers", "numpy"):
+    for module_name in ("faster_whisper", "torch", "transformers", "numpy", "pyphen"):
         try:
             mod = __import__(module_name)
             versions[module_name] = str(getattr(mod, "__version__", "ok"))
@@ -370,6 +370,10 @@ def _sanitize_lines(lines: list[dict[str, Any]], duration: float) -> list[dict[s
             }
             if w.get("confidence") is not None:
                 entry["confidence"] = round(float(w["confidence"]), 3)
+            if w.get("syllables"):
+                entry["syllables"] = w["syllables"]
+            if w.get("join_with_previous"):
+                entry["join_with_previous"] = True
             clean_words.append(entry)
             prev_end = end
 
@@ -487,6 +491,11 @@ def run_transcribe(
                         w["end"] = en
                         w["confidence"] = conf
             alignment_engine = f"wav2vec2-ctc ({ctc_repo})"
+            try:
+                skipped = _attach_syllables(raw_lines, audio, detected_lang, processor, ctc_model, vocab, blank_id)
+                warnings.append("Sílabas sugeridas e alinhadas por CTC; revise a divisão cantada." + (f" {skipped} palavra(s) sem sílabas." if skipped else ""))
+            except ImportError:
+                warnings.append("Instale pyphen no ambiente de letras para reconhecer sílabas.")
         except Exception as exc:
             warnings.append(
                 f"Alinhamento fino wav2vec2 indisponível ({exc}); mantidos os timestamps do faster-whisper."
@@ -564,6 +573,13 @@ def run_align_lyrics(
             "words": line_words,
         })
 
+    syllable_warnings = ["Sílabas sugeridas por dicionário e alinhadas por CTC; revise a divisão cantada."]
+    try:
+        skipped = _attach_syllables(lines_out, audio, lang, processor, ctc_model, vocab, blank_id)
+        if skipped:
+            syllable_warnings.append(f"{skipped} palavra(s) sem alinhamento silábico confiável.")
+    except ImportError:
+        syllable_warnings = ["Instale pyphen no ambiente de letras para reconhecer sílabas; palavras alinhadas normalmente."]
     clean_lines = _sanitize_lines(lines_out, duration)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -573,8 +589,94 @@ def run_align_lyrics(
         "duration_seconds": round(duration, 3),
         "latency_ms": round((time.perf_counter() - started) * 1000.0, 2),
         "lines": clean_lines,
-        "warnings": [],
+        "warnings": syllable_warnings,
     }
+
+
+
+def _syllables_in_word(word, emissions, offset, duration, vocab, blank_id, language):
+    """CTC character timing; dictionary boundaries are suggestions, never equal-time splits."""
+    import pyphen
+    dictionaries = {"pt": "pt_BR", "en": "en_US", "es": "es_ES"}
+    if language not in dictionaries:
+        return None
+    text = word["text"]
+    indexed = []
+    for i, char in enumerate(text):
+        normalized = _strip_accents_if_needed(char, vocab)
+        for token in normalized:
+            if token in vocab and token != "|" and token.isalpha():
+                indexed.append((i, vocab[token]))
+    if not indexed or duration <= 0 or len(emissions) < 2:
+        return None
+    spans = _viterbi_ctc_align(emissions, [token for _, token in indexed], blank_id)
+    if spans is None:
+        return None
+    # Hyphenation is a linguistic proposal; CTC supplies the audio boundaries.
+    cuts = [0] + list(pyphen.Pyphen(lang=dictionaries[language]).positions(text)) + [len(text)]
+    frame_seconds = duration / len(emissions)
+    result = []
+    for a, b in zip(cuts, cuts[1:]):
+        chosen = [spans[j] for j, (character, _) in enumerate(indexed) if a <= character < b]
+        if not chosen:
+            return None
+        start = max(float(word["start"]), offset + chosen[0][0] * frame_seconds)
+        end = min(float(word["end"]), offset + chosen[-1][1] * frame_seconds)
+        if end <= start:
+            return None
+        start, end = round(start, 6), round(end, 6)
+        if end <= start:
+            return None
+        # .NET character ranges use UTF-16 code units, not Python code points.
+        result.append({"text": text[a:b], "start": start, "end": end,
+                       "character_start": len(text[:a].encode("utf-16-le")) // 2,
+                       "character_length": len(text[a:b].encode("utf-16-le")) // 2,
+                       "confidence": round(sum(c[2] for c in chosen) / len(chosen), 3)})
+    return result
+
+
+def _attach_syllables(lines, audio, language, processor, model, vocab, blank_id):
+    import pyphen
+    skipped = 0
+    for line in lines:
+        words = line.get("words", [])
+        if not words:
+            continue
+        start = max(0.0, float(words[0]["start"]) - 0.08)
+        end = min(len(audio) / SAMPLE_RATE, float(words[-1]["end"]) + 0.08)
+        chunk = audio[int(start*SAMPLE_RATE):int(end*SAMPLE_RATE)]
+        if len(chunk) < 320:
+            skipped += len(words)
+            continue
+        emissions, chunk_duration = _compute_ctc_emissions(chunk, processor, model)
+        scale = len(emissions) / chunk_duration
+        for word in words:
+            word.pop("syllables", None)
+            a = max(0, int((word["start"]-start)*scale))
+            b = min(len(emissions), math.ceil((word["end"]-start)*scale))
+            value = _syllables_in_word(word, emissions[a:b], start+a/scale, (b-a)/scale, vocab, blank_id, language)
+            if value:
+                word["syllables"] = value
+            else:
+                skipped += 1
+    return skipped
+
+
+def run_syllables(input_path, lyrics_file, language, cache_dir, allow_download):
+    started = time.perf_counter()
+    doc = json.loads(Path(lyrics_file).read_text(encoding="utf-8-sig"))
+    audio, duration = _decode_audio(input_path)
+    language = _normalize_language(doc.get("language") if language == "auto" else language)
+    if language not in {"pt", "en", "es"}:
+        raise ValueError("Escolha português, inglês ou espanhol para alinhar sílabas.")
+    processor, model, vocab, blank_id, _, repo = _load_ctc_pipeline(language, cache_dir, allow_download)
+    skipped = _attach_syllables(doc["lines"], audio, language, processor, model, vocab, blank_id)
+    doc["warnings"] = list(doc.get("warnings", [])) + ["Sílabas sugeridas por dicionário e alinhadas por CTC ao áudio; revise a divisão cantada."]
+    if skipped:
+        doc["warnings"].append(f"{skipped} palavra(s) sem alinhamento silábico confiável; tempos originais mantidos.")
+    doc["alignment_engine"] = f"{doc.get('alignment_engine', '')}; syllables: wav2vec2-ctc ({repo}) + pyphen"
+    doc["latency_ms"] = round((time.perf_counter()-started)*1000, 2)
+    return doc
 
 
 def main() -> int:
@@ -599,6 +701,10 @@ def main() -> int:
             not args.no_ctc_align,
             args.allow_download,
         )
+    elif args.mode == "syllables":
+        if not args.lyrics_file:
+            raise ValueError("Informe o JSON da letra em --lyrics-file.")
+        result = run_syllables(args.input, args.lyrics_file, args.language, str(cache_dir), args.allow_download)
     else:
         if not args.lyrics_file:
             raise ValueError("--lyrics-file é obrigatório no modo align.")

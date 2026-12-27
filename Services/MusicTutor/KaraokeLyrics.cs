@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -11,12 +11,21 @@ using System.Threading.Tasks;
 
 namespace MaestriniDev.Services.MusicTutor;
 
+public sealed record KaraokeSyllable(
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("start")] double Start,
+    [property: JsonPropertyName("end")] double End,
+    [property: JsonPropertyName("character_start")] int CharacterStart,
+    [property: JsonPropertyName("character_length")] int CharacterLength,
+    [property: JsonPropertyName("confidence")] double? Confidence=null);
+
 public sealed record KaraokeWord(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("start")] double Start,
     [property: JsonPropertyName("end")] double End,
     [property: JsonPropertyName("confidence")] double? Confidence = null,
-    [property: JsonPropertyName("join_with_previous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool JoinWithPrevious = false);
+    [property: JsonPropertyName("join_with_previous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool JoinWithPrevious = false,
+    [property: JsonPropertyName("syllables"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<KaraokeSyllable>? Syllables=null);
 
 public sealed record KaraokeLine(
     [property: JsonPropertyName("start")] double Start,

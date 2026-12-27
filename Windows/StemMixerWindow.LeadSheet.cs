@@ -24,7 +24,14 @@ public partial class StemMixerWindow
             {
                 if (item.Kind != "note" && item.LyricsRevision is not null && item.LyricsRevision != revision) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
                 var range = ReviewedTimelineRange(review, item); if (range.Start is not double start || range.End <= range.Start) continue;
-                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && copy.LyricsRevision != revision) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value; if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); events.Add(copy);
+                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && copy.LyricsRevision != revision) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value;
+                if(copy.LyricStart is null&&copy.LyricScope is "syllable" or "letter"&&copy.LineIndex is int li&&copy.WordIndex is int wi&&_karaokeDoc is not null&&li>=0&&li<_karaokeDoc.Lines.Count&&wi>=0&&wi<_karaokeDoc.Lines[li].Words.Count)
+                {
+                    var syllable=_karaokeDoc.Lines[li].Words[wi].Syllables?.FirstOrDefault(s=>s.CharacterStart==copy.CharacterStart&&s.CharacterLength==copy.CharacterLength);
+                    if(syllable is not null){copy.LyricStart=LyricToReview(id,syllable.Start,review.TimeBase);copy.LyricEnd=LyricToReview(id,syllable.End,review.TimeBase);}
+                }
+                if(copy.LyricStart is double ls&&copy.LyricEnd is double le){var linked=copy.Clone();linked.Start=ls;linked.End=le;var timing=ReviewedTimelineRange(review,linked);copy.LyricStart=timing.Start;copy.LyricEnd=timing.End;}
+                 if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); events.Add(copy);
             }
         }
         if (_rows.Any(r => r.Track.Id == voiceId)) Add(voiceId, "note", "word", "beat");
@@ -61,7 +68,7 @@ public partial class StemMixerWindow
                     throw new InvalidOperationException("O evento foi alterado. Atualize a prévia antes de navegar.");
                 var track = latest.Kind=="chord" ? settings.ChordTrackId : settings.VoiceTrackId;
                 var host=_sessionHost ?? this; if(_sessionTab is not null && host._sessionTabs is not null) host._sessionTabs.SelectedItem=_sessionTab;
-                SeekToKaraokePosition(Math.Clamp(hit.Start,latest.Start,latest.End));
+                SeekToKaraokePosition(Math.Clamp(hit.Start,hit.Kind=="lyric"?latest.LyricStart??latest.Start:latest.Start,hit.Kind=="lyric"?latest.LyricEnd??latest.End:latest.End));
                 _selectingFromScore=true;
                 try { OpenEventReview(track,null,hit.EventId); } finally { _selectingFromScore=false; }
                 if(_eventEditors.TryGetValue(track,out var editor)) editor.SelectScoreEvent(hit.EventId);

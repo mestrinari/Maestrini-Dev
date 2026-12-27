@@ -14,6 +14,7 @@ internal sealed partial class ReviewedLeadSheetWindow
     private Func<double>? _position;
     private Action<ReviewedLeadSheetOptions,LeadPreviewHit,MusicReviewEvent>? _seek;
     private readonly DispatcherTimer _playbackTimer = new(DispatcherPriority.Background) { Interval=TimeSpan.FromMilliseconds(60) };
+    private readonly TextBlock _scoreTime=new(){Text="00:00.000",VerticalAlignment=System.Windows.VerticalAlignment.Center};
     private readonly CheckBox _follow = new() { Content="Acompanhar reprodução", IsChecked=true };
     private Action<ReviewedLeadSheetOptions,LeadPreviewHit,MusicReviewEvent,string>? _edit;
     private Action<bool>? _history;
@@ -22,7 +23,7 @@ internal sealed partial class ReviewedLeadSheetWindow
     {
         _edit=edit;_history=history;
         var controls=(WrapPanel)((DockPanel)Content).Children[0];
-        controls.Children.Add(new TextBlock{Text="Duplo clique / F2 para editar",VerticalAlignment=System.Windows.VerticalAlignment.Center});
+        controls.Children.Add(new TextBlock{Text="Arraste para mover · bordas ajustam início/fim · Alt: livre · duplo clique/F2: texto",VerticalAlignment=System.Windows.VerticalAlignment.Center});
         controls.Children.Add(_undoScore);controls.Children.Add(_redoScore);
         _undoScore.Click+=async (_,_)=>await NavigateScoreHistory(false);
         _redoScore.Click+=async (_,_)=>await NavigateScoreHistory(true);
@@ -30,7 +31,13 @@ internal sealed partial class ReviewedLeadSheetWindow
     private async Task NavigateScoreHistory(bool redo)
     {
         if(_busy)return;
-        try { _history?.Invoke(redo); await GenerateAsync(); }
+        try
+        {
+            var arrangement=_arrangement;var simplified=arrangement is not null&&!_showOriginal;var applied=_arrangementApplied;
+            _history?.Invoke(redo);
+            if(simplified&&_playbackOptions is {} options){_arrangement=LeadSheetSimplifier.Simplify(_source(options.VoiceTrackId,options.ChordTrackId),options,arrangement!.Settings);_showOriginal=false;_arrangementApplied=applied;if(applied)_applyArrangement?.Invoke(_arrangement,_arrangement.Options);}
+            await GenerateAsync();
+        }
         catch(Exception error) when(error is FormatException or InvalidOperationException){_status.Text=error.Message;}
     }
     private string _lastPlaybackMessage="";
@@ -38,11 +45,13 @@ internal sealed partial class ReviewedLeadSheetWindow
     {
         _position=position;_seek=seek;
         ((WrapPanel)((DockPanel)Content).Children[0]).Children.Add(_follow);
+        ((WrapPanel)((DockPanel)Content).Children[0]).Children.Add(_scoreTime);
         _playbackTimer.Tick+=(_,_)=>UpdatePlayback();_playbackTimer.Start();
     }
     private (double Start,double End) PlaybackRange(LeadPreviewHit hit)
     {
         if(!_playbackSources.TryGetValue(hit.EventId,out var source))return(hit.Start,hit.End);
+        if(hit.Kind=="lyric"&&source.Kind=="note"&&source.LyricStart is double lyricStart&&source.LyricEnd is double lyricEnd)return(lyricStart,lyricEnd);
         // Preserve exact source endpoints while retaining separate hit areas for tied note fragments.
         var peers=_previewHits[_tabs.SelectedIndex].Where(h=>h.EventId==hit.EventId&&h.Kind==hit.Kind).ToArray();
         var first=peers.Min(h=>h.Start);var last=peers.Max(h=>h.End);
@@ -53,6 +62,7 @@ internal sealed partial class ReviewedLeadSheetWindow
     {
         if(_closed||_busy||!IsVisible||SelectedPdf is null||_position is null)return;
         var time=_position();var index=_tabs.SelectedIndex;
+        _scoreTime.Text=TimeSpan.FromSeconds(Math.Max(0,time)).ToString(@"mm\:ss\.fff")+$" · {_playbackOptions?.Bpm:0.##} BPM";
         var keys=_previewHits[index].Select((h,i)=>(h,i)).Where(v=>{var r=PlaybackRange(v.h);return time>=r.Start&&time<r.End;}).ToArray();
         var follow=keys.OrderBy(v=>v.h.Kind=="note"?0:v.h.Kind=="lyric"?1:2).Select(v=>v.i).DefaultIfEmpty(-1).First();
         var message=JsonSerializer.Serialize(new{keys=keys.Select(v=>v.i).ToArray(),follow,scroll=_follow.IsChecked==true});
@@ -68,13 +78,17 @@ internal sealed partial class ReviewedLeadSheetWindow
             if(root.GetProperty("generation").GetInt32()!=_generation)return;
             var index=Array.IndexOf(_views,view);
             if(index!=_tabs.SelectedIndex)return;
-            if(root.TryGetProperty("op",out var command)&&command.GetString() is "undo" or "redo") { if (_arrangement is not null && !_showOriginal) throw new InvalidOperationException("Volte à versão original para editar seus eventos. A simplificada é uma versão separada da partitura."); await NavigateScoreHistory(command.GetString()=="redo");return;}
+            if(root.TryGetProperty("op",out var command)&&command.GetString() is "undo" or "redo") { await NavigateScoreHistory(command.GetString()=="redo");return;}
             var key=root.GetProperty("key").GetInt32();
             if(index!=_tabs.SelectedIndex||key<0||key>=_previewHits[index].Count||_playbackOptions is null)return;
             var hit=_previewHits[index][key];
             if(_playbackSources.TryGetValue(hit.EventId,out var source))
             {
-                if(root.TryGetProperty("op",out var op) && op.GetString()=="edit")
+                if(root.TryGetProperty("op",out var timingOp)&&timingOp.GetString()=="time")
+                {
+                    await EditTimingAsync(hit,source,root.GetProperty("start").GetDouble(),root.GetProperty("end").GetDouble(),!root.TryGetProperty("snap",out var snap)||snap.GetBoolean(),root.TryGetProperty("edge",out var edge)?edge.GetString()??"move":"move");
+                }
+                else if(root.TryGetProperty("op",out var op) && op.GetString()=="edit")
                 {
                     if (_arrangement is not null && !_showOriginal) throw new InvalidOperationException("Compare com o original para editar as notas da análise; depois gere uma nova simplificação.");
                     var value=root.GetProperty("value").GetString() ?? "";

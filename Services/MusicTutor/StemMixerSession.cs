@@ -67,6 +67,9 @@ internal sealed class EventTableSort
 
 internal sealed class WaveformViewState
 {
+    public bool SnapRhythm {get;set;}=true;
+    public bool SnapLyrics {get;set;}=true;
+    public int SnapDivision {get;set;}=2;
     public bool Words { get; set; } = true;
     public double Zoom { get; set; } = 1;
     public double VerticalZoom { get; set; } = 1;
