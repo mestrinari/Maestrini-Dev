@@ -144,6 +144,54 @@ public static class FfmpegMediaConverterService
         return null;
     }
 
+    public static async Task<(bool Ok, string Detail)> VerifyExecutableAsync(string? ffmpegPath = null, CancellationToken cancellationToken = default)
+    {
+        var resolved = string.IsNullOrWhiteSpace(ffmpegPath)
+            ? ResolveFfmpegPath()
+            : (IsFfmpegExecutable(ffmpegPath.Trim()) ? Path.GetFullPath(ffmpegPath.Trim()) : null);
+        if (resolved is null)
+            return (false, "Executável FFmpeg válido não encontrado (verifique se o arquivo Git LFS foi materializado).");
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var start = new ProcessStartInfo(resolved, "-version")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var process = Process.Start(start);
+            if (process is null)
+                return (false, $"Não foi possível iniciar {resolved}.");
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(linked.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(linked.Token);
+            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+            var stdout = (await stdoutTask.ConfigureAwait(false)).Trim();
+            var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
+
+            if (process.ExitCode == 0 && stdout.Contains("ffmpeg version", StringComparison.OrdinalIgnoreCase))
+            {
+                var firstLine = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? resolved;
+                return (true, firstLine);
+            }
+
+            var detail = string.IsNullOrWhiteSpace(stderr) ? $"FFmpeg saiu com código {process.ExitCode}." : stderr;
+            return (false, detail);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return (false, $"Falha ao executar FFmpeg ({resolved}): {error.Message}");
+        }
+    }
+
     public static string[] BuildArguments(MediaConversionRequest request) =>
         BuildArguments(request, request.OutputPath);
 

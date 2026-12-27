@@ -83,6 +83,7 @@ public static class WslLyricsService
         if (!File.Exists(fullVocals))
             throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.", fullVocals);
 
+        var hashBefore = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
         var start = configuration.BuildLyricsTranscribeStartInfo(fullVocals, model, language, useCtcAlignment, allowDownload);
         using var output = new MemoryStream();
         await PetProcessRunner.RunInferenceAsync(
@@ -94,8 +95,13 @@ public static class WslLyricsService
             LyricsTimeout,
             cancellationToken).ConfigureAwait(false);
 
+        var hashAfter = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(hashBefore, hashAfter, StringComparison.Ordinal))
+            throw new IOException("O áudio de voz foi alterado durante a análise de letra. Execute novamente.");
+
         var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Reconhecimento de letra (Karaokê) no WSL");
         var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
+        doc = KaraokeSyllableAlignment.SanitizeDocumentSyllables(doc) with { SourceSha256 = hashBefore };
         KaraokeSynchronizer.Validate(doc);
         if (doc.Lines.Count > 0)
             await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
@@ -137,6 +143,7 @@ public static class WslLyricsService
             await File.WriteAllTextAsync(tempLyrics, lyricsText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken)
                 .ConfigureAwait(false);
 
+            var hashBefore = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
             var start = configuration.BuildLyricsAlignStartInfo(fullVocals, tempLyrics, language, allowDownload);
             using var output = new MemoryStream();
             await PetProcessRunner.RunInferenceAsync(
@@ -148,8 +155,13 @@ public static class WslLyricsService
                 LyricsTimeout,
                 cancellationToken).ConfigureAwait(false);
 
+            var hashAfter = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(hashBefore, hashAfter, StringComparison.Ordinal))
+                throw new IOException("O áudio de voz foi alterado durante a análise de letra. Execute novamente.");
+
             var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Alinhamento fino de letra (Karaokê) no WSL");
             var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
+            doc = KaraokeSyllableAlignment.SanitizeDocumentSyllables(doc) with { SourceSha256 = hashBefore };
             KaraokeSynchronizer.Validate(doc);
             if (doc.Lines.Count > 0)
                 await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
@@ -168,15 +180,25 @@ public static class WslLyricsService
 
     public static async Task<KaraokeLyricsDocument> AlignSyllablesAsync(string audio,KaraokeLyricsDocument document,string language="auto",CancellationToken cancellationToken=default)
     {
+        var fullAudio=Path.GetFullPath(audio);
+        if(!File.Exists(fullAudio))throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.",fullAudio);
+        var hashBefore=await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullAudio,cancellationToken).ConfigureAwait(false);
+        if(document.SourceSha256 is not null&&!string.Equals(document.SourceSha256,hashBefore,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("O áudio de voz não corresponde à letra sincronizada. Realinhe a letra antes de extrair sílabas.");
         var input=Path.Combine(Path.GetTempPath(),"panda-syllables-"+Guid.NewGuid().ToString("N")+".json");
         try
         {
             await File.WriteAllTextAsync(input,JsonSerializer.Serialize(document),cancellationToken).ConfigureAwait(false);
-            var start=new MusicWslConfiguration().BuildSyllablesStartInfo(audio,input,language);using var output=new MemoryStream();
+            var start=new MusicWslConfiguration().BuildSyllablesStartInfo(fullAudio,input,language);using var output=new MemoryStream();
             await PetProcessRunner.RunInferenceAsync(start,Stream.Null,output,MaximumOutputBytes,"Alinhamento de sílabas por CTC",LyricsTimeout,cancellationToken).ConfigureAwait(false);
+            var hashAfter=await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullAudio,cancellationToken).ConfigureAwait(false);
+            if(!string.Equals(hashBefore,hashAfter,StringComparison.Ordinal))
+                throw new IOException("O áudio de voz foi alterado durante o alinhamento de sílabas. Execute novamente.");
             var result=DeserializeJson<KaraokeLyricsDocument>(output,"Alinhamento silábico");
-            KaraokeSynchronizer.Validate(result);
-            return KaraokeSyllableAlignment.PrepareAugmentation(document,result);
+            KaraokeSynchronizer.Validate(result,validateSyllables:false);
+            var prepared=KaraokeSyllableAlignment.PrepareAugmentation(document,result with{SourceSha256=document.SourceSha256??hashBefore});
+            KaraokeSynchronizer.Validate(prepared);
+            return prepared;
         }
         finally{try{File.Delete(input);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }

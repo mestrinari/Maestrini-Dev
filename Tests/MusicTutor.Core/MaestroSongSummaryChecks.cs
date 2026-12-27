@@ -73,6 +73,45 @@ internal static class MaestroSongSummaryChecks
             await PergunteAoMaestroIa.SummarizeAsync(input with { Title = "Outro título" }, eight, false, null, CancellationToken.None, cacheFolder, cacheClient);
             await PergunteAoMaestroIa.SummarizeAsync(input, eight with { Digest = "new-digest" }, false, null, CancellationToken.None, cacheFolder, cacheClient);
             assert(calls == 4, "Refresh, metadata changes and model updates invalidate the Maestro cache");
+
+            // F14: orçamento progressivo do contexto complementar do Maestro
+            var steps = new[]
+            {
+                new MaestroStepStatus("Letra e sincronia", "completed", "12 linhas"),
+                new MaestroStepStatus("Notas da voz", "not_run"),
+                new MaestroStepStatus("Partes da música", "failed", "Erro simulado de segmentação")
+            };
+            var manyParts = JsonSerializer.SerializeToElement(new
+            {
+                sections = Enumerable.Range(0, 40).Select(i => new { label = $"Sec{i}", start = i * 4.0, end = (i + 1) * 4.0 }).ToArray()
+            });
+            var manyTracks = Enumerable.Range(0, 20).Select(i => new MaestroTrackDigest(
+                $"Track{i}", i % 2 == 0, 10 + i, 5 + i,
+                Enumerable.Range(0, 20).Select(c => $"C{c}").ToArray())).ToArray();
+            var wideJson = PergunteAoMaestroIa.BuildSupplementalAnalysisContext(
+                new("Música", "Artista"), null, "", steps, manyParts, songPartsStale: false, manyTracks,
+                effectiveMix: null, totalBudgetBytes: 56_000, maxSupplementBytes: 6_000);
+            using (var parsedWide = JsonDocument.Parse(wideJson))
+            {
+                var rootEl = parsedWide.RootElement;
+                assert(rootEl.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("status").GetString() == "not_run")
+                    && rootEl.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("status").GetString() == "failed")
+                    && rootEl.GetProperty("omissions").GetProperty("omittedPartsCount").GetInt32() == 8
+                    && rootEl.GetProperty("omissions").GetProperty("omittedTracksCount").GetInt32() == 4,
+                    "Maestro supplemental context builds valid JSON with step statuses and exact omission counts");
+            }
+            var largeKnown = new MaestroSongContext("Música", "Artista", Lyrics: new string('a', 55_500));
+            var tightJson = PergunteAoMaestroIa.BuildSupplementalAnalysisContext(
+                largeKnown, null, "", steps, manyParts, songPartsStale: true, manyTracks,
+                effectiveMix: null, totalBudgetBytes: 56_000, maxSupplementBytes: 6_000);
+            using (var parsedTight = JsonDocument.Parse(tightJson))
+            {
+                var rootEl = parsedTight.RootElement;
+                assert(rootEl.GetProperty("partsState").GetString() == "stale"
+                    && rootEl.GetProperty("omissions").GetProperty("omittedPartsCount").GetInt32() == 40
+                    && rootEl.GetProperty("omissions").GetProperty("omittedTracksCount").GetInt32() == 20,
+                    "Maestro supplemental context degrades cleanly to valid JSON under tight budget");
+            }
             if (live)
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));

@@ -14,6 +14,8 @@ internal sealed record MaestroModel(string Name, string Digest, long SizeBytes, 
 }
 internal sealed record MaestroSongInput(string AudioPath, string Title, string Artist, string Context,
     MaestroSongContext? KnownSong = null, MaestroReferenceSheet[]? References = null, string? AnalysisContext = null);
+internal sealed record MaestroStepStatus(string Step, string Status, string? Detail = null);
+internal sealed record MaestroTrackDigest(string Instrument, bool ActiveInMix, int NoteCount, int BeatCount, string[] DistinctChords);
 internal sealed record MaestroAudioFacts(double DurationSeconds, int SampleRate, int Channels,
     double PeakDbfs, double RmsDbfs, double NearSilencePercent, double[] RmsBySongDecileDbfs);
 internal sealed record MaestroTopics(string StyleAndAesthetics, string HistoricalContext, string Trivia, string MusicalEvaluation);
@@ -265,6 +267,111 @@ internal static class PergunteAoMaestroIa
                 }
                 : topics;
         }, TimeSpan.FromMinutes(10), "O Maestro excedeu o limite de 10 minutos incluindo a correção de referências. Tente o modelo 4B.", token).ConfigureAwait(false);
+    }
+
+    internal static string BuildSupplementalAnalysisContext(
+        MaestroSongContext? knownSong,
+        MaestroReferenceSheet[]? references,
+        string userContext,
+        IReadOnlyList<MaestroStepStatus> steps,
+        JsonElement? songParts,
+        bool songPartsStale,
+        IReadOnlyList<MaestroTrackDigest> tracks,
+        JsonElement? effectiveMix = null,
+        int totalBudgetBytes = 56_000,
+        int maxSupplementBytes = 6_000)
+    {
+        var baseBytes = System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(new
+        {
+            knownSong,
+            userProvidedContext = userContext,
+            references = references?.Select(sheet => sheet with
+            {
+                Facts = sheet.Facts.Where(f => f.ReviewStatus != "descartado").ToArray()
+            })
+        }, Json));
+        var availableBytes = Math.Clamp(totalBudgetBytes - baseBytes, 512, Math.Max(512, maxSupplementBytes));
+
+        JsonElement[] allParts = [];
+        if (songParts is { ValueKind: JsonValueKind.Object } sp &&
+            sp.TryGetProperty("sections", out var secs) && secs.ValueKind == JsonValueKind.Array)
+            allParts = secs.EnumerateArray().ToArray();
+        else if (songParts is { ValueKind: JsonValueKind.Array } arr)
+            allParts = arr.EnumerateArray().ToArray();
+
+        var partsState = songParts is null ? "absent" : songPartsStale ? "stale" : "present";
+        var totalNotes = tracks.Sum(t => t.NoteCount);
+        var totalBeats = tracks.Sum(t => t.BeatCount);
+        var totalDistinctChords = tracks.Sum(t => t.DistinctChords.Length);
+        var activeTrackCount = tracks.Count(t => t.ActiveInMix);
+
+        static string Truncate(string? value, int max) =>
+            string.IsNullOrEmpty(value) ? "" : value.Length <= max ? value : value[..max];
+
+        string SerializeLevel(int partLimit, int trackLimit, int chordLimit, bool includeFullMix, bool includeStepDetails)
+        {
+            var takenParts = allParts.Take(partLimit).ToArray();
+            var takenTracks = tracks.Take(trackLimit).ToArray();
+            var omittedChords = tracks.Skip(trackLimit).Sum(t => t.DistinctChords.Length) +
+                                takenTracks.Sum(t => Math.Max(0, t.DistinctChords.Length - chordLimit));
+            object? mixPayload = effectiveMix is not { ValueKind: JsonValueKind.Object } mixObj
+                ? null
+                : includeFullMix
+                    ? mixObj
+                    : new
+                    {
+                        policy = mixObj.TryGetProperty("policy", out var p) ? p.GetString() : null,
+                        mixIdentitySha256 = mixObj.TryGetProperty("mixIdentitySha256", out var h) ? h.GetString() : null,
+                        activeTrackCount = mixObj.TryGetProperty("activeTrackCount", out var c) ? c.GetInt32() : activeTrackCount
+                    };
+
+            return JsonSerializer.Serialize(new
+            {
+                steps = steps.Select(s => includeStepDetails
+                    ? new { step = s.Step, status = s.Status, detail = string.IsNullOrWhiteSpace(s.Detail) ? null : Truncate(s.Detail, 160) }
+                    : (object)new { step = s.Step, status = s.Status }).ToArray(),
+                partsState,
+                parts = takenParts,
+                mix = mixPayload,
+                tracks = takenTracks.Select(t => new
+                {
+                    instrument = t.Instrument,
+                    activeInMix = t.ActiveInMix,
+                    notes = t.NoteCount,
+                    beats = t.BeatCount,
+                    chords = t.DistinctChords.Take(chordLimit).ToArray()
+                }).ToArray(),
+                totals = new
+                {
+                    trackCount = tracks.Count,
+                    activeTrackCount,
+                    totalNotes,
+                    totalBeats,
+                    distinctChordCount = totalDistinctChords
+                },
+                omissions = new
+                {
+                    omittedPartsCount = Math.Max(0, allParts.Length - takenParts.Length),
+                    omittedTracksCount = Math.Max(0, tracks.Count - takenTracks.Length),
+                    omittedChordsCount = omittedChords,
+                    mixSummaryOnly = effectiveMix is { ValueKind: JsonValueKind.Object } && !includeFullMix
+                }
+            });
+        }
+
+        var levels = new[]
+        {
+            SerializeLevel(32, 16, 16, includeFullMix: true, includeStepDetails: true),
+            SerializeLevel(12, 12, 6, includeFullMix: false, includeStepDetails: true),
+            SerializeLevel(0, 8, 3, includeFullMix: false, includeStepDetails: true),
+            SerializeLevel(0, 0, 0, includeFullMix: false, includeStepDetails: false)
+        };
+        foreach (var candidate in levels)
+        {
+            if (System.Text.Encoding.UTF8.GetByteCount(candidate) <= availableBytes)
+                return candidate;
+        }
+        return levels[^1];
     }
 
     internal static void ValidateSummary(MaestroSongSummary summary)

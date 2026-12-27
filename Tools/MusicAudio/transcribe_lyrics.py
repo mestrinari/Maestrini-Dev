@@ -376,7 +376,25 @@ def _sanitize_lines(lines: list[dict[str, Any]], duration: float) -> list[dict[s
             if w.get("confidence") is not None:
                 entry["confidence"] = round(float(w["confidence"]), 3)
             if w.get("syllables"):
-                entry["syllables"] = w["syllables"]
+                clean_syllables: list[dict[str, Any]] = []
+                prev_syl = entry["start"]
+                syllables_valid = True
+                for s in w["syllables"]:
+                    s_start = max(prev_syl, entry["start"], float(s.get("start", prev_syl)))
+                    s_end = min(entry["end"], float(s.get("end", s_start)))
+                    if s_end <= s_start:
+                        syllables_valid = False
+                        break
+                    clean_s = dict(s)
+                    clean_s["start"] = round(s_start, 6)
+                    clean_s["end"] = round(s_end, 6)
+                    if clean_s["end"] <= clean_s["start"]:
+                        syllables_valid = False
+                        break
+                    clean_syllables.append(clean_s)
+                    prev_syl = clean_s["end"]
+                if syllables_valid and clean_syllables:
+                    entry["syllables"] = clean_syllables
             if w.get("join_with_previous"):
                 entry["join_with_previous"] = True
             clean_words.append(entry)

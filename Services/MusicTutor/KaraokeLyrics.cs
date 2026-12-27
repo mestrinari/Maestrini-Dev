@@ -41,7 +41,8 @@ public sealed record KaraokeLyricsDocument(
     [property: JsonPropertyName("duration_seconds")] double DurationSeconds,
     [property: JsonPropertyName("lines")] IReadOnlyList<KaraokeLine> Lines,
     [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
-    [property: JsonPropertyName("latency_ms")] double LatencyMs = 0.0);
+    [property: JsonPropertyName("latency_ms")] double LatencyMs = 0.0,
+    [property: JsonPropertyName("source_sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSha256 = null);
 
 public readonly record struct KaraokePlaybackState(
     int LineIndex,
@@ -79,21 +80,34 @@ public static class KaraokeSynchronizer
         return packaged || Directory.EnumerateFiles(folder, "*.wav").Take(2).Count() == 1 ? legacy : preferred;
     }
 
-    internal static void Validate(KaraokeLyricsDocument document)
+    internal const int MaximumLines = 10_000;
+    internal const int MaximumWords = 100_000;
+    internal const int MaximumSyllablesPerWord = 64;
+    internal const int MaximumWarnings = 1_000;
+
+    internal static void Validate(KaraokeLyricsDocument document, bool validateSyllables = true)
     {
         if (document.SchemaVersion is not ("1" or "1.0") || document.Language is null || document.Model is null ||
             document.AlignmentEngine is null || document.Lines is null || document.Warnings is null ||
             !double.IsFinite(document.DurationSeconds) || document.DurationSeconds < 0)
             throw new InvalidDataException("Documento de letra inválido.");
+        if (document.Lines.Count > MaximumLines || document.Warnings.Count > MaximumWarnings || document.Warnings.Any(w => w is null))
+            throw new InvalidDataException("Documento de letra excede os limites permitidos.");
+        if (document.SourceSha256 is not null && (document.SourceSha256.Length != 64 || !document.SourceSha256.All(Uri.IsHexDigit)))
+            throw new InvalidDataException("Hash de origem inválido no documento de letra.");
 
         static bool ValidRange(double start, double end, double minimum, double maximum) =>
             double.IsFinite(start) && double.IsFinite(end) && start >= minimum && end >= start && end <= maximum;
         double previousLine = 0;
+        var totalWords = 0;
         foreach (var line in document.Lines)
         {
             if (line is null || line.Text is null || line.Words is null ||
                 !ValidRange(line.Start, line.End, previousLine, document.DurationSeconds + 0.002))
                 throw new InvalidDataException("Frase fora dos limites da letra sincronizada.");
+            totalWords += line.Words.Count;
+            if (totalWords > MaximumWords)
+                throw new InvalidDataException("Documento de letra excede o limite de palavras.");
             previousLine = line.End;
             var previousWord = line.Start;
             foreach (var word in line.Words)
@@ -102,6 +116,13 @@ public static class KaraokeSynchronizer
                     !ValidRange(word.Start, word.End, previousWord, line.End) ||
                     word.Confidence is double confidence && (!double.IsFinite(confidence) || confidence is < 0 or > 1))
                     throw new InvalidDataException("Palavra inválida na letra sincronizada.");
+                if (validateSyllables && word.Syllables is { Count: > 0 })
+                {
+                    if (word.Syllables.Count > MaximumSyllablesPerWord)
+                        throw new InvalidDataException($"Sílaba inválida na palavra '{word.Text}': excesso de sílabas");
+                    if (!KaraokeSyllableAlignment.IsStrictlyValid(word, out var reason))
+                        throw new InvalidDataException($"Sílaba inválida na palavra '{word.Text}': {reason}");
+                }
                 previousWord = word.End;
             }
         }
@@ -231,7 +252,7 @@ public static class KaraokeSynchronizer
         }
     }
 
-    public static async Task<KaraokeLyricsDocument?> TryLoadAsync(string path, CancellationToken cancellationToken = default)
+    public static async Task<KaraokeLyricsDocument?> TryLoadAsync(string path, CancellationToken cancellationToken = default, string? expectedAudioPath = null)
     {
         var fullPath = Path.GetFullPath(path);
         if (!File.Exists(fullPath))
@@ -243,12 +264,43 @@ public static class KaraokeSynchronizer
             var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
             var doc = JsonSerializer.Deserialize<KaraokeLyricsDocument>(bytes, JsonOptions);
             if (doc is not null) Validate(doc);
+            if (doc is not null && expectedAudioPath is not null && doc.SourceSha256 is not null)
+            {
+                if (!File.Exists(expectedAudioPath)) return null;
+                var actualHash = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(expectedAudioPath, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(doc.SourceSha256, actualHash, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
             return doc;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    internal static async Task<KaraokeLyricsDocument?> TryLoadForSourceAsync(string vocalsWindowsPath, bool packaged, CancellationToken cancellationToken = default)
+    {
+        var preferred = DefaultSidecarPath(vocalsWindowsPath);
+        var resolved = ResolveSidecar(vocalsWindowsPath, preferred, SidecarFileName, packaged);
+        if (!File.Exists(resolved)) return null;
+        var doc = await TryLoadAsync(resolved, cancellationToken, expectedAudioPath: vocalsWindowsPath).ConfigureAwait(false);
+        if (doc is not null && !packaged && !string.Equals(resolved, preferred, StringComparison.OrdinalIgnoreCase) && !File.Exists(preferred))
+        {
+            try
+            {
+                if (File.Exists(vocalsWindowsPath))
+                {
+                    var hash = doc.SourceSha256 ?? await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(vocalsWindowsPath, cancellationToken).ConfigureAwait(false);
+                    var migrated = doc with { SourceSha256 = hash };
+                    await SaveAsync(preferred, migrated, cancellationToken).ConfigureAwait(false);
+                    doc = migrated;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return doc;
     }
 
     public static string BuildEditableText(KaraokeLyricsDocument document)

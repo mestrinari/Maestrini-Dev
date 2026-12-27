@@ -96,6 +96,27 @@ internal static class KaraokeChordChecks
             });
             assert(result.Harmony?.Chords.Count == 2 && temporary is not null && !File.Exists(temporary),
                 "Chord analyzer returns structured harmony and removes its temporary mix");
+
+            // F13: política explícita de mixagem e identidade determinística
+            var bassPath = Path.Combine(root, "bass.wav");
+            using (var writer = new WaveFileWriter(bassPath, new WaveFormat(44100, 16, 1))) writer.Write(new byte[44100 * 2 * 3], 0, 44100 * 2 * 3);
+            var multiSession = new StemMixerSession(1, [
+                new("vocals", path, true, true, false, 0, 0, 0, 3, 0, TrackId: "v1"),
+                new("bass", bassPath, true, false, true, -3, 0, 0, 3, 0, TrackId: "b1")
+            ], 0, 0, false, 200, "default");
+            var mixAudible = KaraokeChordAnalyzer.DescribeEffectiveMix(multiSession, "audible");
+            var mixAudibleRepeat = KaraokeChordAnalyzer.DescribeEffectiveMix(multiSession, "audible");
+            var mixAllEnabled = KaraokeChordAnalyzer.DescribeEffectiveMix(multiSession, "all_enabled");
+            assert(mixAudible.GetProperty("policy").GetString() == "audible"
+                && mixAudible.GetProperty("activeTrackCount").GetInt32() == 1
+                && mixAudible.GetProperty("tracks")[1].GetProperty("activeInMix").GetBoolean()
+                && !mixAudible.GetProperty("tracks")[0].GetProperty("activeInMix").GetBoolean()
+                && mixAudible.GetProperty("mixIdentitySha256").GetString() == mixAudibleRepeat.GetProperty("mixIdentitySha256").GetString(),
+                "Audible mix policy respects Mute/Solo and produces a deterministic mix identity");
+            assert(mixAllEnabled.GetProperty("policy").GetString() == "all_enabled"
+                && mixAllEnabled.GetProperty("activeTrackCount").GetInt32() == 2
+                && mixAllEnabled.GetProperty("mixIdentitySha256").GetString() != mixAudible.GetProperty("mixIdentitySha256").GetString(),
+                "All-enabled mix policy ignores Mute/Solo and records a distinct mix identity");
             using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
             var canceled = false;
             try { await KaraokeChordAnalyzer.AnalyzeAsync(session, cancellation.Token); } catch (OperationCanceledException) { canceled = true; }

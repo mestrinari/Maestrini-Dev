@@ -59,9 +59,17 @@ internal static class KaraokePackageImporter
             }
             var lyrics = vocals < 0 ? null : await KaraokeSynchronizer.TryLoadAsync(
                 KaraokeSynchronizer.ResolveSidecar(session.Tracks[vocals].Path,
-                    KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path), KaraokeSynchronizer.SidecarFileName, packaged: true)).ConfigureAwait(false);
+                    KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path), KaraokeSynchronizer.SidecarFileName, packaged: true),
+                token, session.Tracks[vocals].Path).ConfigureAwait(false);
             if (root.GetProperty("version").GetInt32() == 1 && (lyrics is null || lyrics.Lines.Count == 0))
                 throw new InvalidDataException("O pacote não contém uma letra sincronizada válida.");
+            if (vocals >= 0)
+            {
+                var pitchSidecar = KaraokeSynchronizer.ResolveSidecar(session.Tracks[vocals].Path,
+                    VocalPitchAnalyzer.DefaultSidecarPath(session.Tracks[vocals].Path), VocalPitchAnalyzer.SidecarFileName, packaged: true);
+                if (File.Exists(pitchSidecar) && await VocalPitchAnalyzer.TryLoadAsync(pitchSidecar, token, session.Tracks[vocals].Path).ConfigureAwait(false) is null)
+                    throw new InvalidDataException("O pacote contém uma referência de afinação vocal inválida ou incompatível com o áudio.");
+            }
             if (root.TryGetProperty("maestroSummary", out var summaryPath) && summaryPath.ValueKind != JsonValueKind.Null)
             {
                 var summary = await PergunteAoMaestroIa.LoadSummaryAsync(Resolve(folder, summaryPath.GetString()!)).ConfigureAwait(false);

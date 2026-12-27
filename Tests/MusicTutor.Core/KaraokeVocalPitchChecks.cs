@@ -91,6 +91,21 @@ internal static class KaraokeVocalPitchChecks
             var loaded = await VocalPitchAnalyzer.TryLoadAsync(sidecar);
             assert(loaded is not null && loaded.Points.Count == 2 && loaded.Engine == "swiftf0",
                 "VocalPitchReference JSON round-trip succeeds");
+
+            // F01/F08: SHA-256 no sidecar de afinação e migração de legado
+            var shaDir = Path.Combine(tempDir, "pitch-sha");
+            Directory.CreateDirectory(shaDir);
+            var wavFile = Path.Combine(shaDir, "voz.wav");
+            await File.WriteAllBytesAsync(wavFile, [10, 20, 30, 40]);
+            var wavHash = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(wavFile, CancellationToken.None);
+            var legacyPitch = Path.Combine(shaDir, VocalPitchAnalyzer.SidecarFileName);
+            await VocalPitchAnalyzer.SaveAsync(legacyPitch, reference with { SourceSha256 = wavHash });
+            var migratedPitch = await VocalPitchAnalyzer.TryLoadForSourceAsync(wavFile, packaged: false);
+            assert(migratedPitch is not null && migratedPitch.SourceSha256 == wavHash && File.Exists(VocalPitchAnalyzer.DefaultSidecarPath(wavFile)),
+                "VocalPitchAnalyzer.TryLoadForSourceAsync validates SHA-256 and migrates unambiguous legacy pitch sidecar");
+            await File.WriteAllBytesAsync(wavFile, [99, 88, 77, 66]);
+            assert(await VocalPitchAnalyzer.TryLoadForSourceAsync(wavFile, packaged: false) is null,
+                "VocalPitchAnalyzer.TryLoadForSourceAsync rejects sidecar when WAV content changes");
         }
         finally
         {

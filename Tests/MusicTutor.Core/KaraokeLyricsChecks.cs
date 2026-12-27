@@ -74,6 +74,70 @@ internal static class KaraokeLyricsChecks
             assert(KaraokeSyllableAlignment.PrepareAugmentation(original, doc).Lines[0].Words[0].Syllables?.Count == 1,
                 "A missing proposal retains existing syllables");
 
+            // F09: contagem explícita de sílabas preservadas por ausência de proposta vs. rejeitadas
+            var wordA = new KaraokeWord("Quando", 2.0, 2.6, 0.92, Syllables: [new("Quan", 2.0, 2.3, 0, 4), new("do", 2.3, 2.6, 4, 2)]);
+            var wordB = new KaraokeWord("a", 2.6, 2.8, 0.88, Syllables: [new("a", 2.6, 2.8, 0, 1)]);
+            var wordC = new KaraokeWord("noite", 2.8, 4.0, 0.95, Syllables: [new("noi", 2.8, 3.3, 0, 3), new("te", 3.3, 4.0, 3, 2)]);
+            var origMulti = doc with { Lines = [new KaraokeLine(2.0, 4.0, "Quando a noite", [wordA, wordB, wordC])] };
+            var propMulti = doc with
+            {
+                Lines =
+                [
+                    new KaraokeLine(2.0, 4.0, "Quando a noite", [
+                        wordA with { Syllables = [new("Quan", 2.0, 2.25, 0, 4), new("do", 2.25, 2.6, 4, 2)] }, // válida
+                        wordB with { Syllables = [new("a", 2.6, 2.6, 0, 1)] }, // inválida (duração zero)
+                        wordC with { Syllables = null } // ausente
+                    ])
+                ]
+            };
+            var augMulti = KaraokeSyllableAlignment.PrepareAugmentation(origMulti, propMulti);
+            assert(augMulti.Lines[0].Words[0].Syllables![0].End == 2.25
+                && augMulti.Lines[0].Words[1].Syllables!.SequenceEqual(wordB.Syllables!)
+                && augMulti.Lines[0].Words[2].Syllables!.SequenceEqual(wordC.Syllables!)
+                && augMulti.Warnings.Any(w => w.Contains("1 palavra(s) sem nova proposta silábica mantiveram a divisão anterior."))
+                && augMulti.Warnings.Any(w => w.Contains("1 palavra(s) com limites silábicos inválidos foram ignoradas")),
+                "PrepareAugmentation preserves prior syllables and reports both rejected and missing counts");
+
+            // F03: validação estrita de sílabas ao carregar JSON
+            var invalidSylPath = Path.Combine(tempDir, "invalid-syl.json");
+            var badSylDoc = origMulti with
+            {
+                Lines = [new KaraokeLine(2.0, 4.0, "Quando a noite", [
+                    wordA with { Syllables = [new("Quan", 2.0, 2.3, 0, 99)] }, // character_length incorreto
+                    wordB with { Syllables = null },
+                    wordC with { Syllables = null }
+                ])]
+            };
+            await File.WriteAllTextAsync(invalidSylPath, System.Text.Json.JsonSerializer.Serialize(badSylDoc));
+            assert(await KaraokeSynchronizer.TryLoadAsync(invalidSylPath) is null,
+                "Invalid syllable character range is rejected when loading lyrics JSON");
+            var badConfDoc = origMulti with
+            {
+                Lines = [new KaraokeLine(2.0, 4.0, "Quando a noite", [
+                    wordA with { Syllables = [new("Quan", 2.0, 2.3, 0, 4, 1.5), new("do", 2.3, 2.6, 4, 2, 0.9)] },
+                    wordB with { Syllables = null },
+                    wordC with { Syllables = null }
+                ])]
+            };
+            var badConfRejected = false;
+            try { KaraokeSynchronizer.Validate(badConfDoc); } catch (InvalidDataException) { badConfRejected = true; }
+            assert(badConfRejected, "Validate rejects out-of-range syllable confidence");
+
+            // F01: SHA-256 no sidecar e migração inequívoca de legado
+            var hashDir = Path.Combine(tempDir, "sha-check");
+            Directory.CreateDirectory(hashDir);
+            var wavA = Path.Combine(hashDir, "voz.wav");
+            await File.WriteAllBytesAsync(wavA, [1, 2, 3, 4]);
+            var hashA = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(wavA, CancellationToken.None);
+            var legacyPath = Path.Combine(hashDir, KaraokeSynchronizer.SidecarFileName);
+            await KaraokeSynchronizer.SaveAsync(legacyPath, doc with { SourceSha256 = hashA });
+            var migrated = await KaraokeSynchronizer.TryLoadForSourceAsync(wavA, packaged: false);
+            assert(migrated is not null && migrated.SourceSha256 == hashA && File.Exists(KaraokeSynchronizer.DefaultSidecarPath(wavA)),
+                "TryLoadForSourceAsync loads matching SHA-256 and migrates unambiguous legacy lyrics sidecar");
+            await File.WriteAllBytesAsync(wavA, [9, 8, 7, 6]); // conteúdo alterado mantendo o mesmo nome
+            assert(await KaraokeSynchronizer.TryLoadForSourceAsync(wavA, packaged: false) is null,
+                "TryLoadForSourceAsync rejects sidecar when WAV content hash no longer matches");
+
             var scriptPath = Path.Combine(tempDir, "transcribe_lyrics.py");
             await File.WriteAllTextAsync(scriptPath, "# dummy");
             var wslConfig = new MusicWslConfiguration(name => name switch

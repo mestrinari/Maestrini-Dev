@@ -147,10 +147,10 @@ public partial class StemMixerWindow
                 if (!_closed && ReferenceEquals(_chordCancellation, cancellation))
                     KaraokeStatusText.Text = KaraokeHarmonyStatus.Text = message;
             });
-            var payload = await KaraokeChordAnalyzer.AnalyzeAsync(session, cancellation.Token, detector, progress, _detectionSettings);
+            var (payload, effectiveMix) = await KaraokeChordAnalyzer.AnalyzeDetailedAsync(session, cancellation.Token, detector, progress, _detectionSettings);
             cancellation.Token.ThrowIfCancellationRequested();
             if (_closed || _closing) return;
-            ApplyKaraokeChordAnalysis(payload);
+            ApplyKaraokeChordAnalysis(payload, effectiveMix);
             KaraokeStatusText.Text = $"Análise concluída: {payload.Harmony!.Chords.Count} evento(s) de acordes. Salve o .panda para preservar o resultado." +
                 (payload.Warnings.Count > 0 ? " " + string.Join(" ", payload.Warnings.Take(3)) : "");
         }
@@ -170,11 +170,11 @@ public partial class StemMixerWindow
         }
     }
 
-    private void ApplyKaraokeChordAnalysis(MusicTutorSessionPayload payload)
+    private void ApplyKaraokeChordAnalysis(MusicTutorSessionPayload payload, System.Text.Json.JsonElement? effectiveMix = null)
     {
         EnsureEventReview(MasterReviewId);
         ArchiveHarmonyOriginal();
-        _eventReview.OriginalHarmonyRuns.Add(System.Text.Json.JsonSerializer.SerializeToElement(new { harmony = payload.Harmony, harmonyTimeBase = "timeline" }));
+        _eventReview.OriginalHarmonyRuns.Add(System.Text.Json.JsonSerializer.SerializeToElement(new { harmony = payload.Harmony, harmonyTimeBase = "timeline", effectiveMix }));
         var context = BuildMaestroContext();
         var analysis = context.Analysis is { } previous ? previous with
         { Harmony = payload.Harmony, Warnings = previous.Warnings.Concat(payload.Warnings).Distinct().ToArray() } : payload;

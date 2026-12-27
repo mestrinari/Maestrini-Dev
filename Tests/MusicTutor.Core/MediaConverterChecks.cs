@@ -48,6 +48,20 @@ internal static class MediaConverterChecks
         // 2. Conversão real usando Tools\FFmpeg\ffmpeg.exe (se presente no workspace)
         var ffmpeg = FfmpegMediaConverterService.ResolveFfmpegPath();
         check(ffmpeg is not null && File.Exists(ffmpeg), "Local FFmpeg binary is installed in Tools\\FFmpeg\\ffmpeg.exe");
+        var verifiedReal = await FfmpegMediaConverterService.VerifyExecutableAsync(ffmpeg);
+        check(verifiedReal.Ok && verifiedReal.Detail.Contains("ffmpeg", StringComparison.OrdinalIgnoreCase),
+            "VerifyExecutableAsync confirms real FFmpeg execution (-version)");
+        var lfsPointer = Path.Combine(Path.GetTempPath(), $"panda-lfs-ffmpeg-{Guid.NewGuid():N}.exe");
+        try
+        {
+            await File.WriteAllTextAsync(lfsPointer, "version https://git-lfs.github.com/spec/v1\noid sha256:0000\nsize 123\n");
+            var verifiedLfs = await FfmpegMediaConverterService.VerifyExecutableAsync(lfsPointer);
+            check(!verifiedLfs.Ok, "VerifyExecutableAsync rejects Git LFS pointer files");
+        }
+        finally
+        {
+            if (File.Exists(lfsPointer)) File.Delete(lfsPointer);
+        }
         if (ffmpeg is null)
             return;
 

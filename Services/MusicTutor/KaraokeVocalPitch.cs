@@ -23,7 +23,8 @@ public sealed record VocalPitchReference(
     [property: JsonPropertyName("duration_seconds")] double DurationSeconds,
     [property: JsonPropertyName("step_seconds")] double StepSeconds,
     [property: JsonPropertyName("points")] IReadOnlyList<VocalPitchPoint> Points,
-    [property: JsonPropertyName("manually_edited")] bool ManuallyEdited = false);
+    [property: JsonPropertyName("manually_edited")] bool ManuallyEdited = false,
+    [property: JsonPropertyName("source_sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSha256 = null);
 
 public sealed record VocalPitchAnalysis(VocalPitchReference Reference, MusicAnalysisResult Raw, KaraokeDetectionSettings Settings);
 
@@ -285,15 +286,23 @@ public static class VocalPitchAnalyzer
 
         settings = (settings ?? new()).Validate();
         var options = settings.VocalOptions;
+        var hashBefore = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
 
         var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(fullVocals, options, cancellationToken)
             .ConfigureAwait(false);
 
-        var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz);
+        var hashAfter = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(fullVocals, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(hashBefore, hashAfter, StringComparison.Ordinal))
+            throw new IOException("O áudio de voz foi alterado durante a análise de afinação. Execute novamente.");
+
+        var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz)
+            with { SourceSha256 = hashBefore };
         var sidecar = DefaultSidecarPath(fullVocals);
         await SaveAsync(sidecar, reference, cancellationToken).ConfigureAwait(false);
         return new(reference, analysis, settings);
     }
+
+    internal const int MaximumPoints = 500_000;
 
     internal static void Validate(VocalPitchReference reference)
     {
@@ -301,6 +310,10 @@ public static class VocalPitchAnalyzer
             !double.IsFinite(reference.DurationSeconds) || reference.DurationSeconds < 0 ||
             !double.IsFinite(reference.StepSeconds) || reference.StepSeconds <= 0 || reference.Points is null)
             throw new InvalidDataException("Referência de afinação inválida.");
+        if (reference.Points.Count > MaximumPoints)
+            throw new InvalidDataException("Referência de afinação excede o limite de pontos.");
+        if (reference.SourceSha256 is not null && (reference.SourceSha256.Length != 64 || !reference.SourceSha256.All(Uri.IsHexDigit)))
+            throw new InvalidDataException("Hash de origem inválido na referência de afinação.");
         var previousTime = -1d;
         foreach (var point in reference.Points)
         {
@@ -340,7 +353,7 @@ public static class VocalPitchAnalyzer
         }
     }
 
-    public static async Task<VocalPitchReference?> TryLoadAsync(string path, CancellationToken cancellationToken = default)
+    public static async Task<VocalPitchReference?> TryLoadAsync(string path, CancellationToken cancellationToken = default, string? expectedAudioPath = null)
     {
         var fullPath = Path.GetFullPath(path);
         if (!File.Exists(fullPath))
@@ -352,12 +365,43 @@ public static class VocalPitchAnalyzer
             var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
             var reference = JsonSerializer.Deserialize<VocalPitchReference>(bytes, JsonOptions);
             if (reference is not null) Validate(reference);
+            if (reference is not null && expectedAudioPath is not null && reference.SourceSha256 is not null)
+            {
+                if (!File.Exists(expectedAudioPath)) return null;
+                var actualHash = await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(expectedAudioPath, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(reference.SourceSha256, actualHash, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
             return reference;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    internal static async Task<VocalPitchReference?> TryLoadForSourceAsync(string vocalsWindowsPath, bool packaged, CancellationToken cancellationToken = default)
+    {
+        var preferred = DefaultSidecarPath(vocalsWindowsPath);
+        var resolved = KaraokeSynchronizer.ResolveSidecar(vocalsWindowsPath, preferred, SidecarFileName, packaged);
+        if (!File.Exists(resolved)) return null;
+        var reference = await TryLoadAsync(resolved, cancellationToken, expectedAudioPath: vocalsWindowsPath).ConfigureAwait(false);
+        if (reference is not null && !packaged && !string.Equals(resolved, preferred, StringComparison.OrdinalIgnoreCase) && !File.Exists(preferred))
+        {
+            try
+            {
+                if (File.Exists(vocalsWindowsPath))
+                {
+                    var hash = reference.SourceSha256 ?? await MaestriniDev.Services.MusicTutor.Rhythm.StageArtifactStore.HashFileAsync(vocalsWindowsPath, cancellationToken).ConfigureAwait(false);
+                    var migrated = reference with { SourceSha256 = hash };
+                    await SaveAsync(preferred, migrated, cancellationToken).ConfigureAwait(false);
+                    reference = migrated;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return reference;
     }
 }
 

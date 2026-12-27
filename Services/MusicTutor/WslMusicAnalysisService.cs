@@ -75,12 +75,35 @@ public static class WslMusicAnalysisService
         return primary with { Engines = engines, Versions = versions, Warnings = warnings };
     }
 
+    internal static async Task<(bool Available, string Message)> CheckPianoAvailabilityAsync(
+        CancellationToken token = default,
+        MusicWslConfiguration? configuration = null)
+    {
+        try
+        {
+            var health = await ExecuteHealthStartInfoAsync(
+                (configuration ?? new MusicWslConfiguration()).BuildPianoHealthStartInfo(),
+                "Diagnóstico do piano no WSL",
+                token).ConfigureAwait(false);
+            return health.Ok
+                ? (true, "Motor de piano (WSL venv audio-piano) disponível.")
+                : (false, "Motor de piano indisponível no WSL (venv audio-piano): " + string.Join(" ", health.Warnings));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return (false, "Motor de piano indisponível no WSL (venv audio-piano): " + error.Message);
+        }
+    }
+
     internal static async Task EnsurePianoAvailableAsync(CancellationToken token)
     {
-        var health = await ExecuteHealthStartInfoAsync(new MusicWslConfiguration().BuildPianoHealthStartInfo(),
-            "Diagnóstico do piano no WSL", token).ConfigureAwait(false);
-        if (!health.Ok)
-            throw new InvalidOperationException("Motor de piano indisponível no WSL. " + string.Join(" ", health.Warnings));
+        var check = await CheckPianoAvailabilityAsync(token).ConfigureAwait(false);
+        if (!check.Available)
+            throw new InvalidOperationException(check.Message);
     }
 
     private static async Task<MusicHealthReport> ExecuteHealthStartInfoAsync(

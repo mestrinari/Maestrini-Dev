@@ -270,7 +270,7 @@ public partial class StemMixerWindow
             {
                 var source = _mixer.CaptureSession(0, true, 200, "default").Tracks[_vocalsTrackIndex].Source!;
                 _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual",
-                    (double)source.Frames / source.SampleRate, step, points.OrderBy(p => p.TimeSeconds).ToArray(), true);
+                    (double)source.Frames / source.SampleRate, step, points.OrderBy(p => p.TimeSeconds).ToArray(), true, _vocalPitchRef?.SourceSha256);
             }
             _vocalScoring.Reset(); _sungTrail.Clear(); UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }

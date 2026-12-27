@@ -18,8 +18,8 @@ public partial class StemMixerWindow
         var temporary = Path.Combine(Path.GetTempPath(), "panda-parts-" + Guid.NewGuid().ToString("N") + ".wav");
         try
         {
-            var session = CapturePackageSession();
-            if(includeAllTracks) session=session with{Tracks=session.Tracks.Select(t=>t with{Muted=false,Solo=false}).ToArray()};
+            var policy = includeAllTracks ? "all_enabled" : _detectionSettings.MixPolicy;
+            var session = KaraokeChordAnalyzer.ApplyMixPolicy(CapturePackageSession(), policy);
             await Task.Run(() => StemMixdown.Export(session, temporary, token), token);
             var store = new StageArtifactStore(Path.Combine(KaraokeWorkspaceStore.DefaultDirectory, "structure-cache"));
             var audio = await new CanonicalAudioNormalizer(store).NormalizeAsync(temporary, token);

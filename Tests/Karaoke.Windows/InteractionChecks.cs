@@ -47,5 +47,35 @@ internal static class InteractionChecks
             var source=JsonSerializer.Deserialize<KaraokeLyricsDocument>(File.ReadAllText(Path.Combine(real,"lyrics.json")))!;var result=JsonSerializer.Deserialize<KaraokeLyricsDocument>(File.ReadAllText(Path.Combine(real,"result.json")))!;
             alignment.GetMethod("ValidateAugmentation",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,[source,result]);Check(result.Lines.Sum(l=>l.Words.Sum(w=>w.Syllables?.Count??0))>0,"Real installed CTC model aligns syllables and preserves every original word and timestamp");
         }
+
+        // F12 UI: preflight do motor de piano em KaraokeDetectionSettingsWindow
+        var settingsType=assembly.GetType("MaestriniDev.Windows.KaraokeDetectionSettingsWindow")!;
+        var probeDelegate=new Func<CancellationToken,Task<(bool Available,string Message)>>(_=>Task.FromResult((false,"Motor de piano indisponível no WSL (venv audio-piano): falta piano_transcription_inference")));
+        var settingsWindow=(Window)Activator.CreateInstance(settingsType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,[new KaraokeDetectionSettings(),probeDelegate],null)!;
+        settingsWindow.Show();
+        var combos=FindVisualChildren<ComboBox>(settingsWindow).ToArray();
+        var instrumentCombo=combos.First(c=>c.Items.Cast<object>().Any(i=>i?.ToString()=="piano_transcription"));
+        var applyButton=FindVisualChildren<Button>(settingsWindow).First(b=>b.Content?.ToString()=="Aplicar configurações");
+        var pianoStatusBlock=FindVisualChildren<TextBlock>(settingsWindow).First(t=>t.Name=="PianoPreflightStatus");
+        instrumentCombo.SelectedItem="piano_transcription";
+        applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        settingsWindow.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        Check(settingsWindow.DialogResult is null && pianoStatusBlock.Text.Contains("audio-piano"),
+            "Piano preflight blocks applying unavailable piano_transcription and surfaces audio-piano diagnostic");
+        instrumentCombo.SelectedItem="basic_pitch";
+        applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        settingsWindow.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        Check(settingsWindow.IsLoaded==false||settingsWindow.DialogResult==true||((KaraokeDetectionSettings)settingsType.GetProperty("Result",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(settingsWindow)!).InstrumentNoteEngine=="basic_pitch",
+            "Basic Pitch can still be applied when piano motor is unavailable");
+        if(settingsWindow.IsLoaded)settingsWindow.Close();
+    }
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        for(var i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+        {
+            var child=VisualTreeHelper.GetChild(root,i);
+            if(child is T match)yield return match;
+            foreach(var nested in FindVisualChildren<T>(child))yield return nested;
+        }
     }
 }

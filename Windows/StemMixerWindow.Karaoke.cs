@@ -107,14 +107,14 @@ public partial class StemMixerWindow
         var lyricsSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
             KaraokeSynchronizer.DefaultSidecarPath(vocalsRow.Track.Path), KaraokeSynchronizer.SidecarFileName, packaged);
         if (File.Exists(lyricsSidecar))
-            _karaokeTask = LoadExistingKaraokeAsync(lyricsSidecar);
+            _karaokeTask = LoadExistingKaraokeAsync(vocalsRow.Track.Path, packaged);
         else
             KaraokeStatusText.Text = $"Canal de voz detectado ({vocalsRow.Track.Name}). Você pode reconhecer a letra e/ou aprender as notas da voz.";
 
         var pitchSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
             VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path), VocalPitchAnalyzer.SidecarFileName, packaged);
         if (File.Exists(pitchSidecar))
-            _pitchTask = LoadExistingVocalPitchAsync(pitchSidecar);
+            _pitchTask = LoadExistingVocalPitchAsync(vocalsRow.Track.Path, packaged);
     }
 
     private void PopulateMicrophones()
@@ -147,11 +147,11 @@ public partial class StemMixerWindow
         return -1;
     }
 
-    private async Task LoadExistingKaraokeAsync(string sidecarPath)
+    private async Task LoadExistingKaraokeAsync(string audioPath, bool packaged)
     {
         try
         {
-            var loaded = await KaraokeSynchronizer.TryLoadAsync(sidecarPath);
+            var loaded = await KaraokeSynchronizer.TryLoadForSourceAsync(audioPath, packaged);
             if (_closed || loaded is null) return;
             ApplyKaraokeDocument(loaded, "Letra sincronizada carregada automaticamente.");
         }
@@ -160,11 +160,11 @@ public partial class StemMixerWindow
         }
     }
 
-    private async Task LoadExistingVocalPitchAsync(string sidecarPath)
+    private async Task LoadExistingVocalPitchAsync(string audioPath, bool packaged)
     {
         try
         {
-            var loaded = await VocalPitchAnalyzer.TryLoadAsync(sidecarPath);
+            var loaded = await VocalPitchAnalyzer.TryLoadForSourceAsync(audioPath, packaged);
             if (_closed || loaded is null) return;
             _vocalPitchRef = loaded;
             ArchiveVoiceOriginal(loaded); SeedVoiceReview(loaded); RefreshEventOverlays();
