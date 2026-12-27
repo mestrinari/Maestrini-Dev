@@ -300,14 +300,15 @@ public partial class StemMixerWindow
         KaraokeStatusText.Text = $"Aprendendo as notas da voz ({_detectionSettings.VocalEngine} no WSL)…";
         try
         {
-            var task = VocalPitchAnalyzer.LearnFromVocalsAsync(vocalsPath, cts.Token, _detectionSettings);
+            var task = VocalPitchAnalyzer.LearnDetailedAsync(vocalsPath, cts.Token, _detectionSettings);
             _pitchTask = task;
-            var reference = await task;
+            var detected = await task; var reference = detected.Reference;
             if (!cts.IsCancellationRequested && !_closed)
             {
                 ArchiveVoiceOriginal(_vocalPitchRef); ArchiveVoiceOriginal(reference);
+                var rawId = RecordRawVoice(_rows[_vocalsTrackIndex].Track.Id, detected);
                 var preserveReview = _vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && voiceReview.Edited;
-                if (!preserveReview) { _vocalPitchRef = reference; SeedVoiceReview(reference); }
+                if (!preserveReview) { _vocalPitchRef = reference; SeedVoiceReview(reference, analysisId: rawId); }
                 RefreshEventOverlays();
                 MarkPackageChanged();
                 _vocalScoring.Reset();
@@ -690,6 +691,7 @@ public partial class StemMixerWindow
         if (KaraokePanel.Visibility != Visibility.Visible) return;
 
         UpdateKaraokeDisplayForPosition(CurrentKaraokeTimelinePosition(), fromPlaybackTimer: _playingRequested);
+        UpdateWaveformCursor();
     }
 
     private double CurrentKaraokeTimelinePosition()
@@ -971,7 +973,7 @@ public partial class StemMixerWindow
 
         const double pastSeconds = 2.0;
         const double futureSeconds = 4.0;
-        var minT = centerSourceSeconds - pastSeconds;
+        var minT = Math.Max(0, centerSourceSeconds - pastSeconds);
         var maxT = centerSourceSeconds + futureSeconds;
         if (_selectedPitchRange is { } range && (!_playingRequested || centerSourceSeconds >= range.Start - 0.3 && centerSourceSeconds <= range.End + 0.3))
         { minT = Math.Max(0, range.Start - 0.05); maxT = Math.Max(minT + 0.2, range.End + 0.05); }
@@ -1126,5 +1128,6 @@ public partial class StemMixerWindow
         PositionSlider.Value = clamped;
         if (_playingRequested) { _seekTimer.Stop(); _seekTimer.Start(); }
         UpdateKaraokeDisplayForPosition(clamped);
+        UpdateWaveformCursor();
     }
 }

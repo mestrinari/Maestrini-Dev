@@ -45,6 +45,8 @@ internal sealed class KaraokeWorkspaceStore(string directory)
                     stream.Flush(flushToDisk: true);
                 }
                 token.ThrowIfCancellationRequested();
+                if (new FileInfo(temporary).Length > 128L * 1024 * 1024)
+                    throw new InvalidDataException("A recuperação excede 128 MiB. Salve os pacotes e feche algumas abas para reduzir o tamanho.");
                 if (File.Exists(Manifest)) File.Copy(Manifest, Manifest + ".previous", overwrite: true);
                 File.Move(temporary, Manifest, overwrite: true);
             }

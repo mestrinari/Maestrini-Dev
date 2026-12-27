@@ -177,9 +177,10 @@ public partial class StemMixerWindow
 
     private void UpdateWaveformCursor()
     {
-        _masterWaveView?.SetPosition(PositionSlider.Value);
+        var audible = CurrentKaraokeTimelinePosition();
+        _masterWaveView?.SetPosition(audible);
         foreach (var view in _inlineWaveforms)
-            if (view.Tag is TrackRow track) view.SetPosition(_mixer.GetTiming(track.Index).ToSource(PositionSlider.Value));
+            if (view.Tag is TrackRow track) view.SetPosition(_mixer.GetTiming(track.Index).ToSource(audible));
         if (_waveform is not { Duration: > 0 } || _waveformTrack is not { } row) return;
         var timing = _mixer.GetTiming(row.Index);
         SetWaveformMarker(WaveformCursor, timing.ToSource(PositionSlider.Value));

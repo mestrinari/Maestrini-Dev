@@ -30,9 +30,9 @@ A recuperação preserva alterações ainda não exportadas e o vínculo com o `
 
 **Precisão dos motores…** permite escolher Chordino ou BTC, ajustar a duração mínima e a união dos acordes; para a voz, SwiftF0 ou PESTO, confiança mínima, resolução temporal e faixa de frequências. As opções são enviadas aos motores e preservadas na sessão e no `.panda`. A **Avaliação do canto** controla a tolerância do placar, separadamente da extração de notas. Filtros mais fortes podem ocultar eventos curtos ou suaves; resolução menor não garante maior acerto.
 
-**Corrigir acordes / notas…** abre duas abas. Em **Acordes**, edite o nome, início e fim, adicione pela última linha ou remova com Delete. Os tempos seguem a base indicada no editor (mixagem ou áudio original). Intervalos sobrepostos ou inválidos são recusados. Em **Notas da voz**, selecione um ponto ou informe um intervalo e a nota com oitava (por exemplo, `F#3` ou `Bb4`) e use **Corrigir trecho**. Apenas os pontos desse intervalo são alterados; os outros permanecem intactos.
+**Corrigir acordes / notas…** abre os eventos da harmonia da mixagem. **Revisar voz / sílabas…** abre a revisão vocal, e **Revisar eventos…** em cada card abre sua trilha. O editor permite aplicar a revisão e mudar de trilha, mantendo os rascunhos isolados até a aplicação.
 
-Use **Aplicar correções** para atualizar a sessão. As correções entram na recuperação e na exportação `.panda`, e o destaque passa a usar os acordes corrigidos. Uma nova análise pede confirmação antes de substituir correções manuais. As correções ajustam os dados detectados; o áudio continua sendo o fornecido pelo usuário.
+Há abas de eventos e vínculos, originais/referências e JSON. Use **Aplicar revisão** para atualizar a sessão. As correções entram na recuperação e na exportação `.panda`. Reanálises preservam os originais e as revisões aplicadas; a proposta nova pode ser adotada no editor. O áudio fornecido pelo usuário permanece como fonte.
 
 ## Letra e análises lado a lado
 
@@ -110,3 +110,32 @@ Cada instrumento ou voz possui sua própria forma de onda recolhível, com zoom 
 A **Forma de onda master**, no topo, oferece uma prévia da mixagem com zoom e navegação. Use **Atualizar forma de onda da mixagem** após mudar os ajustes. Ela é uma prévia calculada, não um osciloscópio contínuo. O controle antigo de edição por forma de onda permanece na base de código; o botão do card agora abre/recolhe a forma de onda individual.
 
 Os testes verificam pacote instrumental, IDs estáveis após nova extração, histórico e regras globais no pacote e na restauração, abas do arranjo e zoom. A verificação com motores reais executou Basic Pitch, Chordino, Beat This e MSAF/Foote sobre silêncio sintético. Isso valida a integração; não mede a precisão musical em gravações reais.
+
+
+## Eventos sobre a forma de onda e revisão vocal
+
+As formas de onda exibem notas em azul, acordes em verde e batidas em coral. Os eventos ativos ficam dourados e compartilham o relógio audível do karaokê, incluindo latência e sincronia. Clique para navegar; use duplo clique ou o menu de contexto para editar. A seleção usa o ID do evento, distinguindo notas simultâneas de um piano. As sobreposições acompanham o zoom e a rolagem. **Revisar eventos…** no card abre o mesmo editor.
+
+Ao clicar em uma palavra, o gráfico vocal enquadra sua duração e mostra os eventos de nota, mesmo com a reprodução parada. Uma palavra pode conter várias notas; as sílabas não são presumidas automaticamente. Clique no gráfico ou no bloco da nota para abrir a revisão no tempo selecionado.
+
+O editor tem **Eventos e vínculos**, **Originais / referências carregadas** e **JSON da revisão**. A tabela inclui início, fim, nota/acorde, frase, palavra, trecho, tipo de vínculo, confiança original quando disponível e aprovação manual. Os vínculos de palavra inicialmente sugeridos continuam pendentes de revisão.
+
+Para associar uma nota, selecione a frase, a palavra e o tipo **Palavra**, **Sílaba**, **Frase** ou **Letra**. Em sílabas ou letras, informe a posição inicial (começando em zero) e a quantidade de caracteres e use **Vincular ao selecionado**. **Dividir evento neste tempo** permite repartir uma nota sustentada em trechos com vínculos independentes. **Aplicar revisão** atualiza a sessão; o rascunho fica isolado até essa ação. Para a referência vocal, sobreposições de notas precisam ser resolvidas, formando uma melodia por vez. Instrumentos polifônicos mantêm notas simultâneas.
+
+As notas da referência vocal são candidatas obtidas do contorno de afinação. Portamentos, vibrato e ataques precisam de conferência humana. Uma associação a palavra não prova divisão silábica. A coluna **Revisado** é explícita; editar ou vincular um evento devolve sua aprovação ao estado pendente.
+
+## Reanálises, originais e JSON limpo
+
+**Refazer notas…**, **Refazer acordes…** e **Refazer ritmo…** abrem a configuração antes de executar. Para notas instrumentais, há Basic Pitch ou o motor de piano, com limiares de início/sustentação, duração e faixa de frequência do Basic Pitch. Para voz, SwiftF0 ou PESTO, confiança, resolução e faixa vocal. Para ritmo, áudio direto ou componente percussiva (HPSS), com DBN opcional. Motores, checkpoints e dependências selecionados precisam estar disponíveis localmente; falhas preservam a revisão anterior.
+
+Os originais de notas, acordes e ritmo por instrumento continuam no histórico de execuções. Novas extrações vocais preservam tanto a saída integral do motor quanto a referência normalizada usada pela interface. Referências de arquivos antigos são preservadas como carregadas; o programa não reconstrói uma saída bruta antiga que não existia no pacote. As referências vocais são identificadas por ID e armazenadas separadamente das revisões, evitando duplicar os pontos a cada vínculo.
+
+Revisões aplicadas ganham versões anteriores recuperáveis pelo seletor do editor. Reanálises geram novos originais e uma proposta de eventos; não apagam os originais nem as revisões já aplicadas. A revisão manual existente é preservada nas ações rápidas de reanálise, e uma nova proposta pode ser adotada explicitamente no editor. Trocas globais de acordes continuam como regras de projeção da sessão; os JSONs brutos permanecem preservados.
+
+**Exportar JSON revisado…** oferece **somente eventos aprovados** ou **rascunho completo com pendências**. O formato `panda-reviewed-chart` exporta voz, acordes e batidas com IDs, proveniência, vínculos de letra e tempos projetados para a mesa. Mantém também os tempos de origem. BPM é derivado das batidas incluídas, quando existem intervalos suficientes. Eventos fora dos cortes não são incluídos; intervalos que cruzam um corte são limitados ao trecho ativo.
+
+Os vínculos guardam a revisão da letra. Se a letra sincronizada mudar, os vínculos antigos são sinalizados e excluídos da exportação de aprovados até nova conferência. Rascunho de letra ainda não realinhado é indicado no JSON; o texto temporizado exportado é o sincronizado. Partes estruturais desatualizadas também são sinalizadas.
+
+Os dados de revisão, vínculos, versões, referências e saídas brutas ficam no `.panda`, na sessão e na recuperação das abas. O JSON limpo é uma projeção para trabalho posterior. Ele ainda exige revisão de compasso, duração rítmica, quantização e paginação antes de gerar uma partitura no estilo Real Book; esta etapa não gera automaticamente essa partitura.
+
+Os testes verificam mudança de notas dentro da mesma palavra, vínculo por sílaba, divisão de evento, isolamento do original, seleção de notas simultâneas por ID, clique/edição nas sobreposições, exportação de aprovados, invalidação de vínculo após mudança da letra e restauração completa das revisões e originais.

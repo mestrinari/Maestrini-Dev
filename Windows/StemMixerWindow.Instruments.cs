@@ -78,7 +78,14 @@ public partial class StemMixerWindow
 
         if (_instrumentAnalyses.TryGetValue(key, out var previous)) json.Text = JsonSerializer.Serialize(previous, formatting);
         var activate = new Button { Content = "Usar execução selecionada" }; actions.Children.Add(activate);
-        activate.Click += (_, _) => { if (historyBox.SelectedIndex >= 0) { _instrumentAnalyses[key] = _instrumentHistory[key][historyBox.SelectedIndex]; MarkPackageChanged(); } };
+        activate.Click += (_, _) =>
+        {
+            if (historyBox.SelectedIndex < 0) return;
+            _instrumentAnalyses[key] = _instrumentHistory[key][historyBox.SelectedIndex];
+            if (!_eventReview.Tracks.TryGetValue(key, out var current) || !current.Edited)
+                _eventReview.Tracks[key] = MusicEventReview.FromInstrument(key, _instrumentAnalyses[key]);
+            RefreshEventOverlays(); MarkPackageChanged();
+        };
         CancellationTokenSource? work = null;
         copy.Click += (_, _) => { if (json.Text.Length > 0) Clipboard.SetText(json.Text); };
         cancel.Click += (_, _) => work?.Cancel();

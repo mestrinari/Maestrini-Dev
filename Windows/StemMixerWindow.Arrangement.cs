@@ -33,6 +33,8 @@ public partial class StemMixerWindow
         _instrumentHistory = (session?.InstrumentHistory ?? []).ToDictionary(p => p.Key, p => p.Value.ToList());
         _songParts = session?.SongParts; _songPartsStale = session?.SongPartsStale ?? false; _chordReplacements = new(session?.ChordReplacements ?? []);
         _eventReview = session?.Review?.Clone() ?? new();
+        foreach (var reference in _eventReview.VoiceReferences) LinkVoiceReference(reference.Key, reference.Value);
+        _eventReview.VoiceReferences.Clear();
         _selectedPitchRange = null;
         foreach (var row in _rows)
         {

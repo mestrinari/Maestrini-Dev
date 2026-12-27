@@ -49,12 +49,14 @@ public sealed class MusicReviewState
     public Dictionary<string, List<TrackEventReview>> Revisions { get; set; } = [];
     public List<VocalPitchReference> OriginalVoiceRuns { get; set; } = [];
     public List<JsonElement> OriginalHarmonyRuns { get; set; } = [];
+    public List<JsonElement> RawVoiceRuns { get; set; } = [];
     public Dictionary<string, VocalPitchReference> VoiceReferences { get; set; } = [];
+    public Dictionary<string, int> VoiceReferenceIds { get; set; } = [];
     public Dictionary<string, JsonElement> HarmonyReferences { get; set; } = [];
     public MusicReviewState Clone() => new() { Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()),
         Revisions = Revisions.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Clone()).ToList()),
-        OriginalVoiceRuns = OriginalVoiceRuns.ToList(), OriginalHarmonyRuns = OriginalHarmonyRuns.ToList(),
-        VoiceReferences = new(VoiceReferences), HarmonyReferences = new(HarmonyReferences) };
+        OriginalVoiceRuns = OriginalVoiceRuns.ToList(), OriginalHarmonyRuns = OriginalHarmonyRuns.ToList(), RawVoiceRuns = RawVoiceRuns.ToList(),
+        VoiceReferences = new(VoiceReferences), VoiceReferenceIds = new(VoiceReferenceIds), HarmonyReferences = new(HarmonyReferences) };
 }
 
 internal static class MusicEventReview

@@ -70,7 +70,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
             throw new InvalidDataException("Metadados das análises instrumentais inválidos.");
         if (SongParts is { } parts) Rhythm.StructureEstimate.Parse(parts.GetRawText());
         if (Review is null || Review.Version != 1 || Review.Tracks is null || Review.Revisions is null
-            || Review.OriginalVoiceRuns is null || Review.OriginalHarmonyRuns is null || Review.VoiceReferences is null || Review.HarmonyReferences is null)
+            || Review.OriginalVoiceRuns is null || Review.OriginalHarmonyRuns is null || Review.RawVoiceRuns is null || Review.VoiceReferences is null || Review.VoiceReferenceIds is null || Review.HarmonyReferences is null)
             throw new InvalidDataException("Dados de revisão musical inválidos.");
         try
         {

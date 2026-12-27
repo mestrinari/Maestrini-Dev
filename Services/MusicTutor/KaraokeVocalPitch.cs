@@ -25,6 +25,8 @@ public sealed record VocalPitchReference(
     [property: JsonPropertyName("points")] IReadOnlyList<VocalPitchPoint> Points,
     [property: JsonPropertyName("manually_edited")] bool ManuallyEdited = false);
 
+public sealed record VocalPitchAnalysis(VocalPitchReference Reference, MusicAnalysisResult Raw, KaraokeDetectionSettings Settings);
+
 public sealed record VocalStrictnessPreset(
     string Id,
     string DisplayName,
@@ -272,6 +274,10 @@ public static class VocalPitchAnalyzer
     public static async Task<VocalPitchReference> LearnFromVocalsAsync(
         string vocalsWindowsPath,
         CancellationToken cancellationToken = default, KaraokeDetectionSettings? settings = null)
+        => (await LearnDetailedAsync(vocalsWindowsPath, cancellationToken, settings).ConfigureAwait(false)).Reference;
+
+    public static async Task<VocalPitchAnalysis> LearnDetailedAsync(string vocalsWindowsPath,
+        CancellationToken cancellationToken = default, KaraokeDetectionSettings? settings = null)
     {
         var fullVocals = Path.GetFullPath(vocalsWindowsPath);
         if (!File.Exists(fullVocals))
@@ -286,7 +292,7 @@ public static class VocalPitchAnalyzer
         var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz);
         var sidecar = DefaultSidecarPath(fullVocals);
         await SaveAsync(sidecar, reference, cancellationToken).ConfigureAwait(false);
-        return reference;
+        return new(reference, analysis, settings);
     }
 
     public static async Task SaveAsync(string path, VocalPitchReference reference, CancellationToken cancellationToken = default)
