@@ -28,11 +28,15 @@ public partial class StemMixerWindow
         if (sender is not InstrumentWaveformView view || view.DataContext is not TrackRow row) return;
         _inlineWaveforms.Add(view);
         if (_viewLayout.Waves.TryGetValue(row.Track.Id, out var savedView)) view.RestoreView(savedView);
+        SynchronizeWaveDisplay(row.Track.Id, view);
         var connected = view.Tag is not null;
         view.Tag = row;
         view.SetEvents(EnsureEventReview(row.Track.Id).Events.Select(e => { var copy = e.Clone(); if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); return copy; }));
         if (connected) return;
         var originalViewLayout = _viewLayout;
+        view.WordVisibilityChanged += words => { if (view.Tag is TrackRow current) WaveWordVisibilityChanged(current.Track.Id, view, words); };
+        view.DeleteEvent += id => { if (view.Tag is TrackRow current) { OpenEventReview(current.Track.Id, null, id); if (_eventEditors.TryGetValue(current.Track.Id, out var editor)) editor.DeleteSelectedEvents(); } };
+        view.EventVisibilityChanged += (notes, chords, beats) => { if (view.Tag is TrackRow current) WaveEventVisibilityChanged(current.Track.Id, view, notes, chords, beats); };
         view.ViewChanged += () => { if (view.Tag is TrackRow current) { _viewLayout.Waves[current.Track.Id] = view.CaptureView(); MarkPackageChanged(); } };
         view.Unloaded += (_, _) => { if (view.Tag is TrackRow current) originalViewLayout.Waves[current.Track.Id] = view.CaptureView(); _inlineWaveforms.Remove(view); };
         view.Seek += seconds => { if (view.Tag is TrackRow current && _mixer.GetTiming(current.Index).ToTimeline(seconds) is double position) SeekToKaraokePosition(position); };

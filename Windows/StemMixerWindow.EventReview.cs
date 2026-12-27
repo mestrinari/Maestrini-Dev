@@ -106,7 +106,7 @@ public partial class StemMixerWindow
         if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde as análises em andamento."; return; }
         var generation = _packageLoadGeneration;
         var index = Array.FindIndex(_rows, r => r.Track.Id == id);
-        var review = _eventReview.Drafts.GetValueOrDefault(id) ?? EnsureEventReview(id);
+        var review = WithReviewWords(id, _eventReview.Drafts.GetValueOrDefault(id) ?? EnsureEventReview(id));
         var originals = id == MasterReviewId ? JsonSerializer.Serialize(_eventReview.OriginalHarmonyRuns, new JsonSerializerOptions { WriteIndented = true }) :
             _vocalsTrackIndex >= 0 && _rows[_vocalsTrackIndex].Track.Id == id && _vocalPitchRef is not null ?
                 JsonSerializer.Serialize(new { rawRuns = _eventReview.RawVoiceRuns, references = _eventReview.OriginalVoiceRuns, referenceIds = _eventReview.VoiceReferenceIds }, new JsonSerializerOptions { WriteIndented = true }) :
@@ -115,14 +115,24 @@ public partial class StemMixerWindow
         var title = (_maestroContext?.Title ?? "Sessão") + " · " + (index < 0 ? "Acordes da mixagem" : _rows[index].Track.Name);
         var dialog = new MusicEventReviewWindow(title, review, _karaokeDoc, originals, selectedTime,
             time => generation == _packageLoadGeneration && ReviewToTimeline(id, time) is double timeline ? (_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timeline) : timeline) : null,
-            (kind, owner, token) => ReanalyzeReviewAsync(id, kind, owner, token), _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner };
+            async (kind, owner, token) => { var result = await ReanalyzeReviewAsync(id, kind, owner, token); return result is null ? null : WithReviewWords(id, result); }, _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner };
+        var display = TrackDisplaySettings(id);
         dialog.RestoreLayout(_viewLayout, "editor:" + id);
+        dialog.TryApplyDisplaySettings(display);
         _eventEditors[id] = dialog;
         dialog.DraftChanged += MarkPackageChanged;
+        dialog.ReloadWordsRequested += () => { if (generation == _packageLoadGeneration && !_closed) dialog.ReplaceWords(WithReviewWords(id, dialog.GetDraft(), force: true), _karaokeDoc); };
+        dialog.DisplaySettingsChanged += settings => { if (generation == _packageLoadGeneration && !_closed) SetTrackDisplaySettings(id, settings, dialog); };
+        dialog.PresetSaved += preset =>
+        {
+            if (generation != _packageLoadGeneration || _closed) return;
+            _viewLayout.Presets[preset.Id] = preset.Clone();
+            foreach (var open in _eventEditors.Values) open.SetAvailablePresets(_viewLayout.Presets.Values);
+        };
         dialog.Applied += draft =>
         {
             if (generation != _packageLoadGeneration || _closed) { dialog.InvalidateContext(); return; }
-            CommitEventReview(draft); _eventReview.Drafts.Remove(id); dialog.AcceptApplied(_eventReview.Tracks[id]);
+            CommitEventReview(draft); _eventReview.Drafts.Remove(id); dialog.AcceptApplied(_eventReview.Tracks[id]); dialog.UpdateLyricsContext(_karaokeDoc);
         };
         dialog.TrackRequested += next => OpenEventReview(next);
         dialog.Closed += (_, _) =>
@@ -137,6 +147,26 @@ public partial class StemMixerWindow
             var snapshot = CapturePackageSession(); var temporary = Path.Combine(Path.GetTempPath(), "panda-review-wave-" + Guid.NewGuid().ToString("N") + ".wav");
             try { return await Task.Run(() => { StemMixdown.Export(snapshot, temporary, token); return StemWaveform.Read(temporary, 2048, token); }, token); }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        });
+        dialog.ConfigureTransport(async (time, timeBase) =>
+        {
+            if (generation != _packageLoadGeneration || _closed) return;
+            var trackIndex = id == MasterReviewId ? _vocalsTrackIndex : Array.FindIndex(_rows, r => r.Track.Id == id);
+            var timeline = timeBase == "timeline" || trackIndex < 0 ? time : _mixer.GetTiming(trackIndex).ToTimeline(time);
+            if (timeline is double target) { SeekToKaraokePosition(target); await ChangePlaybackAsync(target); }
+        }, () => ChangePlaybackAsync(null), timeBase =>
+        {
+            if (generation != _packageLoadGeneration || _closed) return (null, false);
+            var timeline = CurrentKaraokeTimelinePosition(); var trackIndex = id == MasterReviewId ? _vocalsTrackIndex : Array.FindIndex(_rows, r => r.Track.Id == id);
+            return (timeBase == "timeline" || trackIndex < 0 ? timeline : _mixer.GetTiming(trackIndex).ToSource(timeline), _playingRequested);
+        });
+        dialog.ConfigureLyricsPreview(draft => generation == _packageLoadGeneration && !_closed ? BuildReviewWordDocument(draft) ?? _karaokeDoc : null);
+        dialog.ConfigureSeekTransport((time, timeBase) =>
+        {
+            if (generation != _packageLoadGeneration || _closed) return;
+            var trackIndex = id == MasterReviewId ? _vocalsTrackIndex : Array.FindIndex(_rows, r => r.Track.Id == id);
+            var timeline = timeBase == "timeline" || trackIndex < 0 ? time : _mixer.GetTiming(trackIndex).ToTimeline(time);
+            if (timeline is double target) SeekToKaraokePosition(target);
         });
         dialog.Show();
     }
@@ -159,6 +189,7 @@ public partial class StemMixerWindow
     private void ValidateReviewDraft(TrackEventReview draft)
     {
         MusicEventReview.Validate(draft);
+        BuildReviewWordDocument(draft);
         var trackIndex = Array.FindIndex(_rows, r => r.Track.Id == draft.TrackId);
         var step = _vocalPitchRef?.StepSeconds ?? _detectionSettings.VocalStepSeconds;
         if (!double.IsFinite(step) || step <= 0) step = _detectionSettings.VocalStepSeconds;
@@ -180,6 +211,7 @@ public partial class StemMixerWindow
     private void CommitEventReview(TrackEventReview draft)
     {
         ValidateReviewDraft(draft);
+        var editedLyrics = BuildReviewWordDocument(draft);
         var undo = _restoringMusicHistory ? null : CaptureMusicEdit();
         var step = _vocalPitchRef?.StepSeconds ?? _detectionSettings.VocalStepSeconds;
         if (!double.IsFinite(step) || step <= 0) step = _detectionSettings.VocalStepSeconds;
@@ -214,6 +246,12 @@ public partial class StemMixerWindow
             _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual", _vocalPitchRef?.DurationSeconds ??
                 Math.Max(0.01, draft.Events.Select(e => e.End).DefaultIfEmpty(0).Max()), step, points.OrderBy(p => p.TimeSeconds).ToArray(), true);
             _vocalScoring.Reset(); _sungTrail.Clear(); UpdateKaraokeDisplayForPosition(PositionSlider.Value);
+        }
+        if (editedLyrics is not null)
+        {
+            _eventReview.OriginalLyrics ??= _karaokeDoc; ApplyKaraokeDocument(editedLyrics, "Palavras e tempos atualizados pela revisão.");
+            foreach (var note in draft.Events.Where(e => e.Kind != "word" && e.LyricsRevision is not null)) note.Reviewed = false;
+            _eventReview.Tracks[draft.TrackId] = WithReviewWords(draft.TrackId, draft, force: true);
         }
         RefreshEventOverlays(); MarkPackageChanged();
         if (undo is not null) { undo.Session.Review.Drafts.Remove(draft.TrackId); RecordMusicEdit(undo); }
@@ -308,7 +346,7 @@ public partial class StemMixerWindow
                 .Where(value => value.start.HasValue && value.end > value.start)
                 .OrderBy(value => value.start).Select(value => new { id = value.item.Id, kind = value.item.Kind, start = value.start, end = value.end,
                     label = value.item.Kind == "chord" ? DisplayChord(value.item.Label) : value.item.Label, midi = value.item.Midi, sourceAnalysisId = value.item.SourceAnalysisId,
-                    mergedFrom = value.item.MergedFrom, sourceStart = value.item.Start, sourceEnd = value.item.End, reviewed = value.item.Reviewed,
+                    mergedFrom = value.item.MergedFrom, sourceWordId = value.item.SourceWordId, joinWithPrevious = value.item.JoinWithPrevious, sourceStart = value.item.Start, sourceEnd = value.item.End, reviewed = value.item.Reviewed,
                     lyric = new { scope = value.item.LyricScope, text = value.item.LyricText, line = value.item.LineIndex, word = value.item.WordIndex,
                         characterStart = value.item.CharacterStart, characterLength = value.item.CharacterLength, revision = value.item.LyricsRevision,
                         stale = value.item.LyricsRevision is not null && value.item.LyricsRevision != revision } }).ToArray()

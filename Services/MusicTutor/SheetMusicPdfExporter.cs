@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,7 +13,7 @@ namespace MaestriniDev.Services.MusicTutor;
 /// Gera partitura vetorial em PDF 1.4 (A4) diretamente a partir da transcrição polifônica,
 /// sem dependências externas ou bibliotecas de terceiros.
 /// </summary>
-public static class SheetMusicPdfExporter
+public static partial class SheetMusicPdfExporter
 {
     private const double PageWidth = 595.0;
     private const double PageHeight = 842.0;
@@ -766,10 +766,10 @@ public static class SheetMusicPdfExporter
         writer.Write($"<< /Type /Pages /Kids [ {kids} ] /Count {pageIds.Length} >>\nendobj\n");
 
         BeginObj(3);
-        writer.Write("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+        writer.Write("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n");
 
         BeginObj(4);
-        writer.Write("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n");
+        writer.Write("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n");
 
         for (var i = 0; i < pageStreams.Count; i++)
         {

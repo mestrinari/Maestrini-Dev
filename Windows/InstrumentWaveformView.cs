@@ -18,6 +18,9 @@ public sealed class InstrumentWaveformView : UserControl
     internal event Action<double>? Seek;
     internal event Action? Ready;
     internal event Action<string>? EditEvent;
+    internal event Action<string>? DeleteEvent;
+    internal event Action<string, double>? SplitEvent;
+    internal event Action<bool>? WordVisibilityChanged;
     internal event Action<string>? EventSelected;
     internal event Action<string, bool>? SelectionRequested;
     private HashSet<string> _selectedIds = [];
@@ -35,6 +38,7 @@ public sealed class InstrumentWaveformView : UserControl
     private readonly Slider _zoom = new() { Minimum = 1, Maximum = 128, Value = 1, Width = 100, ToolTip = "Zoom horizontal" };
     private readonly Slider _verticalZoom = new() { Minimum = 1, Maximum = 6, Value = 1, Width = 65, ToolTip = "Zoom vertical das notas" };
     private readonly Slider _noteShare = new() { Minimum = 0.2, Maximum = 0.85, Value = 0.5, Width = 65, ToolTip = "Espaço reservado às notas" };
+    private readonly CheckBox _showWords = new() { Content = "Palavras", IsChecked = true };
     private readonly CheckBox _showNotes = new() { Content = "Notas", IsChecked = true };
     private readonly CheckBox _showChords = new() { Content = "Acordes", IsChecked = true };
     private readonly CheckBox _showBeats = new() { Content = "Batidas", IsChecked = true };
@@ -51,6 +55,7 @@ public sealed class InstrumentWaveformView : UserControl
     private bool _restoringView, _restoreScrollPending;
     private WaveformViewState? _pendingView;
     internal event Action? ViewChanged;
+    internal event Action<bool, bool, bool>? EventVisibilityChanged;
     private double Duration => Math.Max(0.001, _wave?.Duration ?? _events.Select(e => e.End).DefaultIfEmpty(1).Max());
     private static readonly SemaphoreSlim Readers = new(2);
     private static readonly ConcurrentDictionary<string, Lazy<Task<StemWaveform>>> Cache = new();
@@ -59,16 +64,23 @@ public sealed class InstrumentWaveformView : UserControl
 
     public InstrumentWaveformView()
     {
+        Focusable = true;
         var root = new Grid(); root.RowDefinitions.Add(new() { Height = GridLength.Auto }); root.RowDefinitions.Add(new());
         var tools = new WrapPanel();
         foreach (var item in new UIElement[] { new TextBlock { Text = "Zoom" }, _zoom, new TextBlock { Text = "Altura" }, _verticalZoom,
-            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _showWave, _behind, _status, _boundaryStatus }) tools.Children.Add(item);
+            new TextBlock { Text = "Notas/onda" }, _noteShare, _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind, _status, _boundaryStatus }) tools.Children.Add(item);
         root.Children.Add(tools);
         _scroll = new ScrollViewer { Content = _plot, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, CanContentScroll = false };
         Grid.SetRow(_scroll, 1); root.Children.Add(_scroll); Content = root;
         _cursor.RenderTransform = _cursorTransform;
         foreach (var slider in new[] { _zoom, _verticalZoom, _noteShare }) slider.ValueChanged += (_, _) => { Schedule(); if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke(); };
-        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _showWave, _behind }) box.Click += (_, _) => { Schedule(); if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke(); };
+        foreach (var box in new[] { _showNotes, _showChords, _showBeats, _showWords, _showWave, _behind }) box.Click += (_, _) =>
+        {
+            Schedule();
+            if (box == _showWords) WordVisibilityChanged?.Invoke(_showWords.IsChecked == true);
+            if (box == _showNotes || box == _showChords || box == _showBeats) EventVisibilityChanged?.Invoke(_showNotes.IsChecked == true, _showChords.IsChecked == true, _showBeats.IsChecked == true);
+            if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke();
+        };
         _scroll.SizeChanged += (_, _) => Schedule();
         _scroll.ScrollChanged += (_, e) => { if (e.HorizontalChange != 0 || e.VerticalChange != 0) { Schedule(); if (!_restoringView && !_restoreScrollPending) ViewChanged?.Invoke(); } };
         _redraw.Tick += (_, _) =>
@@ -79,7 +91,7 @@ public sealed class InstrumentWaveformView : UserControl
         };
         _plot.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (_boundaryId is null || _boundaryEdge is null) return;
+            if (_boundaryId is null || _boundaryEdge is null || _events.FirstOrDefault(e => e.Id == _boundaryId) is not { } boundary || !KindVisible(boundary.Kind)) return;
             DependencyObject? source = e.OriginalSource as DependencyObject;
             while (source is not null && source != _plot) { if (source is Thumb) return; source = VisualTreeHelper.GetParent(source); }
             e.Handled = true; CommitBoundary(_boundaryId, _boundaryEdge, Math.Clamp(e.GetPosition(_plot).X / Math.Max(1, _plot.Width) * Duration, 0, Duration));
@@ -98,6 +110,14 @@ public sealed class InstrumentWaveformView : UserControl
         };
         Unloaded += (_, _) => { _load?.Cancel(); _redraw.Stop(); };
     }
+    internal void SetEventVisibility(bool notes, bool chords, bool beats)
+    {
+        if ((_showNotes.IsChecked == true) == notes && (_showChords.IsChecked == true) == chords && (_showBeats.IsChecked == true) == beats) return;
+        _showNotes.IsChecked = notes; _showChords.IsChecked = chords; _showBeats.IsChecked = beats;
+        DrawBoundaries(); Schedule();
+    }
+    internal void SetWordVisibility(bool words) { if ((_showWords.IsChecked == true) == words) return; _showWords.IsChecked = words; DrawBoundaries(); Schedule(); }
+    private bool KindVisible(string kind) => kind switch { "note" => _showNotes.IsChecked == true, "chord" => _showChords.IsChecked == true, "beat" => _showBeats.IsChecked == true, "word" => _showWords.IsChecked == true, _ => true };
     internal void SetBoundaryEditing(string? id, string? edge)
     {
         if (_boundaryId == id && _boundaryEdge == edge) return; _boundaryId = id; _boundaryEdge = edge; DrawBoundaries();
@@ -108,7 +128,7 @@ public sealed class InstrumentWaveformView : UserControl
         foreach (var visual in _boundaryVisuals) _plot.Children.Remove(visual); _boundaryVisuals.Clear();
         _boundaryStatus.Text = _boundaryEdge is null ? "Selecione Início/Fim na tabela para marcar na onda." : _boundaryEdge == "start" ? "Clique na onda para ajustar o início." : "Clique na onda para ajustar o fim.";
         var item = _events.FirstOrDefault(e => e.Id == _boundaryId);
-        if (item is null || _selectedIds.Count > 1 || !double.IsFinite(_plot.Width)) return;
+        if (item is null || !KindVisible(item.Kind) || _selectedIds.Count > 1 || !double.IsFinite(_plot.Width)) return;
         var fill = new Rectangle { Width = Math.Max(1, (item.End - item.Start) / Duration * _plot.Width), Height = _plot.Height, Fill = Brushes.Gold, Opacity = 0.08, IsHitTestVisible = false };
         Canvas.SetLeft(fill, item.Start / Duration * _plot.Width); _plot.Children.Add(fill); _boundaryVisuals.Add(fill);
         foreach (var edge in new[] { "start", "end" })
@@ -131,12 +151,12 @@ public sealed class InstrumentWaveformView : UserControl
     }
     internal WaveformViewState CaptureView() => new() { Zoom = _zoom.Value, VerticalZoom = _verticalZoom.Value, NoteShare = _noteShare.Value,
         HorizontalOffset = _pendingView?.HorizontalOffset ?? _scroll.HorizontalOffset, VerticalOffset = _pendingView?.VerticalOffset ?? _scroll.VerticalOffset,
-        Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true };
+        Words = _showWords.IsChecked == true, Notes = _showNotes.IsChecked == true, Chords = _showChords.IsChecked == true, Beats = _showBeats.IsChecked == true, Wave = _showWave.IsChecked == true, Behind = _behind.IsChecked == true };
     internal void RestoreView(WaveformViewState state)
     {
         _restoringView = true; _restoreScrollPending = true;
         try { _zoom.Value = Math.Clamp(state.Zoom, 1, 128); _verticalZoom.Value = Math.Clamp(state.VerticalZoom, 1, 6); _noteShare.Value = Math.Clamp(state.NoteShare, 0.2, 0.85);
-            _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _pendingView = state; Schedule(); }
+            _showWords.IsChecked = state.Words; _showNotes.IsChecked = state.Notes; _showChords.IsChecked = state.Chords; _showBeats.IsChecked = state.Beats; _showWave.IsChecked = state.Wave; _behind.IsChecked = state.Behind; _pendingView = state; Schedule(); }
         finally { _restoringView = false; }
     }
     internal void SetEvents(IEnumerable<MusicReviewEvent> events) { _events = events.Select(e => e.Clone()).ToArray(); Schedule(); }
@@ -197,9 +217,10 @@ public sealed class InstrumentWaveformView : UserControl
         _plot.Width = Math.Max(400, _scroll.ViewportWidth) * _zoom.Value;
         _plot.Height = Math.Max(100, _scroll.ViewportHeight) * _verticalZoom.Value;
         _cursor.Height = _plot.Height;
-        var noteHeight = _behind.IsChecked == true ? _plot.Height - 30 : Math.Max(35, _plot.Height * _noteShare.Value);
+        var hasWords = _showWords.IsChecked == true && _events.Any(e => e.Kind == "word");
+        var noteHeight = _behind.IsChecked == true ? _plot.Height - (hasWords ? 60 : 30) : Math.Max(35, _plot.Height * _noteShare.Value);
         var chordY = noteHeight + 2;
-        var waveTop = _behind.IsChecked == true ? 4 : chordY + 24;
+        var waveTop = _behind.IsChecked == true ? 4 : chordY + 24 + (hasWords ? 27 : 0);
         var waveBottom = _behind.IsChecked == true ? noteHeight : _plot.Height - 3;
         _plot.Children.Clear(); _eventVisuals.Clear();
         if (_wave is { Duration: > 0 } && _showWave.IsChecked == true)
@@ -220,23 +241,41 @@ public sealed class InstrumentWaveformView : UserControl
         var maxMidi = _events.Where(e => e.Kind == "note" && e.Midi.HasValue).Select(e => e.Midi!.Value).DefaultIfEmpty(72).Max() + 1;
         foreach (var item in _events.Where(e => e.Start / Duration * _plot.Width <= right && e.End / Duration * _plot.Width >= left))
         {
-            if (item.Kind == "note" && _showNotes.IsChecked != true || item.Kind == "chord" && _showChords.IsChecked != true || item.Kind == "beat" && _showBeats.IsChecked != true) continue;
+            if (!KindVisible(item.Kind)) continue;
             var x = Math.Clamp(item.Start / Duration, 0, 1) * _plot.Width;
-            var y = item.Kind == "chord" ? chordY : item.Kind == "note" ? 4 + (maxMidi - (item.Midi ?? 60)) / Math.Max(1, maxMidi - minMidi) * Math.Max(5, noteHeight - 25) : 0;
+            var y = item.Kind == "word" ? chordY + 25 : item.Kind == "chord" ? chordY : item.Kind == "note" ? 4 + (maxMidi - (item.Midi ?? 60)) / Math.Max(1, maxMidi - minMidi) * Math.Max(5, noteHeight - 25) : 0;
             var label = new Border { Width = item.Kind == "beat" ? 3 : Math.Max(24, (item.End - item.Start) / Duration * _plot.Width), Height = item.Kind == "beat" ? _plot.Height : 21,
                 Background = EventBrush(item, false), BorderThickness = new Thickness(_selectedIds.Contains(item.Id) ? 3 : 0), BorderBrush = Brushes.Gold, Cursor = Cursors.Hand,
                 ToolTip = $"{item.Label} · {item.Start:0.000}–{item.End:0.000} s · {item.LyricText}\nClique: navegar · duplo clique ou botão direito: editar" };
             if (item.Kind != "beat") label.Child = new TextBlock { Text = item.Label, Foreground = Brushes.Black, FontSize = 11, Margin = new Thickness(1, 0, 1, 0), ClipToBounds = true };
             Canvas.SetLeft(label, x); Canvas.SetTop(label, y);
-            label.MouseLeftButtonDown += (_, e) => { e.Handled = true; EventSelected?.Invoke(item.Id); SelectionRequested?.Invoke(item.Id, (Keyboard.Modifiers & ModifierKeys.Control) != 0); Seek?.Invoke(item.Start); if (e.ClickCount == 2) EditEvent?.Invoke(item.Id); };
+            label.MouseLeftButtonDown += (_, e) => { e.Handled = true; Focus(); EventSelected?.Invoke(item.Id); SelectionRequested?.Invoke(item.Id, (Keyboard.Modifiers & ModifierKeys.Control) != 0); Seek?.Invoke(item.Start); if (e.ClickCount == 2) EditEvent?.Invoke(item.Id); };
             var menu = new ContextMenu(); var edit = new MenuItem { Header = "Editar evento / vínculo com a letra…" };
             edit.Click += (_, _) => EditEvent?.Invoke(item.Id); menu.Items.Add(edit); label.ContextMenu = menu;
+            var delete = new MenuItem { Header = "Excluir evento", IsEnabled = DeleteEvent is not null }; delete.Click += (_, _) => DeleteEvent?.Invoke(item.Id); menu.Items.Add(delete);
+            var splitAt = (item.Start + item.End) / 2;
+            label.ContextMenuOpening += (_, _) => { var point = Mouse.GetPosition(_plot).X / Math.Max(1, _plot.Width) * Duration; splitAt = point > item.Start && point < item.End ? point : (item.Start + item.End) / 2; };
+            var divide = new MenuItem { Header = "Dividir neste ponto", IsEnabled = SplitEvent is not null }; divide.Click += (_, _) => SplitEvent?.Invoke(item.Id, splitAt); menu.Items.Add(divide);
+            if (item.Kind == "word")
+            {
+                var text = label.Child; label.Child = null; var cell = new Grid(); if (text is not null) cell.Children.Add(text);
+                var factory = new FrameworkElementFactory(typeof(Border)); factory.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+                var thumb = new Thumb { Background = Brushes.Transparent, Cursor = Cursors.SizeWE, Template = new ControlTemplate(typeof(Thumb)) { VisualTree = factory } };
+                double pending = item.Start;
+                thumb.PreviewMouseLeftButtonDown += (_, _) => { Focus(); SelectionRequested?.Invoke(item.Id, false); Seek?.Invoke(item.Start); };
+                thumb.DragStarted += (_, _) => pending = item.Start;
+                thumb.DragDelta += (_, e) => { pending = Math.Clamp(pending + e.HorizontalChange / Math.Max(1, _plot.Width) * Duration, 0, Math.Max(0, Duration - (item.End - item.Start))); Canvas.SetLeft(label, pending / Duration * _plot.Width); };
+                thumb.DragCompleted += (_, e) => { if (!e.Canceled && Math.Abs(pending - item.Start) > 0.000001) BoundaryChanged?.Invoke(item.Id, "move", pending); else Schedule(); };
+                cell.Children.Add(thumb); label.Child = cell;
+            }
             _eventVisuals.Add(new(item, label)); _plot.Children.Add(label);
         }
         _plot.Children.Add(_cursor); SetPosition(_position); DrawBoundaries();
         if (_pendingView is { } view) { _pendingView = null; _restoringView = true; try { _scroll.UpdateLayout(); _scroll.ScrollToHorizontalOffset(Math.Max(0, view.HorizontalOffset)); _scroll.ScrollToVerticalOffset(Math.Max(0, view.VerticalOffset)); } finally { _restoringView = false; Dispatcher.BeginInvoke(new Action(() => _restoreScrollPending = false), DispatcherPriority.ContextIdle); } }
     }
-    private static Brush EventBrush(MusicReviewEvent item, bool active) => active ? Brushes.Gold : item.Kind == "chord" ? Brushes.LightGreen : item.Kind == "beat" ? Brushes.Coral : Brushes.LightSkyBlue;
+    private static Brush EventBrush(MusicReviewEvent item, bool active) => active ? Brushes.Gold : item.Kind == "word" ? Brushes.LightSalmon : item.Kind == "chord" ? Brushes.LightGreen : item.Kind == "beat" ? Brushes.Coral : Brushes.LightSkyBlue;
+    internal void FollowPosition(double time)
+    { var x = time / Duration * _plot.Width; if (x < _scroll.HorizontalOffset || x > _scroll.HorizontalOffset + _scroll.ViewportWidth - 10) _scroll.ScrollToHorizontalOffset(Math.Max(0, x - _scroll.ViewportWidth * 0.25)); }
     internal void SetPosition(double? source)
     {
         _position = source;

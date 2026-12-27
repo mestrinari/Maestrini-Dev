@@ -2,6 +2,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
@@ -13,9 +14,22 @@ public partial class StemMixerWindow
     private static readonly string[] LayoutSections = ["TransportSection", "MasterWaveSection", "VoiceWaveSection", "LyricsSection", "MaestroSection", "ChordsSection"];
     private void InitializeLayoutTracking()
     {
-        RoutedEventHandler changed = (_, _) => { if (!_restoringLayout && !_packageLoading) MarkPackageChanged(); };
+        RoutedEventHandler changed = (_, e) =>
+        {
+            if (_restoringLayout || _packageLoading || e.OriginalSource is not Expander section) return;
+            string key; bool initial;
+            if (section.DataContext is TrackRow row)
+            {
+                var path = BindingOperations.GetBindingExpression(section, Expander.IsExpandedProperty)?.ParentBinding.Path?.Path;
+                var prefix = path switch { "CardExpanded" => "track:", "WaveformExpanded" => "wave:", "TimingExpanded" => "timing:", _ => null };
+                if (prefix is null) return; key = prefix + row.Track.Id; initial = prefix == "track:";
+            }
+            else { key = section.Name; if (string.IsNullOrEmpty(key)) return; initial = key != "MasterWaveSection"; }
+            if (_viewLayout.Expanded.GetValueOrDefault(key, initial) == section.IsExpanded) return;
+            _viewLayout.Expanded[key] = section.IsExpanded; MarkPackageChanged();
+        };
         SessionView.AddHandler(Expander.ExpandedEvent, changed); SessionView.AddHandler(Expander.CollapsedEvent, changed);
-        LyricsViewTabs.SelectionChanged += (_, _) => { if (!_restoringLayout && !_packageLoading) MarkPackageChanged(); };
+        LyricsViewTabs.SelectionChanged += (_, _) => { if (!_restoringLayout && !_packageLoading && _viewLayout.Tabs.GetValueOrDefault("lyrics") != LyricsViewTabs.SelectedIndex) { _viewLayout.Tabs["lyrics"] = LyricsViewTabs.SelectedIndex; MarkPackageChanged(); } };
         SessionView.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => { if (!_restoringLayout) MarkPackageChanged(); }));
     }
     private KaraokeViewLayout CaptureViewLayout()

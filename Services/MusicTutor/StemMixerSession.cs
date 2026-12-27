@@ -12,10 +12,60 @@ internal sealed class KaraokeViewLayout
     public Dictionary<string, string> Grids { get; set; } = [];
     public Dictionary<string, WaveformViewState> Waves { get; set; } = [];
     public Dictionary<string, int> Tabs { get; set; } = [];
+    public Dictionary<string, EventTableViewState> Tables { get; set; } = [];
+    public Dictionary<string, InstrumentViewPreset> Presets { get; set; } = [];
     internal KaraokeViewLayout Clone() => JsonSerializer.Deserialize<KaraokeViewLayout>(JsonSerializer.Serialize(this))!;
 }
+internal sealed class EventTableViewState
+{
+    public string? PresetId { get; set; }
+    public bool PresetWasAutomatic { get; set; }
+    public bool Words { get; set; } = true;
+    public bool Notes { get; set; } = true;
+    public bool Chords { get; set; } = true;
+    public bool Beats { get; set; } = true;
+    public List<string> HiddenColumns { get; set; } = [];
+    public List<EventTableSort> Sort { get; set; } = [new() { Property = "Start" }, new() { Property = "End" }];
+    internal EventTableViewState Clone() => new() { PresetId = PresetId, PresetWasAutomatic = PresetWasAutomatic, Words = Words, Notes = Notes, Chords = Chords, Beats = Beats, HiddenColumns = HiddenColumns.ToList(), Sort = Sort.Select(s => new EventTableSort { Property = s.Property, Descending = s.Descending }).ToList() };
+}
+internal sealed class InstrumentViewPreset
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Notes { get; set; }
+    public bool Chords { get; set; }
+    public bool Beats { get; set; }
+    internal InstrumentViewPreset Clone() => new() { Id = Id, Name = Name, Notes = Notes, Chords = Chords, Beats = Beats };
+    internal static InstrumentViewPreset? MatchName(string name)
+    {
+        var normalized = string.Concat(name.Normalize(System.Text.NormalizationForm.FormD).Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)).ToLowerInvariant();
+        var tokens = System.Text.RegularExpressions.Regex.Split(normalized, "[^a-z]+").Where(t => t.Length > 0).ToHashSet();
+        bool Has(params string[] names) => names.Any(tokens.Contains);
+        var key = Has("drum", "drums", "bateria", "percussao", "percussion") ? "drums" : Has("bass", "baixo") ? "bass" :
+            Has("vocals", "vocal", "voz", "voice", "singer") ? "vocals" : Has("piano", "keys", "keyboard", "teclado", "teclas") ? "piano" :
+            Has("violao", "acoustic", "acustica", "acustico", "nylon", "ukulele") ? "guitar" : Has("guitar", "guitars", "guitarra") ? "electric" : null;
+        return key is null ? null : BuiltIns.First(p => p.Id == "builtin:" + key);
+    }
+    internal static IReadOnlyList<InstrumentViewPreset> BuiltIns { get; } = [
+        new() { Id = "builtin:all", Name = "Todos os eventos", Notes = true, Chords = true, Beats = true },
+        new() { Id = "builtin:guitar", Name = "Violão · acordes e batidas", Chords = true, Beats = true },
+        new() { Id = "builtin:electric", Name = "Guitarra · notas e acordes", Notes = true, Chords = true },
+        new() { Id = "builtin:vocals", Name = "Voz · notas e batidas", Notes = true, Beats = true },
+        new() { Id = "builtin:bass", Name = "Baixo · notas e batidas", Notes = true, Beats = true },
+        new() { Id = "builtin:drums", Name = "Bateria · batidas", Beats = true },
+        new() { Id = "builtin:piano", Name = "Piano · notas, acordes e batidas", Notes = true, Chords = true, Beats = true }
+    ];
+}
+
+internal sealed class EventTableSort
+{
+    public string Property { get; set; } = "Start";
+    public bool Descending { get; set; }
+}
+
 internal sealed class WaveformViewState
 {
+    public bool Words { get; set; } = true;
     public double Zoom { get; set; } = 1;
     public double VerticalZoom { get; set; } = 1;
     public double NoteShare { get; set; } = 0.5;
@@ -89,7 +139,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal void Validate()
     {
         Detection?.Validate();
-        if (ViewLayout is null || ViewLayout.Expanded is null || ViewLayout.Sizes is null || ViewLayout.Grids is null || ViewLayout.Waves is null || ViewLayout.Tabs is null
+        if (ViewLayout is null || ViewLayout.Expanded is null || ViewLayout.Sizes is null || ViewLayout.Grids is null || ViewLayout.Waves is null || ViewLayout.Tabs is null || ViewLayout.Presets is null || ViewLayout.Presets.Any(p => p.Value is null || p.Key != p.Value.Id || !p.Key.StartsWith("user:", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(p.Value.Name) || p.Value.Name.Length > 80) || ViewLayout.Tables is null || ViewLayout.Tables.Values.Any(t => t is null || t.HiddenColumns is null || t.Sort is null || t.Sort.Any(s => s is null || string.IsNullOrWhiteSpace(s.Property)))
             || ViewLayout.Sizes.Values.Any(v => !double.IsFinite(v) || v < 0 || v > 100000)
             || ViewLayout.Waves.Values.Any(w => w is null || !double.IsFinite(w.Zoom) || !double.IsFinite(w.VerticalZoom) || !double.IsFinite(w.NoteShare) || !double.IsFinite(w.HorizontalOffset) || !double.IsFinite(w.VerticalOffset)))
             throw new InvalidDataException("Layout inválido.");

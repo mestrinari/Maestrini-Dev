@@ -172,3 +172,46 @@ Na mesa, **Desfazer edição/Refazer edição** recupera trilhas excluídas, rev
 Divisões e alterações de tempo mantêm a tabela em ordem cronológica. Selecionar a célula **Início (s)** ou **Fim (s)** ativa esse limite na onda: um clique marca o tempo. Os marcadores verde (início) e vermelho (fim) também podem ser arrastados. Durante o arraste há uma prévia; ao soltar, o evento e a tabela são atualizados. Limites invertidos são rejeitados e qualquer alteração exige revisão novamente.
 
 O `.panda` e a recuperação de abas guardam `viewLayout`: cards recolhidos, alturas das ondas/seções, divisores de linhas e colunas, aba de leitura, zoom horizontal/vertical, distribuição notas/onda, camadas visíveis e rolagem. A configuração dos gráficos e do editor é vinculada ao ID estável da trilha. O tamanho da janela do editor também é lembrado; abrir um pacote não abre automaticamente todas as janelas de revisão. Pacotes antigos usam os valores padrão.
+
+
+### Filtros, colunas e múltiplas ordenações
+
+A tabela da revisão tem seletores independentes **Notas**, **Acordes** e **Batidas** por trilha. Por exemplo, um violão pode mostrar apenas acordes e batidas. O contador mostra quantos eventos estão visíveis e quantos existem. Os filtros mantêm os eventos no rascunho, no JSON e no `.panda`; selecionar no gráfico um tipo oculto informa que o filtro precisa ser alterado. Os seletores de notas, acordes e batidas são compartilhados com o gráfico da revisão e com a onda da mesma trilha; a exibição do áudio e o zoom mantêm seus próprios controles.
+
+Use **Colunas…** para escolher as informações visíveis (tempos, nota/acorde, frase, palavra, sílaba, confiança, revisão etc.). A tabela mantém ao menos uma coluna visível. Em **Ordenação por prioridade**, adicione critérios, escolha crescente/decrescente e mova as regras com ↑/↓. Também é possível combinar cabeçalhos com Shift + clique. A primeira regra prevalece; início, fim e ID resolvem os empates. **Ordem temporal** restaura início/fim crescentes. Dividir um evento respeita a ordenação selecionada.
+
+Filtros, colunas e regras são gravados em `viewLayout.tables`, por ID de trilha, junto com os outros ajustes do `.panda` e da recuperação das abas. As preferências de visualização não entram no histórico de alterações musicais.
+
+### Alinhamento da letra com os acordes
+
+Na mesa e no modal de arranjo, cada frase usa faixas compartilhadas para acordes e palavras. Palavras sem acorde mantêm seu lugar na faixa inferior, inclusive quando os acordes vizinhos ocupam várias linhas. Os acordes aparecem em etiquetas douradas com fonte monoespaçada; a letra tem fonte maior e fundo azul. O acompanhamento usa fundo e sublinhado azul, mantendo as medidas do texto durante a reprodução.
+
+
+### Filtros sincronizados e presets por instrumento
+
+Notas, acordes e batidas usam uma preferência única por ID de trilha. Alterar os filtros na tabela atualiza o gráfico da revisão e as sobreposições da forma de onda dessa trilha; alterar as camadas de eventos na onda ou no gráfico também atualiza a tabela aberta. A mesma ligação vale para a prévia master e sua revisão. Outras trilhas mantêm suas preferências. Zoom, rolagem, o áudio da onda e as opções de onda atrás/abaixo são independentes.
+
+O seletor **Preset do instrumento** oferece: violão (acordes e batidas), guitarra (notas e acordes), voz e baixo (notas e batidas), bateria (batidas), piano e todos os eventos. Presets mudam apenas os tipos visíveis, mantendo as colunas e a ordenação escolhidas. Alterações manuais passam para **Personalizado**.
+
+Para criar um preset, ajuste os filtros, digite um nome e use **Salvar preset…**. Os presets personalizados ficam disponíveis nas revisões abertas deste pacote. Salvar o `.panda` grava a biblioteca em `viewLayout.presets` e a escolha de cada trilha em `viewLayout.tables["editor:<id>"].presetId`, junto com os próprios filtros. A recuperação das abas também guarda essas informações. Pacotes anteriores passam a usar o filtro da tabela como referência; se ele não existir, usam as camadas previamente salvas na onda. Ocultar eventos mantém todas as análises e o JSON integral preservados.
+
+
+### Preset automático pelo nome
+
+Trilhas novas recebem o preset ao reconhecer nomes como `vocals`, `voz`, `baixo`/`bass`, `bateria`/`drums`, `piano`/`keys`, `violão`/`acoustic guitar` e `guitarra`/`guitar`. A detecção trata acentos, números e separadores. Nomes desconhecidos mantêm todos os tipos disponíveis. A indicação **Automático pelo nome** identifica essa origem. Uma escolha existente no pacote, inclusive filtros personalizados, tem prioridade; trocar o preset manualmente grava a escolha e impede uma nova substituição automática ao reabrir. O estado fica em `presetWasAutomatic` junto do preset e dos filtros por ID de trilha.
+
+### Exclusão, revisão em lote e reprodução na correção
+
+No gráfico, selecione um evento e use Delete, **Excluir selecionados** ou o menu de contexto. A exclusão fica no rascunho e pode ser desfeita. **Selecionar todos visíveis**, **Marcar seleção revisada** e **Revisar todos visíveis** permitem conferir lotes; tipos ocultos não são aprovados pelo comando de todos visíveis. Vínculos desatualizados precisam ser corrigidos antes da aprovação.
+
+**Play da mesa**, **Pausar** e **Ouvir desde a seleção** usam a reprodução da mesa, seus canais e seus volumes. O cursor acompanha o áudio na mesma base de tempo da onda e a opção **Seguir reprodução** desloca a visualização quando necessário. Clicar no gráfico também posiciona a reprodução. A janela continua permitindo o uso da mesa principal.
+
+### Palavras como eventos editáveis
+
+Quando existe letra, a revisão recebe eventos `word`, exibidos na faixa **Palavras** do gráfico e na tabela. O controle Palavras é compartilhado com a tabela e as ondas, independentemente do preset de notas/acordes/batidas. Arraste o corpo da palavra para deslocar seu intervalo, arraste os limites para ajustar início/fim ou edite o texto e os tempos na tabela. O menu do gráfico permite dividir no ponto clicado; o campo **Dividir palavra após caractere** permite definir a divisão textual. Com o campo vazio, a divisão é proporcional ao tempo. As partes permanecem unidas na frase, sem inserir espaços dentro da palavra (`join_with_previous`).
+
+**Aplicar revisão** atualiza a letra e seus tempos. A letra original fica em `review.originalLyrics`; rascunhos e revisões guardam os eventos, IDs de origem e escopo de palavras. Palavras fora do trecho editado são preservadas. Sobreposições e alterações em outra revisão são rejeitadas. Use **Recarregar palavras da letra** para atualizar uma janela cuja letra mudou; a etapa anterior fica no desfazer. Depois de aplicar uma alteração textual, o histórico local começa uma nova base de palavras; **Desfazer edição** na mesa recupera a alteração aplicada. Vínculos antigos de notas com a letra exigem nova revisão.
+
+### PDF da revisão
+
+**Exportar PDF…** gera um relatório A4 dos eventos visíveis, com gráficos por tempo, referência da onda quando carregada, tabela e letra de referência quando Palavras está habilitado. A tabela segue a ordenação escolhida. O PDF contém a revisão atual do editor, inclusive alterações ainda não aplicadas, e os indicadores Revisado/Pendente. A exportação não altera as análises, a letra ou os áudios. Trata-se de um relatório de revisão; a preparação de uma partitura Real Book permanece uma etapa posterior de notação musical.

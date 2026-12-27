@@ -233,7 +233,7 @@
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Background="#080E1A" CornerRadius="4" Padding="2">
-                            <Expander x:Name="VoiceWaveSection" Header="Gráfico de notas da voz" IsExpanded="True" Loaded="WaveformSection_Loaded"><Canvas x:Name="KaraokePitchCanvas" Height="110" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" /></Expander>
+                            <Expander x:Name="VoiceWaveSection" Header="Gráfico de notas da voz" IsExpanded="True" Loaded="WaveformSection_Loaded"><Canvas x:Name="KaraokePitchCanvas" Height="210" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" /></Expander>
                         </Border>
                     </Grid>
                 </StackPanel>
@@ -252,7 +252,7 @@
                                     <Button Content="Atualizar" Click="PandaLibraryRefresh_Click" Margin="0,0,0,6" />
                                 </WrapPanel>
                                 <TextBlock x:Name="PandaLibraryFolderText" Text="Escolha uma pasta com seus pacotes." TextWrapping="Wrap" Foreground="#94A3B8" Margin="0,0,0,6" />
-                                <ListBox x:Name="PandaLibraryList" Height="160" DisplayMemberPath="Name"
+                                <ListBox x:Name="PandaLibraryList" Height="260" DisplayMemberPath="Name"
                                          MouseDoubleClick="PandaLibraryList_DoubleClick" AutomationProperties.Name="Músicas em arquivos Panda" />
                                 <Button Content="Carregar música selecionada" Click="PandaLibraryOpen_Click" Margin="0,6,0,6" />
                                 <TextBlock x:Name="PandaLibraryStatusText" TextWrapping="Wrap" Foreground="#94A3B8" />

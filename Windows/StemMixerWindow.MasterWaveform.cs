@@ -26,6 +26,10 @@ public partial class StemMixerWindow
             view.EditEvent += id => OpenEventReview(MasterReviewId, EnsureEventReview(MasterReviewId).Events.FirstOrDefault(e => e.Id == id)?.Start, id);
             view.Ready += () => { try { File.Delete(path); } catch (IOException) { } };
             if (_viewLayout.Waves.TryGetValue("master", out var saved)) view.RestoreView(saved);
+            SynchronizeWaveDisplay(MasterReviewId, view);
+            view.WordVisibilityChanged += words => WaveWordVisibilityChanged(MasterReviewId, view, words);
+            view.DeleteEvent += id => { OpenEventReview(MasterReviewId, null, id); if (_eventEditors.TryGetValue(MasterReviewId, out var editor)) editor.DeleteSelectedEvents(); };
+            view.EventVisibilityChanged += (notes, chords, beats) => WaveEventVisibilityChanged(MasterReviewId, view, notes, chords, beats);
             view.ViewChanged += () => { _viewLayout.Waves["master"] = view.CaptureView(); MarkPackageChanged(); };
             _masterWaveView = view; MasterWaveformHost.Content = view; handedToView = true;
             RefreshEventOverlays();

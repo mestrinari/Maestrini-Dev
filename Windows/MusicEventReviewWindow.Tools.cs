@@ -1,0 +1,94 @@
+﻿using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using MaestriniDev.Services.MusicTutor;
+
+namespace MaestriniDev.Windows;
+
+internal sealed partial class MusicEventReviewWindow
+{
+    private KaraokeLyricsDocument? _lyrics;
+    internal event Action? ReloadWordsRequested;
+    private ComboBox? _phrasesCombo;
+    private readonly TextBox _splitCharacter = new() { Width = 45, ToolTip = "Para dividir uma palavra: número de caracteres da parte esquerda. Vazio usa a posição proporcional ao tempo." };
+    private readonly TextBlock _transportText = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly DispatcherTimer _transportTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private Func<double, string, Task>? _playTransport;
+    private Func<Task>? _pauseTransport;
+    private Func<string, (double? Position, bool Playing)>? _readTransport;
+    private double? _playhead;
+    private Action<double, string>? _seekTransport;
+    internal void ConfigureSeekTransport(Action<double, string> seek) => _seekTransport = seek;
+    private readonly CheckBox _followPlay = new() { Content = "Seguir reprodução", IsChecked = true };
+    private void AddEditingTools(WrapPanel actions)
+    {
+        var delete = new Button { Content = "Excluir selecionados" }; actions.Children.Add(delete); delete.Click += (_, _) => DeleteSelectedEvents();
+        var select = new Button { Content = "Selecionar todos visíveis" }; actions.Children.Add(select); select.Click += (_, _) => { if (Commit()) _grid.SelectAll(); };
+        var reviewed = new Button { Content = "Marcar seleção revisada" }; actions.Children.Add(reviewed); reviewed.Click += (_, _) => MarkReviewed(false);
+        var reviewAll = new Button { Content = "Revisar todos visíveis", ToolTip = "Marca apenas os eventos exibidos pelos filtros atuais." }; actions.Children.Add(reviewAll); reviewAll.Click += (_, _) => MarkReviewed(true);
+        var reloadWords = new Button { Content = "Recarregar palavras da letra", ToolTip = "Atualiza as palavras se a letra mudou em outra janela. A etapa anterior fica no Desfazer." }; actions.Children.Add(reloadWords); reloadWords.Click += (_, _) => { try { ReloadWordsRequested?.Invoke(); } catch (FormatException error) { _status.Text = error.Message; } };
+        var play = new Button { Content = "▶ Play da mesa" }; actions.Children.Add(play); play.Click += async (_, _) => await PlayReviewAsync();
+        var pause = new Button { Content = "Pausar" }; actions.Children.Add(pause); pause.Click += async (_, _) => { if (_pauseTransport is not null) await _pauseTransport(); };
+        var selected = new Button { Content = "Ouvir desde a seleção" }; actions.Children.Add(selected); selected.Click += async (_, _) => await PlayReviewAsync(true);
+        actions.Children.Add(_followPlay); actions.Children.Add(_transportText);
+        var pdf = new Button { Content = "Exportar PDF…", ToolTip = "Relatório dos eventos visíveis, com referência da onda quando carregada e letra." }; actions.Children.Add(pdf); pdf.Click += (_, _) => ChooseReviewPdf();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Delete || Keyboard.FocusedElement is TextBox) return;
+            if (_graph.IsKeyboardFocusWithin || _grid.IsKeyboardFocusWithin) { e.Handled = true; DeleteSelectedEvents(); }
+        };
+        _graph.Seek += time => { _playhead = time; _graph.SetPosition(time); _seekTransport?.Invoke(time, Result.TimeBase); };
+        _transportTimer.Tick += (_, _) => UpdateTransportPosition();
+        Loaded += (_, _) => { if (_readTransport is not null) _transportTimer.Start(); };
+        Closed += (_, _) => _transportTimer.Stop();
+    }
+    internal void DeleteSelectedEvents()
+    {
+        if (_busy || !Commit()) return; RecordHistory();
+        var selected = _grid.SelectedItems.OfType<MusicReviewEvent>().ToArray(); if (selected.Length == 0) return;
+        foreach (var item in selected) _events.Remove(item); _grid.Items.Refresh(); _graphDirty = true; Draw(); RecordHistory(); DraftChanged?.Invoke();
+        _status.Text = $"{selected.Length} evento(s) excluído(s) do rascunho. Use Desfazer para recuperar.";
+    }
+    internal void MarkReviewed(bool allVisible)
+    {
+        try
+        {
+            if (_busy || !Commit()) return; RecordHistory();
+            var items = (allVisible ? _grid.Items.OfType<MusicReviewEvent>() : _grid.SelectedItems.OfType<MusicReviewEvent>()).ToArray();
+            foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && item.LyricsRevision != MusicEventReview.LyricsRevision(_lyrics)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
+            foreach (var item in items) item.Reviewed = true;
+            _grid.Items.Refresh(); RecordHistory(); DraftChanged?.Invoke(); _status.Text = $"{items.Length} evento(s) marcado(s) como revisado(s).";
+        }
+        catch (FormatException error) { _status.Text = error.Message; }
+    }
+    internal void ConfigureTransport(Func<double, string, Task> play, Func<Task> pause, Func<string, (double? Position, bool Playing)> position)
+    { _playTransport = play; _pauseTransport = pause; _readTransport = position; if (IsLoaded) _transportTimer.Start(); }
+    internal async Task PlayReviewAsync(bool selected = false)
+    {
+        try
+        {
+            if (_playTransport is null) { _status.Text = "Abra esta revisão pela mesa para ouvir o áudio."; return; }
+            var state = _readTransport?.Invoke(Result.TimeBase);
+            if (!selected && state?.Playing == true && _pauseTransport is not null) { await _pauseTransport(); return; }
+            var time = selected ? (_grid.SelectedItem as MusicReviewEvent)?.Start ?? _playhead ?? 0 : _playhead ?? (_grid.SelectedItem as MusicReviewEvent)?.Start ?? 0;
+            await _playTransport(time, Result.TimeBase); UpdateTransportPosition();
+        }
+        catch (Exception error) { _status.Text = error.Message; }
+    }
+    private void UpdateTransportPosition()
+    {
+        if (!IsVisible || ResizeDeferral.IsActive(this) || _readTransport is null) return;
+        var (position, playing) = _readTransport(Result.TimeBase); _playhead = position; _graph.SetPosition(position);
+        if (position is double time) { _transportText.Text = $"{TimeSpan.FromSeconds(time):mm\\:ss\\.fff} · {(playing ? "reproduzindo" : "pausado")}"; if (playing && _followPlay.IsChecked == true) _graph.FollowPosition(time); }
+    }
+    internal void ReplaceWords(TrackEventReview updated, KaraokeLyricsDocument? lyrics)
+    {
+        if (!Commit()) return; RecordHistory();
+        var current = Snapshot(); current.Events.RemoveAll(e => e.Kind == "word"); current.Events.AddRange(updated.Events.Where(e => e.Kind == "word").Select(e => e.Clone()));
+        current.WordsIncluded = updated.WordsIncluded; current.WordSourceIds = updated.WordSourceIds.ToList(); current.SourceLyricsRevision = updated.SourceLyricsRevision;
+        Load(current); UpdateLyricsContext(lyrics); DraftChanged?.Invoke(); _status.Text = "Palavras atualizadas pela letra atual. As alterações anteriores estão no Desfazer.";
+    }
+    internal void UpdateLyricsContext(KaraokeLyricsDocument? lyrics) { _lyrics = lyrics; if (_phrasesCombo is not null) _phrasesCombo.ItemsSource = lyrics?.Lines.Select(l => l.Text).ToArray(); }
+}

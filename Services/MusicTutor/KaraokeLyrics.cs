@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -15,7 +15,8 @@ public sealed record KaraokeWord(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("start")] double Start,
     [property: JsonPropertyName("end")] double End,
-    [property: JsonPropertyName("confidence")] double? Confidence = null);
+    [property: JsonPropertyName("confidence")] double? Confidence = null,
+    [property: JsonPropertyName("join_with_previous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool JoinWithPrevious = false);
 
 public sealed record KaraokeLine(
     [property: JsonPropertyName("start")] double Start,

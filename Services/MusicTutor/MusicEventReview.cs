@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -8,6 +9,8 @@ public sealed class MusicReviewEvent
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string? SourceAnalysisId { get; set; }
+    public string? SourceWordId { get; set; }
+    public bool JoinWithPrevious { get; set; }
     public string[] MergedFrom { get; set; } = [];
     public string Kind { get; set; } = "note";
     public double Start { get; set; }
@@ -35,16 +38,20 @@ public sealed class TrackEventReview
     public string TrackId { get; set; } = "";
     public string? AnalysisId { get; set; }
     public string TimeBase { get; set; } = "source";
+    public bool WordsIncluded { get; set; }
+    public string? SourceLyricsRevision { get; set; }
+    public List<string> WordSourceIds { get; set; } = [];
     public bool Edited { get; set; }
     public bool Stale { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<MusicReviewEvent> Events { get; set; } = [];
     public TrackEventReview Clone() => new() { TrackId = TrackId, AnalysisId = AnalysisId, TimeBase = TimeBase,
-        Edited = Edited, Stale = Stale, UpdatedAt = UpdatedAt, Events = Events.Select(e => e.Clone()).ToList() };
+        WordsIncluded = WordsIncluded, SourceLyricsRevision = SourceLyricsRevision, WordSourceIds = WordSourceIds.ToList(), Edited = Edited, Stale = Stale, UpdatedAt = UpdatedAt, Events = Events.Select(e => e.Clone()).ToList() };
 }
 
 public sealed class MusicReviewState
 {
+    public KaraokeLyricsDocument? OriginalLyrics { get; set; }
     public int Version { get; set; } = 1;
     public Dictionary<string, TrackEventReview> Tracks { get; set; } = [];
     public Dictionary<string, TrackEventReview> Drafts { get; set; } = [];
@@ -55,7 +62,7 @@ public sealed class MusicReviewState
     public Dictionary<string, VocalPitchReference> VoiceReferences { get; set; } = [];
     public Dictionary<string, int> VoiceReferenceIds { get; set; } = [];
     public Dictionary<string, JsonElement> HarmonyReferences { get; set; } = [];
-    public MusicReviewState Clone() => new() { Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()), Drafts = Drafts.ToDictionary(p => p.Key, p => p.Value.Clone()),
+    public MusicReviewState Clone() => new() { OriginalLyrics = OriginalLyrics, Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()), Drafts = Drafts.ToDictionary(p => p.Key, p => p.Value.Clone()),
         Revisions = Revisions.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Clone()).ToList()),
         OriginalVoiceRuns = OriginalVoiceRuns.ToList(), OriginalHarmonyRuns = OriginalHarmonyRuns.ToList(), RawVoiceRuns = RawVoiceRuns.ToList(),
         VoiceReferences = new(VoiceReferences), VoiceReferenceIds = new(VoiceReferenceIds), HarmonyReferences = new(HarmonyReferences) };
@@ -91,6 +98,12 @@ internal static class MusicEventReview
         if (!double.IsFinite(time) || time <= item.Start || time >= item.End) throw new FormatException("Escolha um tempo dentro do evento.");
         var after = item.Clone(); after.Id = Guid.NewGuid().ToString("N"); after.Start = time; after.Reviewed = false;
         item.End = time; item.Reviewed = false; return after;
+    }
+    internal static MusicReviewEvent SplitWord(MusicReviewEvent item, double time, int character)
+    {
+        if (item.Kind != "word" || character <= 0 || character >= item.Label.Length || !StringInfo.ParseCombiningCharacters(item.Label).Contains(character)) throw new FormatException("Escolha uma divisão entre os caracteres da palavra.");
+        var text = item.Label; var after = Split(item, time);
+        item.Label = item.LyricText = item.WordText = text[..character]; after.Label = after.LyricText = after.WordText = text[character..]; after.JoinWithPrevious = true; return after;
     }
     internal static string LyricsRevision(KaraokeLyricsDocument? document) => document is null ? "" :
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document))));
@@ -170,13 +183,14 @@ internal static class MusicEventReview
 
     internal static void Validate(TrackEventReview review)
     {
-        if (review.TimeBase is not ("source" or "timeline") || review.Events is null) throw new FormatException("Base temporal da revisão inválida.");
+        if (review.TimeBase is not ("source" or "timeline") || review.Events is null || review.WordSourceIds is null) throw new FormatException("Base temporal da revisão inválida.");
         if (review.Events.Select(e => e.Id).Distinct().Count() != review.Events.Count) throw new FormatException("Eventos com IDs duplicados.");
         foreach (var item in review.Events)
         {
-            if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("note" or "chord" or "beat") || !double.IsFinite(item.Start)
+            if (string.IsNullOrWhiteSpace(item.Id) || item.Kind is not ("note" or "chord" or "beat" or "word") || !double.IsFinite(item.Start)
                 || !double.IsFinite(item.End) || item.Start < 0 || item.End <= item.Start)
                 throw new FormatException("Cada evento deve ter início ≥ 0 e fim maior que o início.");
+            if (item.Kind == "word" && (string.IsNullOrWhiteSpace(item.Label) || string.IsNullOrEmpty(item.SourceWordId))) throw new FormatException("Palavra sem texto ou referência de origem.");
             if (item.Kind == "note") item.Midi = KaraokeAnalysisEditing.ParseNote(item.Label);
             if (item.Kind == "chord") KaraokeAnalysisEditing.ValidateChords([new(item.Label, null, item.Start, item.End)]);
             if (item.LyricScope is not ("phrase" or "word" or "syllable" or "letter")) throw new FormatException("Vínculo de letra inválido.");

@@ -40,6 +40,7 @@ public partial class StemMixerWindow
         foreach (var row in _rows)
         {
             row.CardExpanded = _viewLayout.Expanded.GetValueOrDefault("track:" + row.Track.Id, true); row.WaveformExpanded = _viewLayout.Expanded.GetValueOrDefault("wave:" + row.Track.Id); row.TimingExpanded = _viewLayout.Expanded.GetValueOrDefault("timing:" + row.Track.Id);
+            TrackDisplaySettings(row.Track.Id);
             var legacy = row.Index.ToString(); var id = row.Track.Id;
             if (_instrumentAnalyses.Remove(legacy, out var old)) _instrumentAnalyses.TryAdd(id, old);
             if (!_instrumentHistory.ContainsKey(id) && _instrumentAnalyses.TryGetValue(id, out var latest)) _instrumentHistory[id] = [latest];
@@ -145,28 +146,22 @@ public partial class StemMixerWindow
                 var part = sections?.FirstOrDefault(s => c.StartSeconds >= s.StartSeconds && c.StartSeconds < s.EndSeconds);
                 return $"{(part is null ? "Sem seção" : part.Group ?? $"Parte {sections!.ToList().IndexOf(part) + 1}")} · {c.StartSeconds:0.00}–{c.EndSeconds:0.00}  {DisplayChord(c.Chord)}";
             }).ToArray();
-            lyrics.Children.Clear(); lyricButtons.Clear();
+            lyrics.Children.Clear(); lyricButtons.Clear(); lyrics.Children.Add(ChordLyricPresentation.Legend());
             foreach (var line in _karaokeDoc?.Lines ?? [])
             {
-                var row = new WrapPanel();
+                var row = ChordLyricPresentation.Row();
                 var words = line.Words.Count == 0 ? new[] { new KaraokeWord(line.Text, line.Start, line.End) } : line.Words;
                 double Timeline(double time) => _vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToTimeline(time) ?? double.NaN : time;
                 var lineStart = Timeline(line.Start); var lineEnd = Timeline(line.End);
                 foreach (var word in words)
                 {
-                    var column = new StackPanel { Margin = new Thickness(4) };
                     var anchor = words.ToList().IndexOf(word);
                     var attached = segments.Where(c => c.StartSeconds >= lineStart && c.StartSeconds < lineEnd
                         && Math.Max(0, words.ToList().FindLastIndex(w => Timeline(w.Start) <= c.StartSeconds)) == anchor);
                     if (anchor == 0 && segments.LastOrDefault(c => c.StartSeconds < lineStart && c.EndSeconds > lineStart) is { } carried) attached = attached.Prepend(carried);
-                    var chordButtons = new WrapPanel();
-                    foreach (var chord in attached)
-                    {
-                        var label = new Button { Content = DisplayChord(chord.Chord), FontWeight = FontWeights.Bold };
-                        label.Click += (_, _) => SeekToKaraokePosition(chord.StartSeconds); chordButtons.Children.Add(label);
-                    }
-                    column.Children.Add(chordButtons);
-                    var button = new Button { Content = word.Text }; button.Click += (_, _) => SeekToKaraokeWord(word.Start); column.Children.Add(button); row.Children.Add(column);
+                    var (cell, button) = ChordLyricPresentation.Cell(word.Text, attached.Select(c => (DisplayChord(c.Chord), c.StartSeconds)),
+                        SeekToKaraokePosition, () => SeekToKaraokeWord(word.Start));
+                    row.Children.Add(cell);
                     lyricButtons.Add((button, Timeline(word.Start), Timeline(word.End)));
                 }
                 lyrics.Children.Add(row);
@@ -208,7 +203,7 @@ public partial class StemMixerWindow
             var position = CurrentKaraokeTimelinePosition();
             var current = displayed.LastOrDefault(c => position >= c.StartSeconds && position < c.EndSeconds);
             now.Text = "Acorde atual: " + (current is null ? "—" : DisplayChord(current.Chord));
-            foreach (var item in lyricButtons) { var weight = position >= item.Start && position < item.End ? FontWeights.Bold : FontWeights.Normal; if (item.Button.FontWeight != weight) item.Button.FontWeight = weight; }
+            foreach (var item in lyricButtons) ChordLyricPresentation.Highlight(item.Button, position >= item.Start && position < item.End);
         };
         window.Loaded += (_, _) => timer.Start(); window.Closed += (_, _) => timer.Stop(); Refresh(); return window;
     }
