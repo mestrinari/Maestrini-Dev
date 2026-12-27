@@ -46,7 +46,8 @@ internal static class KaraokeSyllableAlignment
             {
                 var a=before.Words[wi];var b=after.Words[wi];
                 if(a.Text!=b.Text||a.Start!=b.Start||a.End!=b.End||a.JoinWithPrevious!=b.JoinWithPrevious)throw new FormatException("O alinhamento alterou uma palavra original.");
-                if(TryNormalize(b,out var normalized,out _))words.Add(b with{Syllables=normalized});
+                if(b.Syllables is not {Count:>0})words.Add(a);
+                else if(TryNormalize(b,out var normalized,out _))words.Add(a with{Syllables=normalized});
                 else{rejected++;words.Add(b with{Syllables=TryNormalize(a,out var previous,out _)?previous:null});}
             }
             lines.Add(after with{Words=words});

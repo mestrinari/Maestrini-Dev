@@ -13,6 +13,7 @@ internal static class KaraokePackageExporter
         MaestroReferenceSheet[]? references = null, string? lyricsDraft = null)
     {
         destination = Path.GetFullPath(destination);
+        if (lyrics is { Lines.Count: 0 }) lyrics = null;
         maestroSummary ??= session.MaestroSummary;
         lyricsDraft ??= session.LyricsDraft;
         if (lyrics is null && string.IsNullOrEmpty(lyricsDraft)) lyricsDraft = null;

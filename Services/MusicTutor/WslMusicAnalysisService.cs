@@ -75,6 +75,14 @@ public static class WslMusicAnalysisService
         return primary with { Engines = engines, Versions = versions, Warnings = warnings };
     }
 
+    internal static async Task EnsurePianoAvailableAsync(CancellationToken token)
+    {
+        var health = await ExecuteHealthStartInfoAsync(new MusicWslConfiguration().BuildPianoHealthStartInfo(),
+            "Diagnóstico do piano no WSL", token).ConfigureAwait(false);
+        if (!health.Ok)
+            throw new InvalidOperationException("Motor de piano indisponível no WSL. " + string.Join(" ", health.Warnings));
+    }
+
     private static async Task<MusicHealthReport> ExecuteHealthStartInfoAsync(
         ProcessStartInfo start,
         string provider,

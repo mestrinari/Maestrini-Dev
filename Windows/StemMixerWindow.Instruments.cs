@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -50,8 +51,12 @@ public partial class StemMixerWindow
             catch (Exception error) { results[name] = JsonSerializer.SerializeToElement(new { status = "failed", error = error.Message }); }
         }
         var hash = await StageArtifactStore.HashFileAsync(track.Path, token);
-        if (notes) await Stage("notes", async () => await WslMusicAnalysisService.AnalyzeWavAsync(track.Path,
-            settings.InstrumentNoteOptions, token));
+        if (notes) await Stage("notes", async () =>
+        {
+            if (settings.InstrumentNoteEngine == "piano_transcription")
+                await WslMusicAnalysisService.EnsurePianoAvailableAsync(token);
+            return await WslMusicAnalysisService.AnalyzeWavAsync(track.Path, settings.InstrumentNoteOptions, token);
+        });
         if (chords) await Stage("chords", async () => await WslMusicAnalysisService.AnalyzeWavAsync(track.Path, settings.ChordOptions, token));
         if (rhythm) await Stage("rhythm", async () =>
         {
@@ -64,6 +69,8 @@ public partial class StemMixerWindow
                 bpm = intervals.Length == 0 ? (double?)null : Math.Round(60 / intervals[intervals.Length / 2], 2) };
         });
         token.ThrowIfCancellationRequested();
+        if (!string.Equals(hash, await StageArtifactStore.HashFileAsync(track.Path, token), StringComparison.Ordinal))
+            throw new IOException("O áudio foi alterado durante a análise. Execute novamente.");
         var completed = results.Values.Count(r => r.GetProperty("status").GetString() == "completed");
         return JsonSerializer.SerializeToElement(new { schemaVersion = 2, analysisId = Guid.NewGuid(), trackId = track.Id,
             instrument = track.Name, sourceSha256 = hash, timeBase = "source", timeUnit = "seconds", parameters = settings,

@@ -176,7 +176,7 @@ public partial class StemMixerWindow
         var initial = extension switch
         {
             ".panda" or ".zip" => await KaraokePackageImporter.ImportAsync(path,
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panda", "Karaoke", "Pacotes")),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panda", "Karaoke", "Pacotes"), token),
             ".pandamix" => await StemMixerSession.LoadAsync(path, token: token),
             _ => CreateWavSession([path])
         };
@@ -235,7 +235,7 @@ public partial class StemMixerWindow
 
     private async Task AppendWavTracksAsync(string[] paths, CancellationToken token)
     {
-        if (_packageLoading || _packageSaving || _mixdownCancellation is not null || _chordCancellation is not null || _maestroWindow?.IsBusy == true)
+        if (!CanChangeAnalysis || _mixdownCancellation is not null || _karaokeTask is { IsCompleted: false })
             throw new InvalidOperationException("Aguarde o processamento desta sessão antes de importar trilhas.");
         token.ThrowIfCancellationRequested();
         var added = CreateWavSession(paths);

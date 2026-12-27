@@ -103,18 +103,31 @@ public static class FfmpegMediaConverterService
             ?? throw new NotSupportedException($"Formato de saída não suportado: '{extension}'.");
     }
 
+    private static bool IsFfmpegExecutable(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return stream.ReadByte() == 'M' && stream.ReadByte() == 'Z';
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     public static string? ResolveFfmpegPath()
     {
         var env = Environment.GetEnvironmentVariable("MAESTRINI_FFMPEG_PATH");
-        if (!string.IsNullOrWhiteSpace(env) && File.Exists(env.Trim()))
+        if (!string.IsNullOrWhiteSpace(env) && IsFfmpegExecutable(env.Trim()))
             return Path.GetFullPath(env.Trim());
 
         var appLocal = Path.Combine(AppContext.BaseDirectory, "Tools", "FFmpeg", "ffmpeg.exe");
-        if (File.Exists(appLocal))
+        if (IsFfmpegExecutable(appLocal))
             return appLocal;
 
         var cwdLocal = Path.Combine(Directory.GetCurrentDirectory(), "Tools", "FFmpeg", "ffmpeg.exe");
-        if (File.Exists(cwdLocal))
+        if (IsFfmpegExecutable(cwdLocal))
             return cwdLocal;
 
         var pathEnv = Environment.GetEnvironmentVariable("PATH");
@@ -123,7 +136,7 @@ public static class FfmpegMediaConverterService
             foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
                 var candidate = Path.Combine(dir.Trim(), "ffmpeg.exe");
-                if (File.Exists(candidate))
+                if (IsFfmpegExecutable(candidate))
                     return candidate;
             }
         }

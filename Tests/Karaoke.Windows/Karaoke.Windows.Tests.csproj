@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PandaValidationOutput Condition="'$(PandaValidationOutput)' == ''">bin/PackageValidation/</PandaValidationOutput>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Maestrini Dev.csproj" AdditionalProperties="OutputPath=$(PandaValidationOutput);IntermediateOutputPath=obj/KaraokeLayoutValidation/" />
+  </ItemGroup>
+</Project>

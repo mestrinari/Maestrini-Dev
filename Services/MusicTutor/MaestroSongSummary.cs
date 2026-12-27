@@ -13,7 +13,7 @@ internal sealed record MaestroModel(string Name, string Digest, long SizeBytes, 
     public override string ToString() => $"{Name} · {Parameters} · {Quantization} · {SizeBytes / 1e9:0.0} GB";
 }
 internal sealed record MaestroSongInput(string AudioPath, string Title, string Artist, string Context,
-    MaestroSongContext? KnownSong = null, MaestroReferenceSheet[]? References = null);
+    MaestroSongContext? KnownSong = null, MaestroReferenceSheet[]? References = null, string? AnalysisContext = null);
 internal sealed record MaestroAudioFacts(double DurationSeconds, int SampleRate, int Channels,
     double PeakDbfs, double RmsDbfs, double NearSilencePercent, double[] RmsBySongDecileDbfs);
 internal sealed record MaestroTopics(string StyleAndAesthetics, string HistoricalContext, string Trivia, string MusicalEvaluation);
@@ -88,8 +88,8 @@ internal static class PergunteAoMaestroIa
         byte[] audioHash;
         await using (var stream = File.OpenRead(input.AudioPath))
             audioHash = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
-        var identity = JsonSerializer.SerializeToUtf8Bytes(new { Version, audioHash = Convert.ToHexString(audioHash),
-            input.Title, input.Artist, input.Context, input.KnownSong, input.References, model.Name, model.Digest, ContextTokens, OutputTokens });
+        var identity = JsonSerializer.SerializeToUtf8Bytes(new { Version, SummaryPolicy = 2, audioHash = Convert.ToHexString(audioHash),
+            input.Title, input.Artist, input.Context, input.AnalysisContext, input.KnownSong, input.References, model.Name, model.Digest, ContextTokens, OutputTokens });
         var key = Convert.ToHexString(SHA256.HashData(identity));
         var folder = cacheFolder ?? CacheFolder;
         var cachePath = Path.Combine(folder, key + ".json");
@@ -179,7 +179,7 @@ internal static class PergunteAoMaestroIa
             _ => new { type = "string", minLength = 1, maxLength = 700 }), required = fields, additionalProperties = false };
         var citations = (input.References ?? []).SelectMany(sheet => sheet.Sources.Select(source => sheet.SongId + ":" + source.Id)).ToHashSet(StringComparer.Ordinal);
         var allowedCitations = citations.Order().Select(id => "[" + id + "]").ToArray();
-        var contextJson = JsonSerializer.Serialize(new { input.Title, input.Artist, userProvidedContext = input.Context, allowedCitations,
+        var contextJson = JsonSerializer.Serialize(new { input.Title, input.Artist, userProvidedContext = input.Context, input.AnalysisContext, allowedCitations,
             knownSong = input.KnownSong, references = input.References?.Select(sheet => sheet with
             { Facts = sheet.Facts.Where(f => f.ReviewStatus != "descartado").ToArray() }), completeAudioMeasurements = facts }, Json);
         var inputBytes = System.Text.Encoding.UTF8.GetByteCount(contextJson);
@@ -200,7 +200,7 @@ internal static class PergunteAoMaestroIa
                     Estética: use apenas contexto explícito; na ausência, indique que o estilo não foi identificado.
                     Você também recebe letra completa, acordes detectados e metadados quando disponíveis no campo knownSong.
                     Analise os temas da letra em palavras próprias, sem reproduzir versos. Acordes detectados são estimativas.
-                    Histórico: use apenas fatos das fichas e do contexto, sem afirmar verificação externa.
+                    Histórico: use apenas fatos das fichas e do contexto fornecido pelo usuário, sem afirmar verificação externa. analysisContext contém resultados técnicos, sem fatos históricos.
                     Use exclusivamente os marcadores de allowedCitations, copiando o identificador inteiro exatamente como recebido.
                     Não escreva os placeholders songId ou sourceId e não abrevie o prefixo da ficha. allowedCitations vazio significa sem citações em colchetes.
                     Associe os fatos à respectiva ficha e sourceIds; não atribua uma fonte a uma alegação que ela não sustenta.
@@ -255,7 +255,14 @@ internal static class PergunteAoMaestroIa
                 topics = topics with { HistoricalContext = prefix + topics.HistoricalContext[..Math.Min(topics.HistoricalContext.Length, 700 - prefix.Length)] };
             }
             return string.IsNullOrWhiteSpace(input.Context) && !(input.References?.Any(s => s.Facts.Any(f => f.ReviewStatus != "descartado")) ?? false)
-                ? topics with { HistoricalContext = "Não há contexto histórico confirmado disponível. Informe os fatos conhecidos e suas referências no campo de contexto para incluí-los no resumo." }
+                ? topics with
+                {
+                    HistoricalContext = "Não há contexto histórico confirmado disponível. Informe os fatos conhecidos e suas referências no campo de contexto para incluí-los no resumo.",
+                    Trivia = FormattableString.Invariant($"Medição da gravação: duração de {facts.DurationSeconds:0.##} s, pico de {facts.PeakDbfs:0.#} dBFS e RMS de {facts.RmsDbfs:0.#} dBFS."),
+                    MusicalEvaluation = string.IsNullOrWhiteSpace(input.KnownSong?.Lyrics) && input.KnownSong?.Harmony is not { Chords.Count: > 0 }
+                        ? "As medições descrevem o nível da gravação. Uma avaliação musical requer informações sobre a execução ou a composição."
+                        : topics.MusicalEvaluation
+                }
                 : topics;
         }, TimeSpan.FromMinutes(10), "O Maestro excedeu o limite de 10 minutos incluindo a correção de referências. Tente o modelo 4B.", token).ConfigureAwait(false);
     }

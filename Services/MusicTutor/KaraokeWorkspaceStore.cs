@@ -47,8 +47,15 @@ internal sealed class KaraokeWorkspaceStore(string directory)
                 token.ThrowIfCancellationRequested();
                 if (new FileInfo(temporary).Length > 128L * 1024 * 1024)
                     throw new InvalidDataException("A recuperação excede 128 MiB. Salve os pacotes e feche algumas abas para reduzir o tamanho.");
-                if (File.Exists(Manifest)) File.Copy(Manifest, Manifest + ".previous", overwrite: true);
-                File.Move(temporary, Manifest, overwrite: true);
+                if (File.Exists(Manifest))
+                {
+                    bool valid;
+                    try { await ReadSnapshotAsync(Manifest, token).ConfigureAwait(false); valid = true; }
+                    catch (Exception error) when (IsReadFailure(error)) { valid = false; }
+                    if (valid) File.Replace(temporary, Manifest, Manifest + ".previous");
+                    else File.Move(temporary, Manifest, overwrite: true);
+                }
+                else File.Move(temporary, Manifest);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
@@ -94,16 +101,30 @@ internal sealed class KaraokeWorkspaceStore(string directory)
             if (!File.Exists(path)) continue;
             try
             {
-                if (new FileInfo(path).Length > 128L * 1024 * 1024) throw new InvalidDataException("Recuperação de abas excede 128 MiB.");
-                await using var stream = File.OpenRead(path);
-                var snapshot = await JsonSerializer.DeserializeAsync<KaraokeWorkspaceSnapshot>(stream, Options, token).ConfigureAwait(false);
-                if (snapshot is null || snapshot.Version != 1 || snapshot.Tabs is null || snapshot.Tabs.Length > 64)
-                    throw new InvalidDataException("Arquivo de recuperação de abas inválido.");
-                return snapshot;
+                return await ReadSnapshotAsync(path, token).ConfigureAwait(false);
             }
-            catch (Exception error) when (error is JsonException or IOException or NotSupportedException) { failure = error; }
+            catch (Exception error) when (IsReadFailure(error)) { failure = error; }
         }
         if (failure is not null) throw new InvalidDataException("Não foi possível ler a recuperação das abas. Os arquivos anteriores foram preservados.", failure);
         return null;
+    }
+    private static bool IsReadFailure(Exception error) =>
+        error is JsonException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or FormatException;
+
+    private static async Task<KaraokeWorkspaceSnapshot> ReadSnapshotAsync(string path, CancellationToken token)
+    {
+        await using var stream = File.OpenRead(path);
+        if (stream.Length > 128L * 1024 * 1024) throw new InvalidDataException("Recuperação de abas excede 128 MiB.");
+        var snapshot = await JsonSerializer.DeserializeAsync<KaraokeWorkspaceSnapshot>(stream, Options, token).ConfigureAwait(false);
+        if (snapshot is null || snapshot.Version != 1 || snapshot.Tabs is null || snapshot.Tabs.Length > 64 ||
+            snapshot.Tabs.Any(tab => tab?.Session is null))
+            throw new InvalidDataException("Arquivo de recuperação de abas inválido.");
+        foreach (var tab in snapshot.Tabs)
+        {
+            tab.Session.Validate();
+            if (tab.Lyrics is { } lyrics) KaraokeSynchronizer.Validate(lyrics);
+            if (tab.Pitch is { } pitch) VocalPitchAnalyzer.Validate(pitch);
+        }
+        return snapshot;
     }
 }

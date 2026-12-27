@@ -120,11 +120,12 @@ public partial class StemMixerWindow
     {
         foreach (var editor in _eventEditors.Values.ToArray()) await editor.StopWorkAsync();
         CaptureEditorDrafts();
+        _packageImportCancellation?.Cancel();
         if (_packageImportTask is { } import) await import;
         if (_sessionStartTask is { } start) await start;
         _mixdownCancellation?.Cancel(); CancelWaveformLoad(); CancelKaraokeWork();
         await ChangePlaybackAsync(null);
-        foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask, _chordTask, _packageSaveTask })
+        foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask, _chordTask, _fullAnalysisTask, _packageSaveTask })
         { if (task is not null) { try { await task; } catch { } } }
     }
 }

@@ -101,7 +101,7 @@ public partial class StemMixerWindow : Window
             _displayedSecond = -1;
             UpdateTimeText();
             UpdateMixdownButtons();
-            InitializeKaraoke(session?.KaraokeVocalsTrack);
+            InitializeKaraoke(session?.KaraokeVocalsTrack, session?.PackagePath is not null, session?.SavedKaraoke is not null);
             KaraokeOffsetSlider.Value = session?.KaraokeOffsetMs ?? 0;
             _maestroContext = session?.MaestroContext;
             _maestroReferences = session?.MaestroReferences ?? [];
@@ -130,27 +130,7 @@ public partial class StemMixerWindow : Window
         SaveSessionButton.IsEnabled = false;
         try
         {
-            var export = SelectedExportSettings;
-            var repeat = LoopEnabledBox.IsChecked == true;
-            var automaticEnd = string.IsNullOrWhiteSpace(LoopEndBox.Text);
-            var hasMarkers = repeat || export.ExportLoop || !automaticEnd
-                || !TrySeconds(LoopStartBox.Text, out var start) || start != 0;
-            var loop = hasMarkers ? ReadLoop(exportRange: true) : null;
-            loop?.Resolve(_mixer);
-            var session = _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0,
-                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default") with
-            {
-                Loop = loop,
-                RepeatLoop = repeat,
-                LoopEndsAtMixEnd = loop is not null && automaticEnd,
-                Export = export,
-                KaraokeOffsetMs = _karaokeOffsetMs,
-                KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null,
-                Detection = _detectionSettings,
-                InstrumentAnalyses = new(_instrumentAnalyses), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
-                ChordReplacements = new(_chordReplacements), SongParts = _songParts, SongPartsStale = _songPartsStale, Review = _eventReview.Clone()
-            };
-            await session.SaveAsync(dialog.FileName);
+            await CaptureStandaloneSession().SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or NotSupportedException)
@@ -159,6 +139,13 @@ public partial class StemMixerWindow : Window
         }
         finally { SaveSessionButton.IsEnabled = true; }
     }
+
+    private StemMixerSession CaptureStandaloneSession() => CapturePackageSession() with
+    {
+        KaraokeOffsetMs = _karaokeOffsetMs,
+        KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null,
+        SavedKaraoke = new(_karaokeDoc, _vocalPitchRef, KaraokeEditorBox.Text)
+    };
 
     private int SelectedBufferMs => PlaybackBufferMode.SelectedValue switch { "120" => 120, "400" => 400, _ => 200 };
 
@@ -437,7 +424,7 @@ public partial class StemMixerWindow : Window
         var hasPendingWork = _output is not null || _buffer is not null || _switchGate.CurrentCount == 0
             || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false }
             || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false }
-            || _packageSaveTask is { IsCompleted: false } || _chordTask is { IsCompleted: false }
+            || _fullAnalysisTask is { IsCompleted: false } || _packageSaveTask is { IsCompleted: false } || _chordTask is { IsCompleted: false }
             || _workspaceTask is { IsCompleted: false } || _hostedSessions.Any(s => !s._closed)
             || (_sessionTabs is not null && !IsEmbeddedSession && !_workspaceSavedForClose) || _packageImportTask is { IsCompleted: false } || _eventEditors.Count > 0;
         if (e.Cancel || !hasPendingWork) return;
@@ -459,6 +446,7 @@ public partial class StemMixerWindow : Window
         {
             await Dispatcher.Yield();
             _workspaceCancellation?.Cancel();
+            _packageImportCancellation?.Cancel();
             if (_workspaceTask is { } workspaceTask) { try { await workspaceTask; } catch { } }
             _mixdownCancellation?.Cancel();
             CancelWaveformLoad();
@@ -488,6 +476,10 @@ public partial class StemMixerWindow : Window
             {
                 try { await chordTask; }
                 catch { }
+            }
+            if (_fullAnalysisTask is { } fullAnalysisTask)
+            {
+                try { await fullAnalysisTask; } catch (OperationCanceledException) { }
             }
             if (_packageSaveTask is { } packageSaveTask)
             {

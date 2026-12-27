@@ -33,7 +33,7 @@ public partial class StemMixerWindow
             foreach(var item in review.Events)if(item.LyricsRevision==oldRevision)item.LyricsRevision=revision;
         }
         foreach(var review in _eventReview.Tracks.Values.Concat(_eventReview.Drafts.Values))Migrate(review);
-        ApplyKaraokeDocument(result,$"{result.Lines.Sum(l=>l.Words.Sum(w=>w.Syllables?.Count??0))} sílabas alinhadas. Sugestões disponíveis na revisão da voz; palavras e correções preservadas.");
+        ApplyKaraokeDocument(result,$"{result.Lines.Sum(l=>l.Words.Sum(w=>w.Syllables?.Count??0))} sílabas alinhadas. Sugestões disponíveis na revisão da voz; palavras e correções preservadas.", preserveDraft: true);
         foreach(var editor in _eventEditors.Values)editor.UpdateSyllableContext(oldRevision,result);
         RefreshEventOverlays();RecordMusicEdit(before);
     }

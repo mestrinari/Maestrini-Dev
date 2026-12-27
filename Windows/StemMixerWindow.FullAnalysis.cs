@@ -9,6 +9,7 @@ namespace MaestriniDev.Windows;
 public partial class StemMixerWindow
 {
     private CancellationTokenSource? _fullAnalysisCancellation;
+    private Task? _fullAnalysisTask;
     private async void AnalyzeEverything_Click(object sender,RoutedEventArgs e)
     {
         if(!CanChangeAnalysis||_karaokeTask is {IsCompleted:false}||_mixdownCancellation is not null||_rows.Length==0){KaraokeStatusText.Text="Abra uma mesa e aguarde as análises em andamento.";return;}
@@ -45,6 +46,11 @@ public partial class StemMixerWindow
         dialog.Closing+=(_,args)=>{if(_fullAnalysisCancellation is not null){args.Cancel=true;_fullAnalysisCancellation.Cancel();}};
         run.Click+=async (_,_)=>
         {
+            if (_fullAnalysisTask is { IsCompleted: false }) return;
+            await (_fullAnalysisTask = RunFullAnalysisAsync());
+        };
+        async Task RunFullAnalysisAsync()
+        {
             if(_fullAnalysisCancellation is not null)return;
             try {CaptureEditorDrafts();}catch(FormatException error){log.Text=error.Message;return;}
             using var work=new CancellationTokenSource();_fullAnalysisCancellation=work;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=false;cancel.IsEnabled=true;
@@ -65,9 +71,13 @@ public partial class StemMixerWindow
             {
                 _fullAnalysisCancellation=null;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=true;cancel.IsEnabled=false;
                 foreach(var box in options.Children.OfType<CheckBox>())box.IsEnabled=box!=lyrics&&box!=voice||_vocalsTrackIndex>=0;
-                if(!_closed){RefreshFullAnalysisViews();MarkPackageChanged();UpdatePackageCommands();}
+                if (!_closed && !_closing && generation == _packageLoadGeneration)
+                {
+                    RefreshFullAnalysisViews();
+                    UpdatePackageCommands();
+                }
             }
-        };
+        }
         dialog.ShowDialog();
     }
     private List<MusicAnalysisStep> BuildFullAnalysisSteps(bool lyrics,bool voice,bool harmony,bool instruments,bool structure,bool maestro,int generation)
@@ -79,7 +89,10 @@ public partial class StemMixerWindow
         {
             if(_karaokeDoc is not null)return "Letra existente preservada.";
             var doc=await WslLyricsService.TranscribeAndAlignAsync(_rows[_vocalsTrackIndex].Track.Path,KaraokeModelBox.SelectedValue as string??"large-v3",KaraokeLanguageBox.SelectedValue as string??"auto",KaraokeCtcAlignBox.IsChecked==true,allowDownload:true,token);
-            Guard(token);ApplyKaraokeDocument(doc,"Letra e sincronia geradas.");return $"{doc.Lines.Count} linhas.";
+            Guard(token);
+            if (doc.Lines.Count == 0) return "Nenhuma palavra reconhecida na faixa de voz.";
+            ApplyKaraokeDocument(doc, "Letra e sincronia geradas.", preserveDraft: true);
+            return $"{doc.Lines.Count} linhas.";
         });
         if(lyrics&&_vocalsTrackIndex>=0)Add("Sílabas e tempos da letra",async token=>
         {
@@ -97,7 +110,7 @@ public partial class StemMixerWindow
         });
         if(harmony)Add("Acordes da mixagem",async token=>
         {
-            var mix=CapturePackageSession();mix=mix with{Tracks=mix.Tracks.Select(t=>t with{Muted=false,Solo=false}).ToArray()};
+            var mix=CapturePackageSession();
             var payload=await KaraokeChordAnalyzer.AnalyzeAsync(mix,token,settings:_detectionSettings);Guard(token);
             var preserve=_eventReview.Drafts.ContainsKey(MasterReviewId)||_eventReview.Tracks.TryGetValue(MasterReviewId,out var old)&&old.Edited;
             if(preserve){ArchiveHarmonyOriginal();_eventReview.OriginalHarmonyRuns.Add(JsonSerializer.SerializeToElement(new{harmony=payload.Harmony,harmonyTimeBase="timeline"}));}
@@ -119,14 +132,14 @@ public partial class StemMixerWindow
             if(failed.Length>0)throw new InvalidOperationException("Resultado parcial salvo. "+string.Join("; ",failed));
             return "Eventos e JSON atualizados.";
         }
-        if(structure)Add("Partes da música",async token=>{var parts=await AnalyzeSongPartsAsync(token,includeAllTracks:true);Guard(token);_songParts=parts;_songPartsStale=false;return "Partes salvas para organizar os acordes.";});
+        if(structure)Add("Partes da música",async token=>{var parts=await AnalyzeSongPartsAsync(token);Guard(token);_songParts=parts;_songPartsStale=false;return "Partes salvas para organizar os acordes.";});
         if(maestro)Add("Maestro · quatro tópicos",async token=>
         {
             var models=await PergunteAoMaestroIa.ListModelsAsync(token);var model=PergunteAoMaestroIa.ChooseModel(models,models.Any(m=>m.Name==_maestroSummary?.Model)?_maestroSummary?.Model:null);
             var temporary=Path.Combine(Path.GetTempPath(),"panda-complete-"+Guid.NewGuid().ToString("N")+".wav");
             try
             {
-                var session=CapturePackageSession();session=session with{Tracks=session.Tracks.Select(t=>t with{Muted=false,Solo=false}).ToArray()};
+                var session=CapturePackageSession();
                 await Task.Run(()=>StemMixdown.Export(session,temporary,token),token);Guard(token);
                 var context=BuildMaestroContext();
                 var detail=JsonSerializer.Serialize(new{parts=_songParts,tracks=_rows.Select(r=>new{
@@ -136,8 +149,18 @@ public partial class StemMixerWindow
                     chords=_eventReview.Tracks.GetValueOrDefault(r.Track.Id)?.Events.Where(e=>e.Kind=="chord").Select(e=>e.Label).Distinct().ToArray()??[]
                 })});
                 // Bound the supplemental context; the full structured song and matched reference sheets are sent separately.
-                if(detail.Length>3000)detail=detail[..3000];
-                var (summary,_)=await PergunteAoMaestroIa.SummarizeAsync(new(temporary,context.Title,context.Artist??"",detail,context,_maestroReferences),model,false,null,token);Guard(token);
+                if (detail.Length > 3000)
+                    detail = JsonSerializer.Serialize(new
+                    {
+                        trackCount = _rows.Length,
+                        noteCount = _eventReview.Tracks.Values.Sum(track => track.Events.Count(item => item.Kind == "note")),
+                        beatCount = _eventReview.Tracks.Values.Sum(track => track.Events.Count(item => item.Kind == "beat")),
+                        omitted = "Detalhes por trilha e partes excederam o limite de contexto."
+                    });
+                var (summary,_)=await PergunteAoMaestroIa.SummarizeAsync(
+                    new(temporary, context.Title, context.Artist ?? "", "", context, _maestroReferences, AnalysisContext: detail),
+                    model, false, null, token);
+                Guard(token);
                 _maestroReferences=summary.References??_maestroReferences;_maestroContext=summary.KnownSong??_maestroContext;ApplyMaestroSummary(summary);return "Resumo e fontes atualizados.";
             }
             finally{if(File.Exists(temporary))File.Delete(temporary);}

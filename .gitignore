@@ -392,10 +392,9 @@ Models/
 *.xlm
 *.zip
 *.7z
-# Pastas de build (em qualquer nivel) e pasta de testes completa
+# Pastas de build (em qualquer nivel)
 **/bin/
 **/obj/
 **/publish/
 **/artifacts/
 .vs/
-Tests/

@@ -75,7 +75,7 @@ public partial class StemMixerWindow
         return brush;
     }
 
-    private void InitializeKaraoke(int? vocalsTrack = null)
+    private void InitializeKaraoke(int? vocalsTrack = null, bool packaged = false, bool hasSavedKaraoke = false)
     {
         _karaokeTimer.Tick -= KaraokeTimer_Tick;
         _karaokeTimer.Tick += KaraokeTimer_Tick;
@@ -102,13 +102,17 @@ public partial class StemMixerWindow
         }
         finally { _syncingVoiceMode = false; }
 
-        var lyricsSidecar = KaraokeSynchronizer.DefaultSidecarPath(vocalsRow.Track.Path);
+        if (hasSavedKaraoke) return;
+
+        var lyricsSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
+            KaraokeSynchronizer.DefaultSidecarPath(vocalsRow.Track.Path), KaraokeSynchronizer.SidecarFileName, packaged);
         if (File.Exists(lyricsSidecar))
             _karaokeTask = LoadExistingKaraokeAsync(lyricsSidecar);
         else
             KaraokeStatusText.Text = $"Canal de voz detectado ({vocalsRow.Track.Name}). Você pode reconhecer a letra e/ou aprender as notas da voz.";
 
-        var pitchSidecar = VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path);
+        var pitchSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
+            VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path), VocalPitchAnalyzer.SidecarFileName, packaged);
         if (File.Exists(pitchSidecar))
             _pitchTask = LoadExistingVocalPitchAsync(pitchSidecar);
     }
@@ -351,7 +355,13 @@ public partial class StemMixerWindow
             _karaokeTask = task;
             var doc = await task;
             if (!cts.IsCancellationRequested && !_closed)
-                ApplyKaraokeDocument(doc, $"Letra mapeada ({doc.Language}, {doc.AlignmentEngine}, {doc.Lines.Count} linhas).");
+            {
+                if (doc.Lines.Count == 0)
+                    KaraokeStatusText.Text = "Nenhuma palavra reconhecida no áudio da voz.";
+                else
+                    ApplyKaraokeDocument(doc, $"Letra mapeada ({doc.Language}, {doc.AlignmentEngine}, {doc.Lines.Count} linhas).",
+                        preserveDraft: true);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -392,8 +402,14 @@ public partial class StemMixerWindow
             var doc = await task;
             if (!cts.IsCancellationRequested && !_closed)
             {
-                KaraokeEditorPanel.Visibility = Visibility.Collapsed;
-                ApplyKaraokeDocument(doc, $"Letra realinhada com sucesso ({doc.Lines.Count} linhas).");
+                if (doc.Lines.Count == 0)
+                {
+                    KaraokeStatusText.Text = "O alinhamento não encontrou palavras na faixa de voz.";
+                    return;
+                }
+                var draftChanged = KaraokeEditorBox.Text != text;
+                if (!draftChanged) KaraokeEditorPanel.Visibility = Visibility.Collapsed;
+                ApplyKaraokeDocument(doc, $"Letra realinhada com sucesso ({doc.Lines.Count} linhas).", preserveDraft: draftChanged);
             }
         }
         catch (OperationCanceledException)
@@ -488,29 +504,35 @@ public partial class StemMixerWindow
     internal Task ImportKaraokePackageAsync(string path)
     {
         if (!ReferenceEquals(ActiveSession, this)) return ActiveSession.ImportKaraokePackageAsync(path);
+        if (_packageImportTask is { IsCompleted: false }) return _packageImportTask;
         return _packageImportTask = ImportKaraokePackageCoreAsync(path);
     }
 
+    private CancellationTokenSource? _packageImportCancellation;
+
     private async Task ImportKaraokePackageCoreAsync(string path)
     {
-        InvalidateEventEditors();
-        _musicUndo.Clear(); _musicRedo.Clear(); UpdateMusicHistoryButtons();
         if (_packageSaving) { KaraokeStatusText.Text = "Aguarde o salvamento do pacote antes de carregar outra música."; return; }
         if (!KaraokeImportPackageButton.IsEnabled || _closing || _closed) return;
-        _packageLoadGeneration++;
         _packageLoading = true;
         UpdatePackageCommands();
         KaraokeImportPackageButton.IsEnabled = false;
         var content = SessionView;
         content.IsEnabled = false;
+        using var cancellation = new CancellationTokenSource();
+        _packageImportCancellation = cancellation;
         try
         {
             KaraokeStatusText.Text = "Importando áudios e letra do pacote Panda…";
             var library = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Panda", "Karaoke", "Pacotes");
-            var session = await KaraokePackageImporter.ImportAsync(path, library);
+            var session = await KaraokePackageImporter.ImportAsync(path, library, cancellation.Token);
             if (_closed || _closing) return;
-            await ReplaceKaraokeSessionAsync(session);
+            await ReplaceKaraokeSessionAsync(session, resetHistory: true);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            if (!_closed) KaraokeStatusText.Text = "Importação de pacote cancelada.";
         }
         catch (Exception ex)
         {
@@ -518,6 +540,7 @@ public partial class StemMixerWindow
         }
         finally
         {
+            _packageImportCancellation = null;
             _packageLoading = false;
             content.IsEnabled = true;
             KaraokeImportPackageButton.IsEnabled = true;
@@ -525,7 +548,7 @@ public partial class StemMixerWindow
         }
     }
 
-    private async Task ReplaceKaraokeSessionAsync(StemMixerSession session)
+    private async Task ReplaceKaraokeSessionAsync(StemMixerSession session, bool resetHistory = false)
     {
         // Open and validate the replacement before releasing the current session.
         StemMixer? replacement = new StemMixer(session);
@@ -535,13 +558,21 @@ public partial class StemMixerWindow
             CancelWaveformLoad();
             CancelKaraokeWork();
             await ChangePlaybackAsync(null);
-            foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask, _chordTask })
+            foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask, _chordTask, _fullAnalysisTask })
             {
                 if (task is null) continue;
                 try { await task; }
                 catch { /* Canceled work from the previous session. */ }
             }
             if (_closed || _closing) return;
+            if (resetHistory)
+            {
+                _packageLoadGeneration++;
+                InvalidateEventEditors();
+                _musicUndo.Clear();
+                _musicRedo.Clear();
+                UpdateMusicHistoryButtons();
+            }
             _maestroWindow?.Close();
             _maestroAudioPath = null;
             _maestroContext = session.MaestroContext;
@@ -596,7 +627,7 @@ public partial class StemMixerWindow
                 StemMixdown.Encoding.Pcm24 => "24",
                 _ => "float"
             };
-            InitializeKaraoke(session.KaraokeVocalsTrack);
+            InitializeKaraoke(session.KaraokeVocalsTrack, session.PackagePath is not null, session.SavedKaraoke is not null);
             KaraokeLearnPitchButton.IsEnabled = KaraokeVoiceModeBox.IsEnabled = _vocalsTrackIndex >= 0;
             KaraokeOffsetSlider.Value = session.KaraokeOffsetMs;
             SetKaraokeBusy(false);
@@ -610,7 +641,8 @@ public partial class StemMixerWindow
             UpdateMixdownButtons();
             UpdateKaraokeDisplayForPosition(PositionSlider.Value);
             KaraokeStatusText.Text = "Pacote importado. Áudios, letra e sincronia carregados nesta janela.";
-            RestoreLyricsDraft(session.LyricsDraft);
+            RestoreSavedKaraoke(session);
+            RestoreLyricsDraft(session.LyricsDraft ?? session.SavedKaraoke?.Draft);
             _packagePath = session.PackagePath;
             _packageDirty = false;
             UpdateKaraokeHarmonyCard();
@@ -625,8 +657,11 @@ public partial class StemMixerWindow
         await ChoosePackageExportAsync();
     }
 
-    private void ApplyKaraokeDocument(KaraokeLyricsDocument doc, string statusMessage)
+    private void ApplyKaraokeDocument(KaraokeLyricsDocument doc, string statusMessage, bool preserveDraft = false)
     {
+        KaraokeSynchronizer.Validate(doc);
+        var draftPending = preserveDraft && !string.IsNullOrEmpty(KaraokeEditorBox.Text) &&
+            (_karaokeDoc is null || KaraokeEditorBox.Text != KaraokeSynchronizer.BuildEditableText(_karaokeDoc));
         _karaokeDoc = doc;
         if (_vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && !voiceReview.Edited) SuggestVoiceLinks(voiceReview);
         _activeLineIndex = -1;
@@ -634,7 +669,7 @@ public partial class StemMixerWindow
         KaraokeEditButton.IsEnabled = true;
         KaraokeExportLrcButton.IsEnabled = doc.Lines.Count > 0;
         KaraokeExportPackageButton.IsEnabled = doc.Lines.Count > 0;
-        KaraokeEditorBox.Text = KaraokeSynchronizer.BuildEditableText(doc);
+        if (!draftPending) KaraokeEditorBox.Text = KaraokeSynchronizer.BuildEditableText(doc);
         if (doc.Warnings.Count > 0)
             statusMessage += " Aviso: " + string.Join(" ", doc.Warnings);
         KaraokeStatusText.Text = statusMessage;
@@ -666,6 +701,7 @@ public partial class StemMixerWindow
 
     private void CancelKaraokeWork()
     {
+        _fullAnalysisCancellation?.Cancel();
         _chordCancellation?.Cancel();
         var cts = _karaokeCancellation;
         _karaokeCancellation = null;
@@ -945,6 +981,8 @@ public partial class StemMixerWindow
 
             if (fromPlaybackTimer && pitchEvalSeconds is double trailTime && eval.SungMidi is double sm)
             {
+                if (_sungTrail.Count > 0 && trailTime < _sungTrail.Last().SourceSeconds)
+                    _sungTrail.Clear();
                 _sungTrail.Enqueue((trailTime, sm, eval.Status));
                 while (_sungTrail.Count > 0 && trailTime - _sungTrail.Peek().SourceSeconds > 2.5)
                     _sungTrail.Dequeue();
@@ -1020,12 +1058,16 @@ public partial class StemMixerWindow
         var windowPoints = new List<VocalPitchPoint>();
         if (_vocalPitchRef is { Points.Count: > 0 } pitchRef)
         {
-            foreach (var pt in pitchRef.Points)
+            var low = 0;
+            var high = pitchRef.Points.Count;
+            while (low < high)
             {
-                if (pt.TimeSeconds < minT) continue;
-                if (pt.TimeSeconds > maxT) break;
-                windowPoints.Add(pt);
+                var middle = low + (high - low) / 2;
+                if (pitchRef.Points[middle].TimeSeconds < minT) low = middle + 1;
+                else high = middle;
             }
+            for (var index = low; index < pitchRef.Points.Count && pitchRef.Points[index].TimeSeconds <= maxT; index++)
+                windowPoints.Add(pitchRef.Points[index]);
         }
 
         double minMidi = 48.0;

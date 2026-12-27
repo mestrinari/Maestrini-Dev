@@ -106,11 +106,14 @@ internal sealed record StemExportSettings(bool ExportLoop,
     internal static StemExportSettings Default { get; } = new(false, StemMixdown.Encoding.Float32);
 }
 
+internal sealed record SavedKaraokeDocument(KaraokeLyricsDocument? Lyrics, VocalPitchReference? Pitch, string Draft);
+
 internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
     bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null,
     bool? RepeatLoop = null, bool LoopEndsAtMixEnd = false, StemExportSettings? Export = null,
     double KaraokeOffsetMs = 0, int? KaraokeVocalsTrack = null)
 {
+    public SavedKaraokeDocument? SavedKaraoke { get; init; }
     public KaraokeViewLayout ViewLayout { get; init; } = new();
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
     public Dictionary<string, List<JsonElement>> InstrumentHistory { get; init; } = [];
@@ -145,6 +148,8 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal void Validate()
     {
         Detection?.Validate();
+        if (SavedKaraoke?.Lyrics is { } lyrics) KaraokeSynchronizer.Validate(lyrics);
+        if (SavedKaraoke?.Pitch is { } pitch) VocalPitchAnalyzer.Validate(pitch);
         if (ViewLayout is null || ViewLayout.Expanded is null || ViewLayout.Sizes is null || ViewLayout.Grids is null || ViewLayout.Waves is null || ViewLayout.Tabs is null || ViewLayout.Presets is null || ViewLayout.Presets.Any(p => p.Value is null || p.Key != p.Value.Id || !p.Key.StartsWith("user:", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(p.Value.Name) || p.Value.Name.Length > 80) || ViewLayout.Tables is null || ViewLayout.Tables.Values.Any(t => t is null || t.HiddenColumns is null || t.Sort is null || t.Sort.Any(s => s is null || string.IsNullOrWhiteSpace(s.Property)))
             || ViewLayout.Sizes.Values.Any(v => !double.IsFinite(v) || v < 0 || v > 100000)
             || ViewLayout.Waves.Values.Any(w => w is null || !double.IsFinite(w.Zoom) || !double.IsFinite(w.VerticalZoom) || !double.IsFinite(w.NoteShare) || !double.IsFinite(w.HorizontalOffset) || !double.IsFinite(w.VerticalOffset)))

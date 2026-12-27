@@ -266,8 +266,12 @@ public partial class StemMixerWindow
                     points.Add(new(time, hz, midi, note.Confidence ?? 0));
                 }
             }
-            if (monophonic) _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual", _vocalPitchRef?.DurationSeconds ??
-                Math.Max(0.01, draft.Events.Select(e => e.End).DefaultIfEmpty(0).Max()), step, points.OrderBy(p => p.TimeSeconds).ToArray(), true);
+            if (monophonic)
+            {
+                var source = _mixer.CaptureSession(0, true, 200, "default").Tracks[_vocalsTrackIndex].Source!;
+                _vocalPitchRef = new("1.0", _vocalPitchRef?.Engine ?? "manual",
+                    (double)source.Frames / source.SampleRate, step, points.OrderBy(p => p.TimeSeconds).ToArray(), true);
+            }
             _vocalScoring.Reset(); _sungTrail.Clear(); UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }
         if (editedLyrics is not null)

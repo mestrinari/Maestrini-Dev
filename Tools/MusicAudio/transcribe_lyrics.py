@@ -201,6 +201,11 @@ def _viterbi_ctc_align(
     for i, tok in enumerate(tokens):
         ext_tokens[2 * i + 1] = tok
 
+    # The score and backtracking matrices allocate twelve bytes per state.
+    max_alignment_bytes = 256 * 1024 * 1024
+    if num_frames * ext_len * 12 > max_alignment_bytes:
+        raise ValueError("Alinhamento muito longo. Divida o áudio e a letra em trechos menores.")
+
     neg_inf = -1e9
     trellis = np.full((num_frames, ext_len), neg_inf, dtype=np.float64)
     back = np.zeros((num_frames, ext_len), dtype=np.int32)

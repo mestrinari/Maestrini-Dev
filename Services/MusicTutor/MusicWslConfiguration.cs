@@ -143,7 +143,7 @@ internal sealed class MusicWslConfiguration(Func<string, string?>? environment =
         var distro = Read("MAESTRINI_WSL_DISTRO") ?? "Ubuntu";
         var user = Read("MAESTRINI_WSL_USER") ?? "mestrinari";
         var python = WslExecutable(pythonVariable,
-            Read(pythonVariable) ?? Read("MAESTRINI_AUDIO_FAST_PYTHON") ?? DefaultPython);
+            Read(pythonVariable) ?? "/home/mestrinari/AI-LAB/venvs/audio-piano/bin/python");
         var start = WslPythonProcess.Create(distro, user, python, ResolvePianoWslPath(), "--mode", mode, "--device", "cpu");
 
         if (Read(checkpointVariable) is { } checkpoint)

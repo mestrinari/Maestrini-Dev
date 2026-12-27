@@ -7,13 +7,13 @@ namespace MaestriniDev.Services.MusicTutor;
 internal static class KaraokePackageImporter
 {
     // Keep sources so saved sessions continue working after the window closes.
-    internal static async Task<StemMixerSession> ImportAsync(string zipPath, string libraryFolder)
+    internal static async Task<StemMixerSession> ImportAsync(string zipPath, string libraryFolder, CancellationToken token = default)
     {
         var folder = Path.Combine(Path.GetFullPath(libraryFolder), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
-            await Task.Run(() =>
+            await Task.Run(async () =>
             {
                 using var zip = ZipFile.OpenRead(zipPath);
                 if (zip.Entries.Count > 2048) throw new InvalidDataException("O pacote contém arquivos demais.");
@@ -21,6 +21,7 @@ internal static class KaraokePackageImporter
                 var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in zip.Entries)
                 {
+                    token.ThrowIfCancellationRequested();
                     var target = Resolve(folder, entry.FullName);
                     if (!paths.Add(target)) throw new InvalidDataException("O pacote contém caminhos duplicados.");
                     total = checked(total + entry.Length);
@@ -31,10 +32,12 @@ internal static class KaraokePackageImporter
                     else
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                        entry.ExtractToFile(target);
+                        await using var source = entry.Open();
+                        await using var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                        await source.CopyToAsync(destination, token).ConfigureAwait(false);
                     }
                 }
-            }).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
             var manifestPath = Path.Combine(folder, "karaoke.json");
             if (new FileInfo(manifestPath).Length > 1024 * 1024)
                 throw new InvalidDataException("Manifesto do pacote muito grande.");
@@ -45,7 +48,7 @@ internal static class KaraokePackageImporter
             var sessionPath = Resolve(folder, root.GetProperty("session").GetString()!);
             var vocals = root.GetProperty("vocalsTrack").GetInt32();
             var offset = root.GetProperty("synchronizationOffsetMs").GetDouble();
-            var session = await StemMixerSession.LoadAsync(sessionPath, allowMissing: true).ConfigureAwait(false);
+            var session = await StemMixerSession.LoadAsync(sessionPath, token, allowMissing: true).ConfigureAwait(false);
             if (vocals < -1 || vocals >= session.Tracks.Length) throw new InvalidDataException("Índice de voz inválido no pacote.");
             session = session with { KaraokeOffsetMs = offset, KaraokeVocalsTrack = vocals >= 0 ? vocals : null };
             session.Validate();
@@ -55,7 +58,8 @@ internal static class KaraokePackageImporter
                 if (!File.Exists(track.Path)) throw new InvalidDataException($"Áudio ausente no pacote: {track.Name}.");
             }
             var lyrics = vocals < 0 ? null : await KaraokeSynchronizer.TryLoadAsync(
-                KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path)).ConfigureAwait(false);
+                KaraokeSynchronizer.ResolveSidecar(session.Tracks[vocals].Path,
+                    KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path), KaraokeSynchronizer.SidecarFileName, packaged: true)).ConfigureAwait(false);
             if (root.GetProperty("version").GetInt32() == 1 && (lyrics is null || lyrics.Lines.Count == 0))
                 throw new InvalidDataException("O pacote não contém uma letra sincronizada válida.");
             if (root.TryGetProperty("maestroSummary", out var summaryPath) && summaryPath.ValueKind != JsonValueKind.Null)
@@ -80,7 +84,7 @@ internal static class KaraokePackageImporter
                 session = session with { LyricsDraft = await File.ReadAllTextAsync(path).ConfigureAwait(false) };
             }
             session = session with { PackagePath = Path.GetFullPath(zipPath) };
-            await session.SaveAsync(sessionPath).ConfigureAwait(false);
+            await session.SaveAsync(sessionPath, token).ConfigureAwait(false);
             return session;
         }
         catch

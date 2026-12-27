@@ -58,8 +58,19 @@ public partial class StemMixerWindow
             try { await task; } catch { }
         }
         if (_closed || generation != _packageLoadGeneration) return;
-        RestoreLyricsDraft(session?.LyricsDraft);
+        RestoreSavedKaraoke(session);
+        RestoreLyricsDraft(session?.LyricsDraft ?? session?.SavedKaraoke?.Draft);
         _packageLoading = false; _packageDirty = false; UpdatePackageCommands();
+    }
+
+    private void RestoreSavedKaraoke(StemMixerSession? session)
+    {
+        if (session?.SavedKaraoke is not { } saved) return;
+        if (saved.Lyrics is { } lyrics) ApplyKaraokeDocument(lyrics, "Letra sincronizada restaurada.");
+        _vocalPitchRef = saved.Pitch;
+        if (saved.Pitch is { } pitch) SeedVoiceReview(pitch);
+        KaraokeLearnPitchButton.Content = saved.Pitch is null ? "Aprender notas da voz" : "Reaprender notas da voz";
+        UpdateKaraokeDisplayForPosition(PositionSlider.Value);
     }
 
     private void RestoreLyricsDraft(string? draft)

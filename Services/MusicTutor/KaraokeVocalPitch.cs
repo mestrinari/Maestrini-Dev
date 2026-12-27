@@ -85,7 +85,7 @@ public static class VocalPitchAnalyzer
         var full = Path.GetFullPath(vocalsWindowsPath);
         var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("Caminho inválido para o arquivo de voz.", nameof(vocalsWindowsPath));
-        return Path.Combine(directory, SidecarFileName);
+        return Path.Combine(directory, $"{Path.GetFileName(full)}.{SidecarFileName}");
     }
 
     public static double HzToMidi(double hz) => 69.0 + 12.0 * Math.Log2(hz / 440.0);
@@ -295,9 +295,29 @@ public static class VocalPitchAnalyzer
         return new(reference, analysis, settings);
     }
 
+    internal static void Validate(VocalPitchReference reference)
+    {
+        if (reference.SchemaVersion != "1.0" || string.IsNullOrWhiteSpace(reference.Engine) ||
+            !double.IsFinite(reference.DurationSeconds) || reference.DurationSeconds < 0 ||
+            !double.IsFinite(reference.StepSeconds) || reference.StepSeconds <= 0 || reference.Points is null)
+            throw new InvalidDataException("Referência de afinação inválida.");
+        var previousTime = -1d;
+        foreach (var point in reference.Points)
+        {
+            if (point is null || !double.IsFinite(point.TimeSeconds) || point.TimeSeconds < 0 ||
+                point.TimeSeconds <= previousTime || point.TimeSeconds > reference.DurationSeconds + reference.StepSeconds ||
+                !double.IsFinite(point.Hz) || point.Hz <= 0 || !double.IsFinite(point.Midi) ||
+                Math.Abs(HzToMidi(point.Hz) - point.Midi) > 0.05 ||
+                !double.IsFinite(point.Confidence) || point.Confidence is < 0 or > 1)
+                throw new InvalidDataException("Ponto inválido na referência de afinação.");
+            previousTime = point.TimeSeconds;
+        }
+    }
+
     public static async Task SaveAsync(string path, VocalPitchReference reference, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reference);
+        Validate(reference);
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(directory);
@@ -328,11 +348,13 @@ public static class VocalPitchAnalyzer
 
         try
         {
+            if (new FileInfo(fullPath).Length > KaraokeSynchronizer.MaximumDocumentBytes) return null;
             var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
             var reference = JsonSerializer.Deserialize<VocalPitchReference>(bytes, JsonOptions);
-            return reference?.Points is null ? null : reference;
+            if (reference is not null) Validate(reference);
+            return reference;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -541,7 +563,7 @@ public sealed class LiveVocalMonitor : IDisposable
 
         lock (_sync)
         {
-            if (!IsRunning)
+            if (!IsRunning || !ReferenceEquals(sender, _waveIn))
                 return;
 
             var sampleCount = e.BytesRecorded / 2;

@@ -85,7 +85,7 @@ public static class WslLyricsService
 
         var start = configuration.BuildLyricsTranscribeStartInfo(fullVocals, model, language, useCtcAlignment, allowDownload);
         using var output = new MemoryStream();
-        await PetProcessRunner.RunAsync(
+        await PetProcessRunner.RunInferenceAsync(
             start,
             Stream.Null,
             output,
@@ -96,7 +96,9 @@ public static class WslLyricsService
 
         var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Reconhecimento de letra (Karaokê) no WSL");
         var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
-        await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
+        KaraokeSynchronizer.Validate(doc);
+        if (doc.Lines.Count > 0)
+            await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
         return doc;
     }
 
@@ -137,7 +139,7 @@ public static class WslLyricsService
 
             var start = configuration.BuildLyricsAlignStartInfo(fullVocals, tempLyrics, language, allowDownload);
             using var output = new MemoryStream();
-            await PetProcessRunner.RunAsync(
+            await PetProcessRunner.RunInferenceAsync(
                 start,
                 Stream.Null,
                 output,
@@ -148,7 +150,9 @@ public static class WslLyricsService
 
             var doc = DeserializeJson<KaraokeLyricsDocument>(output, "Alinhamento fino de letra (Karaokê) no WSL");
             var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
-            await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
+            KaraokeSynchronizer.Validate(doc);
+            if (doc.Lines.Count > 0)
+                await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
             return doc;
         }
         finally
@@ -169,8 +173,9 @@ public static class WslLyricsService
         {
             await File.WriteAllTextAsync(input,JsonSerializer.Serialize(document),cancellationToken).ConfigureAwait(false);
             var start=new MusicWslConfiguration().BuildSyllablesStartInfo(audio,input,language);using var output=new MemoryStream();
-            await PetProcessRunner.RunAsync(start,Stream.Null,output,MaximumOutputBytes,"Alinhamento de sílabas por CTC",LyricsTimeout,cancellationToken).ConfigureAwait(false);
+            await PetProcessRunner.RunInferenceAsync(start,Stream.Null,output,MaximumOutputBytes,"Alinhamento de sílabas por CTC",LyricsTimeout,cancellationToken).ConfigureAwait(false);
             var result=DeserializeJson<KaraokeLyricsDocument>(output,"Alinhamento silábico");
+            KaraokeSynchronizer.Validate(result);
             return KaraokeSyllableAlignment.PrepareAugmentation(document,result);
         }
         finally{try{File.Delete(input);}catch(IOException){}catch(UnauthorizedAccessException){}}

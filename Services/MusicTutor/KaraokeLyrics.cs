@@ -67,8 +67,47 @@ public static class KaraokeSynchronizer
         var full = Path.GetFullPath(vocalsWindowsPath);
         var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("Caminho inválido para o arquivo de voz.", nameof(vocalsWindowsPath));
-        return Path.Combine(directory, SidecarFileName);
+        return Path.Combine(directory, $"{Path.GetFileName(full)}.{SidecarFileName}");
     }
+
+    internal static string ResolveSidecar(string audio, string preferred, string legacyName, bool packaged)
+    {
+        if (File.Exists(preferred)) return preferred;
+        var folder = Path.GetDirectoryName(Path.GetFullPath(audio))!;
+        var legacy = Path.Combine(folder, legacyName);
+        if (!File.Exists(legacy)) return preferred;
+        return packaged || Directory.EnumerateFiles(folder, "*.wav").Take(2).Count() == 1 ? legacy : preferred;
+    }
+
+    internal static void Validate(KaraokeLyricsDocument document)
+    {
+        if (document.SchemaVersion is not ("1" or "1.0") || document.Language is null || document.Model is null ||
+            document.AlignmentEngine is null || document.Lines is null || document.Warnings is null ||
+            !double.IsFinite(document.DurationSeconds) || document.DurationSeconds < 0)
+            throw new InvalidDataException("Documento de letra inválido.");
+
+        static bool ValidRange(double start, double end, double minimum, double maximum) =>
+            double.IsFinite(start) && double.IsFinite(end) && start >= minimum && end >= start && end <= maximum;
+        double previousLine = 0;
+        foreach (var line in document.Lines)
+        {
+            if (line is null || line.Text is null || line.Words is null ||
+                !ValidRange(line.Start, line.End, previousLine, document.DurationSeconds + 0.002))
+                throw new InvalidDataException("Frase fora dos limites da letra sincronizada.");
+            previousLine = line.End;
+            var previousWord = line.Start;
+            foreach (var word in line.Words)
+            {
+                if (word is null || string.IsNullOrWhiteSpace(word.Text) ||
+                    !ValidRange(word.Start, word.End, previousWord, line.End) ||
+                    word.Confidence is double confidence && (!double.IsFinite(confidence) || confidence is < 0 or > 1))
+                    throw new InvalidDataException("Palavra inválida na letra sincronizada.");
+                previousWord = word.End;
+            }
+        }
+    }
+
+    internal const int MaximumDocumentBytes = 16 * 1024 * 1024;
 
     public static KaraokePlaybackState FindState(KaraokeLyricsDocument? document, double sourceSeconds)
     {
@@ -169,6 +208,7 @@ public static class KaraokeSynchronizer
     public static async Task SaveAsync(string path, KaraokeLyricsDocument document, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
+        Validate(document);
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(directory);
@@ -199,11 +239,13 @@ public static class KaraokeSynchronizer
 
         try
         {
+            if (new FileInfo(fullPath).Length > MaximumDocumentBytes) return null;
             var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
             var doc = JsonSerializer.Deserialize<KaraokeLyricsDocument>(bytes, JsonOptions);
-            return doc?.Lines is null ? null : doc;
+            if (doc is not null) Validate(doc);
+            return doc;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
             return null;
         }
