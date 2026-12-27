@@ -19,12 +19,24 @@ public sealed class KaraokeWindow : StemMixerWindow
         ShowKaraokePanel();
     }
 
-    internal static void OpenOrFocus()
+    internal static void OpenOrFocus() => KaraokePlayerWindow.OpenOrFocus();
+
+    internal static async Task OpenEditorOrFocusAsync()
     {
+        if (Application.Current is Maestrini_Dev.App app) await app.EnsureEditorWorkspaceRestoredAsync();
         var window = Application.Current.Windows.OfType<StemMixerWindow>().FirstOrDefault(w => !w.IsEmbeddedSession && w.IsVisible) ?? new KaraokeWindow();
         window.ShowActiveKaraokePanel();
         if (!window.IsVisible) window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
+    }
+
+    internal static async Task OpenInEditorAsync(string path, CancellationToken token)
+    {
+        var library = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Panda", "Karaoke", "Pacotes");
+        var session = await KaraokePackageImporter.ImportAsync(path, library, token);
+        token.ThrowIfCancellationRequested();
+        await OpenInWorkspaceAsync(new KaraokeWindow(session));
     }
 }

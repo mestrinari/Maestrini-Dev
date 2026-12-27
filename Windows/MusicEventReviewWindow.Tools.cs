@@ -60,7 +60,8 @@ internal sealed partial class MusicEventReviewWindow
         {
             if (_busy || !Commit()) return; RecordHistory();
             var items = (allVisible ? _grid.Items.OfType<MusicReviewEvent>() : _grid.SelectedItems.OfType<MusicReviewEvent>()).ToArray();
-            foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(item.LyricsRevision, _lyrics)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
+            var isCurrentLyric = MusicEventReview.CreateLyricsRevisionMatcher(_lyrics);
+            foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && !isCurrentLyric(item.LyricsRevision)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
             if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
             Result.Stale = false;
             foreach (var item in items) item.Reviewed = true;
@@ -77,14 +78,15 @@ internal sealed partial class MusicEventReviewWindow
             PrepareReviewRequested?.Invoke(); RecordHistory();
             var items = (includeHidden ? _events : _grid.Items.OfType<MusicReviewEvent>()).ToArray();
             var revision = MusicEventReview.LyricsRevision(_lyrics);
+            var isCurrentLyric = MusicEventReview.CreateLyricsRevisionMatcher(_lyrics, revision);
             var unresolved = 0;
-            foreach (var item in items.Where(e => e.Kind == "note" && e.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(e.LyricsRevision, _lyrics)))
+            foreach (var item in items.Where(e => e.Kind == "note" && e.LyricsRevision is not null && !isCurrentLyric(e.LyricsRevision)))
             {
                 if (_lyrics is not null && item.LineIndex is int line)
                 {
                     try
                     {
-                        var check = item.Clone(); MusicEventReview.Bind(check, _lyrics, line, item.WordIndex, item.LyricScope, item.CharacterStart ?? 0, item.CharacterLength ?? 1);
+                        var check = item.Clone(); MusicEventReview.Bind(check, _lyrics, line, item.WordIndex, item.LyricScope, item.CharacterStart ?? 0, item.CharacterLength ?? 1, revision);
                         if (check.LyricText == item.LyricText) { item.LyricsRevision = revision; item.WordText = check.WordText; item.PhraseText = check.PhraseText; }
                         else unresolved++;
                     }
@@ -92,7 +94,7 @@ internal sealed partial class MusicEventReviewWindow
                 }
                 else unresolved++;
             }
-            var current = items.Where(e => e.Kind != "word" || e.LyricsRevision is null || MusicEventReview.MatchesLyricsRevision(e.LyricsRevision, _lyrics)).ToArray();
+            var current = items.Where(e => e.Kind != "word" || e.LyricsRevision is null || isCurrentLyric(e.LyricsRevision)).ToArray();
             foreach (var item in current) MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] });
             if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
             foreach (var item in current) item.Reviewed = true;
@@ -147,7 +149,8 @@ internal sealed partial class MusicEventReviewWindow
         var current = Snapshot();
         var beforeNotes = current.Events.Count(e => e.Kind == "note");
         var hasLyrics = fitToLyrics && _lyrics is { Lines.Count: > 0 };
-        MusicEventReview.ApplyVocalMelodyOptions(current, _lyrics, monophonicNoOverlap: true, fitToLyrics: hasLyrics, _fromLyricTime ?? (t => t));
+        var settings = (_getDetectionSettings?.Invoke() ?? new()) with { VocalMonophonicNoOverlap = true, FitVocalNotesToLyrics = hasLyrics };
+        MusicEventReview.ApplyVocalMelodyOptions(current, _lyrics, settings, _fromLyricTime);
         Load(current);
         _graphDirty = true;
         Draw();
@@ -156,7 +159,8 @@ internal sealed partial class MusicEventReviewWindow
         var afterNotes = _events.Count(e => e.Kind == "note");
         var boundNotes = _events.Count(e => e.Kind == "note" && !string.IsNullOrWhiteSpace(e.LyricText));
         _status.Text = hasLyrics
-            ? $"Melodia única aplicada: {beforeNotes} → {afterNotes} nota(s) sem sobreposição; {boundNotes} encaixada(s) na letra. Use Desfazer para reverter."
+            ? $"Melodia única aplicada: {beforeNotes} → {afterNotes} nota(s) sem sobreposição; {boundNotes} encaixada(s) na letra. " +
+                $"{MusicEventReview.CountUnlinkedWords(_lyrics, _events, _fromLyricTime)} palavra(s) sem nota vinculada. Use Desfazer para reverter."
             : $"Melodia única aplicada: {beforeNotes} → {afterNotes} nota(s) sem sobreposição. Reconheça ou carregue a letra para encaixar cada nota automaticamente.";
         return afterNotes;
     }

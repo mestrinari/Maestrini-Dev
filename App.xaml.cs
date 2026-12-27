@@ -22,6 +22,7 @@ namespace Maestrini_Dev
         private bool _startedInBackground;
         private AppExitCoordinator? _exitCoordinator;
         private CancellationTokenSource? _shutdownPipeLifetime;
+        private Task? _editorWorkspaceRecovery;
         private bool _exitCommitted;
         private bool CanActivate => !_exitCommitted && _exitCoordinator?.IsInProgress != true;
         private bool KeepTray => _startedInBackground || IntegrationSettings.KeepRunningInTray;
@@ -212,9 +213,18 @@ namespace Maestrini_Dev
         private async Task RestoreMusicAndActivateAsync(string[] args, string cwd)
         {
             await Dispatcher.Yield(DispatcherPriority.Background);
+            var plan = AppActivationCommand.Parse(args, cwd);
+            if (!plan.Requests.Any(request => request.Kind == AppActivationKind.OpenKaraokePackage))
+                await EnsureEditorWorkspaceRestoredAsync();
+            if (CanActivate) _activationRouter?.HandleArgs(args, cwd);
+        }
+
+        internal Task EnsureEditorWorkspaceRestoredAsync() => _editorWorkspaceRecovery ??= RestoreEditorWorkspaceAsync();
+
+        private async Task RestoreEditorWorkspaceAsync()
+        {
             try { if (CanActivate) await StemMixerWindow.RestoreWorkspaceOnStartupAsync(); }
             catch (Exception error) { MessageBox.Show("Não foi possível restaurar as mesas: " + error.Message, "Panda · Sessões"); }
-            if (CanActivate) _activationRouter?.HandleArgs(args, cwd);
         }
 
         internal async void RequestExit()
@@ -243,6 +253,7 @@ namespace Maestrini_Dev
             try
             {
                 await MusicWorkspaceRecovery;
+                if (_editorWorkspaceRecovery is not null) await _editorWorkspaceRecovery;
                 approved = await TryCloseWindowsAsync(this);
                 return approved;
             }
@@ -286,6 +297,7 @@ namespace Maestrini_Dev
                     MaestriniDev.Windows.MusicStudio.MusicAiCubeWindow musicCube => await musicCube.RequestCloseAsync(),
                     MaestriniDev.Windows.MusicStudio.MusicModulePipWindow musicPip => musicPip.ForceCloseForExit(),
                     StemMixerWindow mixer => await mixer.RequestCloseAsync(),
+                    KaraokePlayerWindow player => await player.RequestCloseAsync(),
                     WorkflowsWindow workflows => await workflows.RequestCloseAsync(applicationExit: true),
                     ConsoleWindow console => await console.RequestCloseAsync(),
                     PetVoiceWindow voice => await voice.RequestCloseAsync(),

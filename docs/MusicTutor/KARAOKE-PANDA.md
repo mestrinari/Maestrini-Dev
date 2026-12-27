@@ -2,9 +2,11 @@
 
 O karaokê pode ser aberto diretamente pelo item **Karaokê Panda** no menu de botão direito do Panda e pela face **ANÁLISE** do cubo de IA de Música. O menu do cubo também oferece o mesmo acesso.
 
-A janela independente abre vazia, com a biblioteca de pacotes disponível. Não exige abrir o Tutor ou entrar na aba de stems. Escolha uma pasta com arquivos .panda ou use **Importar pacote Panda…**. O acesso anterior pela mesa continua disponível e compartilha os mesmos recursos.
+A janela de reprodução também abre ao abrir um .panda pelo Windows. Use **Abrir .panda…** ou arraste o pacote para a janela e clique em **Reproduzir**. O player usa a mixagem salva, acompanha a letra por palavra ou sílaba e mostra as curiosidades disponíveis no pacote.
 
-Abrir um .panda pelo Windows reutiliza a mesa existente, se houver, e importa na aba ativa. Sem mesa aberta, cria uma janela de karaokê.
+Em **Fila**, use **Adicionar .panda…** para selecionar várias músicas. Use **Subir**, **Descer** e **Remover** para organizar a espera. **Tocar agora** abre o item selecionado, e **Próxima** avança para o primeiro item. A fila avança automaticamente no fim natural da música. Um pacote inválido é pulado com o motivo exibido na tela. A fila existe enquanto o player estiver aberto.
+
+O menu **Abrir na mesa de edição** abre uma aba com o pacote atual. Os comandos de karaokê na mesa ficam em **Arquivo**, **Analisar**, **Revisar** e **Exportar**. **Revisar → Partitura vocal / cifra…** abre as duas prévias. Se acordes revisados se sobrepuserem, a notação limita a duração exibida à entrada seguinte e conserva os tempos originais da revisão.
 
 ## Sessões em abas e entrada de áudio
 
@@ -29,6 +31,14 @@ A recuperação preserva alterações ainda não exportadas e o vínculo com o `
 ## Precisão e correções manuais
 
 **Precisão dos motores…** permite escolher Chordino ou BTC, ajustar a duração mínima e a união dos acordes; para a voz, SwiftF0 ou PESTO, confiança mínima, resolução temporal e faixa de frequências. As opções são enviadas aos motores e preservadas na sessão e no `.panda`. A **Avaliação do canto** controla a tolerância do placar, separadamente da extração de notas. Filtros mais fortes podem ocultar eventos curtos ou suaves; resolução menor não garante maior acerto.
+
+Em **Analisar → Precisão dos motores…**, o seletor de presets oferece **Voz equilibrada**, **Voz grave (50–420 Hz)**, **Voz aguda (140–1600 Hz)**, **Canto rápido e trocas de acorde**, **Voz suave e sustentada** e **Harmonia detalhada (BTC)**. Os valores podem ser ajustados antes de aplicar. Execute novamente a análise de voz ou de acordes para usar os novos parâmetros.
+
+- **Oitavas.** A correção automática trata saltos breves de aproximadamente uma oitava quando o contorno retorna à altura anterior. Uma mudança sustentada de registro é mantida. O segundo motor, quando ligado, preenche janelas em que o principal ficou sem detecção. Essa opção aumenta o trabalho de inferência.
+- **Sincronização.** A janela de encaixe define até onde procurar uma nota próxima para a palavra ou sílaba. O deslocamento de acordes da mixagem pode antecipar ou atrasar as entradas em até 500 ms em uma nova análise. A escolha de vocabulário do BTC controla o conjunto de acordes que o motor procura.
+- **Cobertura da letra.** O modo de melodia única pode repartir uma nota sustentada entre sílabas e conservar várias alturas em um melisma. A revisão informa quantas palavras ficaram sem nota vinculada. A pauta informa quantas palavras ainda não têm nota aprovada. Esses casos pedem conferência no áudio e correção na revisão.
+
+O PESTO roda em blocos de cerca de 30 segundos com margem de contexto e remonta os tempos em relação ao início do WAV. Em uma amostra local de fala de 110,60 s, com o mesmo passo de 25 ms, as duas versões produziram 1.846 quadros com os mesmos tempos e frequências no JSON. Nesta execução, o tempo total do worker passou de 6,38 s para 4,10 s e o pico de memória de cerca de 1.035 MiB para 604 MiB. A avaliação de acerto em canto continua dependendo de material anotado.
 
 **Corrigir acordes / notas…** abre os eventos da harmonia da mixagem. **Revisar voz / sílabas…** abre a revisão vocal, e **Revisar eventos…** em cada card abre sua trilha. O editor permite aplicar a revisão e mudar de trilha, mantendo os rascunhos isolados até a aplicação.
 

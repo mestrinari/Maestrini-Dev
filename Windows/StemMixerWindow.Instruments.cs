@@ -16,8 +16,7 @@ public partial class StemMixerWindow
         var next = MusicEventReview.FromInstrument(trackId, result);
         if (_vocalsTrackIndex >= 0 && trackId == _rows[_vocalsTrackIndex].Track.Id && (_detectionSettings.VocalMonophonicNoOverlap || _detectionSettings.FitVocalNotesToLyrics))
         {
-            MusicEventReview.ApplyVocalMelodyOptions(next, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
-                _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(trackId, t, next.TimeBase));
+            MusicEventReview.ApplyVocalMelodyOptions(next, _karaokeDoc, _detectionSettings, t => LyricToReview(trackId, t, next.TimeBase));
             SuggestVoiceLinks(next);
         }
         var successful = result.TryGetProperty("results", out var data) ? data.EnumerateObject().Where(p => p.Value.TryGetProperty("status", out var status) && status.GetString() == "completed")

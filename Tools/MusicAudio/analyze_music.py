@@ -304,37 +304,7 @@ PARAMETROS_ADICIONAIS_SWIFTF0 = {}
 CONFIANCA_MINIMA_PESTO = 0.80
 
 
-# Função: Define a unidade temporal dos timestamps retornados pelo PESTO.
-# Aplicação: Conversão dos timestamps para segundos antes da saída JSON.
-# Alteração:
-#   "auto" = utiliza uma heurística baseada na duração do áudio.
-#   "ms"   = divide os timestamps por 1000.
-#   "s"    = preserva os timestamps sem conversão.
-# Uma unidade incorreta pode produzir erros temporais de fator 1000.
-# Não altera as frequências detectadas pelo modelo.
-# Preferir uma unidade explícita quando a versão instalada for conhecida.
-UNIDADE_TEMPO_PESTO = "auto"
-
-
-# Função: Define a margem utilizada para identificar timestamps em ms.
-# Aplicação: Heurística executada exclusivamente no modo de unidade "auto".
-# O timestamp final é comparado à duração do áudio multiplicada pelo fator.
-# Alteração:
-#   Aumentar = dificulta classificar os timestamps como milissegundos.
-#   Diminuir = facilita classificar os timestamps como milissegundos.
-# Valores muito baixos podem converter erroneamente timestamps em segundos.
-# Valores muito altos podem impedir uma conversão necessária.
-# Não tem efeito quando UNIDADE_TEMPO_PESTO é "ms" ou "s".
-FATOR_DETECCAO_TEMPO_PESTO_EM_MS = 5.0
-
-
-# Função: Permite fornecer argumentos adicionais à função pesto.predict().
-# Aplicação: Configuração interna da inferência de pitch pelo PESTO.
-# Alteração: Depende dos parâmetros suportados pela versão instalada.
-# Caso disponíveis, esses argumentos podem modificar o modelo selecionado,
-# a resolução temporal e outros aspectos internos da inferência.
-# Um dicionário vazio preserva o comportamento nativo.
-# Argumentos incompatíveis podem provocar erros de execução.
+# Passo da predição PESTO, em milissegundos; pode vir do perfil do Panda.
 # Não incluir "convert_to_freq", pois já é informado explicitamente pelo código.
 PARAMETROS_ADICIONAIS_PESTO = {"step_size": 5.0}
 
@@ -870,7 +840,7 @@ def aplicar_configuracao_json(raw_json: str) -> None:
         CONFIANCA_MINIMA_SWIFTF0 = float(cfg["swiftf0_confidence"])
     if "pesto_confidence" in cfg:
         CONFIANCA_MINIMA_PESTO = float(cfg["pesto_confidence"])
-    if "pesto_step_size_ms" in cfg and float(cfg["pesto_step_size_ms"]) != 10.0:
+    if "pesto_step_size_ms" in cfg:
         PARAMETROS_ADICIONAIS_PESTO["step_size"] = float(cfg["pesto_step_size_ms"])
     if "merge_consecutive_chords" in cfg:
         UNIFICAR_ACORDES_CONSECUTIVOS = bool(cfg["merge_consecutive_chords"])
@@ -1094,25 +1064,39 @@ def run_swiftf0(filtered_mono: Any, sr: int) -> dict[str, Any]:
 
 def run_pesto(filtered_mono: Any, sr: int) -> dict[str, Any]:
     started = time.perf_counter()
+    import numpy as np
     import torch
     import pesto
 
-    tensor = torch.from_numpy(filtered_mono).unsqueeze(0).to(dtype=torch.float32)
-    timesteps, pitch, confidence, _ = pesto.predict(tensor, sr, convert_to_freq=True, **PARAMETROS_ADICIONAIS_PESTO)
-
-    def to_list(value: Any) -> list[float]:
-        if hasattr(value, "detach"):
-            value = value.detach().cpu().numpy()
-        return [float(x) for x in value.reshape(-1)]
-
-    ts_list = to_list(timesteps)
-    # pesto pode retornar timesteps em ms ou s dependendo da versão; se > duração estimada * 2, converte de ms para s
-    duration_s = len(filtered_mono) / float(sr) if sr > 0 else 0.0
-    if UNIDADE_TEMPO_PESTO == "ms" or (UNIDADE_TEMPO_PESTO == "auto" and ts_list and duration_s > 0 and ts_list[-1] > duration_s * FATOR_DETECCAO_TEMPO_PESTO_EM_MS):
-        ts_list = [t / 1000.0 for t in ts_list]
+    tensor = torch.from_numpy(filtered_mono).to(dtype=torch.float32)
+    timestamps: list[float] = []
+    pitches: list[float] = []
+    confidences: list[float] = []
+    with torch.inference_mode():
+        model = pesto.load_model("mir-1k_g7", PARAMETROS_ADICIONAIS_PESTO["step_size"], sampling_rate=sr)
+        model.reduction = "alwa"
+        hop_seconds = float(model.hop_size) / 1000.0
+        block_size = max(1, round(30 / hop_seconds)) * hop_seconds
+        context = math.ceil(0.5 / hop_seconds) * hop_seconds
+        duration = len(filtered_mono) / sr
+        for block in range(math.ceil(duration / block_size)):
+            start = block * block_size
+            end = min(duration, start + block_size)
+            first_sample = max(0, round((start - context) * sr))
+            last_sample = min(len(filtered_mono), round((end + context) * sr))
+            pitch, confidence, _ = model(tensor[first_sample:last_sample], sr=sr,
+                                         convert_to_freq=True, return_activations=False)
+            pitch_values = pitch.cpu().numpy().reshape(-1)
+            confidence_values = confidence.cpu().numpy().reshape(-1)
+            times = first_sample / sr + np.arange(len(pitch_values)) * hop_seconds
+            # Margens dão contexto à rede; só o miolo de cada bloco entra no resultado.
+            keep = (times >= start - 0.5 / sr) & (times < end - 0.5 / sr)
+            timestamps.extend(times[keep].tolist())
+            pitches.extend(pitch_values[keep].tolist())
+            confidences.extend(confidence_values[keep].tolist())
 
     median_hz, mean_conf, frames = summarize_pitch_frames(
-        ts_list, to_list(pitch), to_list(confidence), min_confidence=CONFIANCA_MINIMA_PESTO
+        timestamps, pitches, confidences, min_confidence=CONFIANCA_MINIMA_PESTO
     )
 
     return {
@@ -1397,8 +1381,6 @@ def main() -> int:
         aplicar_configuracao_json(args.config_json)
         if LIMITE_FRAMES_PITCH_JSON < 0 or LIMITE_NOTAS_BASIC_PITCH_JSON < 0:
             raise ValueError("Limites de saida devem ser nao negativos.")
-        if UNIDADE_TEMPO_PESTO not in ("auto", "ms", "s"):
-            raise ValueError("Unidade de tempo PESTO invalida.")
         if VOCABULARIO_BTC not in ("auto", "25", "170"):
             raise ValueError("Vocabulario BTC invalido.")
         requested = resolve_requested_engines(args.mode, args.engines) if args.mode != "health" else set()

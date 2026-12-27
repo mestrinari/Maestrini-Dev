@@ -398,3 +398,4 @@ Models/
 **/publish/
 **/artifacts/
 .vs/
+/README.md

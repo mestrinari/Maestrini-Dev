@@ -46,8 +46,10 @@ internal static class ReviewedLeadSheetBuilder
         foreach (var group in anchors.GroupBy(e => (Word: Key(e), e.LyricScope, e.CharacterStart, e.CharacterLength, e.LyricText)))
         {
             var first = group.OrderBy(e => e.Start).First(); var word = first.Clone();
-            word.Start=group.Min(e=>e.LyricStart??e.Start);
+            // Linked syllables have their own clock range, independent of the cropped note.
+            word.Start = Math.Max(options.OriginSeconds, group.Min(e => e.LyricStart ?? e.Start));
             word.Kind = "word"; word.SourceWordId ??= first.Id; word.Label = first.LyricText; word.Midi = null; word.End = group.Max(e => e.LyricEnd??e.End);
+            if (word.End <= word.Start) continue;
             word.JoinWithPrevious = first.LyricScope is "syllable" or "letter" && first.CharacterStart > 0;
             events.Add(word);
         }
@@ -70,6 +72,7 @@ internal static class ReviewedLeadSheetBuilder
             var tick = options.SimplifiedNotation?Q(chord.Start):Math.Max(Q(chord.Start), last + 1); last = tick;
             chords.Add(new(chord.Id, chord.Label, tick, Math.Max(tick + lyricStep, Q(chord.End))));
         }
+        ClipChordDurations(chords);
         var ticks = options.Numerator * 96 / options.Denominator;
         var end = Math.Max(lyrics.Select(l => l.EndTick).DefaultIfEmpty(1).Max(), chords.Select(c => c.EndTick).DefaultIfEmpty(1).Max());
         var count = (end + ticks - 1) / ticks;
@@ -90,6 +93,20 @@ internal static class ReviewedLeadSheetBuilder
         if (options.BarsPerSystem < 1 || options.BarsPerSystem > 4) throw new FormatException("Use de 1 a 4 compassos por sistema.");
     }
     private sealed record Vocal(string Id, int Start, int End, int Midi);
+
+    // A chord remains active in the notation only until the next distinct attack.
+    private static void ClipChordDurations(IList<LeadChord> chords)
+    {
+        int? nextTick = null;
+        for (var i = chords.Count - 1; i >= 0; i--)
+        {
+            if (i + 1 < chords.Count && chords[i + 1].Tick > chords[i].Tick)
+                nextTick = chords[i + 1].Tick;
+            if (nextTick is int end && chords[i].EndTick > end)
+                chords[i] = chords[i] with { EndTick = end };
+        }
+    }
+
     internal static ReviewedLeadSheet Build(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
     {
         ValidateOptions(options);
@@ -114,13 +131,17 @@ internal static class ReviewedLeadSheetBuilder
             if (options.DetailedTiming != true && !options.SimplifiedNotation && vocals[i].Start <= vocals[i - 1].Start) throw new FormatException("Duas notas caíram no mesmo ponto da grade. Use uma divisão mais fina ou ajuste o BPM.");
             if (options.DetailedTiming != true && !options.SimplifiedNotation && vocals[i - 1].End > vocals[i].Start) vocals[i - 1] = vocals[i - 1] with { End = vocals[i].Start };
         }
-        KaraokeAnalysisEditing.ValidateChords(events.Where(e => e.Kind == "chord").OrderBy(e => e.Start).Select(e => new SummarizedChordSegment(e.Label, null, e.Start, e.End)) .ToArray());
+        var rawChords = events.Where(e => e.Kind == "chord").OrderBy(e => e.Start).ToArray();
+        KaraokeAnalysisEditing.ValidateChords(rawChords.Select(e => new SummarizedChordSegment(e.Label, null, e.Start, e.End)), allowOverlap: true);
+        if (rawChords.Zip(rawChords.Skip(1)).Any(pair => pair.First.End > pair.Second.Start + 0.000001))
+            warnings.Add("Acordes sobrepostos foram limitados à próxima entrada na partitura. Os eventos revisados foram preservados.");
         int ChordTick(double time) => Q(time);
-        var chords = events.Where(e => e.Kind == "chord").OrderBy(e => e.Start)
+        var chords = rawChords
             .Select(e => new LeadChord(e.Id, e.Label, ChordTick(e.Start), Math.Max(ChordTick(e.Start) + step, ChordTick(e.End)))).ToArray();
         if (options.DetailedTiming == true) for (var i = 1; i < chords.Length; i++) if (chords[i].Tick <= chords[i-1].Tick) chords[i] = chords[i] with { Tick = chords[i-1].Tick + step, EndTick = Math.Max(chords[i-1].Tick + 2*step, chords[i].EndTick) };
         if (chords.GroupBy(c => c.Tick).Any(g => g.Select(c => c.Text).Distinct().Count() > 1)) throw new FormatException("Acordes diferentes coincidem na grade. Refine a quantização.");
         chords = chords.DistinctBy(c => (c.Tick, c.Text)).ToArray();
+        ClipChordDurations(chords);
         var lyrics = new List<LeadSyllable>();
         string WordKey(MusicReviewEvent e) => e.LineIndex is int li && e.WordIndex is int wi ? $"line:{li}:word:{wi}" : e.SourceWordId ?? e.Id;
         var anchored = rawNotes.Where(n => !string.IsNullOrWhiteSpace(n.LyricText)).ToArray();

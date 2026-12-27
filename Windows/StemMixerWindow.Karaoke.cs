@@ -360,7 +360,7 @@ public partial class StemMixerWindow
             }
             else if (enabled && _eventReview.Tracks.TryGetValue(id, out var trackRev) && !trackRev.Edited)
             {
-                MusicEventReview.ApplyVocalMelodyOptions(trackRev, _karaokeDoc, true, true, t => LyricToReview(id, t, trackRev.TimeBase));
+                MusicEventReview.ApplyVocalMelodyOptions(trackRev, _karaokeDoc, _detectionSettings, t => LyricToReview(id, t, trackRev.TimeBase));
                 SuggestVoiceLinks(trackRev);
                 RefreshEventOverlays();
             }
@@ -479,7 +479,9 @@ public partial class StemMixerWindow
                 _vocalScoring.Reset();
                 _sungTrail.Clear();
                 KaraokeLearnPitchButton.Content = "Reaprender notas da voz";
-                KaraokeStatusText.Text = (preserveReview ? "Revisão manual mantida; nova referência original guardada. " : "") + $"Notas da voz aprendidas ({reference.Engine}, {reference.Points.Count} pontos). Ative o microfone e dê play para validar sua afinação!";
+                KaraokeStatusText.Text = (preserveReview ? "Revisão manual mantida; nova referência original guardada. " : "") +
+                    $"Notas da voz aprendidas ({reference.Engine}, {reference.Points.Count} pontos)." +
+                    VocalCoverageWarning(trackId, _eventReview.Tracks.GetValueOrDefault(trackId));
                 UpdateKaraokeDisplayForPosition(PositionSlider.Value);
                 StartKaraokeTimerIfActive();
             }
@@ -864,8 +866,8 @@ public partial class StemMixerWindow
                     SeedVoiceReview(_vocalPitchRef, analysisId: voiceReview.AnalysisId);
                 else
                 {
-                    MusicEventReview.ApplyVocalMelodyOptions(voiceReview, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
-                        _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(voiceReview.TrackId, t, voiceReview.TimeBase));
+                    MusicEventReview.ApplyVocalMelodyOptions(voiceReview, _karaokeDoc, _detectionSettings,
+                        t => LyricToReview(voiceReview.TrackId, t, voiceReview.TimeBase));
                     SuggestVoiceLinks(voiceReview);
                 }
             }
@@ -882,6 +884,12 @@ public partial class StemMixerWindow
         if (!draftPending) KaraokeEditorBox.Text = KaraokeSynchronizer.BuildEditableText(doc);
         if (doc.Warnings.Count > 0)
             statusMessage += " Aviso: " + string.Join(" ", doc.Warnings);
+        if (_vocalsTrackIndex >= 0)
+        {
+            var id = _rows[_vocalsTrackIndex].Track.Id;
+            if (_eventReview.Tracks.TryGetValue(id, out var coverageReview) && coverageReview.Events.Any(item => item.Kind == "note"))
+                statusMessage += VocalCoverageWarning(id, _eventReview.Drafts.GetValueOrDefault(id) ?? coverageReview);
+        }
         KaraokeStatusText.Text = statusMessage;
         RebuildAllLyricsLines(doc);
         InvalidatePitchCanvas();

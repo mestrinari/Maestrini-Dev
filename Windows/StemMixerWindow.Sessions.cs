@@ -34,6 +34,7 @@ public partial class StemMixerWindow
 
     internal static async Task OpenInWorkspaceAsync(StemMixerWindow session)
     {
+        if (Application.Current is Maestrini_Dev.App app) await app.EnsureEditorWorkspaceRestoredAsync();
         var host = Application.Current.Windows.OfType<StemMixerWindow>()
             .Where(window => window.IsVisible && !window.IsEmbeddedSession && !window._closing)
             .OrderByDescending(window => window.IsActive).FirstOrDefault();

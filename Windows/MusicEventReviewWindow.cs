@@ -41,7 +41,12 @@ internal sealed partial class MusicEventReviewWindow : Window
     private readonly Func<double,double?> _toLyricTime;
     private Func<double, double?>? _fromLyricTime;
     private Action<TrackEventReview>? _validateReview;
-    internal void ConfigureLyricToReview(Func<double, double?> fromLyricTime) => _fromLyricTime = fromLyricTime;
+    private Func<KaraokeDetectionSettings>? _getDetectionSettings;
+    internal void ConfigureLyricToReview(Func<double, double?> fromLyricTime, Func<KaraokeDetectionSettings> getDetectionSettings)
+    {
+        _fromLyricTime = fromLyricTime;
+        _getDetectionSettings = getDetectionSettings;
+    }
     internal event Action? PrepareReviewRequested;
     internal MusicEventReviewWindow(string title, TrackEventReview review, KaraokeLyricsDocument? lyrics,
         string originalJson, double? selectedTime, Func<double, double?> toLyricTime,

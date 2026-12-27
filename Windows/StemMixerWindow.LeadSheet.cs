@@ -12,19 +12,20 @@ public partial class StemMixerWindow
     }
     private ReviewedLeadSheetSource CaptureLeadSheetSource(string voiceId, string harmonyId)
     {
-        var warnings = new List<string>(); var events = new List<MusicReviewEvent>(); var revision = MusicEventReview.LyricsRevision(_karaokeDoc);
+        var warnings = new List<string>(); var events = new List<MusicReviewEvent>();
+        var isCurrentLyric = MusicEventReview.CreateLyricsRevisionMatcher(_karaokeDoc);
         TrackEventReview Read(string id) => _eventEditors.TryGetValue(id, out var editor) ? editor.GetDraft() : _eventReview.Drafts.GetValueOrDefault(id) ?? WithReviewWords(id, EnsureEventReview(id));
-        void Add(string id, params string[] kinds)
+        void Add(TrackEventReview review, params string[] kinds)
         {
-            var review = Read(id);
+            var id = review.TrackId;
             var pending = review.Events.Count(e => !e.Reviewed && kinds.Contains(e.Kind));
             if (pending > 0) warnings.Add($"{pending} evento(s) não revisado(s) da trilha foram excluídos.");
             if (review.Stale) { warnings.Add("Uma análise desatualizada foi excluída. Revise os eventos novamente."); return; }
             foreach (var item in review.Events.Where(e => e.Reviewed && kinds.Contains(e.Kind)))
             {
-                if (item.Kind != "note" && item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(item.LyricsRevision, _karaokeDoc)) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
+                if (item.Kind != "note" && item.LyricsRevision is not null && !isCurrentLyric(item.LyricsRevision)) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
                 var range = ReviewedTimelineRange(review, item); if (range.Start is not double start || range.End <= range.Start) continue;
-                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(copy.LyricsRevision, _karaokeDoc)) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value;
+                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && !isCurrentLyric(copy.LyricsRevision)) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value;
                 if(copy.LyricStart is null&&copy.LyricScope is "syllable" or "letter"&&copy.LineIndex is int li&&copy.WordIndex is int wi&&_karaokeDoc is not null&&li>=0&&li<_karaokeDoc.Lines.Count&&wi>=0&&wi<_karaokeDoc.Lines[li].Words.Count)
                 {
                     var syllable=_karaokeDoc.Lines[li].Words[wi].Syllables?.FirstOrDefault(s=>s.CharacterStart==copy.CharacterStart&&s.CharacterLength==copy.CharacterLength);
@@ -34,8 +35,15 @@ public partial class StemMixerWindow
                  if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); events.Add(copy);
             }
         }
-        if (_rows.Any(r => r.Track.Id == voiceId)) Add(voiceId, "note", "word", "beat");
-        if (harmonyId == MasterReviewId || _rows.Any(r => r.Track.Id == harmonyId)) Add(harmonyId, "chord", "beat");
+        if (_rows.Any(r => r.Track.Id == voiceId))
+        {
+            var voiceReview = Read(voiceId);
+            Add(voiceReview, "note", "word", "beat");
+            if (voiceId == _rows.ElementAtOrDefault(_vocalsTrackIndex)?.Track.Id &&
+                VocalCoverageWarning(voiceId, voiceReview, approvedOnly: true) is { Length: > 0 } coverage)
+                warnings.Add(coverage.TrimStart());
+        }
+        if (harmonyId == MasterReviewId || _rows.Any(r => r.Track.Id == harmonyId)) Add(Read(harmonyId), "chord", "beat");
         return new(events.DistinctBy(e => e.Id).ToArray(), warnings);
     }
     private void LeadSheet_Click(object sender, RoutedEventArgs e) => OpenReviewedLeadSheet();

@@ -66,6 +66,7 @@ internal static class Program
             { format = "panda-karaoke", version = 1, session = "karaoke.pandamix", lyrics = "letra.lrc", vocalsTrack = 0, synchronizationOffsetMs = 0,
                 maestroSummary = "maestro.summary.json", maestroContext = "maestro.context.json" }));
             var package = Path.Combine(root, "Música de teste.panda"); ZipFile.CreateFromDirectory(source, package);
+            CheckPlayer(package, root);
             window = new KaraokeWindow();
             window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             Check(((FrameworkElement)window.FindName("KaraokePanel")).Visibility == Visibility.Visible
@@ -766,6 +767,7 @@ internal static class Program
             Check(((MusicReviewState)stateField.GetValue(window)!).Drafts[stableId].Events.Any(e => e.Id == "pending-draft"),
                 "An open modeless editor contributes its unapplied draft to session persistence");
             var sourceRowForFilters = ((Array)rowsField.GetValue(window)!).GetValue(0)!;
+            sourceRowForFilters.GetType().GetProperty("CardExpanded")!.SetValue(sourceRowForFilters, true);
             sourceRowForFilters.GetType().GetProperty("WaveformExpanded")!.SetValue(sourceRowForFilters, true);
             ((ListBox)window.FindName("TracksList")).ScrollIntoView(sourceRowForFilters); window.UpdateLayout(); Run(Task.Delay(200));
             var linkedWave = ((System.Collections.IEnumerable)typeof(StemMixerWindow).GetField("_inlineWaveforms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Cast<InstrumentWaveformView>().Single(v => ReferenceEquals(v.Tag, sourceRowForFilters));
@@ -923,6 +925,51 @@ internal static class Program
             if (Directory.Exists(root) && Path.GetFullPath(root).StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) Directory.Delete(root, true);
             application.Shutdown();
         }
+    }
+
+    private static void CheckPlayer(string package, string root)
+    {
+        var player = new KaraokePlayerWindow();
+        object? InvokePlayer(string name, params object[] args) => typeof(KaraokePlayerWindow)
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, args);
+        try
+        {
+            player.Show();
+            Run((Task)InvokePlayer("OpenPackageAsync", package)!);
+            T Element<T>(string name) where T : FrameworkElement => (T)player.FindName(name);
+            Check(Element<TextBlock>("SongTitle").Text == "Música de teste"
+                && Element<TextBlock>("TriviaText").Text == "Curiosidade de teste."
+                && Element<WrapPanel>("CurrentLine").Children.OfType<TextBlock>().Single().Inlines.OfType<System.Windows.Documents.Run>().Single().Text == "Teste",
+                "Player opens the package with synchronized text and its saved trivia");
+            var menu = Element<MenuItem>("PlayerMenu");
+            menu.IsSubmenuOpen = true;
+            Run(Task.Delay(50));
+            var popup = (Popup)menu.Template.FindName("PART_Popup", menu);
+            Check(popup.IsOpen && ContrastValidation.Scan(player).Count == 0 &&
+                ContrastValidation.Scan(popup.Child).Count == 0,
+                "Player and its open menu use readable text and background pairs");
+            menu.IsSubmenuOpen = false;
+            var invalid = Path.Combine(root, "Inválido.panda");
+            File.WriteAllText(invalid, "incomplete");
+            var next = Path.Combine(root, "Próxima.panda");
+            File.Copy(package, next);
+            Run((Task)InvokePlayer("OpenPackageAsync", invalid)!);
+            Check(Element<TextBlock>("SongTitle").Text == "Música de teste" && Element<Button>("PlayButton").IsEnabled,
+                "An invalid package preserves the current playable song");
+            if (WaveOut.DeviceCount > 0)
+            {
+                InvokePlayer("EnqueuePackages", (object)new[] { invalid, next });
+                var play = Element<Button>("PlayButton");
+                play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (DateTime.UtcNow < deadline && !Element<TextBlock>("Status").Text.Contains("Inválido"))
+                    Run(Task.Delay(25));
+                Check(Element<TextBlock>("Status").Text.Contains("Inválido")
+                    && Element<ListBox>("QueueList").Items.Count == 0 && Equals(play.Content, "Pausar"),
+                    "Natural completion skips the invalid queue entry and plays the next package");
+            }
+        }
+        finally { Run((Task)InvokePlayer("RequestCloseAsync")!); }
     }
 
     private static Task Invoke(KaraokeWindow window, string method, params object[] args) => (Task)typeof(StemMixerWindow)

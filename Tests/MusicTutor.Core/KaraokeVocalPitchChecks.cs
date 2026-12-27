@@ -28,6 +28,33 @@ internal static class KaraokeVocalPitchChecks
         assert(reference.Engine == "swiftf0", "VocalPitchAnalyzer selects swiftf0");
         assert(reference.Points.Count == 2, "VocalPitchAnalyzer filters invalid Hz/confidence and aggregates by window");
         assert(Math.Abs(reference.Points[0].Hz - 221.0) < 0.01, "Window uses median Hz to ignore spikes");
+        var octaveAnalysis = analysis with
+        {
+            Tuner = new(new Dictionary<string, PitchEngineResult>
+            {
+                ["pesto"] = new("pesto", 220, 0.9, 0,
+                [
+                    new(0.005, 220, 0.9), new(0.045, 440, 0.8), new(0.085, 220, 0.9),
+                    new(0.405, 440, 0.9), new(0.445, 440, 0.9), new(0.485, 440, 0.9)
+                ]),
+                ["swiftf0"] = new("swiftf0", 220, 0.95, 0, [new(0.005, 440, 0.99), new(0.125, 220, 0.9)])
+            })
+        };
+        var corrected = VocalPitchAnalyzer.BuildFromAnalysis(octaveAnalysis,
+            preferredEngine: "pesto", fillGaps: true, correctOctaves: true);
+        assert(corrected.Engine == "pesto + swiftf0" && corrected.Points.Count == 7 &&
+            corrected.Points.Take(4).All(p => p.Hz == 220) && corrected.Points.Skip(4).All(p => p.Hz == 440),
+            "Primary pitch wins, backup fills only a missing window and a brief octave error is corrected without shifting a sustained register");
+        var mixedBucket = octaveAnalysis with { Tuner = new(new Dictionary<string, PitchEngineResult>
+        {
+            ["pesto"] = new("pesto", 220, 0.9, 0, [new(0.005, 220, 0.95), new(0.015, 440, 0.8)])
+        }) };
+        assert(VocalPitchAnalyzer.BuildFromAnalysis(mixedBucket).Points.Single().Hz == 220,
+            "A pitch window with competing octaves keeps a measured pitch rather than averaging the octaves");
+        assert(KaraokeDetectionSettings.Presets.All(p => p.Settings.Validate() is not null)
+            && KaraokeDetectionSettings.Presets.Any(p => p.Settings.VocalMinHz == 50)
+            && KaraokeDetectionSettings.Presets.Any(p => p.Settings.VocalMinHz == 140),
+            "The analysis presets validate and provide different low and high vocal ranges");
 
         var hit = VocalPitchAnalyzer.FindTargetAt(reference, 0.51);
         assert(hit is not null && Math.Abs(hit.Hz - 261.63) < 0.01, "FindTargetAt locates nearest vocal pitch point");

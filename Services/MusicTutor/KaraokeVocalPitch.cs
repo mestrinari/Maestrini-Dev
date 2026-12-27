@@ -104,7 +104,8 @@ public static class VocalPitchAnalyzer
     public static VocalPitchReference BuildFromAnalysis(
         MusicAnalysisResult analysis,
         double stepSeconds = 0.04,
-        double minConfidence = 0.50, double minVocalHz = MinVocalHz, double maxVocalHz = MaxVocalHz)
+        double minConfidence = 0.50, double minVocalHz = MinVocalHz, double maxVocalHz = MaxVocalHz,
+        string preferredEngine = "swiftf0", bool fillGaps = false, bool correctOctaves = false)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         if (stepSeconds <= 0)
@@ -114,42 +115,51 @@ public static class VocalPitchAnalyzer
         if (engines is null || engines.Count == 0)
             throw new InvalidOperationException("A análise não retornou contorno de afinação (SwiftF0/PESTO).");
 
-        PitchEngineResult? chosen = null;
-        if (engines.TryGetValue("swiftf0", out var swift) && swift.Frames.Count > 0)
-            chosen = swift;
-        else if (engines.TryGetValue("pesto", out var pesto) && pesto.Frames.Count > 0)
-            chosen = pesto;
-        else
+        var chosen = engines.GetValueOrDefault(preferredEngine);
+        if (chosen is null || chosen.Frames.Count == 0)
             chosen = engines.Values.FirstOrDefault(e => e.Frames.Count > 0);
 
         if (chosen is null || chosen.Frames.Count == 0)
             return new VocalPitchReference("1.0", "none", analysis.DurationSeconds, stepSeconds, []);
 
-        var buckets = new SortedDictionary<long, List<PitchFrame>>();
-        foreach (var frame in chosen.Frames)
+        Dictionary<long, List<PitchFrame>> Collect(PitchEngineResult engine)
         {
-            if (!double.IsFinite(frame.TimeSeconds) || !double.IsFinite(frame.Hz) || !double.IsFinite(frame.Confidence))
-                continue;
-            if (frame.Hz < minVocalHz || frame.Hz > maxVocalHz || frame.Confidence < minConfidence)
-                continue;
-
-            var bucketIndex = (long)Math.Floor(Math.Max(0.0, frame.TimeSeconds) / stepSeconds);
-            if (!buckets.TryGetValue(bucketIndex, out var list))
+            var result = new Dictionary<long, List<PitchFrame>>();
+            foreach (var frame in engine.Frames)
             {
-                list = [];
-                buckets[bucketIndex] = list;
+                if (!double.IsFinite(frame.TimeSeconds) || frame.TimeSeconds < 0 || frame.TimeSeconds > analysis.DurationSeconds ||
+                    !double.IsFinite(frame.Hz) || frame.Hz < minVocalHz || frame.Hz > maxVocalHz ||
+                    !double.IsFinite(frame.Confidence) || frame.Confidence < minConfidence || frame.Confidence > 1)
+                    continue;
+                var index = (long)Math.Floor(frame.TimeSeconds / stepSeconds);
+                if (!result.TryGetValue(index, out var frames)) result[index] = frames = [];
+                frames.Add(frame);
             }
-            list.Add(frame);
+            return result;
         }
 
+        var buckets = Collect(chosen);
+        string? secondary = null;
+        if (fillGaps)
+        {
+            var backup = engines.Values.FirstOrDefault(engine => engine.Engine != chosen.Engine);
+            if (backup is not null)
+                foreach (var (index, frames) in Collect(backup))
+                    if (buckets.TryAdd(index, frames)) secondary = backup.Engine;
+        }
         var points = new List<VocalPitchPoint>(buckets.Count);
-        foreach (var (bucketIndex, list) in buckets)
+        foreach (var (bucketIndex, list) in buckets.OrderBy(pair => pair.Key))
         {
             list.Sort((a, b) => a.Hz.CompareTo(b.Hz));
             var mid = list.Count / 2;
+            var low = list[(list.Count - 1) / 2];
+            var high = list[mid];
+            // A median across two octave candidates would create a frequency neither engine heard.
             var medianHz = list.Count % 2 == 1
-                ? list[mid].Hz
-                : (list[mid - 1].Hz + list[mid].Hz) * 0.5;
+                ? high.Hz
+                : high.Hz / low.Hz > Math.Sqrt(2)
+                    ? (low.Confidence >= high.Confidence ? low.Hz : high.Hz)
+                    : (low.Hz + high.Hz) * 0.5;
             var avgConf = list.Average(f => f.Confidence);
             var timeSeconds = Math.Round((bucketIndex + 0.5) * stepSeconds, 3);
             points.Add(new VocalPitchPoint(
@@ -159,7 +169,37 @@ public static class VocalPitchAnalyzer
                 Math.Round(avgConf, 3)));
         }
 
-        return new VocalPitchReference("1.0", chosen.Engine, analysis.DurationSeconds, stepSeconds, points);
+        if (correctOctaves) CorrectBriefOctaveJumps(points, stepSeconds, minVocalHz, maxVocalHz);
+        var engine = secondary is null ? chosen.Engine : $"{chosen.Engine} + {secondary}";
+        return new VocalPitchReference("1.0", engine, analysis.DurationSeconds, stepSeconds, points);
+    }
+
+    private static void CorrectBriefOctaveJumps(List<VocalPitchPoint> points, double step, double minHz, double maxHz)
+    {
+        const double tolerance = 1.0;
+        const double maximumSeconds = 0.12;
+        for (var i = 1; i + 1 < points.Count; i++)
+        {
+            var anchor = points[i - 1];
+            var jump = points[i].Midi - anchor.Midi;
+            var octave = Math.CopySign(12, jump);
+            if (Math.Abs(jump - octave) > tolerance || points[i].TimeSeconds - anchor.TimeSeconds > step * 1.6) continue;
+            var end = i;
+            while (end < points.Count && points[end].TimeSeconds - anchor.TimeSeconds <= maximumSeconds + step + 0.001 &&
+                points[end].TimeSeconds - points[end - 1].TimeSeconds <= step * 1.6 &&
+                Math.Abs(points[end].Midi - anchor.Midi - octave) <= tolerance)
+                end++;
+            if (end == points.Count || end == i || points[end].TimeSeconds - points[i].TimeSeconds > maximumSeconds + 0.001 ||
+                points[end].TimeSeconds - points[end - 1].TimeSeconds > step * 1.6 || Math.Abs(points[end].Midi - anchor.Midi) > tolerance)
+                continue;
+            for (; i < end; i++)
+            {
+                var point = points[i];
+                var hz = point.Hz * (octave > 0 ? 0.5 : 2);
+                if (hz >= minHz && hz <= maxHz)
+                    points[i] = point with { Hz = Math.Round(hz, 2), Midi = Math.Round(HzToMidi(hz), 3) };
+            }
+        }
     }
 
     public static VocalPitchPoint? FindTargetAt(
@@ -295,7 +335,8 @@ public static class VocalPitchAnalyzer
         if (!string.Equals(hashBefore, hashAfter, StringComparison.Ordinal))
             throw new IOException("O áudio de voz foi alterado durante a análise de afinação. Execute novamente.");
 
-        var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz)
+        var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz,
+            settings.VocalEngine, settings.UseSecondaryVocalEngine, settings.CorrectVocalOctaveJumps)
             with { SourceSha256 = hashBefore };
         var sidecar = DefaultSidecarPath(fullVocals);
         await SaveAsync(sidecar, reference, cancellationToken).ConfigureAwait(false);

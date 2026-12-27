@@ -5,7 +5,7 @@ namespace MaestriniDev.Services.MusicTutor;
 
 internal static class KaraokeAnalysisEditing
 {
-    internal static SummarizedChordSegment[] ValidateChords(IEnumerable<SummarizedChordSegment> chords)
+    internal static SummarizedChordSegment[] ValidateChords(IEnumerable<SummarizedChordSegment> chords, bool allowOverlap = false)
     {
         var result = chords.Select(c => c with { Chord = (c.Chord ?? "").Trim(), RomanNumeral = null }).OrderBy(c => c.StartSeconds).ToArray();
         if (result.Length > 50000) throw new FormatException("A lista de acordes é muito grande.");
@@ -14,7 +14,7 @@ internal static class KaraokeAnalysisEditing
                 || !Regex.IsMatch(chord.Chord, @"^(?:N|N\.C\.|[A-G][#b]?:?[a-zA-Z0-9#b+°ø()\-]*(?:/[A-G][#b]?)?)$"))
                 throw new FormatException("Informe acordes como C, Am7, D/F# ou N, com início ≥ 0 e fim maior que o início.");
         for (var i = 1; i < result.Length; i++)
-            if (result[i].StartSeconds < result[i - 1].EndSeconds - 0.000001)
+            if (!allowOverlap && result[i].StartSeconds < result[i - 1].EndSeconds - 0.000001)
                 throw new FormatException("Os intervalos dos acordes não podem se sobrepor.");
         return result;
     }

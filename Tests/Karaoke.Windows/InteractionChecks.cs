@@ -75,16 +75,20 @@ internal static class InteractionChecks
         var monoSettingsWin=(Window)Activator.CreateInstance(settingsType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,[new KaraokeDetectionSettings(),probeDelegate],null)!;
         monoSettingsWin.Loaded+=(_,_)=>
         {
+            FindVisualChildren<ComboBox>(monoSettingsWin).First(box=>box.Name=="AnalysisPresetBox").SelectedIndex=3;
             var fitCheck=FindVisualChildren<CheckBox>(monoSettingsWin).First(c=>c.Name=="VocalFitLyricsCheck");
             var monoCheck=FindVisualChildren<CheckBox>(monoSettingsWin).First(c=>c.Name=="VocalMonophonicCheck");
+            fitCheck.IsChecked=false;
+            monoCheck.IsChecked=false;
             fitCheck.IsChecked=true;
             Check(monoCheck.IsChecked==true,"Checking VocalFitLyricsCheck automatically enables VocalMonophonicCheck");
             FindVisualChildren<Button>(monoSettingsWin).First(b=>b.Content?.ToString()=="Aplicar configurações").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };
         var monoDialogOk=monoSettingsWin.ShowDialog()==true;
         var monoResult=(KaraokeDetectionSettings)settingsType.GetProperty("Result",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(monoSettingsWin)!;
-        Check(monoDialogOk && monoResult.VocalMonophonicNoOverlap && monoResult.FitVocalNotesToLyrics,
-            "KaraokeDetectionSettingsWindow persists VocalMonophonicNoOverlap and FitVocalNotesToLyrics");
+        Check(monoDialogOk && monoResult.VocalMonophonicNoOverlap && monoResult.FitVocalNotesToLyrics
+            && monoResult.VocalMinHz == 140 && monoResult.VocalMaxHz == 1600 && monoResult.UseSecondaryVocalEngine,
+            "Analysis precision dialog applies and persists the high voice preset with lyric fit");
 
         // Ferramenta de 1 clique no MusicEventReviewWindow + Desfazer
         var reviewType=assembly.GetType("MaestriniDev.Windows.MusicEventReviewWindow")!;
@@ -119,7 +123,7 @@ internal static class InteractionChecks
             customWin.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
             typeof(StemMixerWindow).GetField("_packageLoading",F)!.SetValue(customWin,false);
             var vocalBox=(ComboBox)customWin.FindName("KaraokeVocalTrackBox");
-            var recognizeBtn=(Button)customWin.FindName("KaraokeRecognizeButton");
+            var recognizeBtn=(MenuItem)customWin.FindName("KaraokeRecognizeButton");
             var learnBtn=(Button)customWin.FindName("KaraokeLearnPitchButton");
             var vocalsIdxField=typeof(StemMixerWindow).GetField("_vocalsTrackIndex",F)!;
             Check((int)vocalsIdxField.GetValue(customWin)! == -1 && !recognizeBtn.IsEnabled && !learnBtn.IsEnabled,

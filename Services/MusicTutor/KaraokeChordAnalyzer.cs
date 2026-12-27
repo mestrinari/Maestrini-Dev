@@ -15,7 +15,7 @@ internal static class KaraokeChordAnalyzer
             : session;
     }
 
-    internal static JsonElement DescribeEffectiveMix(StemMixerSession session, string policy, string? renderedWavSha256 = null)
+    internal static JsonElement DescribeEffectiveMix(StemMixerSession session, string policy, string? renderedWavSha256 = null, double chordOffsetMs = 0)
     {
         var effective = ApplyMixPolicy(session, policy);
         var anySolo = effective.Tracks.Any(t => t.Enabled && t.Solo);
@@ -45,6 +45,7 @@ internal static class KaraokeChordAnalyzer
             policy,
             mixIdentitySha256,
             renderedWavSha256,
+            chordOffsetMs,
             masterDb = Math.Round(effective.MasterDb, 2),
             activeTrackCount = tracks.Count(t => t.activeInMix),
             trackCount = tracks.Length,
@@ -79,7 +80,17 @@ internal static class KaraokeChordAnalyzer
             var payload = MusicSessionSummarizer.BuildPayload(analysis, minChordDurationSeconds: settings.MinimumChordSeconds,
                 mergeConsecutiveChords: settings.MergeChords);
             if (payload.Harmony is null) throw new InvalidDataException("O detector não retornou uma análise de acordes válida.");
-            return (payload, DescribeEffectiveMix(session, settings.MixPolicy, renderedSha256));
+            if (settings.ChordOffsetMs != 0)
+            {
+                var shift = settings.ChordOffsetMs / 1000;
+                var chords = payload.Harmony.Chords.Select(chord => chord with
+                {
+                    StartSeconds = Math.Clamp(chord.StartSeconds + shift, 0, analysis.DurationSeconds),
+                    EndSeconds = Math.Clamp(chord.EndSeconds + shift, 0, analysis.DurationSeconds)
+                }).Where(chord => chord.EndSeconds > chord.StartSeconds).ToArray();
+                payload = payload with { Harmony = payload.Harmony with { Chords = chords } };
+            }
+            return (payload, DescribeEffectiveMix(session, settings.MixPolicy, renderedSha256, settings.ChordOffsetMs));
         }
         finally
         {

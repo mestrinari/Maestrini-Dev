@@ -23,19 +23,48 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
         TextBox Number(string label, double value)
         { Label(label); var box = new TextBox { Text = value.ToString("G", CultureInfo.InvariantCulture) }; NumericFieldKeyboard.SetStep(box,label.Contains("Hz")||label.Contains("ms,")?1:0.01); panel.Children.Add(box); return box; }
         Label("Ajusta a detecção no áudio. A tolerância da avaliação do canto continua separada. Os motores selecionados precisam estar instalados no WSL.");
+        var presets = Choice("Preset de voz e acordes", ["Personalizado", .. KaraokeDetectionSettings.Presets.Select(p => p.Name)], "Personalizado");
+        presets.Name = "AnalysisPresetBox";
         var chords = Choice("Motor de acordes", ["chordino", "btc"], settings.ChordEngine);
         var duration = Number("Duração mínima do acorde (s, 0.05–3)", settings.MinimumChordSeconds);
         var merge = new CheckBox { Content = "Unir acordes iguais consecutivos", IsChecked = settings.MergeChords, Margin = new Thickness(0, 8, 0, 0) }; panel.Children.Add(merge);
+        var vocabulary = Choice("Vocabulário de acordes do BTC", ["auto", "25", "170"], settings.BtcVocabulary);
+        var chordOffset = Number("Deslocamento dos acordes da mixagem (ms, −500 a +500; positivo atrasa)", settings.ChordOffsetMs);
         var voice = Choice("Motor das notas da voz", ["swiftf0", "pesto"], settings.VocalEngine);
         var confidence = Number("Confiança mínima (0.01–0.99; maior descarta mais detecções)", settings.VocalConfidence);
         var resolution = Number("Resolução das notas (ms, 10–100; menor preserva mudanças rápidas)", settings.VocalStepSeconds * 1000);
         var min = Number("Frequência vocal mínima (Hz, 20–500)", settings.VocalMinHz);
         var max = Number("Frequência vocal máxima (Hz, acima da mínima, até 5000)", settings.VocalMaxHz);
+        var octave = new CheckBox { Content = "Corrigir saltos breves de oitava no contorno da voz", IsChecked = settings.CorrectVocalOctaveJumps, Margin = new Thickness(0, 6, 0, 0) };
+        panel.Children.Add(octave);
+        var secondary = new CheckBox { Content = "Usar o segundo motor para preencher lacunas de detecção (mais lento)", IsChecked = settings.UseSecondaryVocalEngine };
+        panel.Children.Add(secondary);
         var vocalMono = new CheckBox { Name = "VocalMonophonicCheck", Content = "Voz: separar notas sem sobrepor (melodia única, sem arranjos de voz)", IsChecked = settings.VocalMonophonicNoOverlap || settings.FitVocalNotesToLyrics, Margin = new Thickness(0, 6, 0, 0) };
         panel.Children.Add(vocalMono);
         var vocalFitLyrics = new CheckBox { Name = "VocalFitLyricsCheck", Content = "Voz: encaixar sempre nota da voz com a letra (sílabas/palavras)", IsChecked = settings.FitVocalNotesToLyrics, Margin = new Thickness(0, 4, 0, 0) };
         panel.Children.Add(vocalFitLyrics);
         vocalFitLyrics.Checked += (_, _) => vocalMono.IsChecked = true;
+        var snap = Number("Janela para encaixar voz e letra (ms, 0–500)", settings.VocalLyricSnapSeconds * 1000);
+        presets.SelectionChanged += (_, _) =>
+        {
+            if (presets.SelectedIndex <= 0) return;
+            var preset = KaraokeDetectionSettings.Presets[presets.SelectedIndex - 1].Settings;
+            static void Set(TextBox box, double value) => box.Text = value.ToString("G", CultureInfo.InvariantCulture);
+            chords.SelectedItem = preset.ChordEngine;
+            Set(duration, preset.MinimumChordSeconds);
+            merge.IsChecked = preset.MergeChords;
+            vocabulary.SelectedItem = preset.BtcVocabulary;
+            voice.SelectedItem = preset.VocalEngine;
+            Set(confidence, preset.VocalConfidence);
+            Set(resolution, preset.VocalStepSeconds * 1000);
+            Set(min, preset.VocalMinHz);
+            Set(max, preset.VocalMaxHz);
+            octave.IsChecked = preset.CorrectVocalOctaveJumps;
+            secondary.IsChecked = preset.UseSecondaryVocalEngine;
+            vocalMono.IsChecked = preset.VocalMonophonicNoOverlap;
+            vocalFitLyrics.IsChecked = preset.FitVocalNotesToLyrics;
+            Set(snap, preset.VocalLyricSnapSeconds * 1000);
+        };
         var instrument = Choice("Leitura das notas instrumentais (requer motor/checkpoint instalado)", ["basic_pitch", "piano_transcription"], settings.InstrumentNoteEngine);
         var pianoStatus = new TextBlock { Name = "PianoPreflightStatus", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) };
         panel.Children.Add(pianoStatus);
@@ -84,7 +113,9 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
                     (string)voice.SelectedItem, Read(confidence), Read(resolution) / 1000, Read(min), Read(max), (string)instrument.SelectedItem,
                     noteConfig with { OnsetThreshold = Read(onset), FrameThreshold = Read(frame), MinimumNoteLengthMs = Read(minimum), MinimumFrequencyHz = Read(low), MaximumFrequencyHz = Read(high) },
                     (string)rhythmSource.SelectedItem, dbn.IsChecked == true, (string)mixPolicy.SelectedItem,
-                    vocalMono.IsChecked == true || vocalFitLyrics.IsChecked == true, vocalFitLyrics.IsChecked == true).Validate();
+                    vocalMono.IsChecked == true || vocalFitLyrics.IsChecked == true, vocalFitLyrics.IsChecked == true,
+                    octave.IsChecked == true, secondary.IsChecked == true, Read(snap) / 1000, Read(chordOffset),
+                    (string)vocabulary.SelectedItem).Validate();
             }
             catch (Exception error) when (error is FormatException or OverflowException)
             {

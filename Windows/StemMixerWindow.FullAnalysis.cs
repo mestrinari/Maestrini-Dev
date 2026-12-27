@@ -144,7 +144,7 @@ public partial class StemMixerWindow
             var id=_rows[_vocalsTrackIndex].Track.Id;var detected=await VocalPitchAnalyzer.LearnDetailedAsync(_rows[_vocalsTrackIndex].Track.Path,token,_detectionSettings);Guard(token);
             ArchiveVoiceOriginal(_vocalPitchRef);ArchiveVoiceOriginal(detected.Reference);var raw=RecordRawVoice(id,detected);
             if(!_eventReview.Drafts.ContainsKey(id)&&(!_eventReview.Tracks.TryGetValue(id,out var old)||!old.Edited)){_vocalPitchRef=detected.Reference;SeedVoiceReview(detected.Reference,analysisId:raw);}
-            return "Referência original salva; correções manuais preservadas.";
+            return "Referência de voz registrada." + VocalCoverageWarning(id, _eventReview.Drafts.GetValueOrDefault(id) ?? _eventReview.Tracks.GetValueOrDefault(id));
         });
         if(harmony)Add("Acordes da mixagem",async token=>
         {

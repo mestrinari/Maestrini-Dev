@@ -1,0 +1,112 @@
+<Window x:Class="MaestriniDev.Windows.KaraokePlayerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Panda · Karaokê" Width="1150" Height="740" MinWidth="610" MinHeight="470"
+        WindowStartupLocation="CenterScreen" Background="#141922" Foreground="#F5F6FA"
+        AllowDrop="True" DragOver="Package_DragOver" Drop="Package_Drop" SizeChanged="Window_SizeChanged">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Maestrini Dev;component/Resources/NativeTheme.xaml"/>
+                <ResourceDictionary Source="/Maestrini Dev;component/Resources/KaraokeMenuTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,16">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <Button Content="Abrir .panda…" Click="Open_Click"/>
+                <Button x:Name="CompactTriviaButton" Content="Curiosidades" Click="CompactTrivia_Click" Visibility="Collapsed"/>
+                <Button x:Name="QueueButton" Content="Fila" Click="Queue_Click"/>
+                <Menu VerticalAlignment="Center">
+                    <MenuItem x:Name="PlayerMenu" Header="Menu">
+                        <MenuItem Header="Curiosidades" IsCheckable="True" IsChecked="True" Checked="Trivia_Changed" Unchecked="Trivia_Changed"/>
+                        <MenuItem Header="Tela cheia" Click="Fullscreen_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Abrir na mesa de edição" Click="Edit_Click" x:Name="EditMenu"/>
+                        <MenuItem Header="Abrir mesa de edição" Click="OpenEditor_Click"/>
+                    </MenuItem>
+                </Menu>
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="SongTitle" Text="Karaokê Panda" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Artist" Foreground="#B1BED1" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border CornerRadius="18" Background="#1C2430" Padding="24" Margin="0,0,0,12">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="PreviousLine" TextWrapping="Wrap" TextAlignment="Center" Foreground="#A3AFC2" FontSize="20"/>
+                        <ScrollViewer MaxHeight="265" VerticalScrollBarVisibility="Auto" Margin="0,14" Focusable="False">
+                            <WrapPanel x:Name="CurrentLine" HorizontalAlignment="Center"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="NextLine" TextWrapping="Wrap" TextAlignment="Center" Foreground="#A3AFC2" FontSize="20"/>
+                    </StackPanel>
+                    <ScrollViewer x:Name="EmptyLyricsPanel" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="EmptyLyrics" Text="Abra um pacote .panda para começar." Foreground="#CDD8E9"
+                                   FontSize="24" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+            <ScrollViewer Grid.Column="1" x:Name="TriviaPanel" Visibility="Collapsed" Width="290" Margin="18,0,0,12" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <StackPanel x:Name="TriviaContent">
+                        <TextBlock Text="Curiosidades" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                        <TextBlock x:Name="TriviaText" TextWrapping="Wrap" FontSize="15" LineHeight="22"/>
+                    </StackPanel>
+                    <StackPanel x:Name="NextSongContent" Margin="0,18,0,0">
+                        <TextBlock Text="Próxima na fila" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="NextSong" TextWrapping="Wrap" Foreground="#B1BED1"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+            <Border Grid.Column="1" x:Name="QueuePanel" Width="290" Margin="18,0,0,12" Padding="12" CornerRadius="12" Background="#273243" Visibility="Collapsed">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Fila de reprodução" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <WrapPanel Margin="0,0,0,6">
+                            <Button Content="Adicionar .panda…" Click="Add_Click"/>
+                            <Button Content="Tocar agora" Click="PlayQueued_Click"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Content="Subir" Click="Up_Click"/>
+                            <Button Content="Descer" Click="Down_Click"/>
+                            <Button Content="Remover" Click="Remove_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <ListBox x:Name="QueueList" AutomationProperties.Name="Músicas na fila"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <StackPanel Grid.Row="2">
+            <TextBlock x:Name="Status" Foreground="#B1BED1" TextWrapping="Wrap" Margin="0,0,0,6"
+                       AutomationProperties.LiveSetting="Polite"/>
+            <DockPanel LastChildFill="True">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button x:Name="PlayButton" Content="Reproduzir" MinWidth="104" Click="Play_Click"/>
+                    <Button x:Name="NextButton" Content="Próxima" Click="Next_Click"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock Text="Volume" VerticalAlignment="Center" Margin="12,0,5,0"/>
+                    <Slider x:Name="Volume" Width="72" Minimum="0" Maximum="1" Value="1" ValueChanged="Volume_Changed"
+                            AutomationProperties.Name="Volume"/>
+                </StackPanel>
+                <TextBlock x:Name="TimeLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Text="0:00 / 0:00"/>
+                <Slider x:Name="Position" VerticalAlignment="Center" Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
+                        PreviewMouseLeftButtonDown="Position_MouseDown" PreviewMouseLeftButtonUp="Position_MouseUp" PreviewKeyDown="Position_KeyDown"
+                        LostMouseCapture="Position_LostCapture" KeyUp="Position_KeyUp" ValueChanged="Position_Changed"
+                        AutomationProperties.Name="Posição da reprodução"/>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</Window>

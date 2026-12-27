@@ -144,6 +144,38 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <WrapPanel Grid.Row="0" VerticalAlignment="Center">
+                    <Menu Margin="0,0,8,4" VerticalAlignment="Center">
+                        <Menu.Resources>
+                            <ResourceDictionary Source="/Maestrini Dev;component/Resources/KaraokeMenuTheme.xaml"/>
+                        </Menu.Resources>
+                        <MenuItem Header="Arquivo">
+                            <MenuItem x:Name="KaraokeImportPackageButton" Header="Importar pacote Panda…" Click="KaraokeImportPackage_Click" />
+                        </MenuItem>
+                        <MenuItem Header="Analisar">
+                            <MenuItem x:Name="KaraokeRecognizeButton" Header="Reconhecer letra (voz)" Click="KaraokeRecognize_Click" />
+                            <MenuItem x:Name="KaraokeSyllablesButton" Header="Reconhecer sílabas (tempo)" Click="KaraokeSyllables_Click" />
+                            <MenuItem Header="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" />
+                            <MenuItem Header="Análise completa…" Click="AnalyzeEverything_Click" />
+                            <MenuItem Header="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" />
+                        </MenuItem>
+                        <MenuItem Header="Revisar">
+                            <MenuItem x:Name="KaraokeEditButton" Header="Editar / Realinhar" Click="KaraokeEditToggle_Click" IsEnabled="False" />
+                            <MenuItem Header="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" />
+                            <MenuItem Header="Revisar voz / sílabas…" Click="ReviewVoice_Click" />
+                            <MenuItem Header="Partes / acordes / letra…" Click="Arrangement_Click" />
+                            <MenuItem Header="Partitura vocal / cifra…" Click="LeadSheet_Click" />
+                        </MenuItem>
+                        <MenuItem Header="Exportar">
+                            <MenuItem x:Name="KaraokeExportPackageButton" Header="Exportar pacote Panda…" Click="KaraokeExportPackage_Click" IsEnabled="False" />
+                            <MenuItem x:Name="KaraokeExportLrcButton" Header="Exportar .LRC…" Click="KaraokeExportLrc_Click" IsEnabled="False" />
+                            <MenuItem x:Name="KaraokeExportAudioButton" Header="Exportar áudios…" Click="KaraokeExportAudio_Click" />
+                            <MenuItem x:Name="KaraokeCombineAudioButton" Header="Combinar faixas…" Click="KaraokeCombineAudio_Click" />
+                            <MenuItem Header="JSON de revisão">
+                                <MenuItem Header="Somente eventos aprovados…" Click="ExportApprovedJson_Click" />
+                                <MenuItem Header="Rascunho completo, com pendências…" Click="ExportReviewDraftJson_Click" />
+                            </MenuItem>
+                        </MenuItem>
+                    </Menu>
                     <TextBlock Text="Modelo:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeModelBox" Width="170" SelectedIndex="2" SelectedValuePath="Tag" Margin="0,0,8,0"
                               AutomationProperties.Name="Modelo de reconhecimento de voz">
@@ -162,22 +194,7 @@
                     <CheckBox x:Name="KaraokeCtcAlignBox" IsChecked="True" Foreground="#FFFFFF" Content="Alinhamento fino (wav2vec2)"
                               VerticalAlignment="Center" Margin="0,0,8,0"
                               ToolTip="Refina o tempo exato de cada palavra usando alinhamento fonético forçado." />
-                    <Button x:Name="KaraokeRecognizeButton" Content="Reconhecer letra (voz)" Click="KaraokeRecognize_Click" Margin="0,0,6,0" />
-                    <Button x:Name="KaraokeSyllablesButton" Content="Reconhecer sílabas (tempo)" Click="KaraokeSyllables_Click" Margin="0,0,6,0" ToolTip="Alinha sílabas da letra atual ao áudio por CTC, preservando palavras e correções." />
                     <Button x:Name="KaraokeCancelButton" Content="Cancelar" Click="KaraokeCancel_Click" Visibility="Collapsed" Margin="0,0,6,0" />
-                    <Button x:Name="KaraokeEditButton" Content="Editar / Realinhar" Click="KaraokeEditToggle_Click" Margin="0,0,6,0" IsEnabled="False" />
-                    <Button x:Name="KaraokeExportLrcButton" Content="Exportar .LRC…" Click="KaraokeExportLrc_Click" Margin="0,0,10,0" IsEnabled="False" />
-                    <Button x:Name="KaraokeExportPackageButton" Content="Exportar pacote Panda…" Click="KaraokeExportPackage_Click" Margin="0,0,10,0" IsEnabled="False" />
-                    <Button x:Name="KaraokeImportPackageButton" Content="Importar pacote Panda…" Click="KaraokeImportPackage_Click" Margin="0,0,10,0" ToolTip="Abrir pacote .panda ou .zip nesta janela." />
-                    <Button x:Name="KaraokeExportAudioButton" Content="Exportar áudios…" Click="KaraokeExportAudio_Click" Margin="0,0,10,0" />
-                    <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
-                    <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
-                    <Button Content="Partes / acordes / letra…" Click="Arrangement_Click" /><Button Content="Partitura vocal / cifra…" Click="LeadSheet_Click" />
-                    <Button Content="Análise completa…" Click="AnalyzeEverything_Click" ToolTip="Letra, voz, acordes, instrumentos, ritmo, partes e Maestro em sequência." />
-                    <Button Content="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" Margin="0,0,10,0" />
-                    <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
-                    <Button Content="Revisar voz / sílabas…" Click="ReviewVoice_Click" Margin="0,0,10,0" />
-                    <Button Content="Exportar JSON revisado…" Click="ExportReviewedJson_Click" Margin="0,0,10,0" />
                     <TextBlock Text="Faixa de voz:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeVocalTrackBox" Width="154" SelectedValuePath="Tag" Margin="0,0,10,0"
                               SelectionChanged="KaraokeVocalTrack_Changed"

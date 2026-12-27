@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Threading;
 using MaestriniDev.Windows;
 using MaestriniDev.Windows.TaskNotes;
-using MaestriniDev.Services.MusicTutor;
 using System.Threading;
 
 namespace MaestriniDev.Services;
@@ -85,22 +84,7 @@ public sealed class AppActivationRouter
         try
         {
             if (_canActivate?.Invoke() == false) return;
-            var existing = Application.Current?.Windows.OfType<StemMixerWindow>()
-                .Where(window => !window.IsEmbeddedSession).OrderByDescending(window => window.IsActive).FirstOrDefault();
-            if (existing is not null)
-            {
-                BringToFront(existing);
-                existing.ShowActiveKaraokePanel();
-                await existing.ImportKaraokePackageAsync(SafeFullPath(path));
-                return;
-            }
-            var library = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Panda", "Karaoke", "Pacotes");
-            var session = await KaraokePackageImporter.ImportAsync(SafeFullPath(path), library);
-            if (_canActivate?.Invoke() == false) return;
-            var window = new KaraokeWindow(session);
-            window.ShowKaraokePanel();
-            BringToFront(window);
+            await KaraokePlayerWindow.OpenOrFocus().OpenPackageAsync(SafeFullPath(path));
         }
         catch (Exception ex)
         {

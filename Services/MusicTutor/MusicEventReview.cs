@@ -146,6 +146,18 @@ internal static class MusicEventReview
         return document.SourceSha256 is not null && storedRevision == LegacyLyricsRevision(document with { SourceSha256 = null });
     }
 
+    internal static Func<string?, bool> CreateLyricsRevisionMatcher(KaraokeLyricsDocument? document, string? revision = null)
+    {
+        if (document is null) return static _ => false;
+        revision ??= LyricsRevision(document);
+        string? legacy = null;
+        string? legacyWithoutSource = null;
+        return stored => !string.IsNullOrEmpty(stored) &&
+            (stored == revision || stored == (legacy ??= LegacyLyricsRevision(document)) ||
+             document.SourceSha256 is not null &&
+             stored == (legacyWithoutSource ??= LegacyLyricsRevision(document with { SourceSha256 = null })));
+    }
+
     internal static TrackEventReview FromInstrument(string trackId, JsonElement data)
     {
         var review = new TrackEventReview { TrackId = trackId, AnalysisId = data.TryGetProperty("analysisId", out var id) ? id.ToString() : null };
@@ -195,7 +207,8 @@ internal static class MusicEventReview
         return result;
     }
 
-    internal static List<MusicReviewEvent> SeparateMonophonicNotes(IEnumerable<MusicReviewEvent> sourceNotes, double minSliceSeconds = 0.035)
+    internal static List<MusicReviewEvent> SeparateMonophonicNotes(IEnumerable<MusicReviewEvent> sourceNotes,
+        double minSliceSeconds = 0.035, (double Min, double Max)? preferredMidiRange = null)
     {
         var raw = sourceNotes
             .Where(e => e.Kind == "note" && double.IsFinite(e.Start) && double.IsFinite(e.End) && e.Start >= 0 && e.End > e.Start)
@@ -220,6 +233,9 @@ internal static class MusicEventReview
         }
 
         var slices = new List<(double Start, double End, MusicReviewEvent Winner, bool WasContested)>();
+        var active = new List<MusicReviewEvent>();
+        var range = preferredMidiRange ?? (43, 88);
+        var nextNote = 0;
         MusicReviewEvent? prevNote = null;
         double? prevMidi = null;
         for (var i = 0; i + 1 < cuts.Count; i++)
@@ -228,7 +244,12 @@ internal static class MusicEventReview
             var t1 = cuts[i + 1];
             if (t1 - t0 <= 1e-6) continue;
 
-            var active = raw.Where(n => n.Start <= t0 + 1e-6 && n.End >= t1 - 1e-6).ToList();
+            active.RemoveAll(n => n.End < t1 - 1e-6);
+            while (nextNote < raw.Count && raw[nextNote].Start <= t0 + 1e-6)
+            {
+                var note = raw[nextNote++];
+                if (note.End >= t1 - 1e-6) active.Add(note);
+            }
             if (active.Count == 0) continue;
 
             MusicReviewEvent chosen;
@@ -238,7 +259,7 @@ internal static class MusicEventReview
             }
             else
             {
-                var hasInVocalRange = active.Any(n => n.Midi!.Value is >= 43 and <= 88);
+                var hasInVocalRange = active.Any(n => n.Midi!.Value >= range.Min && n.Midi.Value <= range.Max);
                 chosen = active
                     .OrderByDescending(n =>
                     {
@@ -254,7 +275,7 @@ internal static class MusicEventReview
                                 score += 1.5;
                             score -= Math.Min(24.0, Math.Abs(midi - prevMidi!.Value)) * 0.25;
                         }
-                        if (hasInVocalRange && (midi < 43 || midi > 88))
+                        if (hasInVocalRange && (midi < range.Min || midi > range.Max))
                             score -= 3.0;
                         return score;
                     })
@@ -324,13 +345,62 @@ internal static class MusicEventReview
 
     private sealed record LyricFitUnit(int Line, int Word, string Scope, int CharStart, int CharLength, double Start, double End);
 
+    internal static void SuggestVocalLinks(IEnumerable<MusicReviewEvent> notes, KaraokeLyricsDocument lyrics, Func<double, double?> project)
+    {
+        var words = new List<LyricFitUnit>();
+        var syllables = new List<LyricFitUnit>();
+        for (var li = 0; li < lyrics.Lines.Count; li++)
+            for (var wi = 0; wi < lyrics.Lines[li].Words.Count; wi++)
+            {
+                var word = lyrics.Lines[li].Words[wi];
+                if (project(word.Start) is double start && project(word.End) is double end && end > start)
+                    words.Add(new(li, wi, "word", 0, 0, start, end));
+                foreach (var syllable in word.Syllables ?? [])
+                    if (project(syllable.Start) is double syllableStart && project(syllable.End) is double syllableEnd && syllableEnd > syllableStart)
+                        syllables.Add(new(li, wi, "syllable", syllable.CharacterStart, syllable.CharacterLength, syllableStart, syllableEnd));
+            }
+
+        static LyricFitUnit? Find(List<LyricFitUnit> units, double start, double end)
+        {
+            var lo = 0;
+            var hi = units.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) / 2;
+                if (units[mid].End <= start) lo = mid + 1;
+                else hi = mid;
+            }
+            LyricFitUnit? best = null;
+            var longest = 0.0;
+            for (var i = lo; i < units.Count && units[i].Start < end; i++)
+            {
+                var unit = units[i];
+                var overlap = Math.Min(end, unit.End) - Math.Max(start, unit.Start);
+                if (overlap <= longest) continue;
+                best = unit;
+                longest = overlap;
+            }
+            return best;
+        }
+
+        var revision = LyricsRevision(lyrics);
+        foreach (var note in notes.Where(item => item.Kind == "note" && !item.Reviewed &&
+                     item.LyricsRevision is null && item.LyricStart is null))
+        {
+            var match = Find(syllables, note.Start, note.End) ?? Find(words, note.Start, note.End);
+            if (match is not null)
+                Bind(note, lyrics, match.Line, match.Word, match.Scope, match.CharStart, match.CharLength, revision);
+        }
+    }
+
     internal static List<MusicReviewEvent> FitVocalNotesToLyrics(
         IEnumerable<MusicReviewEvent> sourceNotes,
         KaraokeLyricsDocument? lyrics,
         Func<double, double?>? lyricToReviewTime = null,
-        double maxSnapSeconds = 0.25)
+        double maxSnapSeconds = 0.25,
+        (double Min, double Max)? preferredMidiRange = null)
     {
-        var mono = SeparateMonophonicNotes(sourceNotes);
+        var mono = SeparateMonophonicNotes(sourceNotes, preferredMidiRange: preferredMidiRange);
         if (lyrics is null || lyrics.Lines.Count == 0 || mono.Count == 0) return mono;
 
         var project = lyricToReviewTime ?? (t => t);
@@ -341,6 +411,7 @@ internal static class MusicEventReview
             for (var wi = 0; wi < line.Words.Count; wi++)
             {
                 var word = line.Words[wi];
+                var before = units.Count;
                 if (word.Syllables is { Count: > 0 })
                 {
                     foreach (var syl in word.Syllables)
@@ -351,7 +422,7 @@ internal static class MusicEventReview
                             units.Add(new(li, wi, "syllable", syl.CharacterStart, syl.CharacterLength, Math.Max(0, ss), ee));
                     }
                 }
-                else
+                if (units.Count == before)
                 {
                     var s = project(word.Start);
                     var e = project(word.End);
@@ -387,13 +458,15 @@ internal static class MusicEventReview
 
         // Divide notas nos limites das unidades/janelas para articular sílabas/palavras contíguas
         var fragments = new List<MusicReviewEvent>();
+        var nextCut = 0;
         foreach (var note in mono)
         {
             var pts = new List<double> { note.Start };
-            foreach (var c in cutPoints)
+            while (nextCut < cutPoints.Count && cutPoints[nextCut] <= note.Start + 1e-6) nextCut++;
+            while (nextCut < cutPoints.Count && cutPoints[nextCut] < note.End - 1e-6)
             {
-                if (c > note.Start + 1e-6 && c < note.End - 1e-6 && c - pts[^1] > 1e-6)
-                    pts.Add(c);
+                var cut = cutPoints[nextCut++];
+                if (cut - pts[^1] > 1e-6) pts.Add(cut);
             }
             if (note.End - pts[^1] > 1e-6) pts.Add(note.End);
             for (var i = 0; i + 1 < pts.Count; i++)
@@ -408,28 +481,27 @@ internal static class MusicEventReview
         var revision = LyricsRevision(lyrics);
         var fitted = new List<MusicReviewEvent>();
         var consumedIndices = new HashSet<int>();
+        var firstFragment = 0;
 
         for (var k = 0; k < units.Count; k++)
         {
             var unit = units[k];
             var (winStart, winEnd) = windows[k];
 
-            var unitFragIndices = new List<int>();
-            for (var fi = 0; fi < fragments.Count; fi++)
+            while (firstFragment < fragments.Count && fragments[firstFragment].End <= winStart + 1e-5) firstFragment++;
+            List<int> Intersections(double start, double end)
             {
-                var f = fragments[fi];
-                if (Math.Min(f.End, unit.End) - Math.Max(f.Start, unit.Start) > 1e-5)
-                    unitFragIndices.Add(fi);
-            }
-            if (unitFragIndices.Count == 0)
-            {
-                for (var fi = 0; fi < fragments.Count; fi++)
+                var matches = new List<int>();
+                for (var fi = firstFragment; fi < fragments.Count && fragments[fi].Start < end - 1e-5; fi++)
                 {
                     var f = fragments[fi];
-                    if (Math.Min(f.End, winEnd) - Math.Max(f.Start, winStart) > 1e-5)
-                        unitFragIndices.Add(fi);
+                    if (!consumedIndices.Contains(fi) && Math.Min(f.End, end) - Math.Max(f.Start, start) > 1e-5)
+                        matches.Add(fi);
                 }
+                return matches;
             }
+            var unitFragIndices = Intersections(unit.Start, unit.End);
+            if (unitFragIndices.Count == 0) unitFragIndices = Intersections(winStart, winEnd);
             if (unitFragIndices.Count == 0) continue;
 
             foreach (var fi in unitFragIndices) consumedIndices.Add(fi);
@@ -510,16 +582,24 @@ internal static class MusicEventReview
         }
 
         // Preserva notas já aprovadas (Reviewed) fora das janelas da letra sem sobrepor notas encaixadas
+        var outside = new List<MusicReviewEvent>();
+        var firstFitted = 0;
         for (var fi = 0; fi < fragments.Count; fi++)
         {
             if (consumedIndices.Contains(fi) || !fragments[fi].Reviewed) continue;
-            var kept = fragments[fi].Clone();
-            if (fitted.Any(f => Math.Min(f.End, kept.End) - Math.Max(f.Start, kept.Start) > 1e-5))
-                continue;
-            fitted.Add(kept);
+            var kept = fragments[fi];
+            while (firstFitted < fitted.Count && fitted[firstFitted].End <= kept.Start + 1e-5) firstFitted++;
+            var overlaps = false;
+            for (var j = firstFitted; j < fitted.Count && fitted[j].Start < kept.End - 1e-5; j++)
+                if (Math.Min(fitted[j].End, kept.End) - Math.Max(fitted[j].Start, kept.Start) > 1e-5)
+                {
+                    overlaps = true;
+                    break;
+                }
+            if (!overlaps) outside.Add(kept.Clone());
         }
 
-        fitted = fitted.OrderBy(n => n.Start).ThenBy(n => n.End).ToList();
+        fitted = fitted.Concat(outside).OrderBy(n => n.Start).ThenBy(n => n.End).ToList();
         var usedIds = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < fitted.Count; i++)
         {
@@ -532,19 +612,48 @@ internal static class MusicEventReview
     }
 
     internal static void ApplyVocalMelodyOptions(
+        TrackEventReview review, KaraokeLyricsDocument? lyrics, KaraokeDetectionSettings settings,
+        Func<double, double?>? lyricToReviewTime = null) =>
+        ApplyVocalMelodyOptions(review, lyrics, settings.VocalMonophonicNoOverlap, settings.FitVocalNotesToLyrics,
+            lyricToReviewTime, settings.VocalLyricSnapSeconds,
+            (VocalPitchAnalyzer.HzToMidi(settings.VocalMinHz), VocalPitchAnalyzer.HzToMidi(settings.VocalMaxHz)));
+
+    internal static void ApplyVocalMelodyOptions(
         TrackEventReview review,
         KaraokeLyricsDocument? lyrics,
         bool monophonicNoOverlap,
         bool fitToLyrics,
-        Func<double, double?>? lyricToReviewTime = null)
+        Func<double, double?>? lyricToReviewTime = null,
+        double maxSnapSeconds = 0.25,
+        (double Min, double Max)? preferredMidiRange = null)
     {
         if (!monophonicNoOverlap && !fitToLyrics) return;
         var notes = review.Events.Where(e => e.Kind == "note").ToList();
         var others = review.Events.Where(e => e.Kind != "note").ToList();
         var processed = fitToLyrics && lyrics is { Lines.Count: > 0 }
-            ? FitVocalNotesToLyrics(notes, lyrics, lyricToReviewTime)
-            : SeparateMonophonicNotes(notes);
+            ? FitVocalNotesToLyrics(notes, lyrics, lyricToReviewTime, maxSnapSeconds, preferredMidiRange)
+            : SeparateMonophonicNotes(notes, preferredMidiRange: preferredMidiRange);
         review.Events = others.Concat(processed).OrderBy(e => e.Start).ThenBy(e => e.End).ToList();
+    }
+
+    internal static int CountUnlinkedWords(KaraokeLyricsDocument? lyrics, IEnumerable<MusicReviewEvent> events,
+        Func<double, double?>? lyricToReviewTime = null)
+    {
+        if (lyrics is null) return 0;
+        var isCurrent = CreateLyricsRevisionMatcher(lyrics);
+        var linked = events.Where(item => item.Kind == "note" && item.LineIndex.HasValue && item.WordIndex.HasValue &&
+                isCurrent(item.LyricsRevision) && !string.IsNullOrEmpty(item.LyricText))
+            .Select(item => (item.LineIndex!.Value, item.WordIndex!.Value)).ToHashSet();
+        var count = 0;
+        for (var li = 0; li < lyrics.Lines.Count; li++)
+            for (var wi = 0; wi < lyrics.Lines[li].Words.Count; wi++)
+            {
+                var word = lyrics.Lines[li].Words[wi];
+                if (lyricToReviewTime is null || lyricToReviewTime(word.Start) is double start &&
+                    lyricToReviewTime(word.End) is double end && end > start)
+                    if (!linked.Contains((li, wi))) count++;
+            }
+        return count;
     }
 
     internal static void Bind(MusicReviewEvent item, KaraokeLyricsDocument document, int line, int? word, string scope, int characterStart, int characterLength, string? revision = null)

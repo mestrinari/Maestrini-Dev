@@ -51,6 +51,21 @@ internal static class ReviewedLeadSheetChecks
         assert(lyricsDespiteOverlap.Lyrics.Count==1&&SheetMusicPdfExporter.ExportReviewedLyrics(lyricsDespiteOverlap).Length>500,"Lyric/chord PDF remains available when the vocal notation contains overlapping notes");
         var rapidLyrics=ReviewedLeadSheetBuilder.BuildLyrics(new(new[]{Word("rapid-a","la",0,0.04),Word("rapid-b","la",0.04,0.08),Word("rapid-c","la",0.08,0.12)},[]),new());
         assert(rapidLyrics.Lyrics.Count==3&&rapidLyrics.Lyrics.Select(l=>l.Tick).Distinct().Count()==3,"Rapid reviewed words remain separate in the lyric PDF independently of the notation subdivision");
+        var linkedPickup = Note("linked-pickup", "C4", 0.5, 1.5);
+        linkedPickup.LyricText = "la";
+        linkedPickup.LyricStart = 0.75;
+        linkedPickup.LyricEnd = 1.25;
+        var pickupLyrics = ReviewedLeadSheetBuilder.BuildLyrics(new([linkedPickup], []), new(OriginSeconds: 1));
+        assert(pickupLyrics.Lyrics.Single().Tick == 0 && linkedPickup.LyricStart == 0.75,
+            "A linked syllable crossing the score origin is clipped in the lyric PDF and retains its original timing");
+        var sustainedChord = new MusicReviewEvent { Id = "chord-a", Kind = "chord", Label = "C", Start = 0, End = 2, Reviewed = true };
+        var chordOverlap = new ReviewedLeadSheetSource([sustainedChord,
+            new() { Id = "chord-b", Kind = "chord", Label = "G", Start = 1, End = 3, Reviewed = true }], []);
+        var chordOverlapSheet = ReviewedLeadSheetBuilder.BuildPreview(chordOverlap, new());
+        var chordOverlapLyrics = ReviewedLeadSheetBuilder.BuildLyrics(chordOverlap, new());
+        assert(chordOverlapSheet.Chords[0].EndTick == chordOverlapSheet.Chords[1].Tick &&
+            chordOverlapLyrics.Chords[0].EndTick == chordOverlapLyrics.Chords[1].Tick && sustainedChord.End == 2,
+            "An overlapping chord releases at the next attack in the staff and lyric previews without changing the reviewed interval");
         var overlapSource=new ReviewedLeadSheetSource(new[]{Note("simultaneous-a","C4",0,1),Note("simultaneous-b","E4",0.5,2)},[]);
         var detailed=ReviewedLeadSheetBuilder.BuildPreview(overlapSource,new(DetailedTiming:true));
         assert(detailed.Bars.SelectMany(b=>b.Symbols).Where(n=>n.Midi is not null).Select(n=>n.SourceId).Distinct().Count()==2&&overlapSource.Events[0].End==1,"Detailed preview retains overlapping source notes without rewriting the original events");

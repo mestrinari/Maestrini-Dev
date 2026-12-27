@@ -96,6 +96,11 @@ internal static class KaraokeChordChecks
             });
             assert(result.Harmony?.Chords.Count == 2 && temporary is not null && !File.Exists(temporary),
                 "Chord analyzer returns structured harmony and removes its temporary mix");
+            var (offsetPayload, offsetMix) = await KaraokeChordAnalyzer.AnalyzeDetailedAsync(session, CancellationToken.None,
+                (_, _) => Task.FromResult(raw with { DurationSeconds = 1 }), settings: new(ChordOffsetMs: -100));
+            assert(offsetPayload.Harmony?.Chords.Single() is { StartSeconds: 0 } chord &&
+                Math.Abs(chord.EndSeconds - 0.9) < 1e-6 && offsetMix.GetProperty("chordOffsetMs").GetDouble() == -100,
+                "Mix chord synchronization shifts and clips durations, and records the requested offset");
 
             // F13: política explícita de mixagem e identidade determinística
             var bassPath = Path.Combine(root, "bass.wav");
@@ -159,6 +164,13 @@ internal static class KaraokeChordChecks
                 && fitted[4].LyricText == "luz" && Math.Abs(fitted[4].Start - 2.00) < 1e-6 && Math.Abs(fitted[4].End - 2.40) < 1e-6
                 && fitted.Zip(fitted.Skip(1)).All(p => p.First.End <= p.Second.Start + 1e-6),
                 "FitVocalNotesToLyrics splits held notes across syllables, preserves melismas, snaps late attacks and drops lyricless noise");
+            assert(MusicEventReview.CountUnlinkedWords(fitLyrics, fitted) == 0 &&
+                MusicEventReview.CountUnlinkedWords(fitLyrics,
+                    MusicEventReview.FitVocalNotesToLyrics(fitSource.Take(3), fitLyrics, maxSnapSeconds: 0)) == 1,
+                "Vocal coverage distinguishes a fully linked lyric from a word with no pitch evidence");
+            var shifted = new MusicReviewEvent { Kind = "note", Label = "C4", Start = 10.1, End = 10.3 };
+            MusicEventReview.SuggestVocalLinks([shifted], fitLyrics, sourceTime => sourceTime + 10);
+            assert(shifted.LyricText == "can", "Vocal suggestions match syllables using the review's projected time base");
 
             var leadSource = new ReviewedLeadSheetSource(
             [
