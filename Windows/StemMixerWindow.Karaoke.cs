@@ -41,6 +41,9 @@ public partial class StemMixerWindow
     private readonly LiveVocalMonitor _vocalMonitor = new();
     private readonly VocalScoringSession _vocalScoring = new();
     private readonly Queue<(double SourceSeconds, double Midi, VocalTuningStatus Status)> _sungTrail = new();
+    private long _lastTrailSampleSequence;
+    private readonly KaraokeOperationTracker _operationTracker = new();
+    internal KaraokeOperationTracker OperationTracker => _operationTracker;
 
     private int _vocalsTrackIndex = -1;
     private bool _syncingVoiceMode;
@@ -435,7 +438,10 @@ public partial class StemMixerWindow
     private async void KaraokeLearnPitch_Click(object sender, RoutedEventArgs e)
     {
         if (_vocalsTrackIndex < 0 || _pitchTask is { IsCompleted: false }) return;
-        var vocalsPath = _rows[_vocalsTrackIndex].Track.Path;
+        var vocalsRow = _rows[_vocalsTrackIndex];
+        var vocalsPath = vocalsRow.Track.Path;
+        var trackId = vocalsRow.Track.Id;
+        var generation = _packageLoadGeneration;
 
         _pitchCancellation?.Cancel();
         _pitchCancellation?.Dispose();
@@ -445,14 +451,28 @@ public partial class StemMixerWindow
         KaraokeStatusText.Text = $"Aprendendo as notas da voz ({_detectionSettings.VocalEngine} no WSL)…";
         try
         {
-            var task = VocalPitchAnalyzer.LearnDetailedAsync(vocalsPath, cts.Token, _detectionSettings);
-            _pitchTask = task;
-            var detected = await task; var reference = detected.Reference;
-            if (!cts.IsCancellationRequested && !_closed)
+            var detected = await _operationTracker.RunAsync(
+                "Notas da voz",
+                generation,
+                () => _packageLoadGeneration,
+                () => _closed,
+                trackId,
+                _detectionSettings.VocalEngine,
+                $"conf={_detectionSettings.VocalConfidence:0.##};step={_detectionSettings.VocalStepSeconds:0.###}",
+                async token =>
+                {
+                    var task = VocalPitchAnalyzer.LearnDetailedAsync(vocalsPath, token, _detectionSettings);
+                    _pitchTask = task;
+                    var res = await task;
+                    return (res, KaraokeOperationState.Completed, res.Reference.SourceSha256, res.Reference.Points.Count, res.Raw.Warnings.Count, $"{res.Reference.Points.Count} pontos");
+                },
+                cts.Token);
+            var reference = detected.Reference;
+            if (!cts.IsCancellationRequested && !_closed && generation == _packageLoadGeneration)
             {
                 ArchiveVoiceOriginal(_vocalPitchRef); ArchiveVoiceOriginal(reference);
-                var rawId = RecordRawVoice(_rows[_vocalsTrackIndex].Track.Id, detected);
-                var preserveReview = _vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && voiceReview.Edited;
+                var rawId = RecordRawVoice(trackId, detected);
+                var preserveReview = _vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(trackId, out var voiceReview) && voiceReview.Edited;
                 if (!preserveReview) { _vocalPitchRef = reference; SeedVoiceReview(reference, analysisId: rawId); }
                 RefreshEventOverlays();
                 MarkPackageChanged();
@@ -481,7 +501,10 @@ public partial class StemMixerWindow
     private async void KaraokeRecognize_Click(object sender, RoutedEventArgs e)
     {
         if (_vocalsTrackIndex < 0 || _karaokeTask is { IsCompleted: false }) return;
-        var vocalsPath = _rows[_vocalsTrackIndex].Track.Path;
+        var vocalsRow = _rows[_vocalsTrackIndex];
+        var vocalsPath = vocalsRow.Track.Path;
+        var trackId = vocalsRow.Track.Id;
+        var generation = _packageLoadGeneration;
         var model = KaraokeModelBox.SelectedValue as string ?? "large-v3";
         var language = KaraokeLanguageBox.SelectedValue as string ?? "auto";
         var useCtc = KaraokeCtcAlignBox.IsChecked == true;
@@ -490,11 +513,24 @@ public partial class StemMixerWindow
         SetKaraokeBusy(true, $"Processando voz com {model} no WSL (pode levar alguns minutos na CPU)…");
         try
         {
-            var task = WslLyricsService.TranscribeAndAlignAsync(
-                vocalsPath, model, language, useCtc, allowDownload: true, cts.Token);
-            _karaokeTask = task;
-            var doc = await task;
-            if (!cts.IsCancellationRequested && !_closed)
+            var doc = await _operationTracker.RunAsync(
+                "Reconhecimento de letra",
+                generation,
+                () => _packageLoadGeneration,
+                () => _closed,
+                trackId,
+                model,
+                $"lang={language};ctc={useCtc}",
+                async token =>
+                {
+                    var task = WslLyricsService.TranscribeAndAlignAsync(vocalsPath, model, language, useCtc, allowDownload: true, token);
+                    _karaokeTask = task;
+                    var res = await task;
+                    var state = res.Lines.Count == 0 ? KaraokeOperationState.Partial : KaraokeOperationState.Completed;
+                    return (res, state, res.SourceSha256, res.Lines.Sum(l => l.Words.Count), res.Warnings.Count, $"{res.Lines.Count} linha(s)");
+                },
+                cts.Token);
+            if (!cts.IsCancellationRequested && !_closed && generation == _packageLoadGeneration)
             {
                 if (doc.Lines.Count == 0)
                     KaraokeStatusText.Text = "Nenhuma palavra reconhecida no áudio da voz.";
@@ -527,7 +563,10 @@ public partial class StemMixerWindow
             return;
         }
 
-        var vocalsPath = _rows[_vocalsTrackIndex].Track.Path;
+        var vocalsRow = _rows[_vocalsTrackIndex];
+        var vocalsPath = vocalsRow.Track.Path;
+        var trackId = vocalsRow.Track.Id;
+        var generation = _packageLoadGeneration;
         var language = KaraokeLanguageBox.SelectedValue as string ?? _karaokeDoc?.Language ?? "pt";
         if (language == "auto")
             language = _karaokeDoc?.Language is { Length: > 0 } prevLang && prevLang != "auto" ? prevLang : "pt";
@@ -536,11 +575,24 @@ public partial class StemMixerWindow
         SetKaraokeBusy(true, "Realinhando letra corrigida diretamente no áudio de voz (wav2vec2)…");
         try
         {
-            var task = WslLyricsService.AlignCustomLyricsAsync(
-                vocalsPath, text, language, allowDownload: true, cts.Token);
-            _karaokeTask = task;
-            var doc = await task;
-            if (!cts.IsCancellationRequested && !_closed)
+            var doc = await _operationTracker.RunAsync(
+                "Realinhamento de letra",
+                generation,
+                () => _packageLoadGeneration,
+                () => _closed,
+                trackId,
+                "wav2vec2-ctc",
+                $"lang={language}",
+                async token =>
+                {
+                    var task = WslLyricsService.AlignCustomLyricsAsync(vocalsPath, text, language, allowDownload: true, token);
+                    _karaokeTask = task;
+                    var res = await task;
+                    var state = res.Lines.Count == 0 ? KaraokeOperationState.Partial : KaraokeOperationState.Completed;
+                    return (res, state, res.SourceSha256, res.Lines.Sum(l => l.Words.Count), res.Warnings.Count, $"{res.Lines.Count} linha(s)");
+                },
+                cts.Token);
+            if (!cts.IsCancellationRequested && !_closed && generation == _packageLoadGeneration)
             {
                 if (doc.Lines.Count == 0)
                 {
@@ -1103,7 +1155,7 @@ public partial class StemMixerWindow
         var micRunning = _vocalMonitor.IsRunning;
         KaraokeMicLevelBar.Value = micRunning ? _vocalMonitor.LatestLevel : 0;
 
-        var reading = micRunning ? _vocalMonitor.GetFreshReading() : null;
+        var (reading, sampleSeq) = micRunning ? _vocalMonitor.GetFreshSample() : (null, 0L);
         var sungHz = reading?.Hz;
         var allowOctave = KaraokeAllowOctaveBox.IsChecked == true;
 
@@ -1137,10 +1189,11 @@ public partial class StemMixerWindow
             var eval = VocalPitchEvaluator.Evaluate(target, sungHz, _toleranceCents, allowOctave);
 
             if (fromPlaybackTimer && _vocalPitchRef is not null)
-                _vocalScoring.Record(eval);
+                _vocalScoring.RecordSample(eval, sampleSeq);
 
-            if (fromPlaybackTimer && pitchEvalSeconds is double trailTime && eval.SungMidi is double sm)
+            if (fromPlaybackTimer && pitchEvalSeconds is double trailTime && eval.SungMidi is double sm && sampleSeq > 0 && sampleSeq != _lastTrailSampleSequence)
             {
+                _lastTrailSampleSequence = sampleSeq;
                 if (_sungTrail.Count > 0 && trailTime < _sungTrail.Last().SourceSeconds)
                     _sungTrail.Clear();
                 _sungTrail.Enqueue((trailTime, sm, eval.Status));

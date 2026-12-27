@@ -95,15 +95,33 @@ public partial class StemMixerWindow
         void Add(string name,Func<CancellationToken,Task<string>> action,string? statusKey=null)=>steps.Add(new(name,async token=>
         {
             var key=statusKey??name;
+            var startedAt=DateTimeOffset.UtcNow;
+            var sw=System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 Guard(token);var message=await action(token);Guard(token);
-                if(!stepStatuses.TryGetValue(key,out var existing)||existing.Status=="not_run")
+                var skipped=stepStatuses.TryGetValue(key,out var existing)&&existing.Status=="skipped";
+                if(!skipped&&(!stepStatuses.TryGetValue(key,out existing)||existing.Status=="not_run"))
                     stepStatuses[key]=new(key,"completed",message);
+                _operationTracker.Record(new(Guid.NewGuid().ToString("N")[..12],_operationTracker.SessionId,name,null,generation,null,
+                    "full-analysis",_detectionSettings.MixPolicy,skipped?KaraokeOperationState.SkippedExisting:KaraokeOperationState.Completed,
+                    startedAt,Math.Round(sw.Elapsed.TotalMilliseconds,2),Environment.WorkingSet,0,0,message));
                 RefreshFullAnalysisViews();MarkPackageChanged();await RefreshLeadSheetPreviewsAsync();return message;
             }
-            catch(OperationCanceledException){throw;}
-            catch(Exception error){stepStatuses[key]=new(key,"failed",error.Message);throw;}
+            catch(OperationCanceledException)
+            {
+                var state=_closed||_closing||generation!=_packageLoadGeneration?KaraokeOperationState.DiscardedByContextChange:KaraokeOperationState.Canceled;
+                _operationTracker.Record(new(Guid.NewGuid().ToString("N")[..12],_operationTracker.SessionId,name,null,generation,null,
+                    "full-analysis",_detectionSettings.MixPolicy,state,startedAt,Math.Round(sw.Elapsed.TotalMilliseconds,2),Environment.WorkingSet,0,0,"Cancelada/descartada."));
+                throw;
+            }
+            catch(Exception error)
+            {
+                stepStatuses[key]=new(key,"failed",error.Message);
+                _operationTracker.Record(new(Guid.NewGuid().ToString("N")[..12],_operationTracker.SessionId,name,null,generation,null,
+                    "full-analysis",_detectionSettings.MixPolicy,KaraokeOperationState.Failed,startedAt,Math.Round(sw.Elapsed.TotalMilliseconds,2),Environment.WorkingSet,0,1,error.Message));
+                throw;
+            }
         }));
         if(lyrics&&_vocalsTrackIndex>=0)Add("Letra e sincronia",async token=>
         {

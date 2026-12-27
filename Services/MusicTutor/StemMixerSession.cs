@@ -138,6 +138,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal sealed record MissingSource(string Path, StemTrackState[] Tracks);
 
     private const int MaximumBytes = 64 * 1024 * 1024;
+    internal const int WarningBytes = 48 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -203,6 +204,63 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         }
     }
 
+    internal (int SerializedBytes, bool ApproachingLimit) MeasureSerializedSize()
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions);
+        return (bytes.Length, bytes.Length >= WarningBytes);
+    }
+
+    internal StemMixerSession CompactHistoryForLimit(int targetBytes = 56 * 1024 * 1024)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions);
+        if (bytes.Length <= targetBytes) return this;
+
+        static List<T> KeepEnds<T>(IReadOnlyList<T> items) =>
+            items.Count <= 2 ? items.ToList() : [items[0], items[^1]];
+
+        var review = Review.Clone();
+        var compactedHistory = InstrumentHistory.ToDictionary(
+            p => p.Key,
+            p => KeepEnds(p.Value),
+            StringComparer.Ordinal);
+        review.Revisions = review.Revisions.ToDictionary(
+            p => p.Key,
+            p => KeepEnds(p.Value),
+            StringComparer.Ordinal);
+        review.OriginalHarmonyRuns = KeepEnds(review.OriginalHarmonyRuns);
+        review.RawVoiceRuns = KeepEnds(review.RawVoiceRuns);
+        review.LyricsAnalyses = KeepEnds(review.LyricsAnalyses);
+
+        if (review.OriginalVoiceRuns.Count > 2)
+        {
+            var keepIndices = new SortedSet<int> { 0, review.OriginalVoiceRuns.Count - 1 };
+            foreach (var refIdx in review.VoiceReferenceIds.Values)
+            {
+                if (refIdx >= 0 && refIdx < review.OriginalVoiceRuns.Count)
+                    keepIndices.Add(refIdx);
+            }
+            var indexMap = new Dictionary<int, int>();
+            var newRuns = new List<VocalPitchReference>(keepIndices.Count);
+            foreach (var oldIdx in keepIndices)
+            {
+                indexMap[oldIdx] = newRuns.Count;
+                newRuns.Add(review.OriginalVoiceRuns[oldIdx]);
+            }
+            review.OriginalVoiceRuns = newRuns;
+            foreach (var key in review.VoiceReferenceIds.Keys.ToArray())
+            {
+                var oldIdx = review.VoiceReferenceIds[key];
+                review.VoiceReferenceIds[key] = indexMap.TryGetValue(oldIdx, out var mapped) ? mapped : -1;
+            }
+        }
+
+        return this with
+        {
+            InstrumentHistory = compactedHistory,
+            Review = review
+        };
+    }
+
     internal async Task SaveAsync(string path, CancellationToken token = default)
     {
         Validate();
@@ -215,6 +273,11 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
             Tracks = Tracks.Select(track => track with { Path = Path.GetRelativePath(folder, track.Path) }).ToArray()
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(relative, JsonOptions);
+        if (bytes.Length > MaximumBytes)
+        {
+            var compacted = relative.CompactHistoryForLimit(MaximumBytes);
+            bytes = JsonSerializer.SerializeToUtf8Bytes(compacted, JsonOptions);
+        }
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("A sessão excede o limite de 64 MiB.");
         var temporary = Path.Combine(folder, $".panda-mesa-{Guid.NewGuid():N}.tmp");
         try

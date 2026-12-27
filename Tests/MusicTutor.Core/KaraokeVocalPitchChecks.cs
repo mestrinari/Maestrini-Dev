@@ -73,6 +73,37 @@ internal static class KaraokeVocalPitchChecks
         assert(session.ScoredFrames == 2 && session.InTuneFrames == 1 && Math.Abs(session.ScorePercent - 50.0) < 0.1,
             "Scoring accumulates frames and computes percentage");
 
+        // RecordSample pontua apenas uma vez por amostra acústica e ignora sequência 0
+        var sampleSession = new VocalScoringSession();
+        assert(!sampleSession.RecordSample(bbqEval, 0), "RecordSample ignores interrupted capture sequence 0");
+        assert(sampleSession.RecordSample(bbqEval, 1) && !sampleSession.RecordSample(bbqEval, 1) && sampleSession.ScoredFrames == 1,
+            "RecordSample scores each acoustic sample sequence once across repeated UI ticks");
+        assert(sampleSession.RecordSample(octaveStrict, 2) && sampleSession.ScoredFrames == 2,
+            "RecordSample advances score when a new acoustic sample arrives");
+
+        // LiveVocalMonitor limpa leitura imediatamente no silêncio
+        using (var monitor = new LiveVocalMonitor())
+        {
+            monitor.StartForTesting();
+            var tone = new byte[LiveVocalMonitor.WindowSamples * 2];
+            for (var i = 0; i < LiveVocalMonitor.WindowSamples; i++)
+            {
+                var s = (short)(Math.Sin(2 * Math.PI * 440.0 * i / LiveVocalMonitor.SampleRate) * 16000);
+                tone[i * 2] = (byte)(s & 0xFF);
+                tone[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+            }
+            monitor.FeedPcm16(tone, tone.Length);
+            var activeSample = monitor.GetFreshSample();
+            assert(activeSample.Reading is { Hz: > 430 and < 450 } && activeSample.SampleSequence > 0,
+                "LiveVocalMonitor detects 440 Hz vocal tone and advances sample sequence");
+            var silence = new byte[LiveVocalMonitor.WindowSamples * 2];
+            monitor.FeedPcm16(silence, silence.Length);
+            monitor.FeedPcm16(silence, silence.Length); // drena smoother (capacity 2)
+            var silentSample = monitor.GetFreshSample();
+            assert(silentSample.Reading is null && silentSample.SampleSequence > activeSample.SampleSequence,
+                "LiveVocalMonitor clears stale reading immediately when silence arrives");
+        }
+
         // StemMixTrack PropertyChanged
         var track = new StemMixTrack("vocals", "vocals.wav", true);
         var changed = new List<string>();

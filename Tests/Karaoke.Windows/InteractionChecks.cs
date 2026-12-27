@@ -152,6 +152,24 @@ internal static class InteractionChecks
             if(typeof(StemMixerWindow).GetField("_mixer",F)!.GetValue(customWin) is IDisposable disp)disp.Dispose();
         }
         finally{try{tempWavDir.Delete(recursive:true);}catch(IOException){}}
+
+        // GC seguro de áudios órfãos do workspace
+        var gcDir=Directory.CreateTempSubdirectory("panda-ws-gc-");
+        try
+        {
+            var storeType=assembly.GetType("MaestriniDev.Services.MusicTutor.KaraokeWorkspaceStore")!;
+            var store=Activator.CreateInstance(storeType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,[gcDir.FullName],null)!;
+            var keepHex=new string('a',64);var orphanHex=new string('b',64);
+            var keepDir=Directory.CreateDirectory(Path.Combine(gcDir.FullName,"audio",keepHex));
+            var orphanDir=Directory.CreateDirectory(Path.Combine(gcDir.FullName,"audio",orphanHex));
+            var keepWav=Path.Combine(keepDir.FullName,"source.wav");File.WriteAllBytes(keepWav,[1,2,3,4]);
+            File.WriteAllBytes(Path.Combine(orphanDir.FullName,"source.wav"),[5,6,7,8]);
+            File.WriteAllText(Path.Combine(gcDir.FullName,"workspace.json"),JsonSerializer.Serialize(new{version=1,tabs=new[]{new{session=new{tracks=new[]{new{path=keepWav}}}}}}));
+            var pruned=(int)storeType.GetMethod("PruneUnreferencedAudio",F)!.Invoke(store,[TimeSpan.Zero])!;
+            Check(pruned==1 && Directory.Exists(keepDir.FullName) && !Directory.Exists(orphanDir.FullName),
+                "KaraokeWorkspaceStore.PruneUnreferencedAudio deletes orphaned audio hashes and keeps referenced ones");
+        }
+        finally{try{gcDir.Delete(recursive:true);}catch(IOException){}}
     }
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
     {

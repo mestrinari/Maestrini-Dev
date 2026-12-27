@@ -27,6 +27,12 @@ internal static class KaraokePackageImporter
                     total = checked(total + entry.Length);
                     if (total > 20L * 1024 * 1024 * 1024)
                         throw new InvalidDataException("O pacote excede o limite de 20 GiB.");
+                }
+                EnsureDiskSpaceAvailable(folder, total);
+                foreach (var entry in zip.Entries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var target = Resolve(folder, entry.FullName);
                     if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
                         Directory.CreateDirectory(target);
                     else
@@ -101,6 +107,28 @@ internal static class KaraokePackageImporter
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             throw;
+        }
+    }
+
+    internal static void EnsureDiskSpaceAvailable(string targetDirectory, long requiredBytes, long? simulatedAvailableBytes = null)
+    {
+        var requiredWithMargin = checked(Math.Max(0L, requiredBytes) + 64L * 1024 * 1024);
+        if (simulatedAvailableBytes is long sim)
+        {
+            if (sim < requiredWithMargin)
+                throw new IOException("Espaço em disco insuficiente para extrair o pacote Panda.");
+            return;
+        }
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(targetDirectory));
+            if (string.IsNullOrWhiteSpace(root)) return;
+            var drive = new DriveInfo(root);
+            if (drive.IsReady && drive.AvailableFreeSpace < requiredWithMargin)
+                throw new IOException("Espaço em disco insuficiente para extrair o pacote Panda.");
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or UnauthorizedAccessException)
+        {
         }
     }
 

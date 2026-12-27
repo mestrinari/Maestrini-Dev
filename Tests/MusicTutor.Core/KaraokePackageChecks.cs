@@ -102,6 +102,33 @@ internal static class KaraokePackageChecks
             var entries = PandaPackageLibrary.List(libraryFolder);
             assert(entries.Length == 2 && entries[0].Name == "A.panda" && entries.All(e => Path.IsPathFullyQualified(e.Path)),
                 "Library lists Panda files case-insensitively with full paths and stable ordering");
+
+            // Verificação de espaço livre na importação de pacotes
+            var diskRejected = false;
+            try { KaraokePackageImporter.EnsureDiskSpaceAvailable(root, 100L * 1024 * 1024, simulatedAvailableBytes: 50L * 1024 * 1024); }
+            catch (IOException) { diskRejected = true; }
+            assert(diskRejected, "EnsureDiskSpaceAvailable rejects extraction when free space is below required size + margin");
+            KaraokePackageImporter.EnsureDiskSpaceAvailable(root, 10L * 1024 * 1024, simulatedAvailableBytes: 200L * 1024 * 1024);
+
+            // Contrato de telemetria KaraokeOperationTracker
+            var tracker = new KaraokeOperationTracker("sess-test", maxHistory: 8);
+            var gen = 1;
+            var okVal = await tracker.RunAsync("Etapa", 1, () => gen, () => false, "t1", "swiftf0", "default",
+                _ => Task.FromResult((42, KaraokeOperationState.Completed, (string?)new string('a', 64), 10, 0, new string('x', 300))),
+                CancellationToken.None);
+            var discarded = false;
+            try
+            {
+                await tracker.RunAsync("Etapa2", 1, () => gen, () => false, "t1", "swiftf0", "default",
+                    _ => { gen = 2; return Task.FromResult((0, KaraokeOperationState.Completed, (string?)null, 0, 0, "ok")); },
+                    CancellationToken.None);
+            }
+            catch (OperationCanceledException) { discarded = true; }
+            var history = tracker.GetHistory();
+            assert(okVal == 42 && discarded && history.Count == 2
+                && history[0].FinalState == KaraokeOperationState.Completed && history[0].Detail.Length <= 240
+                && history[1].FinalState == KaraokeOperationState.DiscardedByContextChange,
+                "KaraokeOperationTracker records bounded telemetry and discards stale-context completions");
         }
         finally { Directory.Delete(root, true); }
     }

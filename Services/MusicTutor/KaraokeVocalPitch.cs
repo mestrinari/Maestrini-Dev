@@ -457,6 +457,7 @@ public static class VocalPitchEvaluator
 
 public sealed class VocalScoringSession
 {
+    private long _lastSampleSequence;
     public int ScoredFrames { get; private set; }
     public int InTuneFrames { get; private set; }
     public double ScoreSum { get; private set; }
@@ -464,6 +465,15 @@ public sealed class VocalScoringSession
     public int BestStreak { get; private set; }
 
     public double ScorePercent => ScoredFrames == 0 ? 0.0 : 100.0 * ScoreSum / ScoredFrames;
+
+    public bool RecordSample(VocalEvaluationResult result, long sampleSequence)
+    {
+        if (sampleSequence <= 0 || sampleSequence == _lastSampleSequence)
+            return false;
+        _lastSampleSequence = sampleSequence;
+        Record(result);
+        return true;
+    }
 
     public void Record(VocalEvaluationResult result)
     {
@@ -488,6 +498,7 @@ public sealed class VocalScoringSession
 
     public void Reset()
     {
+        _lastSampleSequence = 0;
         ScoredFrames = 0;
         InTuneFrames = 0;
         ScoreSum = 0.0;
@@ -519,21 +530,50 @@ public sealed class LiveVocalMonitor : IDisposable
 
     private RealtimePitchReading? _latestReading;
     private long _latestTimestampTicks;
+    private long _latestAnalysisTicks;
+    private long _sampleSequence;
     private double _latestLevel;
 
     public bool IsRunning { get; private set; }
     public double LatestLevel => Volatile.Read(ref _latestLevel);
 
-    public RealtimePitchReading? GetFreshReading(TimeSpan? maxAge = null)
+    public (RealtimePitchReading? Reading, long SampleSequence) GetFreshSample(TimeSpan? maxAge = null)
     {
-        var reading = Volatile.Read(ref _latestReading);
-        if (reading is null)
-            return null;
-
-        var ageTicks = DateTime.UtcNow.Ticks - Volatile.Read(ref _latestTimestampTicks);
+        var seq = Volatile.Read(ref _sampleSequence);
+        if (seq <= 0)
+            return (null, 0);
         var limit = (maxAge ?? TimeSpan.FromMilliseconds(260)).Ticks;
-        return ageTicks <= limit ? reading : null;
+        var nowTicks = DateTime.UtcNow.Ticks;
+        if (nowTicks - Volatile.Read(ref _latestAnalysisTicks) > limit)
+            return (null, 0);
+        var reading = Volatile.Read(ref _latestReading);
+        if (reading is not null && nowTicks - Volatile.Read(ref _latestTimestampTicks) > limit)
+            reading = null;
+        return (reading, seq);
     }
+
+    public RealtimePitchReading? GetFreshReading(TimeSpan? maxAge = null) => GetFreshSample(maxAge).Reading;
+
+    internal void StartForTesting(double rmsGate = 0.010)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _rmsGate = Math.Clamp(rmsGate, 0.002, 0.1);
+            _ringWritePos = 0;
+            _filledSamples = 0;
+            _smoother.Reset();
+            Volatile.Write(ref _latestReading, null);
+            Volatile.Write(ref _latestTimestampTicks, 0);
+            Volatile.Write(ref _latestAnalysisTicks, 0);
+            Volatile.Write(ref _sampleSequence, 0);
+            Volatile.Write(ref _latestLevel, 0.0);
+            IsRunning = true;
+        }
+    }
+
+    internal void FeedPcm16(byte[] buffer, int bytesRecorded) =>
+        ProcessPcm16Buffer(buffer, bytesRecorded, sender: null, checkWaveIn: false);
 
     public void Start(int deviceIndex = 0, double rmsGate = 0.010)
     {
@@ -555,6 +595,9 @@ public sealed class LiveVocalMonitor : IDisposable
             _filledSamples = 0;
             _smoother.Reset();
             Volatile.Write(ref _latestReading, null);
+            Volatile.Write(ref _latestTimestampTicks, 0);
+            Volatile.Write(ref _latestAnalysisTicks, 0);
+            Volatile.Write(ref _sampleSequence, 0);
             Volatile.Write(ref _latestLevel, 0.0);
 
             waveIn.DataAvailable += OnDataAvailable;
@@ -593,27 +636,34 @@ public sealed class LiveVocalMonitor : IDisposable
         {
             DisposeWaveIn(waveIn);
             Volatile.Write(ref _latestReading, null);
+            Volatile.Write(ref _latestTimestampTicks, 0);
+            Volatile.Write(ref _latestAnalysisTicks, 0);
+            Volatile.Write(ref _sampleSequence, 0);
             Volatile.Write(ref _latestLevel, 0.0);
         }
     }
 
-    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    private void OnDataAvailable(object? sender, WaveInEventArgs e) =>
+        ProcessPcm16Buffer(e.Buffer, e.BytesRecorded, sender, checkWaveIn: true);
+
+    private void ProcessPcm16Buffer(byte[] buffer, int bytesRecorded, object? sender, bool checkWaveIn)
     {
-        if (e.BytesRecorded < 2)
+        if (bytesRecorded < 2)
             return;
 
         RealtimePitchReading? smoothed = null;
+        var windowAnalyzed = false;
         double peak = 0.0;
 
         lock (_sync)
         {
-            if (!IsRunning || !ReferenceEquals(sender, _waveIn))
+            if (!IsRunning || (checkWaveIn && !ReferenceEquals(sender, _waveIn)))
                 return;
 
-            var sampleCount = e.BytesRecorded / 2;
+            var sampleCount = bytesRecorded / 2;
             for (var i = 0; i < sampleCount; i++)
             {
-                var raw = BitConverter.ToInt16(e.Buffer, i * 2) / 32768f;
+                var raw = BitConverter.ToInt16(buffer, i * 2) / 32768f;
                 var abs = Math.Abs(raw);
                 if (abs > peak)
                     peak = abs;
@@ -626,6 +676,7 @@ public sealed class LiveVocalMonitor : IDisposable
 
             if (_filledSamples >= WindowSamples)
             {
+                windowAnalyzed = true;
                 var tail = WindowSamples - _ringWritePos;
                 Array.Copy(_ringBuffer, _ringWritePos, _analysisWindow, 0, tail);
                 if (_ringWritePos > 0)
@@ -641,10 +692,14 @@ public sealed class LiveVocalMonitor : IDisposable
         }
 
         Volatile.Write(ref _latestLevel, Math.Clamp(peak, 0.0, 1.0));
-        if (smoothed is not null)
+        if (windowAnalyzed)
         {
+            var nowTicks = DateTime.UtcNow.Ticks;
             Volatile.Write(ref _latestReading, smoothed);
-            Volatile.Write(ref _latestTimestampTicks, DateTime.UtcNow.Ticks);
+            Volatile.Write(ref _latestAnalysisTicks, nowTicks);
+            if (smoothed is not null)
+                Volatile.Write(ref _latestTimestampTicks, nowTicks);
+            Interlocked.Increment(ref _sampleSequence);
         }
     }
 

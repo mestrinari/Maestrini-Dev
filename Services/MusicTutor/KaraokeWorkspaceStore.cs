@@ -46,6 +46,18 @@ internal sealed class KaraokeWorkspaceStore(string directory)
                 }
                 token.ThrowIfCancellationRequested();
                 if (new FileInfo(temporary).Length > 128L * 1024 * 1024)
+                {
+                    var compactedTabs = tabs.Select(t => t with { Session = t.Session.CompactHistoryForLimit(32 * 1024 * 1024) }).ToArray();
+                    File.Delete(temporary);
+                    await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
+                    {
+                        await JsonSerializer.SerializeAsync(stream, snapshot with { Tabs = compactedTabs }, Options, token).ConfigureAwait(false);
+                        await stream.FlushAsync(token).ConfigureAwait(false);
+                        stream.Flush(flushToDisk: true);
+                    }
+                    token.ThrowIfCancellationRequested();
+                }
+                if (new FileInfo(temporary).Length > 128L * 1024 * 1024)
                     throw new InvalidDataException("A recuperação excede 128 MiB. Salve os pacotes e feche algumas abas para reduzir o tamanho.");
                 if (File.Exists(Manifest))
                 {
@@ -56,10 +68,75 @@ internal sealed class KaraokeWorkspaceStore(string directory)
                     else File.Move(temporary, Manifest, overwrite: true);
                 }
                 else File.Move(temporary, Manifest);
+                try { PruneUnreferencedAudio(TimeSpan.FromMinutes(15)); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
         finally { _gate.Release(); }
+    }
+
+    internal int PruneUnreferencedAudio(TimeSpan? minimumAge = null)
+    {
+        var audioRoot = Path.Combine(_directory, "audio");
+        if (!Directory.Exists(audioRoot)) return 0;
+
+        var manifests = new[] { Manifest, Manifest + ".previous" }.Where(File.Exists).ToArray();
+        if (manifests.Length == 0) return 0;
+
+        var referencedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var manifestPath in manifests)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+                if (!doc.RootElement.TryGetProperty("tabs", out var tabsEl) || tabsEl.ValueKind != JsonValueKind.Array)
+                    return 0;
+                foreach (var tabEl in tabsEl.EnumerateArray())
+                {
+                    if (!tabEl.TryGetProperty("session", out var sessEl) || !sessEl.TryGetProperty("tracks", out var tracksEl) || tracksEl.ValueKind != JsonValueKind.Array)
+                        continue;
+                    foreach (var trackEl in tracksEl.EnumerateArray())
+                    {
+                        if (trackEl.TryGetProperty("path", out var pathEl) && pathEl.GetString() is { Length: > 0 } trackPath)
+                        {
+                            var dir = Path.GetDirectoryName(Path.GetFullPath(trackPath));
+                            if (!string.IsNullOrEmpty(dir)) referencedFolders.Add(dir);
+                        }
+                    }
+                }
+            }
+            catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return 0;
+            }
+        }
+
+        var age = minimumAge ?? TimeSpan.FromMinutes(10);
+        var cutoff = DateTime.UtcNow - age;
+        var pruned = 0;
+        foreach (var dir in Directory.EnumerateDirectories(audioRoot))
+        {
+            var name = Path.GetFileName(dir);
+            if (name.Length != 64 || !name.All(Uri.IsHexDigit)) continue;
+            var fullFolder = Path.GetFullPath(dir);
+            if (referencedFolders.Contains(fullFolder)) continue;
+
+            if (age > TimeSpan.Zero)
+            {
+                var dirTime = Directory.GetLastWriteTimeUtc(fullFolder);
+                var wavPath = Path.Combine(fullFolder, "source.wav");
+                var wavTime = File.Exists(wavPath) ? File.GetLastWriteTimeUtc(wavPath) : dirTime;
+                if (dirTime > cutoff || wavTime > cutoff) continue;
+            }
+
+            Directory.Delete(fullFolder, recursive: true);
+            foreach (var key in _copies.Where(kv => string.Equals(Path.GetDirectoryName(kv.Value.Copy), fullFolder, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToArray())
+                _copies.Remove(key);
+            pruned++;
+        }
+        return pruned;
     }
 
     private async Task<string> PreserveAudioAsync(string source, CancellationToken token)

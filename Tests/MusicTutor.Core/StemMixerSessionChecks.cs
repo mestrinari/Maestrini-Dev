@@ -127,6 +127,31 @@ internal static class StemMixerSessionChecks
                 && reloaded.Tracks[0].Path == replacement && original.SequenceEqual(afterRecovery),
                 "Saving recovered links preserves timing and can leave the original session untouched");
 
+            // CompactHistoryForLimit preserva primeiro, último e referências ativas de voz
+            var refPitch0 = new VocalPitchReference("1.0", "swiftf0", 1.0, 0.1, [new(0.1, 220, 57, 0.9)]);
+            var refPitch1 = new VocalPitchReference("1.0", "swiftf0", 1.0, 0.1, [new(0.2, 246.94, 59, 0.9)]);
+            var refPitch2 = new VocalPitchReference("1.0", "swiftf0", 1.0, 0.1, [new(0.3, 261.63, 60, 0.9)]);
+            var refPitch3 = new VocalPitchReference("1.0", "swiftf0", 1.0, 0.1, [new(0.4, 293.66, 62, 0.9)]);
+            var bloatedReview = new MusicReviewState
+            {
+                OriginalVoiceRuns = [refPitch0, refPitch1, refPitch2, refPitch3],
+                VoiceReferenceIds = new() { ["active-voice"] = 1 },
+                OriginalHarmonyRuns = Enumerable.Range(0, 5).Select(i => System.Text.Json.JsonSerializer.SerializeToElement(new { run = i })).ToList()
+            };
+            var bloatedSession = reloaded with
+            {
+                InstrumentHistory = new() { ["g1"] = Enumerable.Range(0, 5).Select(i => System.Text.Json.JsonSerializer.SerializeToElement(new { run = i })).ToList() },
+                Review = bloatedReview
+            };
+            var compacted = bloatedSession.CompactHistoryForLimit(targetBytes: 1);
+            compacted.Validate();
+            var mappedIdx = compacted.Review.VoiceReferenceIds["active-voice"];
+            check(compacted.InstrumentHistory["g1"].Count == 2
+                && compacted.Review.OriginalHarmonyRuns.Count == 2
+                && compacted.Review.OriginalVoiceRuns.Count == 3
+                && mappedIdx >= 0 && compacted.Review.OriginalVoiceRuns[mappedIdx].Points[0].Midi == 59,
+                "CompactHistoryForLimit trims intermediate history while preserving active VoiceReferenceIds");
+
         }
         finally { root.Delete(recursive: true); }
     }
