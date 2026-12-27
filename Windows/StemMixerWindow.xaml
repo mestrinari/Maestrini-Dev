@@ -178,6 +178,11 @@
                     <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
                     <Button Content="Revisar voz / sílabas…" Click="ReviewVoice_Click" Margin="0,0,10,0" />
                     <Button Content="Exportar JSON revisado…" Click="ExportReviewedJson_Click" Margin="0,0,10,0" />
+                    <TextBlock Text="Faixa de voz:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="KaraokeVocalTrackBox" Width="154" SelectedValuePath="Tag" Margin="0,0,10,0"
+                              SelectionChanged="KaraokeVocalTrack_Changed"
+                              AutomationProperties.Name="Faixa de voz do karaokê"
+                              ToolTip="Escolha qual trilha da mesa contém a voz principal (ou Nenhuma para sessão instrumental)." />
                     <TextBlock Text="Voz na base:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeVoiceModeBox" Width="138" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,10,0"
                               SelectionChanged="KaraokeVoiceMode_Changed" AutomationProperties.Name="Modo da faixa de voz"

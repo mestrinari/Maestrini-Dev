@@ -111,7 +111,40 @@ internal static class MusicEventReview
         item.Label = item.LyricText = item.WordText = text[..character]; after.Label = after.LyricText = after.WordText = text[character..]; after.JoinWithPrevious = true; return after;
     }
     internal static string LyricsRevision(KaraokeLyricsDocument? document) => document is null ? "" :
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            document.Lines.Select(line => new
+            {
+                start = Math.Round(line.Start, 6),
+                end = Math.Round(line.End, 6),
+                text = line.Text,
+                words = line.Words.Select(word => new
+                {
+                    text = word.Text,
+                    start = Math.Round(word.Start, 6),
+                    end = Math.Round(word.End, 6),
+                    join = word.JoinWithPrevious,
+                    syllables = word.Syllables is { Count: > 0 }
+                        ? word.Syllables.Select(s => new
+                        {
+                            text = s.Text,
+                            start = Math.Round(s.Start, 6),
+                            end = Math.Round(s.End, 6),
+                            cs = s.CharacterStart,
+                            cl = s.CharacterLength
+                        }).ToArray()
+                        : null
+                }).ToArray()
+            }))));
+
+    internal static string LegacyLyricsRevision(KaraokeLyricsDocument? document) => document is null ? "" :
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document))));
+
+    internal static bool MatchesLyricsRevision(string? storedRevision, KaraokeLyricsDocument? document)
+    {
+        if (string.IsNullOrEmpty(storedRevision) || document is null) return false;
+        if (storedRevision == LyricsRevision(document) || storedRevision == LegacyLyricsRevision(document)) return true;
+        return document.SourceSha256 is not null && storedRevision == LegacyLyricsRevision(document with { SourceSha256 = null });
+    }
 
     internal static TrackEventReview FromInstrument(string trackId, JsonElement data)
     {
@@ -216,7 +249,7 @@ internal static class MusicEventReview
                             if (n.Id != prevNote.Id && Math.Abs(n.Start - t0) <= 1e-5 && n.End > prevNote.End + 0.03
                                 && Math.Abs((n.Confidence ?? 0.75) - (prevNote.Confidence ?? 0.75)) <= 0.15
                                 && Math.Abs(midi - prevMidi!.Value) <= 12)
-                                score += 2.2;
+                                score += 2.8;
                             else if (n.Id == prevNote.Id)
                                 score += 1.5;
                             score -= Math.Min(24.0, Math.Abs(midi - prevMidi!.Value)) * 0.25;

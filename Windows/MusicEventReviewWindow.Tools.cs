@@ -60,7 +60,7 @@ internal sealed partial class MusicEventReviewWindow
         {
             if (_busy || !Commit()) return; RecordHistory();
             var items = (allVisible ? _grid.Items.OfType<MusicReviewEvent>() : _grid.SelectedItems.OfType<MusicReviewEvent>()).ToArray();
-            foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && item.LyricsRevision != MusicEventReview.LyricsRevision(_lyrics)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
+            foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(item.LyricsRevision, _lyrics)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
             if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
             Result.Stale = false;
             foreach (var item in items) item.Reviewed = true;
@@ -78,7 +78,7 @@ internal sealed partial class MusicEventReviewWindow
             var items = (includeHidden ? _events : _grid.Items.OfType<MusicReviewEvent>()).ToArray();
             var revision = MusicEventReview.LyricsRevision(_lyrics);
             var unresolved = 0;
-            foreach (var item in items.Where(e => e.Kind == "note" && e.LyricsRevision is not null && e.LyricsRevision != revision))
+            foreach (var item in items.Where(e => e.Kind == "note" && e.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(e.LyricsRevision, _lyrics)))
             {
                 if (_lyrics is not null && item.LineIndex is int line)
                 {
@@ -92,7 +92,7 @@ internal sealed partial class MusicEventReviewWindow
                 }
                 else unresolved++;
             }
-            var current = items.Where(e => e.Kind != "word" || e.LyricsRevision is null || e.LyricsRevision == revision).ToArray();
+            var current = items.Where(e => e.Kind != "word" || e.LyricsRevision is null || MusicEventReview.MatchesLyricsRevision(e.LyricsRevision, _lyrics)).ToArray();
             foreach (var item in current) MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] });
             if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
             foreach (var item in current) item.Reviewed = true;

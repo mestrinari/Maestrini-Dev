@@ -138,6 +138,39 @@ internal static class KaraokeLyricsChecks
             assert(await KaraokeSynchronizer.TryLoadForSourceAsync(wavA, packaged: false) is null,
                 "TryLoadForSourceAsync rejects sidecar when WAV content hash no longer matches");
 
+            // LyricsRevision semântico vs. metadados de execução
+            var baseRev = MusicEventReview.LyricsRevision(origMulti);
+            var metadataChanged = origMulti with
+            {
+                Model = "medium",
+                AlignmentEngine = "faster-whisper",
+                LatencyMs = 999.5,
+                SourceSha256 = new string('a', 64),
+                Warnings = ["Aviso qualquer"],
+                Lines =
+                [
+                    origMulti.Lines[0] with
+                    {
+                        Words =
+                        [
+                            origMulti.Lines[0].Words[0] with { Confidence = 0.12 },
+                            .. origMulti.Lines[0].Words.Skip(1)
+                        ]
+                    }
+                ]
+            };
+            assert(MusicEventReview.LyricsRevision(metadataChanged) == baseRev,
+                "LyricsRevision ignores warnings, latency, model, source_sha256 and confidence metadata");
+            var textChanged = origMulti with
+            {
+                Lines = [origMulti.Lines[0] with { Text = "Quando a madrugada", Words = [origMulti.Lines[0].Words[0] with { Text = "Quando" }, .. origMulti.Lines[0].Words.Skip(1)] }]
+            };
+            assert(MusicEventReview.LyricsRevision(textChanged) != baseRev,
+                "LyricsRevision changes when lyric text changes");
+            var legacyRev = MusicEventReview.LegacyLyricsRevision(origMulti);
+            assert(MusicEventReview.MatchesLyricsRevision(legacyRev, origMulti with { SourceSha256 = new string('b', 64) }),
+                "MatchesLyricsRevision accepts legacy revisions saved before source_sha256");
+
             var scriptPath = Path.Combine(tempDir, "transcribe_lyrics.py");
             await File.WriteAllTextAsync(scriptPath, "# dummy");
             var wslConfig = new MusicWslConfiguration(name => name switch

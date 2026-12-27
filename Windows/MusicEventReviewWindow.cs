@@ -159,7 +159,7 @@ internal sealed partial class MusicEventReviewWindow : Window
         _grid.SelectionChanged += (_, _) =>
         {
             if (_grid.SelectedItem is not MusicReviewEvent item) { Draw(); return; }
-            if (_lyrics is not null && item.LyricsRevision is not null && item.LyricsRevision != MusicEventReview.LyricsRevision(_lyrics))
+            if (_lyrics is not null && item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(item.LyricsRevision, _lyrics))
                 _status.Text = "A letra foi alterada. Refaça este vínculo antes de aprovar para exportação.";
             var time = toLyricTime(item.Start);
             if (_lyrics is not null && time is double t)

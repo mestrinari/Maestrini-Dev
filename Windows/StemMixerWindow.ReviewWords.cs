@@ -43,7 +43,7 @@ public partial class StemMixerWindow
     private KaraokeLyricsDocument? BuildReviewWordDocument(TrackEventReview draft)
     {
         if (!draft.WordsIncluded || _karaokeDoc is null) return null;
-        if (draft.SourceLyricsRevision != MusicEventReview.LyricsRevision(_karaokeDoc)) throw new FormatException("A letra mudou em outra revisão. Reabra este editor antes de aplicar as palavras.");
+        if (!MusicEventReview.MatchesLyricsRevision(draft.SourceLyricsRevision, _karaokeDoc)) throw new FormatException("A letra mudou em outra revisão. Reabra este editor antes de aplicar as palavras.");
         var scope = draft.WordSourceIds.ToHashSet();
         var replacements = draft.Events.Where(e => e.Kind == "word").GroupBy(e => e.SourceWordId!).ToDictionary(g => g.Key, g => g.ToArray());
         if (replacements.Keys.Any(key => !scope.Contains(key))) throw new FormatException("Uma palavra está fora do escopo desta revisão.");

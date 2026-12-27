@@ -147,7 +147,7 @@ public partial class StemMixerWindow
         dialog.PrepareReviewRequested += () =>
         {
             var draft = dialog.GetDraft();
-            if (draft.WordsIncluded && draft.SourceLyricsRevision != MusicEventReview.LyricsRevision(_karaokeDoc))
+            if (draft.WordsIncluded && !MusicEventReview.MatchesLyricsRevision(draft.SourceLyricsRevision, _karaokeDoc))
             {
                 if (dialog.HasEditedWords()) throw new FormatException("A letra mudou e há palavras editadas neste rascunho. Suas alterações foram mantidas; confira ou recarregue as palavras antes de aplicar.");
                 dialog.ReplaceWords(WithReviewWords(id, draft, force: true), _karaokeDoc);
@@ -341,6 +341,7 @@ public partial class StemMixerWindow
 
     private void RefreshEventOverlays()
     {
+        InvalidatePitchCanvas();
         foreach (var view in _inlineWaveforms)
             if (view.Tag is TrackRow row) view.SetEvents(EnsureEventReview(row.Track.Id).Events.Select(e => { var copy = e.Clone(); if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); return copy; }));
         if (_masterWaveView is not null)
@@ -376,7 +377,7 @@ public partial class StemMixerWindow
         {
             trackId = track.TrackId, track.AnalysisId,
             tempoBpm = ReviewedTempo(track, onlyReviewed),
-            events = track.Events.Where(e => (!onlyReviewed || e.Reviewed && !track.Stale) && (!onlyReviewed || e.LyricsRevision is null || e.LyricsRevision == revision))
+            events = track.Events.Where(e => (!onlyReviewed || e.Reviewed && !track.Stale) && (!onlyReviewed || e.LyricsRevision is null || MusicEventReview.MatchesLyricsRevision(e.LyricsRevision, _karaokeDoc)))
                 .Select(item => new { item, range = ReviewedTimelineRange(track, item) }).Select(value => new { value.item, start = value.range.Start, end = value.range.End })
                 .Where(value => value.start.HasValue && value.end > value.start)
                 .OrderBy(value => value.start).Select(value => new { id = value.item.Id, kind = value.item.Kind, start = value.start, end = value.end,
@@ -384,7 +385,7 @@ public partial class StemMixerWindow
                     mergedFrom = value.item.MergedFrom, sourceWordId = value.item.SourceWordId, joinWithPrevious = value.item.JoinWithPrevious, sourceStart = value.item.Start, sourceEnd = value.item.End, reviewed = value.item.Reviewed,
                     lyric = new { scope = value.item.LyricScope, text = value.item.LyricText, line = value.item.LineIndex, word = value.item.WordIndex,
                         characterStart = value.item.CharacterStart, characterLength = value.item.CharacterLength, revision = value.item.LyricsRevision,
-                        stale = value.item.LyricsRevision is not null && value.item.LyricsRevision != revision } }).ToArray()
+                        stale = value.item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(value.item.LyricsRevision, _karaokeDoc) } }).ToArray()
         }).ToArray();
         double? LyricTime(double source) => _vocalsTrackIndex < 0 ? source : _mixer.GetTiming(_vocalsTrackIndex).ToTimeline(Math.Clamp(source, _mixer.GetTiming(_vocalsTrackIndex).Start, _mixer.GetTiming(_vocalsTrackIndex).End), includeEnd: true);
         var lyricLines = _karaokeDoc?.Lines.Select((line, index) => new { id = index, start = LyricTime(line.Start), end = LyricTime(line.End), text = line.Text,

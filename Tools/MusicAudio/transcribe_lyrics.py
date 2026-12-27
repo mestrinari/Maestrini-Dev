@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
 import json
 import math
 import os
@@ -330,6 +331,202 @@ def _align_words_in_emissions(
     return results
 
 
+def _estimate_ctc_tokens(
+    words_text: list[str],
+    vocab: dict[str, int],
+    word_delimiter_id: int | None,
+) -> int:
+    total = 0
+    has_prev = False
+    for word in words_text:
+        cleaned = _strip_accents_if_needed(word, vocab)
+        char_count = sum(1 for c in cleaned if c in vocab and c != "|")
+        if char_count == 0:
+            continue
+        if has_prev and word_delimiter_id is not None:
+            total += 1
+        total += char_count
+        has_prev = True
+    return total
+
+
+def _decode_greedy_ctc_words(
+    emissions: Any,
+    vocab: dict[str, int],
+    blank_id: int,
+    word_delimiter_id: int | None,
+) -> list[tuple[str, int, int]]:
+    num_frames = int(emissions.shape[0])
+    if num_frames == 0:
+        return []
+    id_to_char = {idx: ch for ch, idx in vocab.items()}
+    best_ids = emissions.argmax(axis=-1).tolist()
+
+    words: list[tuple[str, int, int]] = []
+    cur_chars: list[str] = []
+    cur_start: int | None = None
+    cur_end: int = 0
+    prev_id: int | None = None
+
+    for frame_idx, tok_id in enumerate(best_ids):
+        if tok_id == prev_id:
+            if cur_start is not None and tok_id != blank_id and tok_id != word_delimiter_id:
+                cur_end = frame_idx + 1
+            continue
+        prev_id = tok_id
+        if tok_id == blank_id:
+            continue
+        if word_delimiter_id is not None and tok_id == word_delimiter_id:
+            if cur_chars and cur_start is not None:
+                words.append(("".join(cur_chars), cur_start, cur_end))
+            cur_chars = []
+            cur_start = None
+            continue
+        ch = id_to_char.get(tok_id, "")
+        if not ch or ch == "|":
+            continue
+        if cur_start is None:
+            cur_start = frame_idx
+        cur_chars.append(ch)
+        cur_end = frame_idx + 1
+
+    if cur_chars and cur_start is not None:
+        words.append(("".join(cur_chars), cur_start, cur_end))
+    return words
+
+
+def _align_words_chunked(
+    words_text: list[str],
+    emissions: Any,
+    offset_seconds: float,
+    window_duration: float,
+    vocab: dict[str, int],
+    blank_id: int,
+    word_delimiter_id: int | None,
+    max_trellis_bytes: int = 64 * 1024 * 1024,
+) -> list[tuple[float, float, float]] | None:
+    """Alinha palavras às emissões CTC usando âncoras lexicais e subdivisão recursiva para caber no orçamento de RAM."""
+    if not words_text or emissions.shape[0] == 0 or window_duration <= 0:
+        return None
+
+    num_frames = int(emissions.shape[0])
+    sec_per_frame = window_duration / float(num_frames)
+    est_tokens = _estimate_ctc_tokens(words_text, vocab, word_delimiter_id)
+    if est_tokens == 0:
+        return None
+
+    if num_frames * (2 * max(1, est_tokens) + 1) * 12 <= max_trellis_bytes:
+        return _align_words_in_emissions(
+            words_text, emissions, offset_seconds, window_duration, vocab, blank_id, word_delimiter_id
+        )
+
+    def _distribute_fallback(
+        sub_count: int, f0: int, f1: int, min_start_sec: float
+    ) -> list[tuple[float, float, float]]:
+        win_start = max(min_start_sec, offset_seconds + f0 * sec_per_frame)
+        win_end = max(win_start + 0.02 * sub_count, offset_seconds + f1 * sec_per_frame)
+        step = (win_end - win_start) / float(max(1, sub_count))
+        out: list[tuple[float, float, float]] = []
+        for idx in range(sub_count):
+            st = win_start + idx * step
+            en = max(st + 0.02, win_start + (idx + 1) * step)
+            out.append((round(st, 3), round(en, 3), 0.0))
+        return out
+
+    def _align_range(
+        w0: int, w1: int, f0: int, f1: int, min_start_sec: float
+    ) -> list[tuple[float, float, float]]:
+        sub_words = words_text[w0:w1]
+        count = len(sub_words)
+        if count == 0:
+            return []
+        f0 = max(0, min(num_frames - 1, f0))
+        f1 = max(f0 + 1, min(num_frames, f1))
+        sub_tokens = max(1, _estimate_ctc_tokens(sub_words, vocab, word_delimiter_id))
+        row_bytes = 12 * (2 * sub_tokens + 1)
+        sub_frames = f1 - f0
+
+        if count == 1 and sub_frames * row_bytes > max_trellis_bytes:
+            max_frames = max(2, max_trellis_bytes // max(1, row_bytes))
+            f1 = min(num_frames, f0 + max_frames)
+            sub_frames = f1 - f0
+
+        if sub_frames * row_bytes <= max_trellis_bytes:
+            sub_offset = offset_seconds + f0 * sec_per_frame
+            sub_dur = sub_frames * sec_per_frame
+            aligned = _align_words_in_emissions(
+                sub_words, emissions[f0:f1], sub_offset, sub_dur, vocab, blank_id, word_delimiter_id
+            )
+            if aligned is None or len(aligned) != count:
+                return _distribute_fallback(count, f0, f1, min_start_sec)
+            fixed: list[tuple[float, float, float]] = []
+            cursor_sec = min_start_sec
+            for st, en, conf in aligned:
+                st_f = max(cursor_sec, st)
+                en_f = max(st_f + 0.02, en)
+                fixed.append((round(st_f, 3), round(en_f, 3), round(conf, 3)))
+                cursor_sec = en_f
+            return fixed
+
+        # Subdivide pelo peso de caracteres próximo do ponto médio
+        weights = [max(1, len(w)) for w in sub_words]
+        total_w = sum(weights)
+        acc = 0
+        split_offset = 1
+        for idx, wt in enumerate(weights[:-1], start=1):
+            acc += wt
+            if acc * 2 >= total_w:
+                split_offset = idx
+                break
+        w_mid = w0 + split_offset
+        left_weight = sum(weights[:split_offset])
+        char_ratio = float(left_weight) / float(max(1, total_w))
+
+        min_right_frames = max(2, w1 - w_mid)
+        min_left_frames = max(2, w_mid - w0)
+        est_mid_frame = f0 + int(round(sub_frames * char_ratio))
+        margin = max(25, int(sub_frames * 0.15))
+        left_f1 = max(f0 + min_left_frames, min(f1 - min_right_frames, est_mid_frame + margin))
+
+        left_aligned = _align_range(w0, w_mid, f0, left_f1, min_start_sec)
+        left_last_end = left_aligned[-1][1] if left_aligned else min_start_sec
+        next_f0 = max(
+            f0 + 1,
+            min(f1 - min_right_frames, int((left_last_end - offset_seconds) / sec_per_frame)),
+        )
+        right_aligned = _align_range(w_mid, w1, next_f0, f1, left_last_end)
+        return left_aligned + right_aligned
+
+    # 1. Particionamento por âncoras lexicais CTC
+    hyp_words = _decode_greedy_ctc_words(emissions, vocab, blank_id, word_delimiter_id)
+    ref_norm = [_strip_accents_if_needed(w, vocab).replace("|", "") for w in words_text]
+    hyp_norm = [h[0] for h in hyp_words]
+
+    anchors: list[tuple[int, int]] = [(0, 0)]
+    if hyp_norm:
+        matcher = difflib.SequenceMatcher(None, ref_norm, hyp_norm, autojunk=False)
+        for block in matcher.get_matching_blocks():
+            if block.size == 0:
+                continue
+            if block.size >= 2 or (block.size == 1 and len(ref_norm[block.a]) >= 3):
+                w_idx = block.a
+                f_idx = hyp_words[block.b][1]
+                prev_w, prev_f = anchors[-1]
+                if w_idx > prev_w and f_idx - prev_f >= max(2, (w_idx - prev_w) * 2):
+                    if len(words_text) - w_idx >= 1 and num_frames - f_idx >= max(2, len(words_text) - w_idx):
+                        anchors.append((w_idx, f_idx))
+    anchors.append((len(words_text), num_frames))
+
+    results: list[tuple[float, float, float]] = []
+    cursor_sec = offset_seconds
+    for (w0, f0), (w1, f1) in zip(anchors, anchors[1:]):
+        chunk_res = _align_range(w0, w1, f0, f1, cursor_sec)
+        results.extend(chunk_res)
+        if chunk_res:
+            cursor_sec = chunk_res[-1][1]
+    return results if len(results) == len(words_text) else None
+
+
 def _load_ctc_pipeline(language: str, cache_dir: str, allow_download: bool) -> tuple[Any, Any, dict[str, int], int, int | None, str]:
     from transformers import AutoModelForCTC, AutoProcessor
 
@@ -568,7 +765,7 @@ def run_align_lyrics(
     line_word_lists = [ln.split() for ln in non_empty_lines]
     flat_words = [w for words in line_word_lists for w in words]
 
-    aligned = _align_words_in_emissions(
+    aligned = _align_words_chunked(
         flat_words, emissions, 0.0, total_dur, vocab, blank_id, delimiter_id
     )
     if aligned is None or len(aligned) != len(flat_words):

@@ -105,6 +105,53 @@ internal static class InteractionChecks
         var undoneDraft=(TrackEventReview)reviewType.GetMethod("GetDraft",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null)!;
         Check(undoneDraft.Events.Count(e=>e.Kind=="note")==2,"MusicEventReviewWindow UndoEdit restores original overlapping notes");
         reviewWin.Close();
+
+        // Seleção manual de faixa vocal + object pooling do gráfico vocal
+        var tempWavDir=Directory.CreateTempSubdirectory("panda-vocal-select-");
+        try
+        {
+            var customWav=Path.Combine(tempWavDir.FullName,"estudio-take1.wav");
+            using(var w=new NAudio.Wave.WaveFileWriter(customWav,new NAudio.Wave.WaveFormat(44100,16,1)))
+                w.Write(new byte[44100*2],0,44100*2);
+            var customSession=typeof(StemMixerWindow).GetMethod("CreateWavSession",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,[new[]{customWav}])!;
+            var customWin=(KaraokeWindow)Activator.CreateInstance(typeof(KaraokeWindow),BindingFlags.Instance|BindingFlags.NonPublic,null,[customSession],null)!;
+            customWin.Show();
+            customWin.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+            typeof(StemMixerWindow).GetField("_packageLoading",F)!.SetValue(customWin,false);
+            var vocalBox=(ComboBox)customWin.FindName("KaraokeVocalTrackBox");
+            var recognizeBtn=(Button)customWin.FindName("KaraokeRecognizeButton");
+            var learnBtn=(Button)customWin.FindName("KaraokeLearnPitchButton");
+            var vocalsIdxField=typeof(StemMixerWindow).GetField("_vocalsTrackIndex",F)!;
+            Check((int)vocalsIdxField.GetValue(customWin)! == -1 && !recognizeBtn.IsEnabled && !learnBtn.IsEnabled,
+                "WAV without vocal name starts in instrumental mode until a vocal track is chosen");
+            vocalBox.SelectedValue=0;
+            Check((int)vocalsIdxField.GetValue(customWin)! == 0 && recognizeBtn.IsEnabled && learnBtn.IsEnabled,
+                "Selecting a track in KaraokeVocalTrackBox enables lyrics and pitch actions");
+            vocalBox.SelectedValue=-1;
+            Check((int)vocalsIdxField.GetValue(customWin)! == -1 && !recognizeBtn.IsEnabled,
+                "Switching KaraokeVocalTrackBox back to None restores instrumental mode");
+
+            vocalBox.SelectedValue=0;
+            var pitchRef=new VocalPitchReference("1.0","test",2.0,0.1,
+                Enumerable.Range(0,15).Select(i=>new VocalPitchPoint(i*0.1+0.05,220.0+i*5.0,57.0+i*0.3,0.9)).ToArray());
+            typeof(StemMixerWindow).GetField("_vocalPitchRef",F)!.SetValue(customWin,pitchRef);
+            typeof(StemMixerWindow).GetMethod("InvalidatePitchCanvas",F)!.Invoke(customWin,null);
+            var pitchCanvas=(Canvas)customWin.FindName("KaraokePitchCanvas");
+            pitchCanvas.Width=600;pitchCanvas.Height=260;
+            customWin.UpdateLayout();
+            var drawMethod=typeof(StemMixerWindow).GetMethod("DrawPitchCanvas",F)!;
+            drawMethod.Invoke(customWin,[0.5d]);
+            var countFirst=pitchCanvas.Children.Count;
+            var firstCurve=pitchCanvas.Children.OfType<System.Windows.Shapes.Polyline>().FirstOrDefault();
+            drawMethod.Invoke(customWin,[0.5d]);
+            drawMethod.Invoke(customWin,[0.8d]);
+            var secondCurve=pitchCanvas.Children.OfType<System.Windows.Shapes.Polyline>().FirstOrDefault();
+            Check(countFirst>0 && pitchCanvas.Children.Count==countFirst && ReferenceEquals(firstCurve,secondCurve),
+                "DrawPitchCanvas reuses pooled visual elements instead of clearing and reallocating every 33ms");
+            customWin.Close();
+            if(typeof(StemMixerWindow).GetField("_mixer",F)!.GetValue(customWin) is IDisposable disp)disp.Dispose();
+        }
+        finally{try{tempWavDir.Delete(recursive:true);}catch(IOException){}}
     }
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
     {

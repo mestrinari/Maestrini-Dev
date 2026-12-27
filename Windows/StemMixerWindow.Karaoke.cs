@@ -46,6 +46,7 @@ public partial class StemMixerWindow
     private bool _syncingVoiceMode;
     private bool _syncingTolerance;
     private bool _syncingVocalMelodyFit;
+    private bool _syncingVocalTrack;
     private KaraokeLyricsDocument? _karaokeDoc;
     private VocalPitchReference? _vocalPitchRef;
     private CancellationTokenSource? _karaokeCancellation;
@@ -83,6 +84,7 @@ public partial class StemMixerWindow
         _vocalsTrackIndex = vocalsTrack ?? FindVocalsTrackIndex();
 
         PopulateMicrophones();
+        PopulateVocalTrackChoices();
 
         if (_vocalsTrackIndex < 0)
         {
@@ -118,6 +120,105 @@ public partial class StemMixerWindow
             VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path), VocalPitchAnalyzer.SidecarFileName, packaged);
         if (File.Exists(pitchSidecar))
             _pitchTask = LoadExistingVocalPitchAsync(vocalsRow.Track.Path, packaged);
+    }
+
+    private void PopulateVocalTrackChoices()
+    {
+        if (KaraokeVocalTrackBox is null) return;
+        _syncingVocalTrack = true;
+        try
+        {
+            var items = new List<ComboBoxItem>(_rows.Length + 1)
+            {
+                new() { Content = "Nenhuma (instrumental)", Tag = -1 }
+            };
+            foreach (var row in _rows)
+                items.Add(new ComboBoxItem { Content = $"{row.Index + 1}. {row.Track.Name}", Tag = row.Index });
+            KaraokeVocalTrackBox.ItemsSource = items;
+            KaraokeVocalTrackBox.SelectedValue = _vocalsTrackIndex;
+            KaraokeVocalTrackBox.IsEnabled = _rows.Length > 0;
+        }
+        finally { _syncingVocalTrack = false; }
+    }
+
+    private void KaraokeVocalTrack_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingVocalTrack) return;
+        var selected = KaraokeVocalTrackBox.SelectedValue is int idx ? idx : -1;
+        if (selected == _vocalsTrackIndex) return;
+        if (!CanChangeAnalysis || _karaokeTask is { IsCompleted: false })
+        {
+            _syncingVocalTrack = true;
+            try { KaraokeVocalTrackBox.SelectedValue = _vocalsTrackIndex; }
+            finally { _syncingVocalTrack = false; }
+            KaraokeStatusText.Text = "Aguarde as análises em andamento antes de trocar a faixa de voz.";
+            return;
+        }
+        SetVocalsTrackIndex(selected, loadSidecars: !_packageLoading);
+    }
+
+    internal void SetVocalsTrackIndex(int newIndex, bool loadSidecars = true)
+    {
+        var normalized = newIndex >= 0 && newIndex < _rows.Length ? newIndex : -1;
+        _vocalsTrackIndex = normalized;
+        if (KaraokeVocalTrackBox is not null)
+        {
+            _syncingVocalTrack = true;
+            try { KaraokeVocalTrackBox.SelectedValue = _vocalsTrackIndex; }
+            finally { _syncingVocalTrack = false; }
+        }
+
+        var hasVocals = _vocalsTrackIndex >= 0;
+        KaraokeRecognizeButton.IsEnabled = hasVocals;
+        KaraokeRealignButton.IsEnabled = hasVocals;
+        KaraokeSyllablesButton.IsEnabled = hasVocals;
+        KaraokeLearnPitchButton.IsEnabled = hasVocals;
+        KaraokeVoiceModeBox.IsEnabled = hasVocals;
+        SyncVocalMelodyFitBox();
+
+        if (hasVocals)
+        {
+            var vocalsRow = _rows[_vocalsTrackIndex];
+            _syncingVoiceMode = true;
+            try
+            {
+                KaraokeVoiceModeBox.SelectedValue = vocalsRow.Track.Muted
+                    ? "mute"
+                    : vocalsRow.Track.VolumeDb <= -8f ? "guide" : "normal";
+            }
+            finally { _syncingVoiceMode = false; }
+
+            if (loadSidecars)
+            {
+                var packaged = _packagePath is not null;
+                if (_karaokeDoc is null)
+                {
+                    var lyricsSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
+                        KaraokeSynchronizer.DefaultSidecarPath(vocalsRow.Track.Path), KaraokeSynchronizer.SidecarFileName, packaged);
+                    if (File.Exists(lyricsSidecar))
+                        _karaokeTask = LoadExistingKaraokeAsync(vocalsRow.Track.Path, packaged);
+                }
+                if (_vocalPitchRef is null)
+                {
+                    var pitchSidecar = KaraokeSynchronizer.ResolveSidecar(vocalsRow.Track.Path,
+                        VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path), VocalPitchAnalyzer.SidecarFileName, packaged);
+                    if (File.Exists(pitchSidecar))
+                        _pitchTask = LoadExistingVocalPitchAsync(vocalsRow.Track.Path, packaged);
+                }
+            }
+            KaraokeStatusText.Text = $"Canal de voz ativo: {vocalsRow.Track.Name}.";
+        }
+        else
+        {
+            KaraokeStatusText.Text = "Nenhuma faixa de voz selecionada (modo instrumental). Escolha uma trilha em 'Faixa de voz' para habilitar letra e afinação.";
+        }
+
+        InvalidatePitchCanvas();
+        InvalidateCombinedLyrics();
+        RefreshEventOverlays();
+        UpdateKaraokeDisplayForPosition(PositionSlider.Value);
+        StartKaraokeTimerIfActive();
+        if (!_packageLoading) MarkPackageChanged();
     }
 
     private void PopulateMicrophones()
@@ -642,6 +743,7 @@ public partial class StemMixerWindow
             _activeLoop = null;
             _karaokeDoc = null;
             _vocalPitchRef = null;
+            ResetPitchCanvasPools();
             _vocalScoring.Reset();
             _sungTrail.Clear();
             _activeLineIndex = _lastActiveWordIndex = -1;
@@ -730,6 +832,7 @@ public partial class StemMixerWindow
             statusMessage += " Aviso: " + string.Join(" ", doc.Warnings);
         KaraokeStatusText.Text = statusMessage;
         RebuildAllLyricsLines(doc);
+        InvalidatePitchCanvas();
         InvalidateCombinedLyrics();
         UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         StartKaraokeTimerIfActive();
@@ -742,6 +845,7 @@ public partial class StemMixerWindow
         KaraokeRecognizeButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
         KaraokeRealignButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
         KaraokeSyllablesButton.IsEnabled = !busy && _vocalsTrackIndex >= 0;
+        if (KaraokeVocalTrackBox is not null) KaraokeVocalTrackBox.IsEnabled = !busy && _rows.Length > 0;
         KaraokeCancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (message is not null)
             KaraokeStatusText.Text = message;
@@ -1063,13 +1167,57 @@ public partial class StemMixerWindow
         DrawPitchCanvas(maybeSourceSeconds ?? 0.0);
     }
 
-    private void KaraokePitchCanvas_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        DrawPitchCanvas(_vocalsTrackIndex>=0?_mixer.GetTiming(_vocalsTrackIndex).ToSource(PositionSlider.Value)??0:PositionSlider.Value);
+    private sealed record PitchNoteHitTarget(string TrackId, string EventId, double Start, double End, double MinT, double TotalWindow, double Width);
+    private readonly record struct PitchCanvasFrameKey(
+        double Width, double Height, double MinT, double MaxT, double PlayheadQuantized,
+        int VocalsTrackIndex, int Stamp, VocalPitchReference? PitchRef,
+        int TrailCount, double LastTrailTime, double RhythmBpm, double RhythmOrigin, int Numerator, int Denominator);
+
+    private int _pitchCanvasStamp;
+    private PitchCanvasFrameKey? _lastPitchFrameKey;
+    private bool _pitchStaticInitialized;
+    private readonly TextBlock _pitchInfoLabel = new() { Foreground = Brushes.White, FontSize = 10, IsHitTestVisible = false };
+    private readonly Line[] _pitchHorizontalGuides =
+    [
+        new() { Stroke = PitchGridBrush, StrokeThickness = 1, IsHitTestVisible = false },
+        new() { Stroke = PitchGridBrush, StrokeThickness = 1, IsHitTestVisible = false },
+        new() { Stroke = PitchGridBrush, StrokeThickness = 1, IsHitTestVisible = false }
+    ];
+    private readonly Line _pitchPlayheadLine = new() { Stroke = PitchPlayheadBrush, StrokeThickness = 1.5, Opacity = 0.75, IsHitTestVisible = false };
+    private readonly List<TextBlock> _pitchRulerPool = [];
+    private readonly List<Line> _pitchBeatLinePool = [];
+    private readonly List<Polyline> _pitchCurvePool = [];
+    private readonly List<Border> _pitchNotePool = [];
+    private readonly List<Ellipse> _pitchTrailPool = [];
+
+    internal void InvalidatePitchCanvas()
+    {
+        _pitchCanvasStamp++;
+        _lastPitchFrameKey = null;
+    }
+
+    private void ResetPitchCanvasPools()
+    {
+        _pitchRulerPool.Clear();
+        _pitchBeatLinePool.Clear();
+        _pitchCurvePool.Clear();
+        _pitchNotePool.Clear();
+        _pitchTrailPool.Clear();
+        _pitchStaticInitialized = false;
+        _lastPitchFrameKey = null;
+        _pitchCanvasStamp++;
+        KaraokePitchCanvas.Children.Clear();
+    }
+
+    private void KaraokePitchCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        InvalidatePitchCanvas();
+        DrawPitchCanvas(_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(PositionSlider.Value) ?? 0 : PositionSlider.Value);
+    }
 
     private void DrawPitchCanvas(double centerSourceSeconds)
     {
         if (!KaraokePitchCanvas.IsVisible || ResizeDeferral.IsActive(DialogOwner)) return;
-        KaraokePitchCanvas.Children.Clear();
         var width = KaraokePitchCanvas.ActualWidth;
         var height = KaraokePitchCanvas.ActualHeight;
         if (width <= 20 || height <= 20)
@@ -1084,32 +1232,85 @@ public partial class StemMixerWindow
         var totalWindow = maxT - minT;
         _pitchWindowStart = minT; _pitchWindowEnd = maxT;
 
+        var voiceId = _vocalsTrackIndex >= 0 ? _rows[_vocalsTrackIndex].Track.Id : MasterReviewId;
+        var rhythm = ReviewSnapGrid(voiceId, "source");
+        var beatSeconds = 60 / Math.Clamp(rhythm.Bpm, 20, 400);
+        var numerator = _viewLayout.LeadSheet?.Numerator ?? 4;
+        var denominator = _viewLayout.LeadSheet?.Denominator ?? 4;
+        var lastTrailTime = _sungTrail.Count > 0 ? _sungTrail.Last().SourceSeconds : -1.0;
+
+        var frameKey = new PitchCanvasFrameKey(
+            Math.Round(width, 2), Math.Round(height, 2), Math.Round(minT, 4), Math.Round(maxT, 4),
+            Math.Round(centerSourceSeconds, 4), _vocalsTrackIndex, _pitchCanvasStamp, _vocalPitchRef,
+            _sungTrail.Count, lastTrailTime, Math.Round(rhythm.Bpm, 3), Math.Round(rhythm.Origin, 4),
+            numerator, denominator);
+        if (_pitchStaticInitialized && _lastPitchFrameKey == frameKey)
+            return;
+        _lastPitchFrameKey = frameKey;
+
+        if (!_pitchStaticInitialized)
+        {
+            foreach (var guide in _pitchHorizontalGuides)
+                KaraokePitchCanvas.Children.Add(guide);
+            Panel.SetZIndex(_pitchInfoLabel, 2);
+            KaraokePitchCanvas.Children.Add(_pitchInfoLabel);
+            Panel.SetZIndex(_pitchPlayheadLine, 5);
+            KaraokePitchCanvas.Children.Add(_pitchPlayheadLine);
+            _pitchStaticInitialized = true;
+        }
+
         double XAt(double t) => (t - minT) / totalWindow * width;
 
-        var voiceId=_vocalsTrackIndex>=0?_rows[_vocalsTrackIndex].Track.Id:MasterReviewId;
-        var rhythm=ReviewSnapGrid(voiceId,"source");var beatSeconds=60/Math.Clamp(rhythm.Bpm,20,400);
-        var info=new TextBlock{Text=$"{rhythm.Bpm:0.##} BPM · {(_viewLayout.LeadSheet?.Numerator??4)}/{(_viewLayout.LeadSheet?.Denominator??4)}",Foreground=System.Windows.Media.Brushes.White,FontSize=10,IsHitTestVisible=false};Canvas.SetLeft(info,4);Canvas.SetTop(info,1);KaraokePitchCanvas.Children.Add(info);
-        var rulerStep=totalWindow/width*65;var timeStep=new[]{0.1,0.25,0.5,1d,2,5,10}.FirstOrDefault(t=>t>=rulerStep,10);
-        for(var t=Math.Ceiling(minT/timeStep)*timeStep;t<=maxT;t+=timeStep)
+        _pitchInfoLabel.Text = $"{rhythm.Bpm:0.##} BPM · {numerator}/{denominator}";
+        Canvas.SetLeft(_pitchInfoLabel, 4);
+        Canvas.SetTop(_pitchInfoLabel, 1);
+
+        var rulerStep = totalWindow / width * 65;
+        var timeStep = new[] { 0.1, 0.25, 0.5, 1d, 2, 5, 10 }.FirstOrDefault(t => t >= rulerStep, 10);
+        var rulerIdx = 0;
+        for (var t = Math.Ceiling(minT / timeStep) * timeStep; t <= maxT; t += timeStep)
         {
-            var label=new TextBlock{Text=TimeSpan.FromSeconds(t).ToString(@"mm\:ss\.f"),Foreground=System.Windows.Media.Brushes.White,FontSize=9,IsHitTestVisible=false};Canvas.SetLeft(label,Math.Min(width-45,XAt(t)));Canvas.SetTop(label,height-13);KaraokePitchCanvas.Children.Add(label);
+            TextBlock label;
+            if (rulerIdx < _pitchRulerPool.Count) label = _pitchRulerPool[rulerIdx];
+            else
+            {
+                label = new TextBlock { Foreground = Brushes.White, FontSize = 9, IsHitTestVisible = false };
+                Panel.SetZIndex(label, 2);
+                _pitchRulerPool.Add(label);
+                KaraokePitchCanvas.Children.Add(label);
+            }
+            label.Text = TimeSpan.FromSeconds(t).ToString(@"mm\:ss\.f");
+            Canvas.SetLeft(label, Math.Min(width - 45, XAt(t)));
+            Canvas.SetTop(label, height - 13);
+            label.Visibility = Visibility.Visible;
+            rulerIdx++;
         }
-        for(var index=(long)Math.Ceiling((minT-rhythm.Origin)/beatSeconds);rhythm.Origin+index*beatSeconds<=maxT;index++)
+        for (var i = rulerIdx; i < _pitchRulerPool.Count; i++) _pitchRulerPool[i].Visibility = Visibility.Collapsed;
+
+        var beatIdx = 0;
+        for (var index = (long)Math.Ceiling((minT - rhythm.Origin) / beatSeconds); rhythm.Origin + index * beatSeconds <= maxT; index++)
         {
-            var x=XAt(rhythm.Origin+index*beatSeconds);KaraokePitchCanvas.Children.Add(new Line{X1=x,X2=x,Y1=17,Y2=height-15,Stroke=PitchGridBrush,Opacity=0.5,IsHitTestVisible=false});
+            var x = XAt(rhythm.Origin + index * beatSeconds);
+            Line line;
+            if (beatIdx < _pitchBeatLinePool.Count) line = _pitchBeatLinePool[beatIdx];
+            else
+            {
+                line = new Line { Stroke = PitchGridBrush, Opacity = 0.5, IsHitTestVisible = false };
+                _pitchBeatLinePool.Add(line);
+                KaraokePitchCanvas.Children.Add(line);
+            }
+            line.X1 = line.X2 = x;
+            line.Y1 = 17;
+            line.Y2 = height - 15;
+            line.Visibility = Visibility.Visible;
+            beatIdx++;
         }
-        // Linha do tempo atual
+        for (var i = beatIdx; i < _pitchBeatLinePool.Count; i++) _pitchBeatLinePool[i].Visibility = Visibility.Collapsed;
+
         var playheadX = XAt(centerSourceSeconds);
-        KaraokePitchCanvas.Children.Add(new Line
-        {
-            X1 = playheadX,
-            X2 = playheadX,
-            Y1 = 0,
-            Y2 = height,
-            Stroke = PitchPlayheadBrush,
-            StrokeThickness = 1.5,
-            Opacity = 0.75
-        });
+        _pitchPlayheadLine.X1 = _pitchPlayheadLine.X2 = playheadX;
+        _pitchPlayheadLine.Y1 = 0;
+        _pitchPlayheadLine.Y2 = height;
 
         var windowPoints = new List<VocalPitchPoint>();
         if (_vocalPitchRef is { Points.Count: > 0 } pitchRef)
@@ -1141,25 +1342,19 @@ public partial class StemMixerWindow
         double YAt(double midi)
         {
             var norm = Math.Clamp((midi - minMidi) / Math.Max(1.0, maxMidi - minMidi), 0.0, 1.0);
-            return height - 18 - norm * Math.Max(1,height - 38);
+            return height - 18 - norm * Math.Max(1, height - 38);
         }
 
-        // Linhas horizontais de guia (oitavas / terças)
         for (var g = 1; g <= 3; g++)
         {
             var gy = height * g / 4.0;
-            KaraokePitchCanvas.Children.Add(new Line
-            {
-                X1 = 0,
-                X2 = width,
-                Y1 = gy,
-                Y2 = gy,
-                Stroke = PitchGridBrush,
-                StrokeThickness = 1
-            });
+            var guide = _pitchHorizontalGuides[g - 1];
+            guide.X1 = 0;
+            guide.X2 = width;
+            guide.Y1 = guide.Y2 = gy;
         }
 
-        // Curva das notas aprendidas da voz
+        var curveIdx = 0;
         if (windowPoints.Count > 0)
         {
             Polyline? segment = null;
@@ -1168,58 +1363,108 @@ public partial class StemMixerWindow
             {
                 if (segment is null || pt.TimeSeconds - prevT > 0.16)
                 {
-                    segment = new Polyline
+                    if (curveIdx < _pitchCurvePool.Count)
                     {
-                        Stroke = PitchTargetBrush,
-                        StrokeThickness = 3,
-                        StrokeLineJoin = PenLineJoin.Round
-                    };
-                    KaraokePitchCanvas.Children.Add(segment);
+                        segment = _pitchCurvePool[curveIdx];
+                        segment.Points.Clear();
+                    }
+                    else
+                    {
+                        segment = new Polyline
+                        {
+                            Stroke = PitchTargetBrush,
+                            StrokeThickness = 3,
+                            StrokeLineJoin = PenLineJoin.Round,
+                            IsHitTestVisible = false
+                        };
+                        Panel.SetZIndex(segment, 3);
+                        _pitchCurvePool.Add(segment);
+                        KaraokePitchCanvas.Children.Add(segment);
+                    }
+                    segment.Visibility = Visibility.Visible;
+                    curveIdx++;
                 }
                 segment.Points.Add(new Point(XAt(pt.TimeSeconds), YAt(pt.Midi)));
                 prevT = pt.TimeSeconds;
             }
         }
+        for (var i = curveIdx; i < _pitchCurvePool.Count; i++)
+        {
+            _pitchCurvePool[i].Points.Clear();
+            _pitchCurvePool[i].Visibility = Visibility.Collapsed;
+        }
 
+        var noteIdx = 0;
         if (_vocalsTrackIndex >= 0)
         {
             var id = _rows[_vocalsTrackIndex].Track.Id;
             foreach (var note in EnsureEventReview(id).Events.Where(e => e.Kind == "note" && e.End > minT && e.Start < maxT))
             {
-                var label = new Border { Height = 18, Width = Math.Max(24, (Math.Min(maxT, note.End) - Math.Max(minT, note.Start)) / totalWindow * width), Background = System.Windows.Media.Brushes.DarkSlateBlue,
-                    ToolTip = $"{note.Label} · {note.Start:0.000}–{note.End:0.000} s · {note.LyricText}\nClique para revisar e vincular à letra." };
-                label.Child = new TextBlock { Text = note.Label, Foreground = System.Windows.Media.Brushes.White, FontSize = 11 };
-                Canvas.SetLeft(label, XAt(Math.Max(note.Start, minT))); Canvas.SetTop(label, Math.Clamp(YAt(note.Midi ?? 60) - 18, 0, Math.Max(0, height - 18)));
-                label.MouseLeftButtonDown += (_, args) =>
+                Border border;
+                if (noteIdx < _pitchNotePool.Count) border = _pitchNotePool[noteIdx];
+                else
                 {
-                    args.Handled = true;
-                    var point = minT + Math.Clamp(args.GetPosition(KaraokePitchCanvas).X / Math.Max(1, width), 0, 1) * totalWindow;
-                    OpenEventReview(id, Math.Clamp(point, note.Start, note.End), note.Id);
-                };
-                KaraokePitchCanvas.Children.Add(label);
+                    border = new Border
+                    {
+                        Height = 18,
+                        Background = Brushes.DarkSlateBlue,
+                        Child = new TextBlock { Foreground = Brushes.White, FontSize = 11 }
+                    };
+                    Panel.SetZIndex(border, 4);
+                    border.MouseLeftButtonDown += (_, args) =>
+                    {
+                        if (border.Tag is not PitchNoteHitTarget hit) return;
+                        args.Handled = true;
+                        var point = hit.MinT + Math.Clamp(args.GetPosition(KaraokePitchCanvas).X / Math.Max(1, hit.Width), 0, 1) * hit.TotalWindow;
+                        OpenEventReview(hit.TrackId, Math.Clamp(point, hit.Start, hit.End), hit.EventId);
+                    };
+                    _pitchNotePool.Add(border);
+                    KaraokePitchCanvas.Children.Add(border);
+                }
+                border.Width = Math.Max(24, (Math.Min(maxT, note.End) - Math.Max(minT, note.Start)) / totalWindow * width);
+                border.ToolTip = $"{note.Label} · {note.Start:0.000}–{note.End:0.000} s · {note.LyricText}\nClique para revisar e vincular à letra.";
+                ((TextBlock)border.Child).Text = note.Label;
+                border.Tag = new PitchNoteHitTarget(id, note.Id, note.Start, note.End, minT, totalWindow, width);
+                Canvas.SetLeft(border, XAt(Math.Max(note.Start, minT)));
+                Canvas.SetTop(border, Math.Clamp(YAt(note.Midi ?? 60) - 18, 0, Math.Max(0, height - 18)));
+                border.Visibility = Visibility.Visible;
+                noteIdx++;
             }
         }
-        // Rastro da voz do usuário
+        for (var i = noteIdx; i < _pitchNotePool.Count; i++)
+        {
+            _pitchNotePool[i].Visibility = Visibility.Collapsed;
+            _pitchNotePool[i].Tag = null;
+            ((TextBlock)_pitchNotePool[i].Child).Text = "";
+        }
+
+        var trailIdx = 0;
         foreach (var (t, midi, status) in _sungTrail)
         {
             if (t < minT || t > maxT) continue;
-            var dot = new Ellipse
+            Ellipse dot;
+            if (trailIdx < _pitchTrailPool.Count) dot = _pitchTrailPool[trailIdx];
+            else
             {
-                Width = 5,
-                Height = 5,
-                Fill = status switch
-                {
-                    VocalTuningStatus.Perfect => PitchPerfectBrush,
-                    VocalTuningStatus.InTune => PitchInTuneBrush,
-                    VocalTuningStatus.SlightlySharp or VocalTuningStatus.SlightlyFlat => PitchWarnBrush,
-                    VocalTuningStatus.OffPitch => PitchOffBrush,
-                    _ => PitchNeutralBrush
-                }
+                dot = new Ellipse { Width = 5, Height = 5, IsHitTestVisible = false };
+                Panel.SetZIndex(dot, 6);
+                _pitchTrailPool.Add(dot);
+                KaraokePitchCanvas.Children.Add(dot);
+            }
+            dot.Fill = status switch
+            {
+                VocalTuningStatus.Perfect => PitchPerfectBrush,
+                VocalTuningStatus.InTune => PitchInTuneBrush,
+                VocalTuningStatus.SlightlySharp or VocalTuningStatus.SlightlyFlat => PitchWarnBrush,
+                VocalTuningStatus.OffPitch => PitchOffBrush,
+                _ => PitchNeutralBrush
             };
             Canvas.SetLeft(dot, XAt(t) - 2.5);
             Canvas.SetTop(dot, YAt(midi) - 2.5);
-            KaraokePitchCanvas.Children.Add(dot);
+            dot.Visibility = Visibility.Visible;
+            trailIdx++;
         }
+        for (var i = trailIdx; i < _pitchTrailPool.Count; i++) _pitchTrailPool[i].Visibility = Visibility.Collapsed;
     }
 
     private void SeekToKaraokeWord(double sourceSeconds)

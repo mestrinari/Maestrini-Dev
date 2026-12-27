@@ -22,9 +22,9 @@ public partial class StemMixerWindow
             if (review.Stale) { warnings.Add("Uma análise desatualizada foi excluída. Revise os eventos novamente."); return; }
             foreach (var item in review.Events.Where(e => e.Reviewed && kinds.Contains(e.Kind)))
             {
-                if (item.Kind != "note" && item.LyricsRevision is not null && item.LyricsRevision != revision) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
+                if (item.Kind != "note" && item.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(item.LyricsRevision, _karaokeDoc)) { warnings.Add("Vínculos antigos da letra foram excluídos."); continue; }
                 var range = ReviewedTimelineRange(review, item); if (range.Start is not double start || range.End <= range.Start) continue;
-                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && copy.LyricsRevision != revision) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value;
+                var copy = item.Clone(); if (copy.Kind == "note" && copy.LyricsRevision is not null && !MusicEventReview.MatchesLyricsRevision(copy.LyricsRevision, _karaokeDoc)) { copy.LyricText = ""; copy.LyricsRevision = null; warnings.Add("Notas preservadas; vínculos antigos da letra não foram usados na partitura."); } copy.Start = start; copy.End = range.End!.Value;
                 if(copy.LyricStart is null&&copy.LyricScope is "syllable" or "letter"&&copy.LineIndex is int li&&copy.WordIndex is int wi&&_karaokeDoc is not null&&li>=0&&li<_karaokeDoc.Lines.Count&&wi>=0&&wi<_karaokeDoc.Lines[li].Words.Count)
                 {
                     var syllable=_karaokeDoc.Lines[li].Words[wi].Syllables?.FirstOrDefault(s=>s.CharacterStart==copy.CharacterStart&&s.CharacterLength==copy.CharacterLength);
