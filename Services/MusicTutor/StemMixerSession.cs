@@ -32,6 +32,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     double KaraokeOffsetMs = 0, int? KaraokeVocalsTrack = null)
 {
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
+    public KaraokeDetectionSettings? Detection { get; init; }
     // Optional package document, hydrated by the package importer rather than embedded in the mix session.
     internal MaestroSongSummary? MaestroSummary { get; init; }
     internal string? PackagePath { get; init; }
@@ -56,6 +57,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
 
     internal void Validate()
     {
+        Detection?.Validate();
         if (Version != 1 || Tracks is null || Tracks.Length is < 1 or > 256
             || !double.IsFinite(KaraokeOffsetMs) || KaraokeOffsetMs is < -300 or > 300
             || (KaraokeVocalsTrack is { } vocal && (vocal < 0 || vocal >= Tracks.Length))

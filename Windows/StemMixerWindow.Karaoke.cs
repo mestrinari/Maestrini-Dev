@@ -289,6 +289,7 @@ public partial class StemMixerWindow
     private async void KaraokeLearnPitch_Click(object sender, RoutedEventArgs e)
     {
         if (_vocalsTrackIndex < 0 || _pitchTask is { IsCompleted: false }) return;
+        if (_vocalPitchRef?.ManuallyEdited == true && MessageBox.Show(DialogOwner, "A nova análise substituirá as correções manuais das notas. Continuar?", "Analisar voz", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         var vocalsPath = _rows[_vocalsTrackIndex].Track.Path;
 
         _pitchCancellation?.Cancel();
@@ -296,10 +297,10 @@ public partial class StemMixerWindow
         var cts = _pitchCancellation = new CancellationTokenSource();
 
         KaraokeLearnPitchButton.IsEnabled = false;
-        KaraokeStatusText.Text = "Aprendendo as notas da voz (SwiftF0 no WSL)…";
+        KaraokeStatusText.Text = $"Aprendendo as notas da voz ({_detectionSettings.VocalEngine} no WSL)…";
         try
         {
-            var task = VocalPitchAnalyzer.LearnFromVocalsAsync(vocalsPath, cts.Token);
+            var task = VocalPitchAnalyzer.LearnFromVocalsAsync(vocalsPath, cts.Token, _detectionSettings);
             _pitchTask = task;
             var reference = await task;
             if (!cts.IsCancellationRequested && !_closed)
@@ -479,9 +480,14 @@ public partial class StemMixerWindow
         await ImportKaraokePackageAsync(dialog.FileName);
     }
 
-    internal async Task ImportKaraokePackageAsync(string path)
+    internal Task ImportKaraokePackageAsync(string path)
     {
-        if (!ReferenceEquals(ActiveSession, this)) { await ActiveSession.ImportKaraokePackageAsync(path); return; }
+        if (!ReferenceEquals(ActiveSession, this)) return ActiveSession.ImportKaraokePackageAsync(path);
+        return _packageImportTask = ImportKaraokePackageCoreAsync(path);
+    }
+
+    private async Task ImportKaraokePackageCoreAsync(string path)
+    {
         if (_packageSaving) { KaraokeStatusText.Text = "Aguarde o salvamento do pacote antes de carregar outra música."; return; }
         if (!KaraokeImportPackageButton.IsEnabled || _closing || _closed) return;
         _packageLoadGeneration++;
@@ -532,6 +538,7 @@ public partial class StemMixerWindow
             _maestroWindow?.Close();
             _maestroAudioPath = null;
             _maestroContext = session.MaestroContext;
+            _detectionSettings = session.Detection ?? new();
             _maestroReferences = session.MaestroReferences;
             ApplyMaestroSummary(session.MaestroSummary);
             if (_vocalMonitor.IsRunning) KaraokeMicToggle_Click(this, new RoutedEventArgs());

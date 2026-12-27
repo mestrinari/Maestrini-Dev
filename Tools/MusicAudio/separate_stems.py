@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mode", choices=("health", "identity", "separate"), default="separate")
     parser.add_argument("--input", default="", help="Caminho WSL do áudio de entrada (.wav, .mp3, .flac)")
     parser.add_argument("--output-dir", default="", help="Pasta WSL de saída para os stems")
-    parser.add_argument("--model", choices=("htdemucs_6s", "htdemucs"), default="htdemucs_6s")
+    parser.add_argument("--model", choices=("htdemucs_6s", "htdemucs", "htdemucs_ft"), default="htdemucs_6s")
     parser.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
     parser.add_argument("--config-json", default="")
     return parser.parse_args()
@@ -61,7 +61,9 @@ def check_health() -> dict[str, Any]:
 CHECKPOINT_FILES = {
     "htdemucs": "955717e8-8726e21a.th",
     "htdemucs_6s": "5c90dfd2-34c22ccb.th",
+    "htdemucs_ft": "f7e0c4bc-ba3fe64a.th",
 }
+FT_CHECKPOINT_FILES = ("f7e0c4bc-ba3fe64a.th", "d12395a8-e57c48e6.th", "92cfc3b6-ef3bcb9c.th", "04573f0d-f3cf25b2.th")
 
 
 class MissingDemucsWeights(FileNotFoundError):
@@ -75,20 +77,39 @@ def local_weights(model: str, configured_hub: Path) -> Path:
                           home_cache / "torch" / "hub"))
     candidates = [hub / "checkpoints" / CHECKPOINT_FILES[model] for hub in hubs]
     for path in candidates:
-        if path.is_file() and path.stat().st_size > 0:
+        required = [path.parent / name for name in FT_CHECKPOINT_FILES] if model == "htdemucs_ft" else [path]
+        if all(item.is_file() and item.stat().st_size > 0 for item in required):
             return path
 
+    # Current Demucs releases use the official Hugging Face safetensors bags.
+    # Resolve only existing cache entries here; preparing a model is a separate action.
+    try:
+        from huggingface_hub import hf_hub_download
+        repos = {"htdemucs": "HTDemucs", "htdemucs_6s": "HTDemucs-6s", "htdemucs_ft": "HTDemucs-ft"}
+        yaml_path = Path(hf_hub_download(f"adefossez/{repos[model]}", f"{model}.yaml", local_files_only=True))
+        names = FT_CHECKPOINT_FILES if model == "htdemucs_ft" else (CHECKPOINT_FILES[model],)
+        cached = [Path(hf_hub_download(f"adefossez/{repos[model]}", name.split('-')[0] + '.safetensors', local_files_only=True)) for name in names]
+        if yaml_path.is_file() and all(path.is_file() and path.stat().st_size > 0 for path in cached):
+            return cached[0]
+    except (ImportError, OSError, KeyError):
+        pass
+
     raise MissingDemucsWeights(
-        f"Pesos locais de {model} ausentes: {CHECKPOINT_FILES[model]}. "
+        f"Pesos locais de {model} ausentes: {', '.join(FT_CHECKPOINT_FILES) if model == 'htdemucs_ft' else CHECKPOINT_FILES[model]}. "
         f"Coloque o arquivo em {candidates[0].parent} ou no cache padrão do PyTorch no WSL."
     )
 
 
 def describe_identity(weights_path: Path) -> dict[str, str]:
     digest = hashlib.sha256()
-    with weights_path.open("rb") as weights:
-        for block in iter(lambda: weights.read(1024 * 1024), b""):
-            digest.update(block)
+    if weights_path.suffix == '.safetensors':
+        paths = sorted([*weights_path.parent.glob('*.safetensors'), *weights_path.parent.glob('*.yaml')])
+    else:
+        paths = [weights_path.parent / name for name in FT_CHECKPOINT_FILES] if weights_path.name == FT_CHECKPOINT_FILES[0] else [weights_path]
+    for path in paths:
+        with path.open("rb") as weights:
+            for block in iter(lambda: weights.read(1024 * 1024), b""):
+                digest.update(block)
     return {"weights_sha256": digest.hexdigest(), "worker_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "demucs": metadata.version("demucs"), "torch": metadata.version("torch"),
             "torchaudio": metadata.version("torchaudio"), "python": sys.version.split()[0]}
@@ -117,7 +138,9 @@ def run_separate(input_path: str, output_dir: str, model: str, weights: Path, cf
         demucs_args.extend(["--segment", str(segment)])
     demucs_args.extend(["-o", str(out_root), str(src)])
     # RemoteRepo usa o diretório hub ativo para resolver checkpoints já presentes.
-    set_dir(str(weights.parent.parent))
+    if weights.suffix == '.th':
+        set_dir(str(weights.parent.parent))
+    os.environ['HF_HUB_OFFLINE'] = '1'
     previous_tqdm_disable = os.environ.get("TQDM_DISABLE")
     os.environ["TQDM_DISABLE"] = "1"
     try:
@@ -153,6 +176,7 @@ def run_separate(input_path: str, output_dir: str, model: str, weights: Path, cf
 
 def main() -> int:
     args = parse_args()
+    os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ["TORCH_HOME"] = args.cache_dir
     Path(args.cache_dir).mkdir(parents=True, exist_ok=True)
 

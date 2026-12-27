@@ -114,7 +114,7 @@ public static class WslStemSeparationService
             output,
             MaximumOutputBytes,
             "Demucs no WSL",
-            SeparationTimeout,
+            model == "htdemucs_ft" ? TimeSpan.FromHours(1) : SeparationTimeout,
             cancellationToken, includeErrorDetail: true, retainErrorTailOnly: true, model: model).ConfigureAwait(false);
 
         var raw = DeserializeJson<RawSeparationResult>(output, "Demucs no WSL");
@@ -294,9 +294,9 @@ public static class WslStemSeparationService
 
     private static string[] ExpectedStems(string model) => model switch
     {
-        "htdemucs" => ["bass", "drums", "other", "vocals"],
+        "htdemucs" or "htdemucs_ft" => ["bass", "drums", "other", "vocals"],
         "htdemucs_6s" => ["bass", "drums", "guitar", "other", "piano", "vocals"],
-        _ => throw new ArgumentException("Modelo Demucs inválido. Use htdemucs_6s ou htdemucs.", nameof(model))
+        _ => throw new ArgumentException("Modelo Demucs inválido. Use htdemucs_6s, htdemucs ou htdemucs_ft.", nameof(model))
     };
 
     private static async Task<bool> AllStemsIntactAsync(CachedStemsPayload cached, CancellationToken token)

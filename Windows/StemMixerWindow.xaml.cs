@@ -55,6 +55,7 @@ public partial class StemMixerWindow : Window
         {
             InitializeComponent();
             _initialSession = session;
+            _detectionSettings = session?.Detection ?? new();
             _mixer = mixer;
             _sessionFileName = recoveredName ?? "mixagem.pandamix";
             _timingHistory = new StemTimingHistory(mixer);
@@ -102,7 +103,7 @@ public partial class StemMixerWindow : Window
             _maestroReferences = session?.MaestroReferences ?? [];
             ApplyMaestroSummary(session?.MaestroSummary);
             InitializePackageTracking(session);
-            Loaded += async (_, _) => { InitializeSessionWorkspace(); await StartSessionAsync(session); };
+            Loaded += async (_, _) => { InitializeSessionWorkspace(); await StartSessionAsync(session); InitializeWorkspaceAutosave(); };
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -138,7 +139,8 @@ public partial class StemMixerWindow : Window
                 LoopEndsAtMixEnd = loop is not null && automaticEnd,
                 Export = export,
                 KaraokeOffsetMs = _karaokeOffsetMs,
-                KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null
+                KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null,
+                Detection = _detectionSettings
             };
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
@@ -427,7 +429,8 @@ public partial class StemMixerWindow : Window
             || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false }
             || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false }
             || _packageSaveTask is { IsCompleted: false } || _chordTask is { IsCompleted: false }
-            || _workspaceTask is { IsCompleted: false } || _hostedSessions.Any(s => !s._closed);
+            || _workspaceTask is { IsCompleted: false } || _hostedSessions.Any(s => !s._closed)
+            || (_sessionTabs is not null && !IsEmbeddedSession && !_workspaceSavedForClose) || _packageImportTask is { IsCompleted: false };
         if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
@@ -448,7 +451,6 @@ public partial class StemMixerWindow : Window
             await Dispatcher.Yield();
             _workspaceCancellation?.Cancel();
             if (_workspaceTask is { } workspaceTask) { try { await workspaceTask; } catch { } }
-            foreach (var session in _hostedSessions.ToArray()) await session.RequestCloseAsync();
             _mixdownCancellation?.Cancel();
             CancelWaveformLoad();
             CancelKaraokeWork();
@@ -483,6 +485,23 @@ public partial class StemMixerWindow : Window
                 try { await packageSaveTask; }
                 catch { }
             }
+            if (!IsEmbeddedSession && _sessionTabs is not null && !_workspaceSavedForClose)
+            {
+                try
+                {
+                    foreach (var session in _hostedSessions.ToArray()) await session.PrepareWorkspaceSnapshotAsync();
+                    await PrepareWorkspaceSnapshotAsync();
+                    if (_workspaceSnapshotTask is { } autosave) { try { await autosave; } catch { } }
+                    await SaveWorkspaceAsync();
+                    _workspaceSavedForClose = true;
+                }
+                catch (Exception error)
+                {
+                    _workspaceStatus!.Text = $"Não foi possível salvar as abas. A janela continua aberta: {error.Message}";
+                    return false;
+                }
+            }
+            foreach (var session in _hostedSessions.ToArray()) await session.RequestCloseAsync();
             Close();
             return _closed;
         }
@@ -495,6 +514,7 @@ public partial class StemMixerWindow : Window
                 OutputMode.IsEnabled = PlaybackBufferMode.IsEnabled = DeviceLatencyMode.IsEnabled = !_playingRequested;
                 PlayButton.IsEnabled = _mixer.TotalFrames > 0;
                 StopButton.IsEnabled = _playingRequested;
+                UpdatePackageCommands(); UpdateTimingButtons(); UpdateMixdownButtons();
             }
         }
     }
@@ -502,6 +522,7 @@ public partial class StemMixerWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _workspaceAutosave.Stop();
         _maestroWindow?.Close();
         foreach (var track in _packageObservedTracks) track.PropertyChanged -= PackageTrackChanged;
         _libraryLoad?.Cancel();

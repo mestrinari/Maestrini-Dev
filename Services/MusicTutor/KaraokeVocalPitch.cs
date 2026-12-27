@@ -22,7 +22,8 @@ public sealed record VocalPitchReference(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("duration_seconds")] double DurationSeconds,
     [property: JsonPropertyName("step_seconds")] double StepSeconds,
-    [property: JsonPropertyName("points")] IReadOnlyList<VocalPitchPoint> Points);
+    [property: JsonPropertyName("points")] IReadOnlyList<VocalPitchPoint> Points,
+    [property: JsonPropertyName("manually_edited")] bool ManuallyEdited = false);
 
 public sealed record VocalStrictnessPreset(
     string Id,
@@ -100,7 +101,7 @@ public static class VocalPitchAnalyzer
     public static VocalPitchReference BuildFromAnalysis(
         MusicAnalysisResult analysis,
         double stepSeconds = 0.04,
-        double minConfidence = 0.50)
+        double minConfidence = 0.50, double minVocalHz = MinVocalHz, double maxVocalHz = MaxVocalHz)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         if (stepSeconds <= 0)
@@ -126,7 +127,7 @@ public static class VocalPitchAnalyzer
         {
             if (!double.IsFinite(frame.TimeSeconds) || !double.IsFinite(frame.Hz) || !double.IsFinite(frame.Confidence))
                 continue;
-            if (frame.Hz is < MinVocalHz or > MaxVocalHz || frame.Confidence < minConfidence)
+            if (frame.Hz < minVocalHz || frame.Hz > maxVocalHz || frame.Confidence < minConfidence)
                 continue;
 
             var bucketIndex = (long)Math.Floor(Math.Max(0.0, frame.TimeSeconds) / stepSeconds);
@@ -270,27 +271,19 @@ public static class VocalPitchAnalyzer
 
     public static async Task<VocalPitchReference> LearnFromVocalsAsync(
         string vocalsWindowsPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, KaraokeDetectionSettings? settings = null)
     {
         var fullVocals = Path.GetFullPath(vocalsWindowsPath);
         if (!File.Exists(fullVocals))
             throw new FileNotFoundException("Arquivo de voz (vocals) não encontrado.", fullVocals);
 
-        var options = new MusicAnalysisOptions(
-            MusicAnalysisMode.Tuner,
-            Engines: ["swiftf0"],
-            Pitch: new PitchFilterParameters(
-                EnableHighpass: true,
-                HighpassCutoffHz: 70.0,
-                MinPitchHz: MinVocalHz,
-                MaxPitchHz: MaxVocalHz,
-                SwiftF0Confidence: 0.55,
-                PestoConfidence: 0.55));
+        settings = (settings ?? new()).Validate();
+        var options = settings.VocalOptions;
 
         var analysis = await WslMusicAnalysisService.AnalyzeWavAsync(fullVocals, options, cancellationToken)
             .ConfigureAwait(false);
 
-        var reference = BuildFromAnalysis(analysis);
+        var reference = BuildFromAnalysis(analysis, settings.VocalStepSeconds, settings.VocalConfidence, settings.VocalMinHz, settings.VocalMaxHz);
         var sidecar = DefaultSidecarPath(fullVocals);
         await SaveAsync(sidecar, reference, cancellationToken).ConfigureAwait(false);
         return reference;

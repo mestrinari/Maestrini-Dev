@@ -1,0 +1,107 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+internal sealed record KaraokeWorkspaceTab(StemMixerSession Session, KaraokeLyricsDocument? Lyrics, VocalPitchReference? Pitch,
+    string Draft, MaestroSongContext? Context, MaestroSongSummary? Summary, MaestroReferenceSheet[] References,
+    string? PackagePath, bool Dirty, bool KaraokeVisible, double ToleranceCents, double TimeTolerance,
+    bool AllowOctave, bool FollowChords, string Strictness = "normal", string LyricsModel = "large-v3", string Language = "auto",
+    bool Ctc = true, bool EditorVisible = false);
+internal sealed record KaraokeWorkspaceSnapshot(int Version, int SelectedTab, KaraokeWorkspaceTab[] Tabs, string SeparationModel = "htdemucs_6s");
+
+internal sealed class KaraokeWorkspaceStore(string directory)
+{
+    internal static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panda", "Karaoke", "Workspace");
+    private readonly string _directory = Path.GetFullPath(directory);
+    private readonly SemaphoreSlim _gate = new(1);
+    private readonly Dictionary<string, (long Length, DateTime Modified, string Copy)> _copies = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = false, AllowDuplicateProperties = false };
+    private string Manifest => Path.Combine(_directory, "workspace.json");
+
+    internal async Task SaveAsync(KaraokeWorkspaceSnapshot snapshot, CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (snapshot.Version != 1 || snapshot.Tabs.Length > 64) throw new InvalidDataException("A recuperação suporta até 64 abas.");
+            Directory.CreateDirectory(Path.Combine(_directory, "audio"));
+            var tabs = new List<KaraokeWorkspaceTab>();
+            foreach (var tab in snapshot.Tabs)
+            {
+                var tracks = new List<StemTrackState>();
+                foreach (var track in tab.Session.Tracks)
+                    tracks.Add(track with { Path = await PreserveAudioAsync(track.Path, token).ConfigureAwait(false) });
+                tabs.Add(tab with { Session = tab.Session with { Tracks = tracks.ToArray() } });
+            }
+            var temporary = Manifest + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
+                {
+                    await JsonSerializer.SerializeAsync(stream, snapshot with { Tabs = tabs.ToArray() }, Options, token).ConfigureAwait(false);
+                    await stream.FlushAsync(token).ConfigureAwait(false);
+                    stream.Flush(flushToDisk: true);
+                }
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(Manifest)) File.Copy(Manifest, Manifest + ".previous", overwrite: true);
+                File.Move(temporary, Manifest, overwrite: true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<string> PreserveAudioAsync(string source, CancellationToken token)
+    {
+        var info = new FileInfo(source);
+        var ownedAudio = Path.Combine(_directory, "audio");
+        if (string.Equals(info.Directory?.Parent?.FullName, ownedAudio, StringComparison.OrdinalIgnoreCase)
+            && info.Directory?.Name.Length == 64 && info.Name == "source.wav") return info.FullName;
+        if (!info.Exists) throw new FileNotFoundException("Áudio ausente ao salvar as abas.", source);
+        if (_copies.TryGetValue(info.FullName, out var known) && known.Length == info.Length && known.Modified == info.LastWriteTimeUtc && File.Exists(known.Copy)) return known.Copy;
+        var length = info.Length; var modified = info.LastWriteTimeUtc;
+        var temporary = Path.Combine(_directory, "audio", Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            // Copy and hash together so the snapshot names precisely the bytes preserved on disk.
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous))
+            {
+                var buffer = new byte[131072]; int read;
+                while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                { hash.AppendData(buffer, 0, read); await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false); }
+            }
+            var folder = Path.Combine(_directory, "audio", Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());
+            Directory.CreateDirectory(folder);
+            var target = Path.Combine(folder, "source.wav");
+            if (!File.Exists(target)) File.Move(temporary, target);
+            _copies[info.FullName] = (length, modified, target);
+            return target;
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    internal async Task<KaraokeWorkspaceSnapshot?> LoadAsync(CancellationToken token = default)
+    {
+        Exception? failure = null;
+        foreach (var path in new[] { Manifest, Manifest + ".previous" })
+        {
+            if (!File.Exists(path)) continue;
+            try
+            {
+                if (new FileInfo(path).Length > 128L * 1024 * 1024) throw new InvalidDataException("Recuperação de abas excede 128 MiB.");
+                await using var stream = File.OpenRead(path);
+                var snapshot = await JsonSerializer.DeserializeAsync<KaraokeWorkspaceSnapshot>(stream, Options, token).ConfigureAwait(false);
+                if (snapshot is null || snapshot.Version != 1 || snapshot.Tabs is null || snapshot.Tabs.Length > 64)
+                    throw new InvalidDataException("Arquivo de recuperação de abas inválido.");
+                return snapshot;
+            }
+            catch (Exception error) when (error is JsonException or IOException or NotSupportedException) { failure = error; }
+        }
+        if (failure is not null) throw new InvalidDataException("Não foi possível ler a recuperação das abas. Os arquivos anteriores foram preservados.", failure);
+        return null;
+    }
+}

@@ -16,9 +16,11 @@ public partial class StemMixerWindow
     private TextBlock? _sessionTabTitle;
     private string? _sessionWindowTitle;
     private readonly List<StemMixerWindow> _hostedSessions = [];
-    private bool _sessionStarted;
+    private Task? _sessionStartTask;
     private StemMixerSession? _initialSession;
     private TextBox? _audioLink;
+    private ComboBox? _separationModel;
+    private string SelectedSeparationModel => _separationModel?.SelectedItem as string ?? "htdemucs_6s";
     private WrapPanel? _workspaceActions;
     private TextBlock? _workspaceStatus;
     private Button? _workspaceCancel;
@@ -42,10 +44,9 @@ public partial class StemMixerWindow
         host.Activate();
     }
 
-    private async Task StartSessionAsync(StemMixerSession? initial)
+    private Task StartSessionAsync(StemMixerSession? initial) => _sessionStartTask ??= StartSessionCoreAsync(initial);
+    private async Task StartSessionCoreAsync(StemMixerSession? initial)
     {
-        if (_sessionStarted) return;
-        _sessionStarted = true;
         await RestorePandaLibraryAsync();
         await FinishPackageInitializationAsync(initial);
     }
@@ -66,6 +67,11 @@ public partial class StemMixerWindow
         Action("Nova sessão", async (_, _) => await RunWorkspaceAsync(async token => await AddSessionTabAsync(new KaraokeWindow(), null, token)));
         Action("Abrir WAV / Panda em nova aba…", (_, _) => ChooseWorkspaceWav(false));
         Action("Importar trilha…", (_, _) => ChooseWorkspaceWav(true));
+        _separationModel = new ComboBox { ItemsSource = new[] { "htdemucs_6s", "htdemucs", "htdemucs_ft" }, SelectedIndex = 0, Width = 145, Margin = new Thickness(0, 0, 6, 4),
+            ToolTip = "Modelo da separação local e por link. 6s: seis instrumentos; htdemucs e ft: voz, bateria, baixo e outros. ft executa quatro modelos e demora mais." };
+        System.Windows.Automation.AutomationProperties.SetName(_separationModel, "Modelo Demucs");
+        _workspaceActions.Children.Add(_separationModel);
+        Action("Separar WAV…", (_, _) => ChooseWavToSeparate());
         _workspaceActions.Children.Add(new TextBlock { Text = "Link:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4) });
         _audioLink = new TextBox { Width = 240, Margin = new Thickness(6, 0, 6, 4), ToolTip = "Link HTTP/HTTPS do áudio", VerticalContentAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(_audioLink, "Link do áudio");
@@ -123,6 +129,7 @@ public partial class StemMixerWindow
         try
         {
             token.ThrowIfCancellationRequested();
+            if (_sessionTabs!.Items.Count + _unavailableWorkspaceTabs.Count >= 64) throw new InvalidOperationException("A mesa suporta até 64 abas abertas.");
             session._sessionHost = this;
             session.Owner = null;
             session.Content = null;
@@ -179,8 +186,10 @@ public partial class StemMixerWindow
 
     private static StemMixerSession CreateWavSession(IEnumerable<string> paths)
     {
-        using var mixer = new StemMixer(paths.Select(path => new StemMixTrack(Path.GetFileNameWithoutExtension(path), path, true)));
-        return mixer.CaptureSession(0, true, 200, "default");
+        var files = paths.ToArray();
+        using var mixer = new StemMixer(files.Select(path => new StemMixTrack(Path.GetFileNameWithoutExtension(path), path, true)));
+        return mixer.CaptureSession(0, true, 200, "default") with
+        { MaestroContext = new MaestroSongContext(files.Length == 1 ? Path.GetFileNameWithoutExtension(files[0]) : "Sessão") };
     }
 
     private async Task AppendWavTracksAsync(string[] paths, CancellationToken token)
@@ -227,7 +236,8 @@ public partial class StemMixerWindow
         url = WslAudioDownloadService.ValidateUrl(url);
         token.ThrowIfCancellationRequested();
         download ??= WslAudioDownloadService.DownloadAsWavAsync;
-        separate ??= (input, output, cancellation) => WslStemSeparationService.SeparateAsync(input, output, cancellationToken: cancellation);
+        var model = SelectedSeparationModel;
+        separate ??= (input, output, cancellation) => WslStemSeparationService.SeparateAsync(input, output, model, cancellation);
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panda", "Karaoke", "Downloads", Guid.NewGuid().ToString("N"));
         _workspaceStatus!.Text = "Baixando áudio…";
         var downloaded = await download(url, folder, token);
@@ -241,6 +251,31 @@ public partial class StemMixerWindow
         await AddSessionTabAsync(new KaraokeWindow(initial), initial, token);
         _workspaceStatus.Text = "Download e separação concluídos. Nova sessão aberta." +
             (separated.Warnings.Count == 0 ? "" : " " + string.Join(" ", separated.Warnings.Take(3)));
+    }
+
+    private void ChooseWavToSeparate()
+    {
+        var dialog = new OpenFileDialog { Filter = "Áudio WAV (*.wav)|*.wav" };
+        if (dialog.ShowDialog(this) != true) return;
+        var model = SelectedSeparationModel;
+        _ = RunWorkspaceAsync(token => SeparateWavSessionAsync(dialog.FileName, model, token));
+    }
+
+    private async Task SeparateWavSessionAsync(string path, string model, CancellationToken token,
+        Func<string, string, string, CancellationToken, Task<StemSeparationResult>>? separate = null)
+    {
+        token.ThrowIfCancellationRequested();
+        separate ??= WslStemSeparationService.SeparateAsync;
+        var output = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panda", "Karaoke", "Separacoes", Guid.NewGuid().ToString("N"));
+        _workspaceStatus!.Text = $"Separando WAV com {model}…";
+        var result = await separate(path, output, model, token);
+        token.ThrowIfCancellationRequested();
+        if (result.Stems.Count == 0) throw new InvalidDataException("A separação não retornou trilhas.");
+        // Preserve instrument names so the vocal detector and karaoke use the correct stem.
+        using var mixer = new StemMixer(result.Stems.Select(s => new StemMixTrack(s.Name, s.WindowsPath, true)));
+        var state = mixer.CaptureSession(0, true, 200, "default") with { MaestroContext = new MaestroSongContext(Path.GetFileNameWithoutExtension(path)) };
+        await AddSessionTabAsync(new KaraokeWindow(state), state, token);
+        _workspaceStatus.Text = $"Separação com {model} concluída. Nova sessão aberta.";
     }
 
     private Task RunWorkspaceAsync(Func<CancellationToken, Task> action)

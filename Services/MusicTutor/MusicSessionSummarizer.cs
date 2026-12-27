@@ -77,13 +77,13 @@ public static class MusicSessionSummarizer
         string instrument = "violao",
         string? expectedString = null,
         double minChordDurationSeconds = DefaultMinimumChordDurationSeconds,
-        double minKeyConfidence = 0.5)
+        double minKeyConfidence = 0.5, bool mergeConsecutiveChords = true)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentException.ThrowIfNullOrWhiteSpace(instrument);
 
         var tuning = BuildTuningEntries(analysis.Tuner, expectedString);
-        var harmony = BuildHarmony(analysis.Chords, minChordDurationSeconds, minKeyConfidence);
+        var harmony = BuildHarmony(analysis.Chords, minChordDurationSeconds, minKeyConfidence, mergeConsecutiveChords);
         var transcription = BuildTranscriptionSummary(analysis.Transcription);
 
         return new MusicTutorSessionPayload(
@@ -169,7 +169,7 @@ public static class MusicSessionSummarizer
 
     public static IReadOnlyList<SummarizedChordSegment> FilterAndMergeChords(
         IReadOnlyList<ChordSegment> segments,
-        double minDurationSeconds = DefaultMinimumChordDurationSeconds)
+        double minDurationSeconds = DefaultMinimumChordDurationSeconds, bool mergeConsecutiveChords = true)
     {
         if (segments.Count == 0)
             return [];
@@ -190,7 +190,7 @@ public static class MusicSessionSummarizer
 
             var start = Math.Round(seg.StartSeconds, 2);
             var end = Math.Round(seg.EndSeconds, 2);
-            if (canMergePrevious && merged.Count > 0 && merged[^1].Chord == normalized)
+            if (mergeConsecutiveChords && canMergePrevious && merged.Count > 0 && merged[^1].Chord == normalized)
             {
                 var prev = merged[^1];
                 merged[^1] = prev with { EndSeconds = Math.Max(prev.EndSeconds, end) };
@@ -281,7 +281,7 @@ public static class MusicSessionSummarizer
         return entries;
     }
 
-    private static HarmonicSummary? BuildHarmony(ChordsComparisonResult? chords, double minDurationSeconds, double minKeyConfidence = 0.5)
+    private static HarmonicSummary? BuildHarmony(ChordsComparisonResult? chords, double minDurationSeconds, double minKeyConfidence = 0.5, bool mergeConsecutiveChords = true)
     {
         if (chords is null || chords.Engines.Count == 0)
             return null;
@@ -307,7 +307,7 @@ public static class MusicSessionSummarizer
             primaryResult = first.Value;
         }
 
-        var filtered = FilterAndMergeChords(primaryResult.Segments, minDurationSeconds);
+        var filtered = FilterAndMergeChords(primaryResult.Segments, minDurationSeconds, mergeConsecutiveChords);
         var (key, confidence, annotated) = EstimateMajorKey(filtered, minKeyConfidence);
         return new HarmonicSummary(key, confidence, primaryEngine, annotated);
     }

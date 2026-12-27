@@ -12,9 +12,27 @@ A mesa organiza cada sessão em uma aba com mixer, posição, letra, análises e
 
 **Importar trilha…** adiciona um ou mais WAVs à aba ativa, preservando os ajustes aplicados, a letra, o rascunho e o vínculo com o pacote aberto. A análise de acordes fica desatualizada após mudar a composição da mixagem. Salvar o .panda inclui as trilhas adicionadas; uma mesa sem letra pode ser salva pelo botão **Salvar sessão…**.
 
-O campo **Link** e **Baixar e separar** encadeiam o download WAV existente (yt-dlp/ffmpeg no WSL) e a separação Demucs (`htdemucs_6s`). O resultado abre em uma nova aba. Há indicação da etapa e um botão **Cancelar**. Falha ou cancelamento não substitui a sessão atual. Os áudios permanecem em `%LOCALAPPDATA%/Panda/Karaoke/Downloads` para que sessões salvas continuem encontrando as fontes.
+O campo **Link** e **Baixar e separar** encadeiam o download WAV existente (yt-dlp/ffmpeg no WSL) e a separação Demucs no modelo selecionado. **Separar WAV…** usa um arquivo local e abre os instrumentos em outra aba. Há indicação da etapa e um botão **Cancelar**. Falha ou cancelamento não substitui a sessão atual. Os áudios permanecem em `%LOCALAPPDATA%/Panda/Karaoke/Downloads` ou `Separacoes` para que sessões salvas continuem encontrando as fontes.
+
+Os modelos disponíveis são `htdemucs_6s` (seis instrumentos), `htdemucs` e `htdemucs_ft` (voz, bateria, baixo e outros). O `ft` executa um conjunto de quatro modelos e pode demorar mais; não oferece piano e guitarra separados. O worker reconhece checkpoints legados `.th` e os modelos oficiais Safetensors já no cache Hugging Face, incluindo todos os pesos do conjunto na identidade do cache. A separação usa os arquivos locais; os pesos do `htdemucs_ft` foram preparados neste ambiente.
 
 Ao trocar de aba, a reprodução e o microfone da aba anterior são parados. **Ctrl+S** atua na aba ativa. As abas adicionais podem ser fechadas pelo ×, com confirmação se houver alterações. Fechar a janela aguarda o cancelamento das operações e libera todas as sessões.
+
+## Recuperação automática das abas
+
+A mesa salva uma recuperação a cada 15 segundos e antes de fechar a janela. Na próxima abertura do Panda, restaura as abas, a seleção, os ajustes aplicados da mixagem, loops, posição, letra sincronizada, rascunho, Maestro, acordes, notas vocais e parâmetros de detecção. A reprodução e o microfone começam parados.
+
+Os arquivos ficam em `%LOCALAPPDATA%/Panda/Karaoke/Workspace`. Os áudios são copiados e identificados pelo conteúdo, evitando duplicar arquivos iguais entre abas e permitindo restaurar mesmo após mover o WAV original. Cada áudio possui sua pasta para isolar os arquivos auxiliares de fontes diferentes. A gravação do manifesto é atômica e mantém uma versão anterior para recuperar um manifesto interrompido. Uma falha ao salvar no fechamento mantém a janela aberta e informa o erro.
+
+A recuperação preserva alterações ainda não exportadas e o vínculo com o `.panda` original. Ela não sobrescreve esse pacote: use **Salvar alterações** para atualizá-lo. Abas fechadas pelo × deixam de fazer parte da próxima recuperação. O limite é de 64 abas.
+
+## Precisão e correções manuais
+
+**Precisão dos motores…** permite escolher Chordino ou BTC, ajustar a duração mínima e a união dos acordes; para a voz, SwiftF0 ou PESTO, confiança mínima, resolução temporal e faixa de frequências. As opções são enviadas aos motores e preservadas na sessão e no `.panda`. A **Avaliação do canto** controla a tolerância do placar, separadamente da extração de notas. Filtros mais fortes podem ocultar eventos curtos ou suaves; resolução menor não garante maior acerto.
+
+**Corrigir acordes / notas…** abre duas abas. Em **Acordes**, edite o nome, início e fim, adicione pela última linha ou remova com Delete. Os tempos seguem a base indicada no editor (mixagem ou áudio original). Intervalos sobrepostos ou inválidos são recusados. Em **Notas da voz**, selecione um ponto ou informe um intervalo e a nota com oitava (por exemplo, `F#3` ou `Bb4`) e use **Corrigir trecho**. Apenas os pontos desse intervalo são alterados; os outros permanecem intactos.
+
+Use **Aplicar correções** para atualizar a sessão. As correções entram na recuperação e na exportação `.panda`, e o destaque passa a usar os acordes corrigidos. Uma nova análise pede confirmação antes de substituir correções manuais. As correções ajustam os dados detectados; o áudio continua sendo o fornecido pelo usuário.
 
 ## Letra e análises lado a lado
 
@@ -63,3 +81,5 @@ Um teste WPF em thread STA valida a abertura vazia, importação, indicação de
 Os testes de acordes cobrem intervalos e sobreposições, análise da mixagem, destaque ao avançar e voltar, invalidação após editar tempos, preservação após falha e restauração da análise mais recente no pacote. Uma verificação adicional executa o Chordino real no WSL sobre silêncio sintético local.
 
 Os testes WPF também exercitam o clique real na linha do acorde, saída de loop, isolamento entre abas, importação de trilhas, salvamento na aba ativa e liberação das sessões. O encadeamento de download/separação é verificado com substitutos locais dos serviços, sem baixar música externa.
+
+Os testes de recuperação restauram correções e rascunhos não exportados depois de remover o WAV original, validam a deduplicação e o uso do manifesto anterior quando o atual está corrompido. Os testes dos filtros verificam os parâmetros enviados aos motores e a preservação dos pontos fora de uma correção vocal. O `htdemucs_ft` foi carregado e executado no WSL sobre silêncio sintético local, produzindo os quatro stems esperados.

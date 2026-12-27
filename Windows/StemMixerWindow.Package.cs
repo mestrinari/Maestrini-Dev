@@ -141,7 +141,8 @@ public partial class StemMixerWindow
         return _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0, SelectedBufferMs,
             DeviceLatencyMode.SelectedValue as string ?? "default") with
         {
-            Loop = loop, RepeatLoop = repeat, LoopEndsAtMixEnd = loop is not null && automaticEnd, Export = export
+            Loop = loop, RepeatLoop = repeat, LoopEndsAtMixEnd = loop is not null && automaticEnd, Export = export,
+            Detection = _detectionSettings
         };
     }
 

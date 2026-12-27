@@ -29,6 +29,7 @@ namespace Maestrini_Dev
         internal WindowsIntegrationSettings IntegrationSettings { get; private set; } = new();
         internal ScreenshotCoordinatorService? ScreenshotCoordinator => _screenshotCoordinator;
         internal Task PacketRecovery { get; private set; } = Task.CompletedTask;
+        internal Task MusicWorkspaceRecovery { get; private set; } = Task.CompletedTask;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -98,8 +99,12 @@ namespace Maestrini_Dev
 
             PacketRecovery = RecoverPacketCaptureAsync();
             _activationRouter = new AppActivationRouter(Dispatcher, _screenshotCoordinator, canActivate: () => CanActivate);
-            _singleInstance.StartListening((args, cwd) => _activationRouter.HandleArgs(args, cwd));
-            _activationRouter.HandleArgs(e.Args, Environment.CurrentDirectory);
+            MusicWorkspaceRecovery = RestoreMusicAndActivateAsync(e.Args, Environment.CurrentDirectory);
+            _singleInstance.StartListening((args, cwd) => Dispatcher.BeginInvoke(async () =>
+            {
+                await MusicWorkspaceRecovery;
+                if (CanActivate) _activationRouter.HandleArgs(args, cwd);
+            }));
             _shutdownPipeLifetime = new CancellationTokenSource();
             _ = ListenForShutdownAsync(_shutdownPipeLifetime.Token);
 
@@ -204,6 +209,14 @@ namespace Maestrini_Dev
             }
         }
 
+        private async Task RestoreMusicAndActivateAsync(string[] args, string cwd)
+        {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            try { if (CanActivate) await StemMixerWindow.RestoreWorkspaceOnStartupAsync(); }
+            catch (Exception error) { MessageBox.Show("Não foi possível restaurar as mesas: " + error.Message, "Panda · Sessões"); }
+            if (CanActivate) _activationRouter?.HandleArgs(args, cwd);
+        }
+
         internal async void RequestExit()
         {
             if (_exitCoordinator is { } coordinator) await coordinator.RequestAsync();
@@ -229,6 +242,7 @@ namespace Maestrini_Dev
             var approved = false;
             try
             {
+                await MusicWorkspaceRecovery;
                 approved = await TryCloseWindowsAsync(this);
                 return approved;
             }
@@ -261,6 +275,7 @@ namespace Maestrini_Dev
             while (application.Windows.OfType<Window>()
                 // Closing an owner can bypass the Closing event of its owned windows.
                 .Where(window => window.OwnedWindows.Count == 0)
+                .Where(window => window is not StemMixerWindow mixer || !mixer.IsEmbeddedSession)
                 .OrderBy(window => window is PetWindow ? 2 : window is WorkflowsWindow ? 1 : 0)
                 .FirstOrDefault() is { } window)
             {

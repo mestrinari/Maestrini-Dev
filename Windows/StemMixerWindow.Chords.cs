@@ -112,6 +112,7 @@ public partial class StemMixerWindow
     private async void KaraokeAnalyzeChords_Click(object sender, RoutedEventArgs e)
     {
         if (!KaraokeAnalyzeChordsButton.IsEnabled) return;
+        if (BuildMaestroContext().HarmonyManuallyEdited && MessageBox.Show(DialogOwner, "A nova análise substituirá as correções manuais dos acordes. Continuar?", "Analisar acordes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (_maestroWindow?.IsBusy == true) { KaraokeStatusText.Text = "Aguarde a consulta do Maestro antes de analisar os acordes."; return; }
         await (_chordTask = AnalyzeKaraokeChordsAsync());
     }
@@ -140,7 +141,7 @@ public partial class StemMixerWindow
                 if (!_closed && ReferenceEquals(_chordCancellation, cancellation))
                     KaraokeStatusText.Text = KaraokeHarmonyStatus.Text = message;
             });
-            var payload = await KaraokeChordAnalyzer.AnalyzeAsync(session, cancellation.Token, detector, progress);
+            var payload = await KaraokeChordAnalyzer.AnalyzeAsync(session, cancellation.Token, detector, progress, _detectionSettings);
             cancellation.Token.ThrowIfCancellationRequested();
             if (_closed || _closing) return;
             ApplyKaraokeChordAnalysis(payload);
@@ -168,7 +169,7 @@ public partial class StemMixerWindow
         var context = BuildMaestroContext();
         var analysis = context.Analysis is { } previous ? previous with
         { Harmony = payload.Harmony, Warnings = previous.Warnings.Concat(payload.Warnings).Distinct().ToArray() } : payload;
-        _maestroContext = context with { Harmony = payload.Harmony, Analysis = analysis, HarmonyTimeBase = "timeline", HarmonyStale = false };
+        _maestroContext = context with { Harmony = payload.Harmony, Analysis = analysis, HarmonyTimeBase = "timeline", HarmonyStale = false, HarmonyManuallyEdited = false };
         MarkPackageChanged();
         UpdateKaraokeHarmonyCard();
     }

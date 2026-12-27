@@ -167,6 +167,8 @@
                     <Button x:Name="KaraokeExportAudioButton" Content="Exportar áudios…" Click="KaraokeExportAudio_Click" Margin="0,0,10,0" />
                     <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
                     <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
+                    <Button Content="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" Margin="0,0,10,0" />
+                    <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
                     <TextBlock Text="Voz na base:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeVoiceModeBox" Width="138" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,10,0"
                               SelectionChanged="KaraokeVoiceMode_Changed" AutomationProperties.Name="Modo da faixa de voz"
@@ -185,7 +187,7 @@
                     <WrapPanel VerticalAlignment="Center">
                         <Button x:Name="KaraokeLearnPitchButton" Content="Aprender notas da voz" Click="KaraokeLearnPitch_Click" Margin="0,0,8,0"
                                 ToolTip="Extrai a curva de notas reais (Hz/MIDI) do canal vocals para validar sua afinação." />
-                        <TextBlock Text="Precisão:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Avaliação do canto:" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="KaraokeStrictnessBox" Width="216" SelectedIndex="2" SelectedValuePath="Tag" Margin="0,0,8,0"
                                   SelectionChanged="KaraokeStrictness_Changed" AutomationProperties.Name="Nível de precisão da afinação">
                             <ComboBoxItem Content="Aluno de canto (±20¢)" Tag="conservatory" />
