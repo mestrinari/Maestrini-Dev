@@ -1,4 +1,4 @@
-# Karaokê Panda independente
+﻿# Karaokê Panda independente
 
 O karaokê pode ser aberto diretamente pelo item **Karaokê Panda** no menu de botão direito do Panda e pela face **ANÁLISE** do cubo de IA de Música. O menu do cubo também oferece o mesmo acesso.
 
@@ -83,3 +83,30 @@ Os testes de acordes cobrem intervalos e sobreposições, análise da mixagem, d
 Os testes WPF também exercitam o clique real na linha do acorde, saída de loop, isolamento entre abas, importação de trilhas, salvamento na aba ativa e liberação das sessões. O encadeamento de download/separação é verificado com substitutos locais dos serviços, sem baixar música externa.
 
 Os testes de recuperação restauram correções e rascunhos não exportados depois de remover o WAV original, validam a deduplicação e o uso do manifesto anterior quando o atual está corrompido. Os testes dos filtros verificam os parâmetros enviados aos motores e a preservação dos pontos fora de uma correção vocal. O `htdemucs_ft` foi carregado e executado no WSL sobre silêncio sintético local, produzindo os quatro stems esperados.
+
+
+## Análises dos instrumentos e histórico
+
+Cada card oferece **Analisar instrumento…**, com notas (Basic Pitch), acordes (motor configurado) e ritmo (Beat This). O JSON identifica a trilha por UUID persistente e registra hash do áudio, parâmetros, data, estado geral e resultado/erro de cada etapa. BPM fica vazio quando não há batidas suficientes. Falhas parciais são registradas; cancelamento preserva os resultados anteriores.
+
+Cada execução é acrescentada ao histórico. Selecione uma execução no modal para consultar seu JSON ou use **Usar execução selecionada** para torná-la ativa. Os dados brutos anteriores permanecem intactos. Resultados da versão inicial, indexados por posição, são migrados para os IDs das trilhas ao carregar.
+
+O histórico, resultado ativo, IDs, partes e substituições globais são incluídos no `.panda`, na sessão `.pandamix` e na recuperação das abas. O pacote instrumental usa manifesto versão 2 e não exige letra nem voz. Pacotes antigos de versão 1 continuam importáveis.
+
+O checkpoint local de ritmo é resolvido pela variável `MAESTRINI_BEAT_THIS_CHECKPOINT`, pela preferência salva e pelo modelo instalado `D:/Laboratorio/03-Inteligencia-Artificial/Modelos/BeatThis/final0.ckpt`. Neste ambiente o checkpoint foi carregado pelo worker e a execução completa foi validada com silêncio local.
+
+## Partes, acordes e letra
+
+**Partes / acordes / letra…** abre três abas. Em **Partes da música**, o mesmo pipeline MSAF/Foote do Tutor analisa a mixagem atual. Os grupos A/B descrevem semelhança estrutural; não presumem automaticamente nomes como verso ou refrão. As partes organizam a lista de acordes por intervalo. Alterar a mixagem marca as partes como desatualizadas e pede nova análise antes de usá-las para organização.
+
+Em **Acordes**, o catálogo do topo reúne os acordes da mixagem e dos resultados ativos dos instrumentos. Selecione um nome, informe o substituto e use **Trocar em toda a sessão**. A substituição é uma regra persistente de exibição, preservando os JSONs originais do histórico. Escolha a origem para consultar os acordes da mixagem ou de uma trilha, convertidos para os tempos da mesa. Clicar em um evento ou parte navega para sua posição.
+
+Em **Letra e acordes**, os acordes aparecem sobre as palavras, associados pelos tempos. Eventos entre palavras são associados à palavra anterior; um acorde sustentado na entrada da linha também é mostrado. Os botões de acorde e palavra navegam na mesa. O acorde atual e o destaque da palavra usam o mesmo relógio do karaokê. O modal tem controles de reprodução e parada.
+
+## Formas de onda por card
+
+Cada instrumento ou voz possui sua própria forma de onda recolhível, com zoom horizontal de 1× a 16× e rolagem. Várias podem permanecer abertas simultaneamente. Os picos carregam em segundo plano, com concorrência limitada. O clique usa o tempo da fonte e respeita cortes e deslocamentos ao navegar na mesa; regiões fora do trecho ativo não deslocam o cursor.
+
+A **Forma de onda master**, no topo, oferece uma prévia da mixagem com zoom e navegação. Use **Atualizar forma de onda da mixagem** após mudar os ajustes. Ela é uma prévia calculada, não um osciloscópio contínuo. O controle antigo de edição por forma de onda permanece na base de código; o botão do card agora abre/recolhe a forma de onda individual.
+
+Os testes verificam pacote instrumental, IDs estáveis após nova extração, histórico e regras globais no pacote e na restauração, abas do arranjo e zoom. A verificação com motores reais executou Basic Pitch, Chordino, Beat This e MSAF/Foote sobre silêncio sintético. Isso valida a integração; não mede a precisão musical em gravações reais.

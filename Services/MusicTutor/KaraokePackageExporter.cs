@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -8,16 +8,17 @@ namespace MaestriniDev.Services.MusicTutor;
 internal static class KaraokePackageExporter
 {
     internal static async Task ExportAsync(string destination, StemMixerSession session,
-        KaraokeLyricsDocument lyrics, int vocalsIndex, VocalPitchReference? pitch, double offsetMs,
+        KaraokeLyricsDocument? lyrics, int vocalsIndex, VocalPitchReference? pitch, double offsetMs,
         MaestroSongSummary? maestroSummary = null, MaestroSongContext? songContext = null,
         MaestroReferenceSheet[]? references = null, string? lyricsDraft = null)
     {
         destination = Path.GetFullPath(destination);
         maestroSummary ??= session.MaestroSummary;
         lyricsDraft ??= session.LyricsDraft;
+        if (lyrics is null && string.IsNullOrEmpty(lyricsDraft)) lyricsDraft = null;
         if (lyricsDraft is not null && Encoding.UTF8.GetByteCount(lyricsDraft) > 256 * 1024)
             throw new InvalidDataException("Rascunho de letra excede 256 KiB.");
-        if (lyricsDraft == KaraokeSynchronizer.BuildEditableText(lyrics)) lyricsDraft = null;
+        if (lyrics is not null && lyricsDraft == KaraokeSynchronizer.BuildEditableText(lyrics)) lyricsDraft = null;
         songContext ??= session.MaestroContext ?? maestroSummary?.KnownSong;
         references ??= session.MaestroReferences.Length > 0 ? session.MaestroReferences : maestroSummary?.References ?? [];
         var staging = Path.Combine(Path.GetTempPath(), "panda-karaoke-" + Guid.NewGuid().ToString("N"));
@@ -36,12 +37,14 @@ internal static class KaraokePackageExporter
                 tracks[i] = track with { Path = target };
             }
 
-            await (session with { Tracks = tracks, KaraokeOffsetMs = offsetMs, KaraokeVocalsTrack = vocalsIndex })
+            await (session with { Tracks = tracks, KaraokeOffsetMs = offsetMs, KaraokeVocalsTrack = vocalsIndex >= 0 ? vocalsIndex : null })
                 .SaveAsync(Path.Combine(staging, "karaoke.pandamix")).ConfigureAwait(false);
+            if (lyrics is not null && vocalsIndex >= 0)
             await KaraokeSynchronizer.SaveAsync(KaraokeSynchronizer.DefaultSidecarPath(tracks[vocalsIndex].Path), lyrics).ConfigureAwait(false);
+            if (lyrics is not null)
             await File.WriteAllTextAsync(Path.Combine(staging, "letra.lrc"),
                 KaraokeSynchronizer.ExportEnhancedLrc(lyrics), new UTF8Encoding(false)).ConfigureAwait(false);
-            if (pitch is not null)
+            if (pitch is not null && vocalsIndex >= 0)
                 await VocalPitchAnalyzer.SaveAsync(VocalPitchAnalyzer.DefaultSidecarPath(tracks[vocalsIndex].Path), pitch).ConfigureAwait(false);
             if (maestroSummary is not null)
                 await PergunteAoMaestroIa.SaveSummaryAsync(Path.Combine(staging, "maestro.summary.json"), maestroSummary).ConfigureAwait(false);
@@ -51,7 +54,7 @@ internal static class KaraokePackageExporter
                 await File.WriteAllTextAsync(Path.Combine(staging, "lyrics.draft.txt"), lyricsDraft).ConfigureAwait(false);
             var manifest = new
             {
-                format = "panda-karaoke", version = 1, session = "karaoke.pandamix", lyrics = "letra.lrc",
+                format = "panda-karaoke", version = lyrics is null || vocalsIndex < 0 ? 2 : 1, session = "karaoke.pandamix", lyrics = lyrics is null ? null : "letra.lrc",
                 vocalsTrack = vocalsIndex, synchronizationOffsetMs = offsetMs,
                 maestroSummary = maestroSummary is null ? null : "maestro.summary.json",
                 maestroContext = songContext is null ? null : "maestro.context.json",

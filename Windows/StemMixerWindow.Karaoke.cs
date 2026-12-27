@@ -163,6 +163,7 @@ public partial class StemMixerWindow
             var loaded = await VocalPitchAnalyzer.TryLoadAsync(sidecarPath);
             if (_closed || loaded is null) return;
             _vocalPitchRef = loaded;
+            ArchiveVoiceOriginal(loaded); SeedVoiceReview(loaded); RefreshEventOverlays();
             KaraokeLearnPitchButton.Content = "Reaprender notas da voz";
             UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }
@@ -289,7 +290,6 @@ public partial class StemMixerWindow
     private async void KaraokeLearnPitch_Click(object sender, RoutedEventArgs e)
     {
         if (_vocalsTrackIndex < 0 || _pitchTask is { IsCompleted: false }) return;
-        if (_vocalPitchRef?.ManuallyEdited == true && MessageBox.Show(DialogOwner, "A nova análise substituirá as correções manuais das notas. Continuar?", "Analisar voz", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         var vocalsPath = _rows[_vocalsTrackIndex].Track.Path;
 
         _pitchCancellation?.Cancel();
@@ -305,12 +305,15 @@ public partial class StemMixerWindow
             var reference = await task;
             if (!cts.IsCancellationRequested && !_closed)
             {
-                _vocalPitchRef = reference;
+                ArchiveVoiceOriginal(_vocalPitchRef); ArchiveVoiceOriginal(reference);
+                var preserveReview = _vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && voiceReview.Edited;
+                if (!preserveReview) { _vocalPitchRef = reference; SeedVoiceReview(reference); }
+                RefreshEventOverlays();
                 MarkPackageChanged();
                 _vocalScoring.Reset();
                 _sungTrail.Clear();
                 KaraokeLearnPitchButton.Content = "Reaprender notas da voz";
-                KaraokeStatusText.Text = $"Notas da voz aprendidas ({reference.Engine}, {reference.Points.Count} pontos). Ative o microfone e dê play para validar sua afinação!";
+                KaraokeStatusText.Text = (preserveReview ? "Revisão manual mantida; nova referência original guardada. " : "") + $"Notas da voz aprendidas ({reference.Engine}, {reference.Points.Count} pontos). Ative o microfone e dê play para validar sua afinação!";
                 UpdateKaraokeDisplayForPosition(PositionSlider.Value);
                 StartKaraokeTimerIfActive();
             }
@@ -539,6 +542,7 @@ public partial class StemMixerWindow
             _maestroAudioPath = null;
             _maestroContext = session.MaestroContext;
             _detectionSettings = session.Detection ?? new();
+            _instrumentAnalyses = session.InstrumentAnalyses;
             _maestroReferences = session.MaestroReferences;
             ApplyMaestroSummary(session.MaestroSummary);
             if (_vocalMonitor.IsRunning) KaraokeMicToggle_Click(this, new RoutedEventArgs());
@@ -554,6 +558,7 @@ public partial class StemMixerWindow
             _rows = Enumerable.Range(0, session.Tracks.Length)
                 .Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
             foreach (var row in _rows) row.UpdateTiming(_mixer.GetTiming(row.Index));
+            RestoreInstrumentState(session);
             TracksList.ItemsSource = _rows;
             ObservePackageTracks();
             _waveform = null;
@@ -603,6 +608,7 @@ public partial class StemMixerWindow
             RestoreLyricsDraft(session.LyricsDraft);
             _packagePath = session.PackagePath;
             _packageDirty = false;
+            UpdateKaraokeHarmonyCard();
             StatusText.Text = "Sessão de karaokê carregada do pacote Panda.";
         }
         finally { replacement?.Dispose(); }
@@ -616,6 +622,7 @@ public partial class StemMixerWindow
     private void ApplyKaraokeDocument(KaraokeLyricsDocument doc, string statusMessage)
     {
         _karaokeDoc = doc;
+        if (_vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && !voiceReview.Edited) SuggestVoiceLinks(voiceReview);
         _activeLineIndex = -1;
         _lastActiveWordIndex = -1;
         KaraokeEditButton.IsEnabled = true;
@@ -682,6 +689,11 @@ public partial class StemMixerWindow
     {
         if (KaraokePanel.Visibility != Visibility.Visible) return;
 
+        UpdateKaraokeDisplayForPosition(CurrentKaraokeTimelinePosition(), fromPlaybackTimer: _playingRequested);
+    }
+
+    private double CurrentKaraokeTimelinePosition()
+    {
         double audibleSeconds;
         if (_playingRequested && _buffer is { } buffer && !_draggingPosition && !_seekTimer.IsEnabled)
         {
@@ -695,7 +707,7 @@ public partial class StemMixerWindow
             audibleSeconds = PositionSlider.Value;
         }
 
-        UpdateKaraokeDisplayForPosition(audibleSeconds, fromPlaybackTimer: _playingRequested);
+        return audibleSeconds;
     }
 
     private double DriverLatencySeconds()
@@ -961,7 +973,10 @@ public partial class StemMixerWindow
         const double futureSeconds = 4.0;
         var minT = centerSourceSeconds - pastSeconds;
         var maxT = centerSourceSeconds + futureSeconds;
-        var totalWindow = pastSeconds + futureSeconds;
+        if (_selectedPitchRange is { } range && (!_playingRequested || centerSourceSeconds >= range.Start - 0.3 && centerSourceSeconds <= range.End + 0.3))
+        { minT = Math.Max(0, range.Start - 0.05); maxT = Math.Max(minT + 0.2, range.End + 0.05); }
+        var totalWindow = maxT - minT;
+        _pitchWindowStart = minT; _pitchWindowEnd = maxT;
 
         double XAt(double t) => (t - minT) / totalWindow * width;
 
@@ -1044,6 +1059,24 @@ public partial class StemMixerWindow
             }
         }
 
+        if (_vocalsTrackIndex >= 0)
+        {
+            var id = _rows[_vocalsTrackIndex].Track.Id;
+            foreach (var note in EnsureEventReview(id).Events.Where(e => e.Kind == "note" && e.End > minT && e.Start < maxT))
+            {
+                var label = new Border { Height = 18, Width = Math.Max(24, (Math.Min(maxT, note.End) - Math.Max(minT, note.Start)) / totalWindow * width), Background = System.Windows.Media.Brushes.DarkSlateBlue,
+                    ToolTip = $"{note.Label} · {note.Start:0.000}–{note.End:0.000} s · {note.LyricText}\nClique para revisar e vincular à letra." };
+                label.Child = new TextBlock { Text = note.Label, Foreground = System.Windows.Media.Brushes.White, FontSize = 11 };
+                Canvas.SetLeft(label, XAt(Math.Max(note.Start, minT))); Canvas.SetTop(label, Math.Clamp(YAt(note.Midi ?? 60) - 18, 0, Math.Max(0, height - 18)));
+                label.MouseLeftButtonDown += (_, args) =>
+                {
+                    args.Handled = true;
+                    var point = minT + Math.Clamp(args.GetPosition(KaraokePitchCanvas).X / Math.Max(1, width), 0, 1) * totalWindow;
+                    OpenEventReview(id, Math.Clamp(point, note.Start, note.End), note.Id);
+                };
+                KaraokePitchCanvas.Children.Add(label);
+            }
+        }
         // Rastro da voz do usuário
         foreach (var (t, midi, status) in _sungTrail)
         {
@@ -1069,10 +1102,11 @@ public partial class StemMixerWindow
 
     private void SeekToKaraokeWord(double sourceSeconds)
     {
+        SelectWordPitchRange(sourceSeconds);
         double? timelinePosition = _vocalsTrackIndex >= 0
             ? _mixer.GetTiming(_vocalsTrackIndex).ToTimeline(sourceSeconds)
             : sourceSeconds;
-        if (timelinePosition is not double target) return;
+        if (timelinePosition is not double target) { DrawPitchCanvas(sourceSeconds); return; }
 
         SeekToKaraokePosition(target);
     }

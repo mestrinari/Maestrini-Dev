@@ -29,6 +29,15 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
         var resolution = Number("Resolução das notas (ms, 10–100; menor preserva mudanças rápidas)", settings.VocalStepSeconds * 1000);
         var min = Number("Frequência vocal mínima (Hz, 20–500)", settings.VocalMinHz);
         var max = Number("Frequência vocal máxima (Hz, acima da mínima, até 5000)", settings.VocalMaxHz);
+        var instrument = Choice("Leitura das notas instrumentais (requer motor/checkpoint instalado)", ["basic_pitch", "piano_transcription"], settings.InstrumentNoteEngine);
+        var noteConfig = settings.NoteParameters ?? new BasicPitchParameters();
+        var onset = Number("Basic Pitch: limiar de início (0.05–0.95)", noteConfig.OnsetThreshold);
+        var frame = Number("Basic Pitch: limiar de sustentação (0.05–0.95)", noteConfig.FrameThreshold);
+        var minimum = Number("Basic Pitch: duração mínima da nota (ms, 10–500)", noteConfig.MinimumNoteLengthMs);
+        var low = Number("Basic Pitch: frequência mínima (Hz, 20–1000)", noteConfig.MinimumFrequencyHz);
+        var high = Number("Basic Pitch: frequência máxima (Hz, até 5000)", noteConfig.MaximumFrequencyHz);
+        var rhythmSource = Choice("Ritmo: áudio direto ou componente percussiva (HPSS)", ["direct", "hpss"], settings.RhythmSource);
+        var dbn = new CheckBox { Content = "Ritmo: pós-processamento DBN (requer dependências locais)", IsChecked = settings.RhythmDbn }; panel.Children.Add(dbn);
         Label("Aumentar filtros reduz oscilações, mas pode ocultar notas curtas ou suaves. Uma resolução menor não cria informação ausente no áudio.");
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap }; panel.Children.Add(status);
         var apply = new Button { Content = "Aplicar configurações", Margin = new Thickness(0, 12, 0, 0), IsDefault = true }; panel.Children.Add(apply);
@@ -38,7 +47,9 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
             try
             {
                 Result = new KaraokeDetectionSettings((string)chords.SelectedItem, Read(duration), merge.IsChecked == true,
-                    (string)voice.SelectedItem, Read(confidence), Read(resolution) / 1000, Read(min), Read(max)).Validate();
+                    (string)voice.SelectedItem, Read(confidence), Read(resolution) / 1000, Read(min), Read(max), (string)instrument.SelectedItem,
+                    noteConfig with { OnsetThreshold = Read(onset), FrameThreshold = Read(frame), MinimumNoteLengthMs = Read(minimum), MinimumFrequencyHz = Read(low), MaximumFrequencyHz = Read(high) },
+                    (string)rhythmSource.SelectedItem, dbn.IsChecked == true).Validate();
                 DialogResult = true;
             }
             catch (Exception error) when (error is FormatException or OverflowException) { status.Text = error.Message; }

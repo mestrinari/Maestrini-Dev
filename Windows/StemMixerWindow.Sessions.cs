@@ -217,6 +217,7 @@ public partial class StemMixerWindow
             _vocalPitchRef = pitch; KaraokeEditorPanel.Visibility = editor;
             if (pitch is not null) KaraokeLearnPitchButton.Content = "Reaprender notas da voz";
             InvalidateTimelineHarmony();
+            if (_songParts is not null) _songPartsStale = true;
         }
         finally { _packageLoading = false; SessionView.IsEnabled = true; MarkPackageChanged(); UpdatePackageCommands(); }
     }

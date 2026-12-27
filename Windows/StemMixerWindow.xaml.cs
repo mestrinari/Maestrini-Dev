@@ -55,6 +55,7 @@ public partial class StemMixerWindow : Window
         {
             InitializeComponent();
             _initialSession = session;
+            _instrumentAnalyses = session?.InstrumentAnalyses ?? [];
             _detectionSettings = session?.Detection ?? new();
             _mixer = mixer;
             _sessionFileName = recoveredName ?? "mixagem.pandamix";
@@ -62,6 +63,7 @@ public partial class StemMixerWindow : Window
             _rows = Enumerable.Range(0, count).Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
             foreach (var row in _rows)
                 row.UpdateTiming(_mixer.GetTiming(row.Index));
+            RestoreInstrumentState(session);
             TracksList.ItemsSource = _rows;
             PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
             PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
@@ -140,7 +142,9 @@ public partial class StemMixerWindow : Window
                 Export = export,
                 KaraokeOffsetMs = _karaokeOffsetMs,
                 KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null,
-                Detection = _detectionSettings
+                Detection = _detectionSettings,
+                InstrumentAnalyses = new(_instrumentAnalyses), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
+                ChordReplacements = new(_chordReplacements), SongParts = _songParts, SongPartsStale = _songPartsStale, Review = _eventReview.Clone()
             };
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";

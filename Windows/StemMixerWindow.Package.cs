@@ -26,7 +26,11 @@ public partial class StemMixerWindow
         ObservePackageTracks();
         SessionView.AddHandler(RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, e) =>
         {
-            if (e.OriginalSource is FrameworkElement { Name: "MasterVolume" or "KaraokeOffsetSlider" }) MarkPackageChanged();
+            if (e.OriginalSource is FrameworkElement { Name: "MasterVolume" or "KaraokeOffsetSlider" } field)
+            {
+                if (!_packageLoading && field.Name == "MasterVolume" && _songParts is not null) _songPartsStale = true;
+                MarkPackageChanged();
+            }
         }));
         SessionView.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) =>
         {
@@ -79,6 +83,7 @@ public partial class StemMixerWindow
 
     private void PackageTrackChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!_packageLoading && _songParts is not null) _songPartsStale = true;
         if (e.PropertyName is "Enabled" or "Muted" or "Solo" or "VolumeDb" or "Pan") MarkPackageChanged();
     }
 
@@ -93,7 +98,7 @@ public partial class StemMixerWindow
     private void UpdatePackageCommands()
     {
         if (SavePackageButton is null) return;
-        var ready = !_packageLoading && !_packageSaving && !_closing && !_closed && _chordCancellation is null && _vocalsTrackIndex >= 0 && _karaokeDoc is { Lines.Count: > 0 };
+        var ready = !_packageLoading && !_packageSaving && !_closing && !_closed && _chordCancellation is null && _rows.Length > 0;
         SavePackageButton.IsEnabled = ready;
         KaraokeExportPackageButton.IsEnabled = ready;
         SavePackageButton.Content = _packagePath is null ? "Salvar pacote (.panda)…" : "Salvar alterações";
@@ -118,7 +123,7 @@ public partial class StemMixerWindow
 
     private async Task ChoosePackageExportAsync()
     {
-        if (_packageSaving || _packageLoading || _karaokeDoc is not { Lines.Count: > 0 } || _vocalsTrackIndex < 0) return;
+        if (_packageSaving || _packageLoading || _rows.Length == 0) return;
         var dialog = new SaveFileDialog
         {
             Filter = "Pacote de karaokê Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip", DefaultExt = ".panda",
@@ -142,13 +147,14 @@ public partial class StemMixerWindow
             DeviceLatencyMode.SelectedValue as string ?? "default") with
         {
             Loop = loop, RepeatLoop = repeat, LoopEndsAtMixEnd = loop is not null && automaticEnd, Export = export,
-            Detection = _detectionSettings
+            Review = _eventReview.Clone(), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
+            SongParts = _songParts, SongPartsStale = _songPartsStale, ChordReplacements = new(_chordReplacements), InstrumentAnalyses = new(_instrumentAnalyses), Detection = _detectionSettings
         };
     }
 
     private async Task WritePackageAsync(string path, bool bind)
     {
-        if (_packageSaving || _karaokeDoc is null) return;
+        if (_packageSaving || _rows.Length == 0) return;
         _packageSaving = true; UpdatePackageCommands();
         var revision = _packageRevision;
         try
@@ -165,7 +171,7 @@ public partial class StemMixerWindow
                 _packageDirty = revision != _packageRevision;
             }
             KaraokeStatusText.Text = $"Pacote salvo: {Path.GetFileName(path)}." +
-                (draft != KaraokeSynchronizer.BuildEditableText(_karaokeDoc) ? " Rascunho preservado; realinhe para atualizar a sincronização da letra." : "") +
+                ((_karaokeDoc is null || draft != KaraokeSynchronizer.BuildEditableText(_karaokeDoc)) ? " Rascunho preservado; realinhe para atualizar a sincronização da letra." : "") +
                 (bind && _packageDirty ? " Há alterações posteriores que ainda precisam ser salvas." : "");
         }
         catch (Exception error)

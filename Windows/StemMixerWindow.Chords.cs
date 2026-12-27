@@ -23,13 +23,19 @@ public partial class StemMixerWindow
         var harmony = context.Harmony ?? context.Analysis?.Harmony ?? _maestroSummary?.KnownSong?.Harmony;
         _chordTimeBase = context.HarmonyTimeBase;
         _chordStale = context.HarmonyStale;
+        if (_eventReview.Tracks.TryGetValue(MasterReviewId, out var review) && review.Edited)
+        {
+            harmony = new(harmony?.EstimatedKey, harmony?.KeyConfidence ?? 0, harmony?.PrimaryEngine ?? "manual",
+                review.Events.Where(e => e.Kind == "chord").Select(e => new SummarizedChordSegment(e.Label, null, e.Start, e.End)).ToArray());
+            _chordTimeBase = review.TimeBase; _chordStale = review.Stale;
+        }
         _chordTimeline = new(harmony?.Chords ?? []);
         _activeChordIndex = -1; _lastChordSeconds = null;
         _syncingChordSelection = true;
         try
         {
             KaraokeChordList.ItemsSource = _chordTimeline.Segments.Select(chord => new KaraokeChordRow(
-                $"{ChordTime(chord.StartSeconds)}–{ChordTime(chord.EndSeconds)}  {ChordLabel(chord.Chord)}" +
+                $"{ChordTime(chord.StartSeconds)}–{ChordTime(chord.EndSeconds)}  {ChordLabel(DisplayChord(chord.Chord))}" +
                 (string.IsNullOrWhiteSpace(chord.RomanNumeral) ? "" : $" ({chord.RomanNumeral})"))).ToArray();
             KaraokeChordList.SelectedIndex = -1;
         }
@@ -68,7 +74,7 @@ public partial class StemMixerWindow
         _syncingChordSelection = true;
         try { KaraokeChordList.SelectedIndex = index; }
         finally { _syncingChordSelection = false; }
-        KaraokeCurrentChordText.Text = index < 0 ? "Acorde atual: —" : "Acorde atual: " + ChordLabel(_chordTimeline.Segments[index].Chord);
+        KaraokeCurrentChordText.Text = index < 0 ? "Acorde atual: —" : "Acorde atual: " + ChordLabel(DisplayChord(_chordTimeline.Segments[index].Chord));
         if (index >= 0 && KaraokeFollowChordsBox.IsChecked == true)
             KaraokeChordList.ScrollIntoView(KaraokeChordList.Items[index]);
     }
@@ -112,7 +118,6 @@ public partial class StemMixerWindow
     private async void KaraokeAnalyzeChords_Click(object sender, RoutedEventArgs e)
     {
         if (!KaraokeAnalyzeChordsButton.IsEnabled) return;
-        if (BuildMaestroContext().HarmonyManuallyEdited && MessageBox.Show(DialogOwner, "A nova análise substituirá as correções manuais dos acordes. Continuar?", "Analisar acordes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (_maestroWindow?.IsBusy == true) { KaraokeStatusText.Text = "Aguarde a consulta do Maestro antes de analisar os acordes."; return; }
         await (_chordTask = AnalyzeKaraokeChordsAsync());
     }
@@ -166,16 +171,23 @@ public partial class StemMixerWindow
 
     private void ApplyKaraokeChordAnalysis(MusicTutorSessionPayload payload)
     {
+        EnsureEventReview(MasterReviewId);
+        ArchiveHarmonyOriginal();
+        _eventReview.OriginalHarmonyRuns.Add(System.Text.Json.JsonSerializer.SerializeToElement(new { harmony = payload.Harmony, harmonyTimeBase = "timeline" }));
         var context = BuildMaestroContext();
         var analysis = context.Analysis is { } previous ? previous with
         { Harmony = payload.Harmony, Warnings = previous.Warnings.Concat(payload.Warnings).Distinct().ToArray() } : payload;
         _maestroContext = context with { Harmony = payload.Harmony, Analysis = analysis, HarmonyTimeBase = "timeline", HarmonyStale = false, HarmonyManuallyEdited = false };
+        if (!_eventReview.Tracks[MasterReviewId].Edited) { _eventReview.Tracks.Remove(MasterReviewId); EnsureEventReview(MasterReviewId); }
         MarkPackageChanged();
         UpdateKaraokeHarmonyCard();
+        RefreshEventOverlays();
     }
 
     private void InvalidateTimelineHarmony()
     {
+        if (_eventReview.Tracks.TryGetValue(MasterReviewId, out var reviewed) && reviewed.TimeBase == "timeline")
+        { reviewed.Stale = true; foreach (var item in reviewed.Events) item.Reviewed = false; }
         var context = BuildMaestroContext();
         if ((context.Harmony ?? context.Analysis?.Harmony) is not null)
         {

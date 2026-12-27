@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using NAudio.Wave;
@@ -17,6 +17,7 @@ internal sealed class StemMixTrack(string name, string path, bool enabled) : INo
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; } = name;
     public string Path { get; } = path;
 
@@ -153,7 +154,7 @@ internal sealed class StemMixer : ISampleProvider, IDisposable
             input.Track.Enabled, input.Track.Muted, input.Track.Solo, input.Track.VolumeDb, input.Track.Pan,
             Seconds(input.TrimStart), Seconds(input.TrimEnd), Seconds(input.Offset),
             Seconds(input.FadeIn), Seconds(input.FadeOut),
-            new StemWaveIdentity(input.SampleRate, input.Channels, input.SourceFrames))).ToArray();
+            new StemWaveIdentity(input.SampleRate, input.Channels, input.SourceFrames), input.Track.Id)).ToArray();
         return new StemMixerSession(1, tracks, MasterDb, playhead, wasapi, bufferMs, driverLatency);
     }
 

@@ -1,6 +1,6 @@
 ﻿<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows"
         Title="Panda · Mesa de stems" Width="1040" Height="740" MinWidth="720" MinHeight="520"
         WindowStartupLocation="CenterOwner" Background="#101B2B" Foreground="#FFFFFF">
     <Window.Resources>
@@ -101,6 +101,9 @@
             <TextBlock x:Name="MixdownText" TextWrapping="Wrap" Visibility="Collapsed" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" />
             <TextBlock x:Name="DiagnosticsText" TextWrapping="Wrap" />
+            <Expander Header="Forma de onda master" Foreground="White">
+                <StackPanel><Button Content="Atualizar forma de onda da mixagem" Click="MasterWaveform_Click" /><ContentControl x:Name="MasterWaveformHost" /></StackPanel>
+            </Expander>
             <Border x:Name="WaveformPanel" Visibility="Collapsed" Background="#152238" Padding="8" CornerRadius="4">
                 <StackPanel>
                     <DockPanel>
@@ -167,8 +170,11 @@
                     <Button x:Name="KaraokeExportAudioButton" Content="Exportar áudios…" Click="KaraokeExportAudio_Click" Margin="0,0,10,0" />
                     <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
                     <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
+                    <Button Content="Partes / acordes / letra…" Click="Arrangement_Click" />
                     <Button Content="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" Margin="0,0,10,0" />
                     <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
+                    <Button Content="Revisar voz / sílabas…" Click="ReviewVoice_Click" Margin="0,0,10,0" />
+                    <Button Content="Exportar JSON revisado…" Click="ExportReviewedJson_Click" Margin="0,0,10,0" />
                     <TextBlock Text="Voz na base:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeVoiceModeBox" Width="138" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,10,0"
                               SelectionChanged="KaraokeVoiceMode_Changed" AutomationProperties.Name="Modo da faixa de voz"
@@ -226,7 +232,7 @@
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Background="#080E1A" CornerRadius="4" Padding="2">
-                            <Canvas x:Name="KaraokePitchCanvas" Height="68" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" />
+                            <Canvas x:Name="KaraokePitchCanvas" Height="110" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" />
                         </Border>
                     </Grid>
                 </StackPanel>
@@ -385,6 +391,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
                                           VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -402,6 +409,7 @@
                                     <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
                                                  AutomationProperties.Name="Pico da faixa" />
                                 </StackPanel>
+                                <Expander Grid.Row="2" Grid.ColumnSpan="4" Header="Forma de onda" IsExpanded="True"><local:InstrumentWaveformView AudioPath="{Binding Track.Path}" Loaded="InlineWaveform_Loaded" /></Expander>
                                 <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição, cortes e fades (segundos)"
                                           Foreground="#FFFFFF" Margin="0,6,0,0">
                                     <WrapPanel VerticalAlignment="Center">
@@ -420,7 +428,9 @@
                                                  AutomationProperties.Name="Fade de saída em segundos"
                                                  ToolTip="Reduz o volume até o fim do trecho ativo. Use 0 para desativar." />
                                         <Button Content="Aplicar" Click="ApplyTrackTiming_Click" Margin="0,0,6,0" />
-                                        <Button Content="Forma de onda…" Click="ShowWaveform_Click"
+                                        <Button Content="Analisar instrumento…" Click="AnalyzeInstrument_Click" />
+                                        <Button Content="Revisar eventos…" Click="ReviewInstrument_Click" />
+                                        <Button Content="Forma de onda…" Click="ToggleInlineWaveform_Click"
                                                 ToolTip="Lê somente os picos necessários para desenhar esta faixa." />
                                     </WrapPanel>
                                 </Expander>

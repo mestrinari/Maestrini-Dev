@@ -11,6 +11,42 @@ namespace MaestriniDev.Windows;
 
 public partial class StemMixerWindow
 {
+    private readonly HashSet<InstrumentWaveformView> _inlineWaveforms = [];
+    private void InlineWaveform_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not InstrumentWaveformView view || view.DataContext is not TrackRow row) return;
+        _inlineWaveforms.Add(view);
+        var connected = view.Tag is not null;
+        view.Tag = row;
+        view.SetEvents(EnsureEventReview(row.Track.Id).Events.Select(e => { var copy = e.Clone(); if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); return copy; }));
+        if (connected) return;
+        view.Unloaded += (_, _) => _inlineWaveforms.Remove(view);
+        view.Seek += seconds => { if (view.Tag is TrackRow current && _mixer.GetTiming(current.Index).ToTimeline(seconds) is double position) SeekToKaraokePosition(position); };
+        view.EditEvent += id =>
+        {
+            if (view.Tag is not TrackRow current) return;
+            var item = EnsureEventReview(current.Track.Id).Events.FirstOrDefault(e => e.Id == id);
+            OpenEventReview(current.Track.Id, item?.Start, id);
+        };
+    }
+    private void ToggleInlineWaveform_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement button) return;
+        DependencyObject? parent = button;
+        while (parent is not null && parent is not Border) parent = VisualTreeHelper.GetParent(parent);
+        if (parent is null) return;
+        if (parent is Border { Child: Grid grid })
+            foreach (var expander in grid.Children.OfType<Expander>().Where(x => x.Header as string == "Forma de onda")) expander.IsExpanded = !expander.IsExpanded;
+    }
+    private static IEnumerable<InstrumentWaveformView> FindInlineWaves(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is InstrumentWaveformView view) yield return view;
+            else foreach (var nested in FindInlineWaves(child)) yield return nested;
+        }
+    }
     private StemWaveform? _waveform;
     private TrackRow? _waveformTrack;
     private CancellationTokenSource? _waveformLoad;
@@ -40,6 +76,7 @@ public partial class StemMixerWindow
 
     private void UpdateAppliedTiming(int index)
     {
+        if (_songParts is not null) _songPartsStale = true;
         MarkPackageChanged();
         InvalidateTimelineHarmony();
         _rows[index].UpdateTiming(_mixer.GetTiming(index));
@@ -140,6 +177,9 @@ public partial class StemMixerWindow
 
     private void UpdateWaveformCursor()
     {
+        _masterWaveView?.SetPosition(PositionSlider.Value);
+        foreach (var view in _inlineWaveforms)
+            if (view.Tag is TrackRow track) view.SetPosition(_mixer.GetTiming(track.Index).ToSource(PositionSlider.Value));
         if (_waveform is not { Duration: > 0 } || _waveformTrack is not { } row) return;
         var timing = _mixer.GetTiming(row.Index);
         SetWaveformMarker(WaveformCursor, timing.ToSource(PositionSlider.Value));

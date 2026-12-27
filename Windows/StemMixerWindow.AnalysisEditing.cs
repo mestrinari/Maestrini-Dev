@@ -22,16 +22,14 @@ public partial class StemMixerWindow
     private void KaraokeEditAnalysis_Click(object sender, RoutedEventArgs e)
     {
         if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde a análise ou o carregamento terminar."; return; }
-        var position = _vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(PositionSlider.Value) ?? 0 : PositionSlider.Value;
-        var dialog = new KaraokeAnalysisEditorWindow(_chordTimeline.Segments, _vocalPitchRef, position, _chordTimeBase) { Owner = DialogOwner };
-        if (dialog.ShowDialog() != true) return;
-        ApplyManualAnalysisEdits(dialog.ChordsChanged ? dialog.Chords : null, dialog.PitchChanged ? dialog.Pitch : null);
+        OpenEventReview(MasterReviewId);
     }
 
     private void ApplyManualAnalysisEdits(SummarizedChordSegment[]? chords, VocalPitchReference? pitch)
     {
         if (chords is not null)
         {
+            if (!_committingEventReview) ArchiveHarmonyOriginal();
             chords = KaraokeAnalysisEditing.ValidateChords(chords);
             var context = BuildMaestroContext();
             var previous = context.Harmony ?? context.Analysis?.Harmony;
@@ -39,16 +37,21 @@ public partial class StemMixerWindow
             var harmony = new HarmonicSummary(key.Key, key.Confidence, previous?.PrimaryEngine ?? "manual", key.Annotated);
             _maestroContext = context with { Harmony = harmony, HarmonyManuallyEdited = true, HarmonyStale = false,
                 Analysis = context.Analysis is { } analysis ? analysis with { Harmony = harmony } : null };
+            if (!_committingEventReview) _eventReview.Tracks[MasterReviewId] = new() { TrackId = MasterReviewId, TimeBase = context.HarmonyTimeBase, Edited = true,
+                Events = chords.Select(c => new MusicReviewEvent { Kind = "chord", Label = c.Chord, Start = c.StartSeconds, End = c.EndSeconds }).ToList() };
             UpdateKaraokeHarmonyCard();
         }
         if (pitch is not null)
         {
+            ArchiveVoiceOriginal(_vocalPitchRef);
             _vocalPitchRef = pitch; _vocalScoring.Reset(); _sungTrail.Clear();
+            ArchiveVoiceOriginal(pitch); SeedVoiceReview(pitch, force: true);
             UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }
         if (chords is not null || pitch is not null)
         {
             MarkPackageChanged();
+            RefreshEventOverlays();
             KaraokeStatusText.Text = "Correções aplicadas à sessão. Salve o .panda para atualizar o pacote; a recuperação das abas também preserva as correções.";
         }
     }

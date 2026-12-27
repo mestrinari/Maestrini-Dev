@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NAudio.Wave;
@@ -7,10 +7,11 @@ namespace MaestriniDev.Services.MusicTutor;
 
 internal sealed record StemTrackState(string Name, string Path, bool Enabled, bool Muted, bool Solo,
     float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset, double FadeIn = 0, double FadeOut = 0,
-    StemWaveIdentity? Source = null)
+    StemWaveIdentity? Source = null, string? TrackId = null)
 {
     internal StemMixTrack CreateTrack() => new(Name, Path, Enabled)
     {
+        Id = TrackId ?? Guid.NewGuid().ToString("N"),
         Muted = Muted,
         Solo = Solo,
         VolumeDb = VolumeDb,
@@ -32,6 +33,12 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     double KaraokeOffsetMs = 0, int? KaraokeVocalsTrack = null)
 {
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
+    public Dictionary<string, List<JsonElement>> InstrumentHistory { get; init; } = [];
+    public Dictionary<string, string> ChordReplacements { get; init; } = [];
+    public JsonElement? SongParts { get; init; }
+    public bool SongPartsStale { get; init; }
+    public MusicReviewState Review { get; init; } = new();
+    public Dictionary<string, JsonElement> InstrumentAnalyses { get; init; } = [];
     public KaraokeDetectionSettings? Detection { get; init; }
     // Optional package document, hydrated by the package importer rather than embedded in the mix session.
     internal MaestroSongSummary? MaestroSummary { get; init; }
@@ -47,7 +54,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
 
     internal sealed record MissingSource(string Path, StemTrackState[] Tracks);
 
-    private const int MaximumBytes = 1024 * 1024;
+    private const int MaximumBytes = 64 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -58,7 +65,27 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal void Validate()
     {
         Detection?.Validate();
-        if (Version != 1 || Tracks is null || Tracks.Length is < 1 or > 256
+        if (InstrumentAnalyses is null || InstrumentHistory is null || ChordReplacements is null
+            || InstrumentHistory.Values.Any(value => value is null) || ChordReplacements.Values.Any(value => value is null))
+            throw new InvalidDataException("Metadados das análises instrumentais inválidos.");
+        if (SongParts is { } parts) Rhythm.StructureEstimate.Parse(parts.GetRawText());
+        if (Review is null || Review.Version != 1 || Review.Tracks is null || Review.Revisions is null
+            || Review.OriginalVoiceRuns is null || Review.OriginalHarmonyRuns is null || Review.VoiceReferences is null || Review.HarmonyReferences is null)
+            throw new InvalidDataException("Dados de revisão musical inválidos.");
+        try
+        {
+            foreach (var reviewed in Review.Tracks.Values) MusicEventReview.Validate(reviewed);
+            foreach (var revisions in Review.Revisions.Values)
+                foreach (var reviewed in revisions) MusicEventReview.Validate(reviewed);
+        }
+        catch (Exception error) when (error is FormatException or NullReferenceException) { throw new InvalidDataException("Revisão musical inválida.", error); }
+        if (Tracks is not null)
+        {
+            var ids = Tracks.Where(t => t?.TrackId is not null).Select(t => t.TrackId!).ToArray();
+            if (ids.Any(id => !Guid.TryParseExact(id, "N", out _) && !Guid.TryParse(id, out _)) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+                throw new InvalidDataException("Identificadores de trilha inválidos ou duplicados.");
+        }
+        if (Version != 1 || Tracks is null || Tracks.Length > 256
             || !double.IsFinite(KaraokeOffsetMs) || KaraokeOffsetMs is < -300 or > 300
             || (KaraokeVocalsTrack is { } vocal && (vocal < 0 || vocal >= Tracks.Length))
             || !float.IsFinite(MasterDb) || MasterDb is < -60 or > 6
@@ -99,7 +126,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
             Tracks = Tracks.Select(track => track with { Path = Path.GetRelativePath(folder, track.Path) }).ToArray()
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(relative, JsonOptions);
-        if (bytes.Length > MaximumBytes) throw new InvalidDataException("A sessão excede o limite de 1 MiB.");
+        if (bytes.Length > MaximumBytes) throw new InvalidDataException("A sessão excede o limite de 64 MiB.");
         var temporary = Path.Combine(folder, $".panda-mesa-{Guid.NewGuid():N}.tmp");
         try
         {
@@ -123,7 +150,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
         path = Path.GetFullPath(path);
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
         if (input.Length > MaximumBytes)
-            throw new InvalidDataException("A sessão excede o limite de 1 MiB.");
+            throw new InvalidDataException("A sessão excede o limite de 64 MiB.");
         var bytes = new byte[(int)input.Length];
         await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         if (input.ReadByte() != -1)

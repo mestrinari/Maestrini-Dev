@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 
@@ -40,22 +40,23 @@ internal static class KaraokePackageImporter
                 throw new InvalidDataException("Manifesto do pacote muito grande.");
             using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath).ConfigureAwait(false));
             var root = manifest.RootElement;
-            if (root.GetProperty("format").GetString() != "panda-karaoke" || root.GetProperty("version").GetInt32() != 1)
+            if (root.GetProperty("format").GetString() != "panda-karaoke" || root.GetProperty("version").GetInt32() is not (1 or 2))
                 throw new InvalidDataException("Formato de pacote Panda incompatível.");
             var sessionPath = Resolve(folder, root.GetProperty("session").GetString()!);
             var vocals = root.GetProperty("vocalsTrack").GetInt32();
             var offset = root.GetProperty("synchronizationOffsetMs").GetDouble();
             var session = await StemMixerSession.LoadAsync(sessionPath, allowMissing: true).ConfigureAwait(false);
-            session = session with { KaraokeOffsetMs = offset, KaraokeVocalsTrack = vocals };
+            if (vocals < -1 || vocals >= session.Tracks.Length) throw new InvalidDataException("Índice de voz inválido no pacote.");
+            session = session with { KaraokeOffsetMs = offset, KaraokeVocalsTrack = vocals >= 0 ? vocals : null };
             session.Validate();
             foreach (var track in session.Tracks)
             {
                 Resolve(folder, Path.GetRelativePath(folder, track.Path));
                 if (!File.Exists(track.Path)) throw new InvalidDataException($"Áudio ausente no pacote: {track.Name}.");
             }
-            var lyrics = await KaraokeSynchronizer.TryLoadAsync(
+            var lyrics = vocals < 0 ? null : await KaraokeSynchronizer.TryLoadAsync(
                 KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path)).ConfigureAwait(false);
-            if (lyrics is null || lyrics.Lines.Count == 0)
+            if (root.GetProperty("version").GetInt32() == 1 && (lyrics is null || lyrics.Lines.Count == 0))
                 throw new InvalidDataException("O pacote não contém uma letra sincronizada válida.");
             if (root.TryGetProperty("maestroSummary", out var summaryPath) && summaryPath.ValueKind != JsonValueKind.Null)
             {
