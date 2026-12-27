@@ -1,9 +1,15 @@
-﻿using System.Windows;
+using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
 public partial class StemMixerWindow
 {
+    private readonly List<ReviewedLeadSheetWindow> _leadSheetWindows=[];
+    private async Task RefreshLeadSheetPreviewsAsync(ReviewedLeadSheetWindow? except=null)
+    {
+        foreach(var preview in _leadSheetWindows.ToArray())
+            if(preview!=except)await preview.RefreshSessionPreviewAsync();
+    }
     private ReviewedLeadSheetSource CaptureLeadSheetSource(string voiceId, string harmonyId)
     {
         var warnings = new List<string>(); var events = new List<MusicReviewEvent>(); var revision = MusicEventReview.LyricsRevision(_karaokeDoc);
@@ -45,6 +51,23 @@ public partial class StemMixerWindow
         var window = new ReviewedLeadSheetWindow(options, voices, harmony,
             (v, h) => { if (_closed || generation != _packageLoadGeneration) throw new InvalidOperationException("A sessão foi substituída. Reabra a prévia."); return CaptureLeadSheetSource(v, h); },
             settings => { if (!_closed && generation == _packageLoadGeneration) { _viewLayout.LeadSheet = settings; MarkPackageChanged(); } }) { Owner = DialogOwner };
+        window.ConfigurePlayback(() => !_closed && generation == _packageLoadGeneration ? CurrentKaraokeTimelinePosition() : double.NaN,
+            (settings, hit, original) =>
+            {
+                if (_closed || generation != _packageLoadGeneration) throw new InvalidOperationException("A sessão foi substituída. Atualize a prévia.");
+                var latest = CaptureLeadSheetSource(settings.VoiceTrackId,settings.ChordTrackId).Events.FirstOrDefault(e=>e.Id==hit.EventId);
+                if(latest is null || latest.Kind!=original.Kind || Math.Abs(latest.Start-original.Start)>0.00001 || Math.Abs(latest.End-original.End)>0.00001 || latest.Label!=original.Label || latest.LyricText!=original.LyricText)
+                    throw new InvalidOperationException("O evento foi alterado. Atualize a prévia antes de navegar.");
+                var track = latest.Kind=="chord" ? settings.ChordTrackId : settings.VoiceTrackId;
+                var host=_sessionHost ?? this; if(_sessionTab is not null && host._sessionTabs is not null) host._sessionTabs.SelectedItem=_sessionTab;
+                SeekToKaraokePosition(Math.Clamp(hit.Start,latest.Start,latest.End));
+                _selectingFromScore=true;
+                try { OpenEventReview(track,null,hit.EventId); } finally { _selectingFromScore=false; }
+                if(_eventEditors.TryGetValue(track,out var editor)) editor.SelectScoreEvent(hit.EventId);
+            });
+        _leadSheetWindows.Add(window);
+        window.Closed+=(_,_)=>_leadSheetWindows.Remove(window);
+        ConfigureScoreEditing(window,generation);
         return window;
     }
 }

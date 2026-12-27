@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
@@ -99,10 +99,11 @@ public partial class StemMixerWindow
         return index < 0 ? time : _mixer.GetTiming(index).ToTimeline(time, includeEnd: true);
     }
 
+    private bool _selectingFromScore;
     private readonly Dictionary<string, MusicEventReviewWindow> _eventEditors = [];
     private void OpenEventReview(string id, double? selectedTime = null, string? selectedEventId = null)
     {
-        if (_eventEditors.TryGetValue(id, out var current)) { current.SelectEvent(selectedEventId, selectedTime); if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal; current.Activate(); return; }
+        if (_eventEditors.TryGetValue(id, out var current)) { current.SelectEvent(selectedEventId, selectedTime); if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal; if(!_selectingFromScore) current.Activate(); return; }
         if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde as análises em andamento."; return; }
         var generation = _packageLoadGeneration;
         var index = Array.FindIndex(_rows, r => r.Track.Id == id);
@@ -115,7 +116,7 @@ public partial class StemMixerWindow
         var title = (_maestroContext?.Title ?? "Sessão") + " · " + (index < 0 ? "Acordes da mixagem" : _rows[index].Track.Name);
         var dialog = new MusicEventReviewWindow(title, review, _karaokeDoc, originals, selectedTime,
             time => generation == _packageLoadGeneration && ReviewToTimeline(id, time) is double timeline ? (_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timeline) : timeline) : null,
-            async (kind, owner, token) => { var result = await ReanalyzeReviewAsync(id, kind, owner, token); return result is null ? null : WithReviewWords(id, result); }, _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner };
+            async (kind, owner, token) => { var result = await ReanalyzeReviewAsync(id, kind, owner, token); return result is null ? null : WithReviewWords(id, result); }, _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner, ShowActivated = !_selectingFromScore };
         var display = TrackDisplaySettings(id);
         dialog.RestoreLayout(_viewLayout, "editor:" + id);
         dialog.TryApplyDisplaySettings(display);

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
@@ -7,7 +7,7 @@ public partial class StemMixerWindow
 {
     private KaraokeDetectionSettings _detectionSettings = new();
 
-    private bool CanChangeAnalysis => !_closing && !_closed && !_packageLoading && !_packageSaving
+    private bool CanChangeAnalysis => _fullAnalysisCancellation is null && !_closing && !_closed && !_packageLoading && !_packageSaving
         && _chordCancellation is null && _pitchTask is not { IsCompleted: false } && _maestroWindow?.IsBusy != true;
 
     private void KaraokeDetectionSettings_Click(object sender, RoutedEventArgs e)

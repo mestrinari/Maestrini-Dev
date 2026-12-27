@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,7 +9,7 @@ using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
 
-internal sealed class ReviewedLeadSheetWindow : Window
+internal sealed partial class ReviewedLeadSheetWindow : Window
 {
     private readonly Func<string, string, ReviewedLeadSheetSource> _source;
     private readonly Action<ReviewedLeadSheetOptions> _save;
@@ -58,7 +58,7 @@ internal sealed class ReviewedLeadSheetWindow : Window
         foreach (var box in new[] { _voice, _harmony, _meter, _grid, _bars }) box.SelectionChanged += (_, _) => InvalidatePreview();
         _flats.Click += (_, _) => InvalidatePreview();
         Loaded += async (_, _) => await GenerateAsync();
-        Closed += (_, _) => { _closed = true; foreach (var view in _views) view?.Dispose(); if (_folder is not null && Path.GetFileName(_folder).StartsWith("panda-lead-sheet-", StringComparison.Ordinal)) { try { Directory.Delete(_folder, true); } catch (IOException) { } } };
+        Closed += (_, _) => { _closed = true; _playbackTimer.Stop(); foreach (var view in _views) view?.Dispose(); if (_folder is not null && Path.GetFileName(_folder).StartsWith("panda-lead-sheet-", StringComparison.Ordinal)) { try { Directory.Delete(_folder, true); } catch (IOException) { } } };
         ResizeDeferral.Attach(this);
     }
     private byte[]? SelectedPdf => _tabs.SelectedIndex == 1 ? _lyrics : _score;
@@ -74,22 +74,23 @@ internal sealed class ReviewedLeadSheetWindow : Window
     internal ReviewedLeadSheet BuildCurrent() { var options = ReadOptions(); return ReviewedLeadSheetBuilder.Build(_source(options.VoiceTrackId, options.ChordTrackId), options); }
     internal void ExportForValidation(string scorePath, string lyricsPath)
     { var sheet = BuildCurrent(); File.WriteAllBytes(scorePath, SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet)); File.WriteAllBytes(lyricsPath, SheetMusicPdfExporter.ExportReviewedLyrics(sheet)); _save(sheet.Options); }
+    internal Task RefreshSessionPreviewAsync() => IsLoaded && !_closed ? GenerateAsync() : Task.CompletedTask;
     private async Task GenerateAsync()
     {
         if (_busy || _closed) return; _busy = true; _generate.IsEnabled = false; var generation = ++_generation;
         _score = _lyrics = null; _export.IsEnabled = false; foreach (var host in _hosts) host.Opacity = 0.4;
         try
         {
-            var sheet = BuildCurrent(); _status.Text = "Gerando a partir dos eventos revisados...";
+            var sheet = BuildCurrent(); _playbackOptions = sheet.Options; _playbackSources = _source(sheet.Options.VoiceTrackId,sheet.Options.ChordTrackId).Events.ToDictionary(e=>e.Id); _status.Text = "Gerando a partir dos eventos revisados...";
             var result = await Task.Run(() =>
             {
-                byte[]? score = null, lyrics = null; var warnings = sheet.Warnings.ToList();
-                try { score = SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet); } catch (FormatException e) { warnings.Add(e.Message); }
-                try { lyrics = SheetMusicPdfExporter.ExportReviewedLyrics(sheet); } catch (FormatException e) { warnings.Add(e.Message); }
-                return (score, lyrics, warnings);
+                var pages = new[] { new List<string>(), new List<string>() }; var hits = new[] { new List<LeadPreviewHit>(), new List<LeadPreviewHit>() }; byte[]? score = null, lyrics = null; var warnings = sheet.Warnings.ToList();
+                try { score = SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet,pages[0],hits[0]); } catch (FormatException e) { warnings.Add(e.Message); }
+                try { lyrics = SheetMusicPdfExporter.ExportReviewedLyrics(sheet,pages[1],hits[1]); } catch (FormatException e) { warnings.Add(e.Message); }
+                return (score, lyrics, warnings, pages, hits);
             });
             if (_closed || generation != _generation) return;
-            _score = result.score; _lyrics = result.lyrics; _save(sheet.Options);
+            _score = result.score; _lyrics = result.lyrics; _previewPages=result.pages; _previewHits=result.hits; _save(sheet.Options);
             _status.Text = $"{sheet.ApprovedNotes} nota(s), {sheet.Lyrics.Count} trecho(s) de letra e {sheet.Chords.Count} acorde(s) revisados. " +
                 "Espaçamento por tempo com margem mínima de leitura. As divisões da letra seguem os vínculos e palavras revisados. Confirme BPM e compasso. " + string.Join(" ", result.warnings);
             _export.IsEnabled = SelectedPdf is not null; await ShowPreviewAsync();
@@ -108,9 +109,9 @@ internal sealed class ReviewedLeadSheetWindow : Window
             _hosts[index].Content ??= view;
             await (_viewInit[index] ??= InitializeViewAsync(view));
             if (_closed || generation != _generation) return;
-            var name = $"preview-{generation}-{index}.pdf"; await File.WriteAllBytesAsync(Path.Combine(_folder, name), pdf);
+            var name = $"preview-{generation}-{index}.html"; await File.WriteAllTextAsync(Path.Combine(_folder,name),LeadSheetInteractivePreview.Html(_previewPages[index],_previewHits[index],generation,_playbackSources));
             if (_closed || generation != _generation) return;
-            _hosts[index].Opacity = 1; view.CoreWebView2.Navigate(Origin + name + "#view=FitH");
+            _hosts[index].Opacity = 1; view.CoreWebView2.Navigate(Origin + name);
         }
         catch (Exception error) { if (!_closed) _status.Text += " Prévia indisponível: " + error.Message + " O botão Exportar continua disponível."; }
     }
@@ -119,6 +120,8 @@ internal sealed class ReviewedLeadSheetWindow : Window
         await view.EnsureCoreWebView2Async(); if (_closed) return;
         view.CoreWebView2.SetVirtualHostNameToFolderMapping("panda-reviewed-score.invalid", _folder!, CoreWebView2HostResourceAccessKind.DenyCors);
         view.CoreWebView2.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
+        view.CoreWebView2.WebMessageReceived += (_, e) => HandlePreviewClick(view,e);
+        view.CoreWebView2.NavigationCompleted += (_,_) => { _lastPlaybackMessage=""; UpdatePlayback(); };
         view.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
     }
     private void ExportSelected()

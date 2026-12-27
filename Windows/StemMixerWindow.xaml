@@ -1,7 +1,7 @@
-﻿<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
+<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MaestriniDev.Windows"
-        Title="Panda · Mesa de stems" Width="1040" Height="740" MinWidth="720" MinHeight="520"
+        Title="Panda · Mesa de stems" Width="1040" Height="740" MinWidth="720" MinHeight="1520"
         WindowStartupLocation="CenterOwner" Background="#101B2B" Foreground="#FFFFFF">
     <Window.Resources>
         <ResourceDictionary Source="/Maestrini Dev;component/Resources/NativeTheme.xaml" />
@@ -172,6 +172,7 @@
                     <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
                     <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
                     <Button Content="Partes / acordes / letra…" Click="Arrangement_Click" /><Button Content="Partitura vocal / cifra…" Click="LeadSheet_Click" />
+                    <Button Content="Análise completa…" Click="AnalyzeEverything_Click" ToolTip="Letra, voz, acordes, instrumentos, ritmo, partes e Maestro em sequência." />
                     <Button Content="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" Margin="0,0,10,0" />
                     <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
                     <Button Content="Revisar voz / sílabas…" Click="ReviewVoice_Click" Margin="0,0,10,0" />
@@ -215,7 +216,7 @@
                         <ProgressBar x:Name="KaraokeMicLevelBar" Maximum="1" Width="64" Height="10" VerticalAlignment="Center"
                                      AutomationProperties.Name="Nível do microfone" />
                     </WrapPanel>
-                    <Grid Margin="0,6,0,0" Height="74">
+                    <Grid Margin="0,6,0,0" Height="274">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="210" />
                             <ColumnDefinition Width="*" />

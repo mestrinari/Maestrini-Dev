@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -23,7 +23,14 @@ internal sealed partial class MusicEventReviewWindow
     { ["Kind"] = "Tipo", ["Start"] = "Início", ["End"] = "Fim", ["Label"] = "Nota/acorde", ["Midi"] = "Altura MIDI",
       ["PhraseText"] = "Frase", ["WordText"] = "Palavra", ["LyricText"] = "Letra/sílaba", ["LyricScopeLabel"] = "Vínculo", ["Confidence"] = "Confiança IA", ["Reviewed"] = "Revisado" };
     private static string ColumnKey(DataGridColumn column) => column is DataGridBoundColumn { Binding: Binding binding } ? binding.Path.Path : "Kind";
-    private bool IsEventVisible(MusicReviewEvent item) => item.Kind switch { "note" => _tableState.Notes, "chord" => _tableState.Chords, "beat" => _tableState.Beats, "word" => _tableState.Words, _ => true };
+    private string? _scoreRevealId;
+    internal void SelectScoreEvent(string id)
+    {
+        Commit(); _scoreRevealId=id; _graph.RevealScoreEvent(id);
+        CollectionViewSource.GetDefaultView(_events).Refresh();
+        SelectEvent(id,null);
+    }
+    private bool IsEventVisible(MusicReviewEvent item) => item.Id==_scoreRevealId || (item.Kind switch { "note" => _tableState.Notes, "chord" => _tableState.Chords, "beat" => _tableState.Beats, "word" => _tableState.Words, _ => true });
     private FrameworkElement CreateTablePanel()
     {
         var panel = new DockPanel(); var toolbar = new StackPanel(); DockPanel.SetDock(toolbar, Dock.Top); panel.Children.Add(toolbar);

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using MaestriniDev.Services.MusicTutor;
@@ -12,7 +12,7 @@ public partial class StemMixerWindow
     {
         if (!_instrumentHistory.TryGetValue(trackId, out var history)) _instrumentHistory[trackId] = history = [];
         history.Add(result.Clone()); _instrumentAnalyses[trackId] = result.Clone();
-        if (!_eventReview.Tracks.TryGetValue(trackId, out var current) || !current.Edited)
+        if ((!_eventReview.Tracks.TryGetValue(trackId, out var current) || !current.Edited) && !_eventReview.Drafts.ContainsKey(trackId))
         {
             var next = MusicEventReview.FromInstrument(trackId, result);
             var successful = result.TryGetProperty("results", out var data) ? data.EnumerateObject().Where(p => p.Value.TryGetProperty("status", out var status) && status.GetString() == "completed")

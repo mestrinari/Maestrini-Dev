@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,12 +13,13 @@ public partial class StemMixerWindow
     private Dictionary<string, string> _chordReplacements = [];
     private JsonElement? _songParts;
     private bool _songPartsStale;
-    private async Task<JsonElement> AnalyzeSongPartsAsync(CancellationToken token)
+    private async Task<JsonElement> AnalyzeSongPartsAsync(CancellationToken token, bool includeAllTracks = false)
     {
         var temporary = Path.Combine(Path.GetTempPath(), "panda-parts-" + Guid.NewGuid().ToString("N") + ".wav");
         try
         {
             var session = CapturePackageSession();
+            if(includeAllTracks) session=session with{Tracks=session.Tracks.Select(t=>t with{Muted=false,Solo=false}).ToArray()};
             await Task.Run(() => StemMixdown.Export(session, temporary, token), token);
             var store = new StageArtifactStore(Path.Combine(KaraokeWorkspaceStore.DefaultDirectory, "structure-cache"));
             var audio = await new CanonicalAudioNormalizer(store).NormalizeAsync(temporary, token);

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -91,7 +91,7 @@ public sealed class InstrumentWaveformView : UserControl
         };
         _plot.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (_boundaryId is null || _boundaryEdge is null || _events.FirstOrDefault(e => e.Id == _boundaryId) is not { } boundary || !KindVisible(boundary.Kind)) return;
+            if (_boundaryId is null || _boundaryEdge is null || _events.FirstOrDefault(e => e.Id == _boundaryId) is not { } boundary || !EventVisible(boundary)) return;
             DependencyObject? source = e.OriginalSource as DependencyObject;
             while (source is not null && source != _plot) { if (source is Thumb) return; source = VisualTreeHelper.GetParent(source); }
             e.Handled = true; CommitBoundary(_boundaryId, _boundaryEdge, Math.Clamp(e.GetPosition(_plot).X / Math.Max(1, _plot.Width) * Duration, 0, Duration));
@@ -117,6 +117,9 @@ public sealed class InstrumentWaveformView : UserControl
         DrawBoundaries(); Schedule();
     }
     internal void SetWordVisibility(bool words) { if ((_showWords.IsChecked == true) == words) return; _showWords.IsChecked = words; DrawBoundaries(); Schedule(); }
+    private string? _scoreRevealId;
+    internal void RevealScoreEvent(string id) { _scoreRevealId=id; DrawBoundaries(); Schedule(); }
+    private bool EventVisible(MusicReviewEvent item) => item.Id==_scoreRevealId || KindVisible(item.Kind);
     private bool KindVisible(string kind) => kind switch { "note" => _showNotes.IsChecked == true, "chord" => _showChords.IsChecked == true, "beat" => _showBeats.IsChecked == true, "word" => _showWords.IsChecked == true, _ => true };
     internal void SetBoundaryEditing(string? id, string? edge)
     {
@@ -128,7 +131,7 @@ public sealed class InstrumentWaveformView : UserControl
         foreach (var visual in _boundaryVisuals) _plot.Children.Remove(visual); _boundaryVisuals.Clear();
         _boundaryStatus.Text = _boundaryEdge is null ? "Selecione Início/Fim na tabela para marcar na onda." : _boundaryEdge == "start" ? "Clique na onda para ajustar o início." : "Clique na onda para ajustar o fim.";
         var item = _events.FirstOrDefault(e => e.Id == _boundaryId);
-        if (item is null || !KindVisible(item.Kind) || _selectedIds.Count > 1 || !double.IsFinite(_plot.Width)) return;
+        if (item is null || !EventVisible(item) || _selectedIds.Count > 1 || !double.IsFinite(_plot.Width)) return;
         var fill = new Rectangle { Width = Math.Max(1, (item.End - item.Start) / Duration * _plot.Width), Height = _plot.Height, Fill = Brushes.Gold, Opacity = 0.08, IsHitTestVisible = false };
         Canvas.SetLeft(fill, item.Start / Duration * _plot.Width); _plot.Children.Add(fill); _boundaryVisuals.Add(fill);
         foreach (var edge in new[] { "start", "end" })
@@ -241,7 +244,7 @@ public sealed class InstrumentWaveformView : UserControl
         var maxMidi = _events.Where(e => e.Kind == "note" && e.Midi.HasValue).Select(e => e.Midi!.Value).DefaultIfEmpty(72).Max() + 1;
         foreach (var item in _events.Where(e => e.Start / Duration * _plot.Width <= right && e.End / Duration * _plot.Width >= left))
         {
-            if (!KindVisible(item.Kind)) continue;
+            if (!EventVisible(item)) continue;
             var x = Math.Clamp(item.Start / Duration, 0, 1) * _plot.Width;
             var y = item.Kind == "word" ? chordY + 25 : item.Kind == "chord" ? chordY : item.Kind == "note" ? 4 + (maxMidi - (item.Midi ?? 60)) / Math.Max(1, maxMidi - minMidi) * Math.Max(5, noteHeight - 25) : 0;
             var label = new Border { Width = item.Kind == "beat" ? 3 : Math.Max(24, (item.End - item.Start) / Duration * _plot.Width), Height = item.Kind == "beat" ? _plot.Height : 21,

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 
 namespace MaestriniDev.Services.MusicTutor;
@@ -52,7 +52,7 @@ public static partial class SheetMusicPdfExporter
         foreach (var chord in bar.Chords) yield return (chord.Tick, chord.Text, 11);
         foreach (var lyric in bar.Lyrics) yield return (lyric.Tick, lyric.Text, font);
     }
-    internal static byte[] ExportReviewedLeadSheet(ReviewedLeadSheet sheet)
+    internal static byte[] ExportReviewedLeadSheet(ReviewedLeadSheet sheet, List<string>? previewPages = null, List<LeadPreviewHit>? hits = null)
     {
         var pages = new List<string>(); var sb = new StringBuilder(); var row = 0; var barIndex = 0; const int lyricFont = 9;
         var lyricIndices = sheet.Lyrics.Select((l, i) => (l.Id, i)).ToDictionary(x => x.Id, x => x.i);
@@ -94,11 +94,13 @@ public static partial class SheetMusicPdfExporter
                 if (layout.RequiredWidth > width - 9) throw new FormatException($"O compasso {bar.Number} está denso demais. Divida os vínculos longos da letra em sílabas ou refine a revisão.");
                 double X(int tick) => layout.Positions.TryGetValue(tick, out var at) ? at : left + 8 + (tick - bar.StartTick) / (double)bar.Ticks * (width - 16);
                 LeadText(sb, bar.Number.ToString(CultureInfo.InvariantCulture), left + 2, bottom + measureOffset, 7);
+                foreach (var chord in bar.Chords) hits?.Add(new(chord.Id, "chord", pages.Count, X(chord.Tick)-LeadWidth(chord.Text,11)/2-2, bottom+chordOffset-3, LeadWidth(chord.Text,11)+4, 16, sheet.SecondsAt(chord.Tick), sheet.SecondsAt(chord.EndTick)));
                 foreach (var chord in bar.Chords) LeadText(sb, chord.Text, X(chord.Tick) - LeadWidth(chord.Text, 11) / 2, bottom + chordOffset, 11, true);
                 var accidentalState = new Dictionary<int, int>(); var key = BuildKeyAccidentalMap(0);
                 var tuplets = new HashSet<int>();
                 foreach (var item in bar.Symbols)
                 {
+                    if (item.Midi is int pitch) hits?.Add(new(item.SourceId, "note", pages.Count, X(item.Tick)-7, NoteY(pitch,bottom,false,sheet.Options.PreferFlats)-6, 15, 12, sheet.SecondsAt(item.Tick), sheet.SecondsAt(item.Tick+item.Duration)));
                     var ev = new PdfEvent(item.Tick - bar.StartTick, item.Duration, item.Midi is int midi ? [midi] : [], null,
                         item.Dotted, item.Flags, Figure: item.Figure, IsRest: item.Midi is null);
                     if (item.Midi is null) DrawRest(sb, X(item.Tick), bottom, ev);
@@ -123,6 +125,7 @@ public static partial class SheetMusicPdfExporter
                 for (var li = 0; li < bar.Lyrics.Count; li++)
                 {
                     var lyric = bar.Lyrics[li]; var x = X(lyric.Tick); var textWidth = LeadWidth(lyric.Text, font);
+                    hits?.Add(new(lyric.Id, "lyric", pages.Count, x-textWidth/2-2, bottom+lyricOffset-3, textWidth+4, font+5, sheet.SecondsAt(lyric.Tick), sheet.SecondsAt(lyric.EndTick)));
                     LeadText(sb, lyric.Text, x - textWidth / 2, bottom + lyricOffset, font);
                     var globalIndex = lyricIndices[lyric.Id];
                     var next = globalIndex + 1 < sheet.Lyrics.Count ? sheet.Lyrics[globalIndex + 1] : null;
@@ -144,9 +147,9 @@ public static partial class SheetMusicPdfExporter
             if (barIndex + count == sheet.Bars.Count) { sb.AppendLine("1.5 w"); AppendLine(sb, 550, bottom, 550, bottom + 24); }
             barIndex += count; row++;
         }
-        LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); return AssemblePdfDocument(pages);
+        LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); previewPages?.AddRange(pages); return AssemblePdfDocument(pages);
     }
-    internal static byte[] ExportReviewedLyrics(ReviewedLeadSheet sheet)
+    internal static byte[] ExportReviewedLyrics(ReviewedLeadSheet sheet, List<string>? previewPages = null, List<LeadPreviewHit>? hits = null)
     {
         if (sheet.Lyrics.Count == 0) throw new FormatException("Não há palavras ou vínculos de letra revisados para a cifra temporal.");
         var pages = new List<string>(); var sb = new StringBuilder(); var row = 0;
@@ -174,6 +177,9 @@ public static partial class SheetMusicPdfExporter
             var y = 708 - row * 84.0;
             LeadText(sb, FormattableString.Invariant($"{sheet.SecondsAt(start):0.00} - {sheet.SecondsAt(end):0.00} s"), 42, y, 8);
             if (carried is not null) LeadText(sb, $"({carried.Text})", layout.Positions[start] - LeadWidth($"({carried.Text})", 9) / 2, y - 19, 9);
+            foreach (var chord in chords) hits?.Add(new(chord.Id,"chord",pages.Count,layout.Positions[chord.Tick]-LeadWidth(chord.Text,12)/2-2,y-22,LeadWidth(chord.Text,12)+4,17,sheet.SecondsAt(chord.Tick),sheet.SecondsAt(chord.EndTick)));
+            if (carried is not null) hits?.Add(new(carried.Id,"chord",pages.Count,layout.Positions[start]-LeadWidth($"({carried.Text})",9)/2-2,y-22,LeadWidth($"({carried.Text})",9)+4,15,sheet.SecondsAt(start),sheet.SecondsAt(Math.Min(end,carried.EndTick))));
+            foreach (var word in words) hits?.Add(new(word.Id,"lyric",pages.Count,layout.Positions[word.Tick]-LeadWidth(word.Text,12)/2-2,y-46,LeadWidth(word.Text,12)+4,17,sheet.SecondsAt(word.Tick),sheet.SecondsAt(word.EndTick)));
             foreach (var chord in chords) LeadText(sb, chord.Text, layout.Positions[chord.Tick] - LeadWidth(chord.Text, 12) / 2, y - 19, 12, true);
             foreach (var word in words) LeadText(sb, word.Text, layout.Positions[word.Tick] - LeadWidth(word.Text, 12) / 2, y - 43, 12);
             foreach (var word in words)
@@ -187,7 +193,7 @@ public static partial class SheetMusicPdfExporter
             sb.AppendLine("0.85 0.85 0.85 RG 0.4 w"); AppendLine(sb, 42, y - 55, 553, y - 55); row++;
         }
         for (var tick = 0; tick < total; tick += window) DrawRange(tick, Math.Min(total, tick + window));
-        LeadText(sb, $"Panda | Letra com acordes | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); return AssemblePdfDocument(pages);
+        LeadText(sb, $"Panda | Letra com acordes | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); previewPages?.AddRange(pages); return AssemblePdfDocument(pages);
     }
     private static void LeadHeader(StringBuilder sb, ReviewedLeadSheet sheet, string subtitle)
     {
