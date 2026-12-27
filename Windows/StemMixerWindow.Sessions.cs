@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -190,6 +190,47 @@ public partial class StemMixerWindow
         using var mixer = new StemMixer(files.Select(path => new StemMixTrack(Path.GetFileNameWithoutExtension(path), path, true)));
         return mixer.CaptureSession(0, true, 200, "default") with
         { MaestroContext = new MaestroSongContext(files.Length == 1 ? Path.GetFileNameWithoutExtension(files[0]) : "Sessão") };
+    }
+
+    private async void DeleteTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TrackRow row }) return;
+        try { await DeleteTrackAsync(row.Track.Id); }
+        catch (Exception error) { KaraokeStatusText.Text = error.Message; }
+    }
+    private async Task DeleteTrackAsync(string id)
+    {
+        if (!CanChangeAnalysis || _packageLoading || _packageSaving || _mixdownCancellation is not null || _karaokeTask is { IsCompleted: false } || _maestroWindow?.IsBusy == true)
+            throw new InvalidOperationException("Aguarde o processamento antes de excluir a trilha.");
+        var index = Array.FindIndex(_rows, r => r.Track.Id == id); if (index < 0) return;
+        foreach (var editor in _eventEditors.Values.ToArray()) await editor.StopWorkAsync();
+        var undo = CaptureMusicEdit();
+        var state = CapturePackageSession() with
+        {
+            KaraokeVocalsTrack = _vocalsTrackIndex == index || _vocalsTrackIndex < 0 ? null : _vocalsTrackIndex - (_vocalsTrackIndex > index ? 1 : 0),
+            KaraokeOffsetMs = _karaokeOffsetMs, MaestroContext = BuildMaestroContext(), MaestroSummary = _maestroSummary,
+            MaestroReferences = _maestroReferences, PackagePath = _packagePath, LyricsDraft = KaraokeEditorBox.Text,
+        };
+        state = state with { Tracks = state.Tracks.Where((_, i) => i != index).ToArray(), Loop = null, RepeatLoop = false, LoopEndsAtMixEnd = false, Export = state.ExportSettings with { ExportLoop = false } };
+        state.InstrumentAnalyses.Remove(id); state.InstrumentHistory.Remove(id); state.Review.Tracks.Remove(id); state.Review.Drafts.Remove(id); state.Review.Revisions.Remove(id);
+        if (index == _vocalsTrackIndex && state.Review.Tracks.TryGetValue(MasterReviewId, out var sourceHarmony))
+        { sourceHarmony.Stale = true; foreach (var item in sourceHarmony.Events) item.Reviewed = false; }
+        var lyrics = _karaokeDoc; var pitch = index == _vocalsTrackIndex ? null : _vocalPitchRef;
+        var expanded = _rows.ToDictionary(r => r.Track.Id, r => (r.CardExpanded, r.WaveformExpanded));
+        _packageLoadGeneration++; InvalidateEventEditors();
+        _packageLoading = true; SessionView.IsEnabled = false;
+        try
+        {
+            await ReplaceKaraokeSessionAsync(state);
+            foreach (var row in _rows) if (expanded.TryGetValue(row.Track.Id, out var layout)) { row.CardExpanded = layout.CardExpanded; row.WaveformExpanded = layout.WaveformExpanded; }
+            TracksList.Items.Refresh();
+            if (lyrics is not null) ApplyKaraokeDocument(lyrics, "Trilha removida da sessão.");
+            KaraokeEditorBox.Text = state.LyricsDraft ?? ""; _vocalPitchRef = pitch;
+            InvalidateTimelineHarmony(); if (_songParts is not null) _songPartsStale = true;
+            RecordMusicEdit(undo);
+            KaraokeStatusText.Text = "Trilha excluída da sessão. O arquivo de áudio original foi mantido.";
+        }
+        finally { _packageLoading = false; SessionView.IsEnabled = true; MarkPackageChanged(); UpdatePackageCommands(); }
     }
 
     private async Task AppendWavTracksAsync(string[] paths, CancellationToken token)

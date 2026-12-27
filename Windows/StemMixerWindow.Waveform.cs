@@ -11,16 +11,30 @@ namespace MaestriniDev.Windows;
 
 public partial class StemMixerWindow
 {
+    private void WaveformSection_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Expander expander) return;
+        ResizableSections.Enable(expander, 260);
+        var key = expander.DataContext is TrackRow row ? "wave:" + row.Track.Id : expander.Name;
+        RestoreLayoutSection(_viewLayout, key, expander);
+        if (expander.Tag is string) return; expander.Tag = key;
+        var originalLayout = _viewLayout;
+        if (expander.DataContext is TrackRow) expander.Unloaded += (_, _) => SaveLayoutSection(originalLayout, key, expander);
+        expander.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => SaveLayoutSection(_viewLayout, key, expander)));
+    }
     private readonly HashSet<InstrumentWaveformView> _inlineWaveforms = [];
     private void InlineWaveform_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is not InstrumentWaveformView view || view.DataContext is not TrackRow row) return;
         _inlineWaveforms.Add(view);
+        if (_viewLayout.Waves.TryGetValue(row.Track.Id, out var savedView)) view.RestoreView(savedView);
         var connected = view.Tag is not null;
         view.Tag = row;
         view.SetEvents(EnsureEventReview(row.Track.Id).Events.Select(e => { var copy = e.Clone(); if (copy.Kind == "chord") copy.Label = DisplayChord(copy.Label); return copy; }));
         if (connected) return;
-        view.Unloaded += (_, _) => _inlineWaveforms.Remove(view);
+        var originalViewLayout = _viewLayout;
+        view.ViewChanged += () => { if (view.Tag is TrackRow current) { _viewLayout.Waves[current.Track.Id] = view.CaptureView(); MarkPackageChanged(); } };
+        view.Unloaded += (_, _) => { if (view.Tag is TrackRow current) originalViewLayout.Waves[current.Track.Id] = view.CaptureView(); _inlineWaveforms.Remove(view); };
         view.Seek += seconds => { if (view.Tag is TrackRow current && _mixer.GetTiming(current.Index).ToTimeline(seconds) is double position) SeekToKaraokePosition(position); };
         view.EditEvent += id =>
         {
@@ -32,11 +46,7 @@ public partial class StemMixerWindow
     private void ToggleInlineWaveform_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement button) return;
-        DependencyObject? parent = button;
-        while (parent is not null && parent is not Border) parent = VisualTreeHelper.GetParent(parent);
-        if (parent is null) return;
-        if (parent is Border { Child: Grid grid })
-            foreach (var expander in grid.Children.OfType<Expander>().Where(x => x.Header as string == "Forma de onda")) expander.IsExpanded = !expander.IsExpanded;
+        if (button.DataContext is TrackRow row) { row.CardExpanded = true; row.WaveformExpanded = !row.WaveformExpanded; }
     }
     private static IEnumerable<InstrumentWaveformView> FindInlineWaves(DependencyObject parent)
     {

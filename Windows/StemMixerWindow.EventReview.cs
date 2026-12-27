@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
@@ -99,32 +99,61 @@ public partial class StemMixerWindow
         return index < 0 ? time : _mixer.GetTiming(index).ToTimeline(time, includeEnd: true);
     }
 
+    private readonly Dictionary<string, MusicEventReviewWindow> _eventEditors = [];
     private void OpenEventReview(string id, double? selectedTime = null, string? selectedEventId = null)
     {
-        while (true)
-        {
-            var next = OpenEventReviewSingle(id, selectedTime, selectedEventId);
-            if (next is null) return;
-            id = next; selectedTime = null; selectedEventId = null;
-        }
-    }
-    private string? OpenEventReviewSingle(string id, double? selectedTime, string? selectedEventId)
-    {
-        if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde as análises em andamento."; return null; }
+        if (_eventEditors.TryGetValue(id, out var current)) { current.SelectEvent(selectedEventId, selectedTime); if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal; current.Activate(); return; }
+        if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde as análises em andamento."; return; }
         var generation = _packageLoadGeneration;
         var index = Array.FindIndex(_rows, r => r.Track.Id == id);
-        var review = EnsureEventReview(id);
+        var review = _eventReview.Drafts.GetValueOrDefault(id) ?? EnsureEventReview(id);
         var originals = id == MasterReviewId ? JsonSerializer.Serialize(_eventReview.OriginalHarmonyRuns, new JsonSerializerOptions { WriteIndented = true }) :
             _vocalsTrackIndex >= 0 && _rows[_vocalsTrackIndex].Track.Id == id && _vocalPitchRef is not null ?
                 JsonSerializer.Serialize(new { rawRuns = _eventReview.RawVoiceRuns, references = _eventReview.OriginalVoiceRuns, referenceIds = _eventReview.VoiceReferenceIds }, new JsonSerializerOptions { WriteIndented = true }) :
                 _instrumentHistory.TryGetValue(id, out var history) ? JsonSerializer.Serialize(history, new JsonSerializerOptions { WriteIndented = true }) : "Sem execução original disponível.";
         var choices = _rows.ToDictionary(r => r.Track.Id, r => r.Track.Name); choices[MasterReviewId] = "Acordes da mixagem";
-        var dialog = new MusicEventReviewWindow(index < 0 ? "Acordes da mixagem" : _rows[index].Track.Name, review, _karaokeDoc, originals, selectedTime,
-            time => ReviewToTimeline(id, time) is double timeline ? (_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timeline) : timeline) : null,
+        var title = (_maestroContext?.Title ?? "Sessão") + " · " + (index < 0 ? "Acordes da mixagem" : _rows[index].Track.Name);
+        var dialog = new MusicEventReviewWindow(title, review, _karaokeDoc, originals, selectedTime,
+            time => generation == _packageLoadGeneration && ReviewToTimeline(id, time) is double timeline ? (_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timeline) : timeline) : null,
             (kind, owner, token) => ReanalyzeReviewAsync(id, kind, owner, token), _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner };
-        if (dialog.ShowDialog() != true) return null;
-        if (generation != _packageLoadGeneration) { KaraokeStatusText.Text = "A sessão mudou; o rascunho anterior não foi aplicado."; return null; }
-        CommitEventReview(dialog.Result); return dialog.RequestedTrackId;
+        dialog.RestoreLayout(_viewLayout, "editor:" + id);
+        _eventEditors[id] = dialog;
+        dialog.DraftChanged += MarkPackageChanged;
+        dialog.Applied += draft =>
+        {
+            if (generation != _packageLoadGeneration || _closed) { dialog.InvalidateContext(); return; }
+            CommitEventReview(draft); _eventReview.Drafts.Remove(id); dialog.AcceptApplied(_eventReview.Tracks[id]);
+        };
+        dialog.TrackRequested += next => OpenEventReview(next);
+        dialog.Closed += (_, _) =>
+        {
+            if (_eventEditors.GetValueOrDefault(id) == dialog) _eventEditors.Remove(id);
+            if (generation == _packageLoadGeneration && !_closed) { StoreEditorDraft(id, dialog.GetDraft()); dialog.CaptureLayout(_viewLayout, "editor:" + id); }
+        };
+        if (index >= 0) dialog.SetAudioPath(_rows[index].Track.Path);
+        else if (review.TimeBase == "source" && _vocalsTrackIndex >= 0) dialog.SetAudioPath(_rows[_vocalsTrackIndex].Track.Path);
+        else dialog.LoadWaveform(async token =>
+        {
+            var snapshot = CapturePackageSession(); var temporary = Path.Combine(Path.GetTempPath(), "panda-review-wave-" + Guid.NewGuid().ToString("N") + ".wav");
+            try { return await Task.Run(() => { StemMixdown.Export(snapshot, temporary, token); return StemWaveform.Read(temporary, 2048, token); }, token); }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        });
+        dialog.Show();
+    }
+    private void StoreEditorDraft(string id, TrackEventReview draft)
+    {
+        if (_eventReview.Tracks.TryGetValue(id, out var applied) && applied.AnalysisId == draft.AnalysisId && applied.TimeBase == draft.TimeBase &&
+            JsonSerializer.Serialize(applied.Events) == JsonSerializer.Serialize(draft.Events)) _eventReview.Drafts.Remove(id);
+        else _eventReview.Drafts[id] = draft;
+    }
+    private void CaptureEditorDrafts()
+    {
+        foreach (var (id, editor) in _eventEditors) StoreEditorDraft(id, editor.GetDraft());
+    }
+    private void InvalidateEventEditors()
+    {
+        foreach (var editor in _eventEditors.Values) editor.InvalidateContext();
+        _eventEditors.Clear();
     }
 
     private void ValidateReviewDraft(TrackEventReview draft)
@@ -151,6 +180,7 @@ public partial class StemMixerWindow
     private void CommitEventReview(TrackEventReview draft)
     {
         ValidateReviewDraft(draft);
+        var undo = _restoringMusicHistory ? null : CaptureMusicEdit();
         var step = _vocalPitchRef?.StepSeconds ?? _detectionSettings.VocalStepSeconds;
         if (!double.IsFinite(step) || step <= 0) step = _detectionSettings.VocalStepSeconds;
         draft.Stale = false;
@@ -186,6 +216,7 @@ public partial class StemMixerWindow
             _vocalScoring.Reset(); _sungTrail.Clear(); UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         }
         RefreshEventOverlays(); MarkPackageChanged();
+        if (undo is not null) { undo.Session.Review.Drafts.Remove(draft.TrackId); RecordMusicEdit(undo); }
     }
 
     private async Task<TrackEventReview?> ReanalyzeReviewAsync(string id, string kind, Window owner, CancellationToken token)
@@ -198,6 +229,7 @@ public partial class StemMixerWindow
         {
             if (kind != "chords") throw new InvalidOperationException("Selecione uma trilha para analisar notas ou ritmo.");
             var payload = await KaraokeChordAnalyzer.AnalyzeAsync(CapturePackageSession(), token, settings: _detectionSettings);
+            token.ThrowIfCancellationRequested(); if (generation != _packageLoadGeneration) throw new OperationCanceledException();
             ArchiveHarmonyOriginal();
             _eventReview.OriginalHarmonyRuns.Add(JsonSerializer.SerializeToElement(new { harmony = payload.Harmony, harmonyTimeBase = "timeline" }));
             replacement = new() { TrackId = id, TimeBase = "timeline", Events = payload.Harmony!.Chords.Select(c => new MusicReviewEvent { Kind = "chord", Start = c.StartSeconds, End = c.EndSeconds, Label = c.Chord }).ToList() };
@@ -213,6 +245,7 @@ public partial class StemMixerWindow
             {
                 ArchiveVoiceOriginal(_vocalPitchRef);
                 var detected = await VocalPitchAnalyzer.LearnDetailedAsync(_rows[index].Track.Path, token, _detectionSettings);
+                token.ThrowIfCancellationRequested(); if (generation != _packageLoadGeneration) throw new OperationCanceledException();
                 var original = detected.Reference; var rawId = RecordRawVoice(id, detected);
                 ArchiveVoiceOriginal(original); replacement = MusicEventReview.FromVoice(id, original); SuggestVoiceLinks(replacement);
                 replacement.AnalysisId = rawId; foreach (var item in replacement.Events) item.SourceAnalysisId = rawId;
@@ -275,7 +308,7 @@ public partial class StemMixerWindow
                 .Where(value => value.start.HasValue && value.end > value.start)
                 .OrderBy(value => value.start).Select(value => new { id = value.item.Id, kind = value.item.Kind, start = value.start, end = value.end,
                     label = value.item.Kind == "chord" ? DisplayChord(value.item.Label) : value.item.Label, midi = value.item.Midi, sourceAnalysisId = value.item.SourceAnalysisId,
-                    sourceStart = value.item.Start, sourceEnd = value.item.End, reviewed = value.item.Reviewed,
+                    mergedFrom = value.item.MergedFrom, sourceStart = value.item.Start, sourceEnd = value.item.End, reviewed = value.item.Reviewed,
                     lyric = new { scope = value.item.LyricScope, text = value.item.LyricText, line = value.item.LineIndex, word = value.item.WordIndex,
                         characterStart = value.item.CharacterStart, characterLength = value.item.CharacterLength, revision = value.item.LyricsRevision,
                         stale = value.item.LyricsRevision is not null && value.item.LyricsRevision != revision } }).ToArray()

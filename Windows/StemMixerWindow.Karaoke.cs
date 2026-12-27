@@ -194,6 +194,7 @@ public partial class StemMixerWindow
         {
             _karaokeTimer.Stop();
         }
+        if (!_restoringLayout && !_packageLoading) MarkPackageChanged();
     }
 
     private void KaraokeVoiceMode_Changed(object sender, SelectionChangedEventArgs e)
@@ -492,6 +493,8 @@ public partial class StemMixerWindow
 
     private async Task ImportKaraokePackageCoreAsync(string path)
     {
+        InvalidateEventEditors();
+        _musicUndo.Clear(); _musicRedo.Clear(); UpdateMusicHistoryButtons();
         if (_packageSaving) { KaraokeStatusText.Text = "Aguarde o salvamento do pacote antes de carregar outra música."; return; }
         if (!KaraokeImportPackageButton.IsEnabled || _closing || _closed) return;
         _packageLoadGeneration++;
@@ -564,6 +567,7 @@ public partial class StemMixerWindow
             ObservePackageTracks();
             _waveform = null;
             _waveformTrack = null;
+            _masterWaveView = null; MasterWaveformHost.Content = null;
             WaveformPanel.Visibility = Visibility.Collapsed;
             _activeLoop = null;
             _karaokeDoc = null;
@@ -610,6 +614,7 @@ public partial class StemMixerWindow
             _packagePath = session.PackagePath;
             _packageDirty = false;
             UpdateKaraokeHarmonyCard();
+            RestoreMainLayout();
             StatusText.Text = "Sessão de karaokê carregada do pacote Panda.";
         }
         finally { replacement?.Dispose(); }
@@ -634,6 +639,7 @@ public partial class StemMixerWindow
             statusMessage += " Aviso: " + string.Join(" ", doc.Warnings);
         KaraokeStatusText.Text = statusMessage;
         RebuildAllLyricsLines(doc);
+        InvalidateCombinedLyrics();
         UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         StartKaraokeTimerIfActive();
         MarkPackageChanged();
@@ -688,6 +694,7 @@ public partial class StemMixerWindow
 
     private void KaraokeTimer_Tick(object? sender, EventArgs e)
     {
+        if (ResizeDeferral.IsActive(DialogOwner)) return;
         if (KaraokePanel.Visibility != Visibility.Visible) return;
 
         UpdateKaraokeDisplayForPosition(CurrentKaraokeTimelinePosition(), fromPlaybackTimer: _playingRequested);
@@ -735,6 +742,7 @@ public partial class StemMixerWindow
             ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timelineSeconds)
             : timelineSeconds;
 
+        UpdateCombinedPlayback(timelineSeconds);
         UpdateLyricsScrollDisplay(maybeSourceSeconds);
         UpdateChordPlayback(timelineSeconds, maybeSourceSeconds);
         UpdateVocalPitchAndScoring(maybeSourceSeconds, fromPlaybackTimer);
@@ -965,6 +973,7 @@ public partial class StemMixerWindow
 
     private void DrawPitchCanvas(double centerSourceSeconds)
     {
+        if (!KaraokePitchCanvas.IsVisible || ResizeDeferral.IsActive(DialogOwner)) return;
         KaraokePitchCanvas.Children.Clear();
         var width = KaraokePitchCanvas.ActualWidth;
         var height = KaraokePitchCanvas.ActualHeight;

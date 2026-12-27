@@ -137,6 +137,7 @@ public partial class StemMixerWindow
 
     private StemMixerSession CapturePackageSession()
     {
+        CaptureEditorDrafts();
         var export = SelectedExportSettings;
         var repeat = LoopEnabledBox.IsChecked == true;
         var automaticEnd = string.IsNullOrWhiteSpace(LoopEndBox.Text);
@@ -147,7 +148,7 @@ public partial class StemMixerWindow
             DeviceLatencyMode.SelectedValue as string ?? "default") with
         {
             Loop = loop, RepeatLoop = repeat, LoopEndsAtMixEnd = loop is not null && automaticEnd, Export = export,
-            Review = _eventReview.Clone(), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
+            ViewLayout = CaptureViewLayout(), Review = _eventReview.Clone(), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
             SongParts = _songParts, SongPartsStale = _songPartsStale, ChordReplacements = new(_chordReplacements), InstrumentAnalyses = new(_instrumentAnalyses), Detection = _detectionSettings
         };
     }

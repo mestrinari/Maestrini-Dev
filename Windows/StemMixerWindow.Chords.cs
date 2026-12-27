@@ -48,6 +48,7 @@ public partial class StemMixerWindow
         KaraokeHarmonyStatus.Text = !hasChords ? "Use Analisar acordes para detectar a harmonia da mixagem atual." :
             (_chordStale ? "Cortes ou deslocamentos alterados: analise novamente para sincronizar.\n" : "") +
             $"Motor: {harmony!.PrimaryEngine} · Tom estimado: {harmony.EstimatedKey ?? "não determinado"} · {_chordTimeline.Segments.Length} evento(s)";
+        InvalidateCombinedLyrics();
         UpdateChordAnalysisButton();
         UpdateKaraokeDisplayForPosition(PositionSlider.Value);
         StartKaraokeTimerIfActive();

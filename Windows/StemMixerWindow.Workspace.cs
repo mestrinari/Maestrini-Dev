@@ -21,7 +21,7 @@ public partial class StemMixerWindow
         _workspaceAutosaveStarted = true;
         _workspaceAutosave.Tick += async (_, _) =>
         {
-            if (_closing || _restoringWorkspace || _workspaceSnapshotTask is { IsCompleted: false }) return;
+            if (_closing || _restoringWorkspace || ResizeDeferral.IsActive(DialogOwner) || _workspaceSnapshotTask is { IsCompleted: false }) return;
             try { await (_workspaceSnapshotTask = SaveWorkspaceAsync()); }
             catch (Exception error) { if (_workspaceStatus is not null) _workspaceStatus.Text = $"Não foi possível salvar a recuperação das abas: {error.Message}"; }
         };
@@ -118,6 +118,8 @@ public partial class StemMixerWindow
 
     private async Task PrepareWorkspaceSnapshotAsync()
     {
+        foreach (var editor in _eventEditors.Values.ToArray()) await editor.StopWorkAsync();
+        CaptureEditorDrafts();
         if (_packageImportTask is { } import) await import;
         if (_sessionStartTask is { } start) await start;
         _mixdownCancellation?.Cancel(); CancelWaveformLoad(); CancelKaraokeWork();

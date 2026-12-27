@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 namespace MaestriniDev.Windows;
@@ -25,6 +25,8 @@ public partial class StemMixerWindow
             view.Seek += SeekToKaraokePosition;
             view.EditEvent += id => OpenEventReview(MasterReviewId, EnsureEventReview(MasterReviewId).Events.FirstOrDefault(e => e.Id == id)?.Start, id);
             view.Ready += () => { try { File.Delete(path); } catch (IOException) { } };
+            if (_viewLayout.Waves.TryGetValue("master", out var saved)) view.RestoreView(saved);
+            view.ViewChanged += () => { _viewLayout.Waves["master"] = view.CaptureView(); MarkPackageChanged(); };
             _masterWaveView = view; MasterWaveformHost.Content = view; handedToView = true;
             RefreshEventOverlays();
             StatusText.Text = "Prévia da master atualizada. Atualize novamente após mudar a mixagem.";

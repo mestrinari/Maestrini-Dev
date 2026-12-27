@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
@@ -27,6 +27,7 @@ public partial class StemMixerWindow
 
     private void ApplyManualAnalysisEdits(SummarizedChordSegment[]? chords, VocalPitchReference? pitch)
     {
+        var undo = !_committingEventReview && !_restoringMusicHistory ? CaptureMusicEdit() : null;
         if (chords is not null)
         {
             if (!_committingEventReview) ArchiveHarmonyOriginal();
@@ -51,6 +52,7 @@ public partial class StemMixerWindow
         if (chords is not null || pitch is not null)
         {
             MarkPackageChanged();
+            if (undo is not null) RecordMusicEdit(undo);
             RefreshEventOverlays();
             KaraokeStatusText.Text = "Correções aplicadas à sessão. Salve o .panda para atualizar o pacote; a recuperação das abas também preserva as correções.";
         }

@@ -139,3 +139,36 @@ Os vínculos guardam a revisão da letra. Se a letra sincronizada mudar, os vín
 Os dados de revisão, vínculos, versões, referências e saídas brutas ficam no `.panda`, na sessão e na recuperação das abas. O JSON limpo é uma projeção para trabalho posterior. Ele ainda exige revisão de compasso, duração rítmica, quantização e paginação antes de gerar uma partitura no estilo Real Book; esta etapa não gera automaticamente essa partitura.
 
 Os testes verificam mudança de notas dentro da mesma palavra, vínculo por sílaba, divisão de evento, isolamento do original, seleção de notas simultâneas por ID, clique/edição nas sobreposições, exportação de aprovados, invalidação de vínculo após mudança da letra e restauração completa das revisões e originais.
+
+
+### Editor livre e painéis de análise
+
+A revisão de acordes/notas abre em uma janela independente sem bloquear a mesa. Há uma janela por trilha: abrir novamente seleciona o evento na janela existente. **Aplicar revisão** atualiza a mesa e mantém o editor aberto. Alterações ainda não aplicadas são rascunhos separados, preservados no `.panda` e na recuperação das abas; não entram como revisão aprovada.
+
+O gráfico da revisão mostra a onda junto às notas, acordes e batidas. Use Zoom (ou Ctrl + roda do mouse), Altura e Notas/onda para ajustar a visualização. **Onda atrás** sobrepõe a onda às notas; desmarcada, a onda fica abaixo. Cada camada pode ser ocultada.
+
+As seções do editor e as ondas têm alças inferiores para ajustar a altura, aplicada ao soltar. Os divisores entre letra, análises e mesa também usam prévia. Controles da mesa, letra, Maestro, acordes e gráficos podem ser recolhidos. As ondas individuais começam recolhidas e só carregam os picos quando visíveis; a lista de trilhas usa virtualização e compartilha um cache limitado de picos.
+
+Ao redimensionar a janela principal ou a revisão, o conteúdo mantém o tamanho anterior durante o arraste e recalcula o layout ao soltar. As atualizações visuais de reprodução ficam suspensas nesse intervalo. Isso reduz o trabalho de layout; não representa uma medição de ganho de FPS em todas as máquinas.
+
+
+### União, seleção e organização da mesa
+
+No editor, Ctrl/Shift na tabela seleciona várias linhas; Ctrl + clique no gráfico acrescenta ou remove uma seleção. A seleção aparece nos dois lugares, com rolagem para o evento. **Juntar selecionados** une notas ou acordes do mesmo tipo: o intervalo resultante vai do primeiro início ao último fim, preenchendo eventuais lacunas. Para nomes diferentes, informe o campo **Resultado** (por exemplo, `F#4` ou `Am7`). O resultado recebe um novo ID e guarda `mergedFrom`, perde a aprovação anterior e exige nova revisão; vínculos incompatíveis de sílabas/palavras são removidos. Os resultados originais da IA continuam preservados.
+
+A aba **Letra + acordes**, no próprio painel da letra, empilha acordes sobre suas palavras. Clicar na palavra ou no acorde navega para o trecho correspondente. O acompanhamento destaca a palavra atual; harmonia desatualizada não é exibida como sincronizada.
+
+Cada trilha possui um cabeçalho recolhível que oculta todos os controles e a onda. **Excluir trilha** remove a trilha da sessão e mantém o arquivo de áudio original. As demais trilhas mantêm seus IDs e ajustes; letra é mantida mesmo se a voz for removida. Análises dependentes da mixagem ficam desatualizadas após a exclusão.
+
+Durante o arraste da borda, a mesa e as janelas WPF auxiliares exibem uma imagem temporária do conteúdo. A árvore visual fica desconectada até soltar, quando o conteúdo original é restaurado. Isso evita que tabelas e formas de onda continuem participando do layout durante o redimensionamento. A seleção de eventos também atualiza apenas seus destaques, sem reconstruir o gráfico inteiro.
+
+
+### Desfazer, limites de tempo e layout salvo
+
+O editor possui **Desfazer/Refazer** (Ctrl+Z/Ctrl+Y) para junções, divisões, edição das células, vínculos e ajustes de início/fim. O histórico do rascunho permanece enquanto a janela está aberta (até 40 etapas). Após desfazer ou refazer no editor, use **Aplicar revisão** para levar o resultado à mesa. Os campos de texto mantêm seu desfazer de digitação enquanto estão em edição.
+
+Na mesa, **Desfazer edição/Refazer edição** recupera trilhas excluídas, revisões aplicadas e trocas universais de acordes (até 20 etapas na sessão atual). Trilhas recuperadas voltam com os mesmos IDs e posições; o nível e o pan das trilhas que continuaram na mesa são mantidos. Abrir outro pacote na mesma sessão limpa esse histórico. A pilha de desfazer não é gravada no `.panda`.
+
+Divisões e alterações de tempo mantêm a tabela em ordem cronológica. Selecionar a célula **Início (s)** ou **Fim (s)** ativa esse limite na onda: um clique marca o tempo. Os marcadores verde (início) e vermelho (fim) também podem ser arrastados. Durante o arraste há uma prévia; ao soltar, o evento e a tabela são atualizados. Limites invertidos são rejeitados e qualquer alteração exige revisão novamente.
+
+O `.panda` e a recuperação de abas guardam `viewLayout`: cards recolhidos, alturas das ondas/seções, divisores de linhas e colunas, aba de leitura, zoom horizontal/vertical, distribuição notas/onda, camadas visíveis e rolagem. A configuração dos gráficos e do editor é vinculada ao ID estável da trilha. O tamanho da janela do editor também é lembrado; abrir um pacote não abre automaticamente todas as janelas de revisão. Pacotes antigos usam os valores padrão.

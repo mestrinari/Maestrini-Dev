@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -8,6 +8,7 @@ public sealed class MusicReviewEvent
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string? SourceAnalysisId { get; set; }
+    public string[] MergedFrom { get; set; } = [];
     public string Kind { get; set; } = "note";
     public double Start { get; set; }
     public double End { get; set; }
@@ -26,7 +27,7 @@ public sealed class MusicReviewEvent
     public int? CharacterStart { get; set; }
     public int? CharacterLength { get; set; }
     public string? LyricsRevision { get; set; }
-    public MusicReviewEvent Clone() => (MusicReviewEvent)MemberwiseClone();
+    public MusicReviewEvent Clone() { var copy = (MusicReviewEvent)MemberwiseClone(); copy.MergedFrom = MergedFrom.ToArray(); return copy; }
 }
 
 public sealed class TrackEventReview
@@ -46,6 +47,7 @@ public sealed class MusicReviewState
 {
     public int Version { get; set; } = 1;
     public Dictionary<string, TrackEventReview> Tracks { get; set; } = [];
+    public Dictionary<string, TrackEventReview> Drafts { get; set; } = [];
     public Dictionary<string, List<TrackEventReview>> Revisions { get; set; } = [];
     public List<VocalPitchReference> OriginalVoiceRuns { get; set; } = [];
     public List<JsonElement> OriginalHarmonyRuns { get; set; } = [];
@@ -53,7 +55,7 @@ public sealed class MusicReviewState
     public Dictionary<string, VocalPitchReference> VoiceReferences { get; set; } = [];
     public Dictionary<string, int> VoiceReferenceIds { get; set; } = [];
     public Dictionary<string, JsonElement> HarmonyReferences { get; set; } = [];
-    public MusicReviewState Clone() => new() { Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()),
+    public MusicReviewState Clone() => new() { Version = Version, Tracks = Tracks.ToDictionary(p => p.Key, p => p.Value.Clone()), Drafts = Drafts.ToDictionary(p => p.Key, p => p.Value.Clone()),
         Revisions = Revisions.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Clone()).ToList()),
         OriginalVoiceRuns = OriginalVoiceRuns.ToList(), OriginalHarmonyRuns = OriginalHarmonyRuns.ToList(), RawVoiceRuns = RawVoiceRuns.ToList(),
         VoiceReferences = new(VoiceReferences), VoiceReferenceIds = new(VoiceReferenceIds), HarmonyReferences = new(HarmonyReferences) };
@@ -61,6 +63,29 @@ public sealed class MusicReviewState
 
 internal static class MusicEventReview
 {
+    internal static MusicReviewEvent Merge(IEnumerable<MusicReviewEvent> selected, string? label = null)
+    {
+        var events = selected.OrderBy(e => e.Start).ToArray();
+        if (events.Length < 2) throw new FormatException("Selecione pelo menos dois eventos com Ctrl ou Shift.");
+        var first = events[0];
+        if (first.Kind is not ("note" or "chord") || events.Any(e => e.Kind != first.Kind))
+            throw new FormatException("Junte apenas notas entre si ou acordes entre si.");
+        var target = string.IsNullOrWhiteSpace(label) ? first.Label : label.Trim();
+        if (string.IsNullOrWhiteSpace(label) && events.Any(e => e.Label != target))
+            throw new FormatException("Os eventos são diferentes. Informe a nota ou acorde resultante.");
+        var merged = first.Clone(); merged.Id = Guid.NewGuid().ToString("N");
+        merged.Start = events.Min(e => e.Start); merged.End = events.Max(e => e.End);
+        merged.Label = target; merged.Reviewed = false; merged.Confidence = null;
+        merged.MergedFrom = events.SelectMany(e => e.MergedFrom.Append(e.Id)).Distinct().ToArray();
+        if (events.Any(e => e.LyricsRevision != first.LyricsRevision || e.LineIndex != first.LineIndex || e.WordIndex != first.WordIndex || e.CharacterStart != first.CharacterStart || e.CharacterLength != first.CharacterLength || e.LyricScope != first.LyricScope))
+        {
+            merged.LyricsRevision = null; merged.LineIndex = merged.WordIndex = merged.CharacterStart = merged.CharacterLength = null;
+            merged.LyricText = merged.WordText = merged.PhraseText = "";
+        }
+        Validate(new TrackEventReview { Events = [merged] });
+        return merged;
+    }
+
     internal static MusicReviewEvent Split(MusicReviewEvent item, double time)
     {
         if (!double.IsFinite(time) || time <= item.Start || time >= item.End) throw new FormatException("Escolha um tempo dentro do evento.");

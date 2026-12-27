@@ -1,5 +1,7 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
+using System.ComponentModel;
+using System.Windows.Input;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,7 +17,25 @@ internal sealed class MusicEventReviewWindow : Window
     internal string? RequestedTrackId { get; private set; }
     private readonly ObservableCollection<MusicReviewEvent> _events;
     private readonly DataGrid _grid;
-    private readonly Canvas _graph = new() { Height = 200, Background = Brushes.MidnightBlue, ClipToBounds = true };
+    private readonly InstrumentWaveformView _graph = new();
+    private bool _graphDirty = true;
+    private string _baselineJson = "";
+    private string? _baselineAnalysisId;
+    private bool _invalidated;
+    private CancellationTokenSource? _waveWork;
+    internal event Action<TrackEventReview>? Applied;
+    internal event Action<string>? TrackRequested;
+    internal event Action? DraftChanged;
+    private bool _loading;
+    private readonly List<TrackEventReview> _undo = [], _redo = [];
+    private TrackEventReview _historyCurrent = new();
+    private bool _historyQueued;
+    private readonly Button _undoButton = new() { Content = "Desfazer", IsEnabled = false, ToolTip = "Desfaz uma alteração do rascunho. Aplique a revisão para atualizar a mesa." };
+    private readonly Button _redoButton = new() { Content = "Refazer", IsEnabled = false };
+    private readonly List<Expander> _layoutSections = [];
+    private string? _timeEdge;
+    private CancellationTokenSource? _analysisWork;
+    private Task? _pendingAnalysis;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private bool _busy;
     internal MusicEventReviewWindow(string title, TrackEventReview review, KaraokeLyricsDocument? lyrics,
@@ -23,12 +43,17 @@ internal sealed class MusicEventReviewWindow : Window
         Func<string, Window, CancellationToken, Task<TrackEventReview?>> reanalyze, IEnumerable<TrackEventReview> previous, string? selectedEventId = null,
         IReadOnlyDictionary<string, string>? trackChoices = null, Action<TrackEventReview>? validate = null)
     {
-        Result = review.Clone(); _events = new(Result.Events);
-        var originalEvents = JsonSerializer.Serialize(review.Events.OrderBy(e => e.Start));
-        Title = "Corrigir acordes / notas · " + title; Width = 1180; Height = 1780; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Result = review.Clone(); _events = new(Result.Events.OrderBy(e => e.Start)); _historyCurrent = Snapshot();
+        _baselineJson = JsonSerializer.Serialize(review.Events.OrderBy(e => e.Start)); _baselineAnalysisId = review.AnalysisId;
+        _events.CollectionChanged += (_, _) => { _graphDirty = true; if (!_loading) { DraftChanged?.Invoke(); QueueHistory(); } };
+        Title = "Corrigir acordes / notas · " + title; Width = 1180; Height = Math.Min(1000, SystemParameters.WorkArea.Height * 0.9); MinHeight = 580; MinWidth = 760; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
         var root = new DockPanel { Margin = new Thickness(12) }; Content = root;
-        var actions = new WrapPanel(); DockPanel.SetDock(actions, Dock.Top); root.Children.Add(actions);
+        _undoButton.Click += (_, _) => UndoEdit(); _redoButton.Click += (_, _) => RedoEdit();
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Undo, (_, _) => UndoEdit(), (_, e) => e.CanExecute = !_busy && _undo.Count > 0));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Redo, (_, _) => RedoEdit(), (_, e) => e.CanExecute = !_busy && _redo.Count > 0));
+        InputBindings.Add(new KeyBinding(ApplicationCommands.Undo, Key.Z, ModifierKeys.Control)); InputBindings.Add(new KeyBinding(ApplicationCommands.Redo, Key.Y, ModifierKeys.Control));
+        var actions = new WrapPanel(); DockPanel.SetDock(actions, Dock.Top); root.Children.Add(actions); actions.Children.Add(_undoButton); actions.Children.Add(_redoButton);
         var footer = new StackPanel(); DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer); footer.Children.Add(_status);
         var apply = new Button { Content = "Aplicar revisão" }; footer.Children.Add(apply);
         if (trackChoices is not null)
@@ -37,14 +62,35 @@ internal sealed class MusicEventReviewWindow : Window
             var change = new Button { Content = "Aplicar e abrir trilha" }; actions.Children.Add(sources); actions.Children.Add(change);
             change.Click += (_, _) => { if (sources.SelectedValue is string id && !_busy) { RequestedTrackId = id; apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); } };
         }
-        CancellationTokenSource? analysisWork = null;
         var cancelAnalysis = new Button { Content = "Cancelar reanálise", IsEnabled = false }; footer.Children.Add(cancelAnalysis);
-        cancelAnalysis.Click += (_, _) => analysisWork?.Cancel();
+        cancelAnalysis.Click += (_, _) => _analysisWork?.Cancel();
         var tabs = new TabControl(); root.Children.Add(tabs);
-        var eventPanel = new DockPanel();
+        var eventPanel = new Grid();
+        eventPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        eventPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        eventPanel.RowDefinitions.Add(new RowDefinition());
         var graphHelp = new TextBlock { Text = "Selecione uma nota no gráfico ou na tabela. Edite os tempos e o nome; marque Revisado após conferir. Os tempos são " + (review.TimeBase == "source" ? "do áudio original." : "da mixagem.") };
-        var graphPanel = new StackPanel(); graphPanel.Children.Add(graphHelp); graphPanel.Children.Add(_graph); DockPanel.SetDock(graphPanel, Dock.Top); eventPanel.Children.Add(graphPanel);
-        _grid = new DataGrid { ItemsSource = _events, AutoGenerateColumns = false, CanUserAddRows = true, CanUserDeleteRows = true, EnableRowVirtualization = true };
+        var graphPanel = new DockPanel(); DockPanel.SetDock(graphHelp, Dock.Top); graphPanel.Children.Add(graphHelp); graphPanel.Children.Add(_graph);
+        var graphSection = ResizableSections.Wrap("Gráfico de notas e forma de onda", graphPanel, 280); eventPanel.Children.Add(graphSection); _layoutSections.Add(graphSection);
+        _graph.EditEvent += id => SelectEvent(id, null);
+        _graph.SelectionRequested += (id, extend) => SelectGraphEvent(id, extend);
+        _graph.PointSelected += time => SelectEvent(null, time);
+        _graph.BoundaryChanged += AdjustBoundary;
+        _graph.ViewChanged += () => { if (!_loading && IsLoaded) DraftChanged?.Invoke(); };
+        _grid = new DataGrid { ItemsSource = _events, AutoGenerateColumns = false, CanUserSortColumns = false, SelectionMode = DataGridSelectionMode.Extended, SelectionUnit = DataGridSelectionUnit.FullRow, CanUserAddRows = true, CanUserDeleteRows = true, EnableRowVirtualization = true, EnableColumnVirtualization = true };
+        _grid.Items.SortDescriptions.Add(new SortDescription("Start", ListSortDirection.Ascending));
+        _grid.Items.SortDescriptions.Add(new SortDescription("End", ListSortDirection.Ascending));
+        _grid.CurrentCellChanged += (_, _) => { _timeEdge = (_grid.CurrentCell.Column?.Header as string) switch { "Início (s)" => "start", "Fim (s)" => "end", _ => null }; UpdateBoundarySelection(); };
+        var rowStyle = new Style(typeof(DataGridRow));
+        var selectedStyle = new Trigger { Property = DataGridRow.IsSelectedProperty, Value = true };
+        selectedStyle.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromRgb(30, 80, 125))));
+        selectedStyle.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White)); rowStyle.Triggers.Add(selectedStyle); _grid.RowStyle = rowStyle;
+        _grid.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = new SolidColorBrush(Color.FromRgb(30, 80, 125));
+        _grid.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = Brushes.White;
+        var mergeLabel = new TextBox { Width = 100, ToolTip = "Nota/acorde resultante. Em branco mantém o nome se todos forem iguais." };
+        var merge = new Button { Content = "Juntar selecionados", ToolTip = "Ctrl/Shift seleciona vários eventos. A junção cobre do início ao fim, inclusive intervalos entre eles." };
+        actions.Children.Add(new TextBlock { Text = "Resultado:", VerticalAlignment = VerticalAlignment.Center }); actions.Children.Add(mergeLabel); actions.Children.Add(merge);
+        merge.Click += (_, _) => { try { MergeSelected(mergeLabel.Text); } catch (FormatException error) { _status.Text = error.Message; } };
         _grid.Columns.Add(new DataGridComboBoxColumn { Header = "Tipo", ItemsSource = new Dictionary<string, string> { ["note"] = "Nota", ["chord"] = "Acorde", ["beat"] = "Batida" },
             DisplayMemberPath = "Value", SelectedValuePath = "Key", SelectedValueBinding = new Binding("Kind") });
         foreach (var (label, path) in new[] { ("Início (s)", "Start"), ("Fim (s)", "End"), ("Nota/acorde", "Label"), ("Frase", "PhraseText"), ("Palavra", "WordText"), ("Letra/sílaba/trecho", "LyricText") })
@@ -53,9 +99,12 @@ internal sealed class MusicEventReviewWindow : Window
         _grid.Columns.Add(new DataGridTextColumn { Header = "Vínculo", Binding = new Binding("LyricScopeLabel"), IsReadOnly = true });
         _grid.Columns.Add(new DataGridTextColumn { Header = "Confiança IA", Binding = new Binding("Confidence"), IsReadOnly = true });
         _grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Revisado", Binding = new Binding("Reviewed") });
-        _grid.CellEditEnding += (_, e) => { if (e.Column.Header as string != "Revisado" && e.Row.Item is MusicReviewEvent item) item.Reviewed = false; };
-        eventPanel.Children.Add(_grid); tabs.Items.Add(new TabItem { Header = "Eventos e vínculos", Content = eventPanel });
-        var links = new WrapPanel(); DockPanel.SetDock(links, Dock.Top); eventPanel.Children.Insert(1, links);
+        _grid.CellEditEnding += (_, e) => { if (e.Column.Header as string != "Revisado" && e.Row.Item is MusicReviewEvent item) { item.Reviewed = false; _graphDirty = true; Dispatcher.BeginInvoke(new Action(Draw)); } };
+        _grid.CellEditEnding += (_, e) => { if (!_loading && e.EditAction == DataGridEditAction.Commit) { DraftChanged?.Invoke(); QueueHistory(); } };
+        var tableSection = new Expander { Header = "Tabela de eventos", IsExpanded = true, Content = _grid, VerticalContentAlignment = VerticalAlignment.Stretch }; Grid.SetRow(tableSection, 2); eventPanel.Children.Add(tableSection); _layoutSections.Add(tableSection); tabs.Items.Add(new TabItem { Header = "Eventos e vínculos", Content = eventPanel });
+        var links = new WrapPanel();
+        var linksSection = ResizableSections.Wrap("Vincular frase, palavra, sílaba ou letra / dividir evento", new ScrollViewer { Content = links, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 140, false);
+        Grid.SetRow(linksSection, 1); eventPanel.Children.Add(linksSection); _layoutSections.Add(linksSection);
         links.Children.Add(new TextBlock { Text = "Frase:" }); var phrases = new ComboBox { Width = 240, ItemsSource = lyrics?.Lines.Select(l => l.Text).ToArray() }; links.Children.Add(phrases);
         links.Children.Add(new TextBlock { Text = "Palavra:" }); var words = new ComboBox { Width = 130 }; links.Children.Add(words);
         var scope = new ComboBox { Width = 100, ItemsSource = new Dictionary<string, string> { ["word"] = "Palavra", ["syllable"] = "Sílaba", ["phrase"] = "Frase", ["letter"] = "Letra" },
@@ -70,16 +119,14 @@ internal sealed class MusicEventReviewWindow : Window
         {
             try
             {
-                if (_grid.SelectedItem is not MusicReviewEvent item) return;
-                var time = double.Parse(splitTime.Text.Replace(',', '.'), CultureInfo.InvariantCulture);
-                var after = MusicEventReview.Split(item, time); _events.Add(after); Refresh(after);
+                SplitSelected(double.Parse(splitTime.Text.Replace(',', '.'), CultureInfo.InvariantCulture));
             }
             catch (Exception error) when (error is FormatException or OverflowException) { _status.Text = error.Message; }
         };
         phrases.SelectionChanged += (_, _) => { words.ItemsSource = phrases.SelectedIndex < 0 ? null : lyrics!.Lines[phrases.SelectedIndex].Words.Select(w => w.Text).ToArray(); };
         _grid.SelectionChanged += (_, _) =>
         {
-            if (_grid.SelectedItem is not MusicReviewEvent item) return;
+            if (_grid.SelectedItem is not MusicReviewEvent item) { Draw(); return; }
             if (lyrics is not null && item.LyricsRevision is not null && item.LyricsRevision != MusicEventReview.LyricsRevision(lyrics))
                 _status.Text = "A letra foi alterada. Refaça este vínculo antes de aprovar para exportação.";
             var time = toLyricTime(item.Start);
@@ -128,11 +175,11 @@ internal sealed class MusicEventReviewWindow : Window
                 if (_busy) return;
                 if (MessageBox.Show(this, "Os originais e as revisões aplicadas serão preservados. Descartar o rascunho desta janela e preparar uma nova análise?", "Refazer análise", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 _busy = true; actions.IsEnabled = apply.IsEnabled = _grid.IsEnabled = links.IsEnabled = false;
-                using var cancellation = new CancellationTokenSource(); analysisWork = cancellation; cancelAnalysis.IsEnabled = true;
-                try { var result = await reanalyze(kind, this, cancellation.Token); if (result is not null) { Load(result); _status.Text = "Nova análise preparada. Revise os eventos antes de aplicar."; } }
+                using var cancellation = new CancellationTokenSource(); _analysisWork = cancellation; cancelAnalysis.IsEnabled = true;
+                try { var job = reanalyze(kind, this, cancellation.Token); _pendingAnalysis = job; var result = await job; if (result is not null) { Load(result); _status.Text = "Nova análise preparada. Revise os eventos antes de aplicar."; } }
                 catch (OperationCanceledException) { _status.Text = "Análise cancelada."; }
                 catch (Exception error) { _status.Text = error.Message; }
-                finally { analysisWork = null; cancelAnalysis.IsEnabled = false; _busy = false; actions.IsEnabled = apply.IsEnabled = _grid.IsEnabled = links.IsEnabled = true; }
+                finally { _analysisWork = null; cancelAnalysis.IsEnabled = false; _busy = false; actions.IsEnabled = apply.IsEnabled = _grid.IsEnabled = links.IsEnabled = !_invalidated; UpdateHistoryButtons(); }
             };
         }
         apply.Click += (_, _) =>
@@ -142,13 +189,26 @@ internal sealed class MusicEventReviewWindow : Window
                 if (!Commit()) throw new FormatException("Corrija os campos destacados.");
                 Result.Events = _events.Select(e => e.Clone()).OrderBy(e => e.Start).ToList();
                 MusicEventReview.Validate(Result); validate?.Invoke(Result);
-                Result.Edited = Result.Edited || Result.AnalysisId != review.AnalysisId || JsonSerializer.Serialize(Result.Events) != originalEvents;
-                Result.UpdatedAt = DateTimeOffset.UtcNow; DialogResult = true;
+                Result.Edited = Result.Edited || Result.AnalysisId != _baselineAnalysisId || JsonSerializer.Serialize(Result.Events) != _baselineJson;
+                Result.UpdatedAt = DateTimeOffset.UtcNow;
+                Applied?.Invoke(Result.Clone());
+                _status.Text = "Revisão aplicada. A mesa principal continua disponível.";
+                if (RequestedTrackId is { } next) { RequestedTrackId = null; TrackRequested?.Invoke(next); }
             }
             catch (FormatException error) { _status.Text = error.Message; }
         };
-        Closing += (_, e) => { if (_busy) { e.Cancel = true; analysisWork?.Cancel(); _status.Text = "Cancelando a análise…"; } };
-        _graph.SizeChanged += (_, _) => Draw();
+        Closing += (_, e) =>
+        {
+            if (_busy) { e.Cancel = true; _analysisWork?.Cancel(); _status.Text = "Cancelando a análise…"; return; }
+            try { if (!_invalidated) GetDraft(); }
+            catch (FormatException error) { e.Cancel = true; _status.Text = error.Message; }
+            if (!e.Cancel) _waveWork?.Cancel();
+        };
+        RoutedEventHandler layoutChanged = (_, _) => { if (!_loading && IsLoaded) DraftChanged?.Invoke(); };
+        root.AddHandler(Expander.ExpandedEvent, layoutChanged); root.AddHandler(Expander.CollapsedEvent, layoutChanged);
+        root.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => { if (!_loading && IsLoaded) DraftChanged?.Invoke(); }));
+        root.SizeChanged += (_, _) => { if (!_loading && IsLoaded && !ResizeDeferral.IsActive(this)) DraftChanged?.Invoke(); };
+        ResizeDeferral.Attach(this);
         if (selectedEventId is not null) _grid.SelectedItem = _events.FirstOrDefault(e => e.Id == selectedEventId);
         else if (selectedTime is double at)
         {
@@ -157,29 +217,131 @@ internal sealed class MusicEventReviewWindow : Window
         }
     }
     private bool Commit() => _grid.CommitEdit(DataGridEditingUnit.Cell, true) && _grid.CommitEdit(DataGridEditingUnit.Row, true);
-    private void Refresh(MusicReviewEvent item) { Commit(); _grid.Items.Refresh(); _grid.SelectedItem = item; Draw(); }
-    private void Load(TrackEventReview review) { Result = review.Clone(); _events.Clear(); foreach (var item in Result.Events) _events.Add(item); Draw(); }
+    private void Refresh(MusicReviewEvent item) { Commit(); _graphDirty = true; _grid.Items.Refresh(); _grid.SelectedItem = item; _grid.ScrollIntoView(item); Draw(); RecordHistory(); DraftChanged?.Invoke(); }
+    private void Load(TrackEventReview review, bool record = true) { _loading = true; try { Result = review.Clone(); _events.Clear(); foreach (var item in Result.Events.OrderBy(e => e.Start)) _events.Add(item); _graphDirty = true; } finally { _loading = false; } Draw(); if (record) RecordHistory(); }
     private void Draw()
     {
-        _graph.Children.Clear(); var selected = _grid.SelectedItem as MusicReviewEvent;
-        var start = Math.Max(0, (selected?.Start ?? _events.FirstOrDefault()?.Start ?? 0) - 1);
-        var end = Math.Max(start + 5, (selected?.End ?? start) + 1); var width = Math.Max(300, _graph.ActualWidth);
-        var notes = _events.Where(e => e.Kind == "note" && e.End > start && e.Start < end && e.Midi.HasValue).ToArray();
-        var min = notes.Length == 0 ? 48 : notes.Min(e => e.Midi!.Value) - 2;
-        var max = notes.Length == 0 ? 72 : notes.Max(e => e.Midi!.Value) + 2;
-        foreach (var t in new[] { start, (start + end) / 2, end })
+        if (_graphDirty) { _graph.SetEvents(_events); _graphDirty = false; }
+        _graph.SelectEvents(_grid.SelectedItems.OfType<MusicReviewEvent>().Select(e => e.Id));
+        UpdateBoundarySelection();
+    }
+    internal void SelectEvent(string? id, double? time)
+    {
+        Commit();
+        _grid.SelectedItem = id is not null ? _events.FirstOrDefault(e => e.Id == id) :
+            time.HasValue ? _events.FirstOrDefault(e => time >= e.Start && time < e.End) : null;
+        if (_grid.SelectedItem is not null) _grid.ScrollIntoView(_grid.SelectedItem);
+        Draw();
+    }
+    internal void SelectGraphEvent(string id, bool extend)
+    {
+        if (!Commit()) return;
+        var item = _events.FirstOrDefault(e => e.Id == id); if (item is null) return;
+        if (!extend) _grid.SelectedItems.Clear();
+        if (extend && _grid.SelectedItems.Contains(item)) _grid.SelectedItems.Remove(item); else if (!_grid.SelectedItems.Contains(item)) _grid.SelectedItems.Add(item);
+        _grid.CurrentCell = new DataGridCellInfo(item, _grid.Columns[0]); _grid.ScrollIntoView(item); Draw();
+    }
+    internal void SplitSelected(double time)
+    {
+        if (!Commit()) throw new FormatException("Corrija os campos destacados."); RecordHistory();
+        if (_grid.SelectedItem is not MusicReviewEvent item) return;
+        var after = MusicEventReview.Split(item, time); _events.Add(after); Refresh(after);
+    }
+    internal void MergeSelected(string? label)
+    {
+        if (!Commit()) throw new FormatException("Corrija os campos destacados.");
+        RecordHistory();
+        var selected = _grid.SelectedItems.OfType<MusicReviewEvent>().ToArray();
+        var merged = MusicEventReview.Merge(selected, label);
+        foreach (var item in selected) _events.Remove(item); _events.Add(merged); Refresh(merged);
+        _status.Text = "Eventos unidos. Confira o intervalo e os vínculos antes de aplicar a revisão.";
+    }
+    private TrackEventReview Snapshot() { var state = Result.Clone(); state.Events = _events.OrderBy(e => e.Start).ThenBy(e => e.End).Select(e => e.Clone()).ToList(); return state; }
+    private void QueueHistory()
+    {
+        if (_loading || _historyQueued) return; _historyQueued = true;
+        Dispatcher.BeginInvoke(new Action(() => { _historyQueued = false; if (!_loading) { RecordHistory(); if (_grid.Items is IEditableCollectionView { IsEditingItem: false, IsAddingNew: false }) _grid.Items.Refresh(); _graphDirty = true; Draw(); } }));
+    }
+    private void RecordHistory()
+    {
+        if (_loading) return; var next = Snapshot();
+        if (next.AnalysisId == _historyCurrent.AnalysisId && next.TimeBase == _historyCurrent.TimeBase && JsonSerializer.Serialize(next.Events) == JsonSerializer.Serialize(_historyCurrent.Events)) return;
+        _undo.Add(_historyCurrent); if (_undo.Count > 40) _undo.RemoveAt(0); _redo.Clear(); _historyCurrent = next; UpdateHistoryButtons();
+    }
+    private void UpdateHistoryButtons() { _undoButton.IsEnabled = _undo.Count > 0 && !_busy; _redoButton.IsEnabled = _redo.Count > 0 && !_busy; CommandManager.InvalidateRequerySuggested(); }
+    internal void UndoEdit() => NavigateHistory(_undo, _redo);
+    internal void RedoEdit() => NavigateHistory(_redo, _undo);
+    private void NavigateHistory(List<TrackEventReview> from, List<TrackEventReview> to)
+    {
+        if (_busy || !Commit()) return; RecordHistory(); if (from.Count == 0) return;
+        var selected = (_grid.SelectedItem as MusicReviewEvent)?.Id;
+        to.Add(Snapshot()); var target = from[^1]; from.RemoveAt(from.Count - 1); Load(target, false); _historyCurrent = Snapshot();
+        _grid.SelectedItem = _events.FirstOrDefault(e => e.Id == selected) ?? _events.FirstOrDefault(); Draw(); UpdateHistoryButtons(); DraftChanged?.Invoke();
+        _status.Text = "Rascunho restaurado. Aplique a revisão para atualizar a mesa.";
+    }
+    private void UpdateBoundarySelection() => _graph.SetBoundaryEditing((_grid.SelectedItem as MusicReviewEvent)?.Id, _timeEdge);
+    internal void AdjustBoundary(string id, string edge, double time)
+    {
+        try
         {
-            var caption = new TextBlock { Text = $"{t:0.00} s", Foreground = Brushes.LightGray, FontSize = 10 };
-            Canvas.SetLeft(caption, Math.Clamp((t - start) / (end - start) * width, 0, width - 55)); Canvas.SetTop(caption, 78); _graph.Children.Add(caption);
+            if (!Commit()) throw new FormatException("Corrija os campos destacados.");
+            RecordHistory();
+            var item = _events.FirstOrDefault(e => e.Id == id); if (item is null) return;
+            var candidate = item.Clone(); if (edge == "start") candidate.Start = time; else candidate.End = time;
+            MusicEventReview.Validate(new TrackEventReview { Events = [candidate] });
+            item.Start = candidate.Start; item.End = candidate.End; item.Reviewed = false; Refresh(item);
         }
-        foreach (var item in notes)
+        catch (FormatException error) { _status.Text = error.Message; _graphDirty = true; Draw(); }
+    }
+    internal void CaptureLayout(KaraokeViewLayout layout, string key)
+    {
+        layout.Waves[key] = _graph.CaptureView();
+        foreach (var section in _layoutSections) StemMixerWindow.SaveLayoutSection(layout, key + ":" + section.Header, section);
+        if (double.IsFinite(Width)) layout.Sizes[key + ":width"] = Width; if (double.IsFinite(Height)) layout.Sizes[key + ":height"] = Height;
+    }
+    internal void RestoreLayout(KaraokeViewLayout layout, string key)
+    {
+        _loading = true;
+        try {
+        if (layout.Waves.TryGetValue(key, out var view)) _graph.RestoreView(view);
+        foreach (var section in _layoutSections) StemMixerWindow.RestoreLayoutSection(layout, key + ":" + section.Header, section);
+        if (layout.Sizes.TryGetValue(key + ":width", out var width)) Width = Math.Clamp(width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
+        if (layout.Sizes.TryGetValue(key + ":height", out var height)) Height = Math.Clamp(height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
+        } finally { _loading = false; }
+    }
+    internal TrackEventReview GetDraft()
+    {
+        if (!Commit()) throw new FormatException("Corrija os campos destacados antes de fechar ou salvar a sessão.");
+        var draft = Result.Clone(); draft.Events = _events.Select(e => e.Clone()).OrderBy(e => e.Start).ToList();
+        draft.Edited = draft.Edited || draft.AnalysisId != _baselineAnalysisId || JsonSerializer.Serialize(draft.Events) != _baselineJson;
+        return draft;
+    }
+    internal void AcceptApplied(TrackEventReview review)
+    {
+        var selected = (_grid.SelectedItem as MusicReviewEvent)?.Id;
+        Load(review, false); _historyCurrent = Snapshot(); _baselineJson = JsonSerializer.Serialize(review.Events); _baselineAnalysisId = review.AnalysisId;
+        SelectEvent(selected, null);
+    }
+    internal void InvalidateContext()
+    {
+        _invalidated = true; IsEnabled = false; _waveWork?.Cancel(); _analysisWork?.Cancel();
+        Title += " · sessão substituída";
+    }
+    internal void SetAudioPath(string path) => _graph.AudioPath = path;
+    internal async Task StopWorkAsync()
+    {
+        _analysisWork?.Cancel(); _waveWork?.Cancel();
+        if (_pendingAnalysis is { } task) { try { await task; } catch { } }
+    }
+    internal void LoadWaveform(Func<CancellationToken, Task<StemWaveform?>> loader)
+    {
+        Loaded += async (_, _) =>
         {
-            var button = new Button { Content = item.Label, Padding = new Thickness(1), Height = 22,
-                Width = Math.Max(25, (Math.Min(item.End, end) - Math.Max(item.Start, start)) / (end - start) * width),
-                Background = ReferenceEquals(item, selected) ? Brushes.DarkGoldenrod : Brushes.SteelBlue, ToolTip = $"{item.Start:0.000}–{item.End:0.000} s · {item.LyricText}" };
-            Canvas.SetLeft(button, Math.Max(0, (item.Start - start) / (end - start) * width));
-            Canvas.SetTop(button, 72 - (item.Midi!.Value - min) / (max - min) * 65);
-            button.Click += (_, _) => { _grid.SelectedItem = item; _grid.ScrollIntoView(item); }; _graph.Children.Add(button);
-        }
+            using var cancellation = new CancellationTokenSource(); _waveWork = cancellation;
+            try { var wave = await loader(cancellation.Token); if (!cancellation.IsCancellationRequested && wave is not null) _graph.SetWaveform(wave); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { _status.Text = $"Forma de onda indisponível: {error.Message}"; }
+            finally { if (ReferenceEquals(_waveWork, cancellation)) _waveWork = null; }
+        };
     }
 }

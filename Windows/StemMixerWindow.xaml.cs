@@ -54,6 +54,7 @@ public partial class StemMixerWindow : Window
         try
         {
             InitializeComponent();
+            ResizeDeferral.Attach(this);
             _initialSession = session;
             _instrumentAnalyses = session?.InstrumentAnalyses ?? [];
             _detectionSettings = session?.Detection ?? new();
@@ -105,7 +106,9 @@ public partial class StemMixerWindow : Window
             _maestroReferences = session?.MaestroReferences ?? [];
             ApplyMaestroSummary(session?.MaestroSummary);
             InitializePackageTracking(session);
-            Loaded += async (_, _) => { InitializeSessionWorkspace(); await StartSessionAsync(session); InitializeWorkspaceAutosave(); };
+            InitializeLayoutTracking();
+            InitializeMusicHistory();
+            Loaded += async (_, _) => { InitializeSessionWorkspace(); await StartSessionAsync(session); RestoreMainLayout(); InitializeWorkspaceAutosave(); };
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -376,6 +379,7 @@ public partial class StemMixerWindow : Window
 
     private void MeterTimer_Tick(object? sender, EventArgs e)
     {
+        if (ResizeDeferral.IsActive(DialogOwner)) return;
         if (_buffer is not { } buffer) return;
         var now = Stopwatch.GetTimestamp();
         _maxUiInterval = Math.Max(_maxUiInterval, Stopwatch.GetElapsedTime(_lastMeterTick, now).TotalMilliseconds);
@@ -434,7 +438,7 @@ public partial class StemMixerWindow : Window
             || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false }
             || _packageSaveTask is { IsCompleted: false } || _chordTask is { IsCompleted: false }
             || _workspaceTask is { IsCompleted: false } || _hostedSessions.Any(s => !s._closed)
-            || (_sessionTabs is not null && !IsEmbeddedSession && !_workspaceSavedForClose) || _packageImportTask is { IsCompleted: false };
+            || (_sessionTabs is not null && !IsEmbeddedSession && !_workspaceSavedForClose) || _packageImportTask is { IsCompleted: false } || _eventEditors.Count > 0;
         if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
@@ -489,6 +493,12 @@ public partial class StemMixerWindow : Window
                 try { await packageSaveTask; }
                 catch { }
             }
+            try
+            {
+                foreach (var editor in _eventEditors.Values.ToArray()) await editor.StopWorkAsync();
+                CaptureEditorDrafts();
+            }
+            catch (FormatException error) { KaraokeStatusText.Text = error.Message; return false; }
             if (!IsEmbeddedSession && _sessionTabs is not null && !_workspaceSavedForClose)
             {
                 try
@@ -526,6 +536,8 @@ public partial class StemMixerWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        foreach (var editor in _eventEditors.Values.ToArray()) editor.Close();
+        _eventEditors.Clear();
         _workspaceAutosave.Stop();
         _maestroWindow?.Close();
         foreach (var track in _packageObservedTracks) track.PropertyChanged -= PackageTrackChanged;
@@ -550,6 +562,10 @@ public partial class StemMixerWindow : Window
 
         internal int Index { get; } = index;
         public StemMixTrack Track { get; } = track;
+        private bool _waveformExpanded, _timingExpanded, _cardExpanded = true;
+        public bool WaveformExpanded { get => _waveformExpanded; set { if (_waveformExpanded == value) return; _waveformExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WaveformExpanded))); } }
+        public bool TimingExpanded { get => _timingExpanded; set { if (_timingExpanded == value) return; _timingExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimingExpanded))); } }
+        public bool CardExpanded { get => _cardExpanded; set { if (_cardExpanded == value) return; _cardExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CardExpanded))); } }
         public string Offset { get; set; } = "0";
         public string TrimStart { get; set; } = "0";
         public string TrimEnd { get; set; } = "";

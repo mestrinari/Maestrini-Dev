@@ -29,6 +29,7 @@ public partial class StemMixerWindow
     }
     private void RestoreInstrumentState(StemMixerSession? session)
     {
+        _viewLayout = session?.ViewLayout.Clone() ?? new();
         _instrumentAnalyses = new(session?.InstrumentAnalyses ?? []);
         _instrumentHistory = (session?.InstrumentHistory ?? []).ToDictionary(p => p.Key, p => p.Value.ToList());
         _songParts = session?.SongParts; _songPartsStale = session?.SongPartsStale ?? false; _chordReplacements = new(session?.ChordReplacements ?? []);
@@ -38,6 +39,7 @@ public partial class StemMixerWindow
         _selectedPitchRange = null;
         foreach (var row in _rows)
         {
+            row.CardExpanded = _viewLayout.Expanded.GetValueOrDefault("track:" + row.Track.Id, true); row.WaveformExpanded = _viewLayout.Expanded.GetValueOrDefault("wave:" + row.Track.Id); row.TimingExpanded = _viewLayout.Expanded.GetValueOrDefault("timing:" + row.Track.Id);
             var legacy = row.Index.ToString(); var id = row.Track.Id;
             if (_instrumentAnalyses.Remove(legacy, out var old)) _instrumentAnalyses.TryAdd(id, old);
             if (!_instrumentHistory.ContainsKey(id) && _instrumentAnalyses.TryGetValue(id, out var latest)) _instrumentHistory[id] = [latest];
@@ -59,10 +61,11 @@ public partial class StemMixerWindow
     private void ReplaceChordUniversally(string old, string replacement)
     {
         var value = KaraokeAnalysisEditing.ValidateChords([new(replacement, null, 0, 1)])[0].Chord;
+        var undo = CaptureMusicEdit();
         var originals = _chordReplacements.Where(p => p.Value == old).Select(p => p.Key).Append(old)
             .Distinct().Where(key => DisplayChord(key) == old).ToArray();
         foreach (var key in originals) _chordReplacements[key] = value;
-        MarkPackageChanged(); UpdateKaraokeHarmonyCard();
+        MarkPackageChanged(); UpdateKaraokeHarmonyCard(); RecordMusicEdit(undo);
     }
     private SummarizedChordSegment[] ArrangementEvents(int trackIndex)
     {
@@ -99,6 +102,7 @@ public partial class StemMixerWindow
     {
         var window = new Window { Owner = DialogOwner, Title = "Partes, acordes e letra", Width = 1000, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         window.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        ResizeDeferral.Attach(window);
         var tabs = new TabControl(); window.Content = tabs;
         var chordsPanel = new DockPanel(); var tools = new WrapPanel(); DockPanel.SetDock(tools, Dock.Top); chordsPanel.Children.Add(tools);
         var all = new ComboBox { Width = 140 }; var replacement = new TextBox { Width = 100 }; var replace = new Button { Content = "Trocar em toda a sessão" };
@@ -200,10 +204,11 @@ public partial class StemMixerWindow
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         timer.Tick += (_, _) =>
         {
+            if (ResizeDeferral.IsActive(window)) return;
             var position = CurrentKaraokeTimelinePosition();
             var current = displayed.LastOrDefault(c => position >= c.StartSeconds && position < c.EndSeconds);
             now.Text = "Acorde atual: " + (current is null ? "—" : DisplayChord(current.Chord));
-            foreach (var item in lyricButtons) item.Button.FontWeight = position >= item.Start && position < item.End ? FontWeights.Bold : FontWeights.Normal;
+            foreach (var item in lyricButtons) { var weight = position >= item.Start && position < item.End ? FontWeights.Bold : FontWeights.Normal; if (item.Button.FontWeight != weight) item.Button.FontWeight = weight; }
         };
         window.Loaded += (_, _) => timer.Start(); window.Closed += (_, _) => timer.Stop(); Refresh(); return window;
     }

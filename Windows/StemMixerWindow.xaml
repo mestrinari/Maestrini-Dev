@@ -13,7 +13,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" MinHeight="120" />
         </Grid.RowDefinitions>
-        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+        <Expander Grid.Row="0" x:Name="TransportSection" Header="Controles da mesa e forma de onda master" IsExpanded="True"><StackPanel Margin="0,0,0,8">
             <WrapPanel>
                 <Button x:Name="PlayButton" Content="Ouvir mixagem" Click="Play_Click" Margin="0,0,6,0" />
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
@@ -23,6 +23,7 @@
                         ToolTip="Salva os ajustes, letras, rascunho, resumo e referências no pacote aberto." />
                 <Button x:Name="KaraokeToggleButton" Content="Karaokê" Click="ToggleKaraoke_Click" Margin="0,0,12,0"
                         ToolTip="Abre o painel redimensionável de letra sincronizada e afinação vocal." />
+                <Button x:Name="UndoMusicButton" Content="Desfazer edição" Click="UndoMusic_Click" IsEnabled="False" Margin="0,0,6,0"/><Button x:Name="RedoMusicButton" Content="Refazer edição" Click="RedoMusic_Click" IsEnabled="False" Margin="0,0,6,0"/>
                 <Button x:Name="UndoTimingButton" Content="Desfazer" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
                         ToolTip="Desfaz o último corte, deslocamento ou fade aplicado à mesa." />
                 <Button x:Name="RedoTimingButton" Content="Refazer" Click="RedoTiming_Click" IsEnabled="False" Margin="0,0,12,0"
@@ -101,8 +102,8 @@
             <TextBlock x:Name="MixdownText" TextWrapping="Wrap" Visibility="Collapsed" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" />
             <TextBlock x:Name="DiagnosticsText" TextWrapping="Wrap" />
-            <Expander Header="Forma de onda master" Foreground="White">
-                <StackPanel><Button Content="Atualizar forma de onda da mixagem" Click="MasterWaveform_Click" /><ContentControl x:Name="MasterWaveformHost" /></StackPanel>
+            <Expander x:Name="MasterWaveSection" Header="Forma de onda master" Foreground="White" Loaded="WaveformSection_Loaded">
+                <DockPanel><Button DockPanel.Dock="Top" Content="Atualizar forma de onda da mixagem" Click="MasterWaveform_Click" /><ContentControl x:Name="MasterWaveformHost" /></DockPanel>
             </Expander>
             <Border x:Name="WaveformPanel" Visibility="Collapsed" Background="#152238" Padding="8" CornerRadius="4">
                 <StackPanel>
@@ -133,7 +134,7 @@
                     <TextBlock x:Name="WaveformLegend" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
-        </StackPanel>
+        </StackPanel></Expander>
         <Border x:Name="KaraokePanel" Grid.Row="1" Visibility="Collapsed" Background="#152238" Padding="10" CornerRadius="4">
             <Grid>
                 <Grid.RowDefinitions>
@@ -232,13 +233,13 @@
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Background="#080E1A" CornerRadius="4" Padding="2">
-                            <Canvas x:Name="KaraokePitchCanvas" Height="110" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" />
+                            <Expander x:Name="VoiceWaveSection" Header="Gráfico de notas da voz" IsExpanded="True" Loaded="WaveformSection_Loaded"><Canvas x:Name="KaraokePitchCanvas" Height="110" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" /></Expander>
                         </Border>
                     </Grid>
                 </StackPanel>
                 <Grid Grid.Row="2" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="220" MinWidth="150" />
+                        <ColumnDefinition x:Name="KaraokeLibraryColumn" Width="220" MinWidth="150" />
                         <ColumnDefinition Width="6" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
@@ -270,9 +271,9 @@
                             <ColumnDefinition x:Name="KaraokeDetailsColumn" Width="*" MinWidth="200" />
                         </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Background="#0B1220" CornerRadius="6" Padding="14,10" Margin="0,0,6,0">
-                    <ScrollViewer x:Name="KaraokeLyricsScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                    <Expander x:Name="LyricsSection" Header="Letra" IsExpanded="True"><TabControl x:Name="LyricsViewTabs"><TabItem Header="Letra"><ScrollViewer x:Name="KaraokeLyricsScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
                         <StackPanel x:Name="KaraokeLinesContainer" />
-                    </ScrollViewer>
+                    </ScrollViewer></TabItem><TabItem Header="Letra + acordes"><ScrollViewer x:Name="CombinedLyricsScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="CombinedLyricsPanel" IsVisibleChanged="CombinedLyrics_VisibleChanged" /></ScrollViewer></TabItem></TabControl></Expander>
                 </Border>
                         <GridSplitter x:Name="KaraokeDetailsSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                                       ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Background="#243B5A"
@@ -284,7 +285,7 @@
                                 <RowDefinition x:Name="KaraokeChordsCardRow" Height="*" MinHeight="160" />
                             </Grid.RowDefinitions>
                             <Border x:Name="MaestroSummaryPanel" Grid.Row="0" Background="#0B1220" CornerRadius="6" Padding="10">
-                                <DockPanel>
+                                <Expander x:Name="MaestroSection" Header="Resumo do Maestro" IsExpanded="True"><DockPanel>
                                     <TextBlock DockPanel.Dock="Top" Text="Maestro" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,6" />
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                         <StackPanel>
@@ -305,13 +306,13 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </ScrollViewer>
-                                </DockPanel>
+                                </DockPanel></Expander>
                             </Border>
                             <GridSplitter x:Name="KaraokeCardsSplitter" Grid.Row="1" Height="6" VerticalAlignment="Stretch"
                                           HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                                           ShowsPreview="True" Background="#243B5A" ToolTip="Arraste para ajustar a altura dos cards." />
                             <Border Grid.Row="2" Background="#0B1220" CornerRadius="6" Padding="10">
-                                <DockPanel>
+                                <Expander x:Name="ChordsSection" Header="Acordes" IsExpanded="True"><DockPanel>
                                     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                                         <TextBlock Text="Acordes analisados" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,4" />
                                         <Button x:Name="KaraokeAnalyzeChordsButton" Content="Analisar acordes" Click="KaraokeAnalyzeChords_Click" Padding="6,3" FontSize="11" Margin="0,0,6,4" />
@@ -352,7 +353,7 @@
                                             </ListBox.ItemContainerStyle>
                                         </ListBox>
                                     </Grid>
-                                </DockPanel>
+                                </DockPanel></Expander>
                             </Border>
                         </Grid>
                     </Grid>
@@ -373,15 +374,18 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <GridSplitter x:Name="KaraokeSplitter" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+        <GridSplitter ShowsPreview="True" x:Name="KaraokeSplitter" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                       Background="#243B5A" Cursor="SizeNS" Visibility="Collapsed" Margin="0,4"
                       ToolTip="Arraste para redimensionar a área do karaokê e a mesa de stems." />
-        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
-            <ItemsControl x:Name="TracksList">
+        <ListBox Grid.Row="3" x:Name="TracksList" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /></Style></ListBox.ItemContainerStyle>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Background="#152238" CornerRadius="4" Padding="10" Margin="0,0,0,6">
-                            <Grid>
+                            <Expander Header="{Binding Track.Name}" IsExpanded="{Binding CardExpanded, Mode=TwoWay}"><Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
                                     <ColumnDefinition Width="105" />
@@ -393,8 +397,8 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
-                                          VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <StackPanel Orientation="Horizontal"><Button Content="Excluir trilha" Click="DeleteTrack_Click" Margin="0,0,8,0" ToolTip="Remove a trilha desta sessão. O arquivo de áudio original é mantido."/><CheckBox IsChecked="{Binding Track.Enabled}" Content="{Binding Track.Name}" Foreground="#FFFFFF"
+                                          VerticalAlignment="Center" Margin="0,0,8,0" /></StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <CheckBox IsChecked="{Binding Track.Muted}" Content="Mudo" ToolTip="Silencia esta faixa sem removê-la da mesa." Foreground="#FFFFFF" Margin="0,0,8,0" />
                                     <CheckBox IsChecked="{Binding Track.Solo}" Content="Solo" ToolTip="Ouve só as faixas marcadas em solo." Foreground="#FFFFFF" />
@@ -409,8 +413,8 @@
                                     <ProgressBar Maximum="1" Value="{Binding Peak, Mode=OneWay}" Height="7" Margin="0,3,0,0"
                                                  AutomationProperties.Name="Pico da faixa" />
                                 </StackPanel>
-                                <Expander Grid.Row="2" Grid.ColumnSpan="4" Header="Forma de onda" IsExpanded="True"><local:InstrumentWaveformView AudioPath="{Binding Track.Path}" Loaded="InlineWaveform_Loaded" /></Expander>
-                                <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição, cortes e fades (segundos)"
+                                <Expander Grid.Row="2" Grid.ColumnSpan="4" Header="Forma de onda" IsExpanded="{Binding WaveformExpanded, Mode=TwoWay}" Loaded="WaveformSection_Loaded"><local:InstrumentWaveformView AudioPath="{Binding Track.Path}" Loaded="InlineWaveform_Loaded" /></Expander>
+                                <Expander Grid.Row="1" Grid.ColumnSpan="4" Header="Posição, cortes e fades (segundos)" IsExpanded="{Binding TimingExpanded, Mode=TwoWay}"
                                           Foreground="#FFFFFF" Margin="0,6,0,0">
                                     <WrapPanel VerticalAlignment="Center">
                                         <TextBlock Text="Posição" VerticalAlignment="Center" />
@@ -434,11 +438,10 @@
                                                 ToolTip="Lê somente os picos necessários para desenhar esta faixa." />
                                     </WrapPanel>
                                 </Expander>
-                            </Grid>
+                            </Grid></Expander>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+        </ListBox>
     </Grid>
 </Window>

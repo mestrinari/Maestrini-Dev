@@ -5,6 +5,29 @@ using NAudio.Wave;
 
 namespace MaestriniDev.Services.MusicTutor;
 
+internal sealed class KaraokeViewLayout
+{
+    public Dictionary<string, bool> Expanded { get; set; } = [];
+    public Dictionary<string, double> Sizes { get; set; } = [];
+    public Dictionary<string, string> Grids { get; set; } = [];
+    public Dictionary<string, WaveformViewState> Waves { get; set; } = [];
+    public Dictionary<string, int> Tabs { get; set; } = [];
+    internal KaraokeViewLayout Clone() => JsonSerializer.Deserialize<KaraokeViewLayout>(JsonSerializer.Serialize(this))!;
+}
+internal sealed class WaveformViewState
+{
+    public double Zoom { get; set; } = 1;
+    public double VerticalZoom { get; set; } = 1;
+    public double NoteShare { get; set; } = 0.5;
+    public double HorizontalOffset { get; set; }
+    public double VerticalOffset { get; set; }
+    public bool Notes { get; set; } = true;
+    public bool Chords { get; set; } = true;
+    public bool Beats { get; set; } = true;
+    public bool Wave { get; set; } = true;
+    public bool Behind { get; set; }
+}
+
 internal sealed record StemTrackState(string Name, string Path, bool Enabled, bool Muted, bool Solo,
     float VolumeDb, float Pan, double TrimStart, double TrimEnd, double Offset, double FadeIn = 0, double FadeOut = 0,
     StemWaveIdentity? Source = null, string? TrackId = null)
@@ -32,6 +55,7 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     bool? RepeatLoop = null, bool LoopEndsAtMixEnd = false, StemExportSettings? Export = null,
     double KaraokeOffsetMs = 0, int? KaraokeVocalsTrack = null)
 {
+    public KaraokeViewLayout ViewLayout { get; init; } = new();
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
     public Dictionary<string, List<JsonElement>> InstrumentHistory { get; init; } = [];
     public Dictionary<string, string> ChordReplacements { get; init; } = [];
@@ -65,11 +89,15 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal void Validate()
     {
         Detection?.Validate();
+        if (ViewLayout is null || ViewLayout.Expanded is null || ViewLayout.Sizes is null || ViewLayout.Grids is null || ViewLayout.Waves is null || ViewLayout.Tabs is null
+            || ViewLayout.Sizes.Values.Any(v => !double.IsFinite(v) || v < 0 || v > 100000)
+            || ViewLayout.Waves.Values.Any(w => w is null || !double.IsFinite(w.Zoom) || !double.IsFinite(w.VerticalZoom) || !double.IsFinite(w.NoteShare) || !double.IsFinite(w.HorizontalOffset) || !double.IsFinite(w.VerticalOffset)))
+            throw new InvalidDataException("Layout inválido.");
         if (InstrumentAnalyses is null || InstrumentHistory is null || ChordReplacements is null
             || InstrumentHistory.Values.Any(value => value is null) || ChordReplacements.Values.Any(value => value is null))
             throw new InvalidDataException("Metadados das análises instrumentais inválidos.");
         if (SongParts is { } parts) Rhythm.StructureEstimate.Parse(parts.GetRawText());
-        if (Review is null || Review.Version != 1 || Review.Tracks is null || Review.Revisions is null
+        if (Review is null || Review.Version != 1 || Review.Tracks is null || Review.Drafts is null || Review.Drafts.Values.Any(d => d is null) || Review.Revisions is null
             || Review.OriginalVoiceRuns is null || Review.OriginalHarmonyRuns is null || Review.RawVoiceRuns is null || Review.VoiceReferences is null || Review.VoiceReferenceIds is null || Review.HarmonyReferences is null)
             throw new InvalidDataException("Dados de revisão musical inválidos.");
         try
