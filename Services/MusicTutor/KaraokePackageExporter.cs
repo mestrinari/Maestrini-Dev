@@ -1,0 +1,74 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+internal static class KaraokePackageExporter
+{
+    internal static async Task ExportAsync(string destination, StemMixerSession session,
+        KaraokeLyricsDocument lyrics, int vocalsIndex, VocalPitchReference? pitch, double offsetMs,
+        MaestroSongSummary? maestroSummary = null, MaestroSongContext? songContext = null,
+        MaestroReferenceSheet[]? references = null)
+    {
+        destination = Path.GetFullPath(destination);
+        maestroSummary ??= session.MaestroSummary;
+        songContext ??= session.MaestroContext ?? maestroSummary?.KnownSong;
+        references ??= session.MaestroReferences.Length > 0 ? session.MaestroReferences : maestroSummary?.References ?? [];
+        var staging = Path.Combine(Path.GetTempPath(), "panda-karaoke-" + Guid.NewGuid().ToString("N"));
+        var temporaryZip = Path.Combine(Path.GetDirectoryName(destination)!, ".panda-karaoke-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(staging, "audio"));
+            var tracks = new StemTrackState[session.Tracks.Length];
+            for (var i = 0; i < tracks.Length; i++)
+            {
+                var track = session.Tracks[i];
+                var target = Path.Combine(staging, "audio", $"{i + 1:D3}{Path.GetExtension(track.Path)}");
+                await using (var source = File.OpenRead(track.Path))
+                await using (var output = File.Create(target))
+                    await source.CopyToAsync(output).ConfigureAwait(false);
+                tracks[i] = track with { Path = target };
+            }
+
+            await (session with { Tracks = tracks, KaraokeOffsetMs = offsetMs, KaraokeVocalsTrack = vocalsIndex })
+                .SaveAsync(Path.Combine(staging, "karaoke.pandamix")).ConfigureAwait(false);
+            await KaraokeSynchronizer.SaveAsync(KaraokeSynchronizer.DefaultSidecarPath(tracks[vocalsIndex].Path), lyrics).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(staging, "letra.lrc"),
+                KaraokeSynchronizer.ExportEnhancedLrc(lyrics), new UTF8Encoding(false)).ConfigureAwait(false);
+            if (pitch is not null)
+                await VocalPitchAnalyzer.SaveAsync(VocalPitchAnalyzer.DefaultSidecarPath(tracks[vocalsIndex].Path), pitch).ConfigureAwait(false);
+            if (maestroSummary is not null)
+                await PergunteAoMaestroIa.SaveSummaryAsync(Path.Combine(staging, "maestro.summary.json"), maestroSummary).ConfigureAwait(false);
+            if (songContext is not null)
+                await MaestroReferenceStore.SavePackageAsync(Path.Combine(staging, "maestro.context.json"), new(songContext, references)).ConfigureAwait(false);
+            var manifest = new
+            {
+                format = "panda-karaoke", version = 1, session = "karaoke.pandamix", lyrics = "letra.lrc",
+                vocalsTrack = vocalsIndex, synchronizationOffsetMs = offsetMs,
+                maestroSummary = maestroSummary is null ? null : "maestro.summary.json",
+                maestroContext = songContext is null ? null : "maestro.context.json"
+            };
+            await File.WriteAllTextAsync(Path.Combine(staging, "karaoke.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true })).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(staging, "LEIA-ME.txt"),
+                "Pacote de karaokê Panda\n\nAbra o arquivo .panda com duplo clique ou use Importar pacote Panda no painel de karaokê (.panda ou .zip).\nOu extraia o pacote e abra karaoke.pandamix no Panda.\n" +
+                "A pasta audio contém as faixas originais, a letra sincronizada e as notas da voz quando disponíveis.\n" +
+                "letra.lrc usa os tempos do áudio original da voz. Cortes e deslocamentos estão na sessão.\n" +
+                FormattableString.Invariant($"Ajuste de sincronia: {offsetMs} ms (carregado automaticamente pelo Panda).\n") +
+                "Mantenha os arquivos juntos para preservar as referências relativas.\n").ConfigureAwait(false);
+            await Task.Run(() => ZipFile.CreateFromDirectory(staging, temporaryZip, CompressionLevel.Fastest, false)).ConfigureAwait(false);
+            File.Move(temporaryZip, destination, overwrite: true);
+        }
+        finally
+        {
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(temporaryZip)) File.Delete(temporaryZip); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

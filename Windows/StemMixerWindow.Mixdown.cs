@@ -38,6 +38,7 @@ public partial class StemMixerWindow
         var idle = CanEditTiming && _mixdownCancellation is null;
         LoopOptions.IsEnabled = MixdownRangeBox.IsEnabled = MixdownEncodingBox.IsEnabled = MixdownNormalizeBox.IsEnabled = idle;
         ExportMixButton.IsEnabled = MeasureMixButton.IsEnabled = idle && _mixer.TotalFrames > 0;
+        KaraokeExportAudioButton.IsEnabled = KaraokeCombineAudioButton.IsEnabled = idle && _mixer.TotalFrames > 0;
         CancelMixdownButton.Visibility = _mixdownCancellation is null ? Visibility.Collapsed : Visibility.Visible;
     }
 

@@ -50,7 +50,7 @@
                                    FontSize="12"
                                    Margin="0,0,0,10"/>
                         <CheckBox x:Name="RegisterAssociationsCheck"
-                                  Content="Registrar texto, código (.txt, .md, .cs, .json...), imagens (.png, .jpg...) e projetos (.manote, .maimage)"
+                                  Content="Registrar texto, código (.txt, .md, .cs, .json...), imagens (.png, .jpg...) e projetos (.manote, .maimage, .panda)"
                                   Foreground="#E2E8F0"
                                   IsChecked="True"
                                   Margin="0,0,0,6"/>

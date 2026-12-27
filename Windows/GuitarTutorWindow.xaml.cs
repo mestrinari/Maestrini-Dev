@@ -1210,7 +1210,24 @@ public partial class GuitarTutorWindow : Window
             return;
         }
 
-        ShowStemMixer(() => new StemMixerWindow(stems));
+        ShowStemMixer(() =>
+        {
+            var window = new StemMixerWindow(stems);
+            var source = _stemInputPath ?? _audioPath;
+            var known = new MaestroSongContext(Path.GetFileNameWithoutExtension(source ?? "Música"));
+            if (source == _audioPath)
+            {
+                var catalogEntry = _knowledgeStore.LoadCatalog().FirstOrDefault(song => song.SongId == _currentSongId);
+                if (catalogEntry is not null) known = known with { Title = catalogEntry.Title };
+                known = known with { AdditionalAnalysis = System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    tempo = ScoreRhythm?.Tempo, meter = ScoreRhythm?.Meter,
+                    structure = _reportStructure?.GetSections(), loudness = _reportLoudness
+                }) };
+            }
+            window.SetMaestroSource(source, source == _audioPath ? _lastAnalysis : null, known);
+            return window;
+        });
     }
 
     private async void OpenStemMixerSession_Click(object sender, RoutedEventArgs e)

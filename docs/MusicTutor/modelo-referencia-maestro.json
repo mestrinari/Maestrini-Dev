@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "proposta-1",
+  "songId": "",
+  "work": {
+    "title": "",
+    "composers": [],
+    "musicBrainzWorkId": null,
+    "iswc": null
+  },
+  "recording": {
+    "artist": "",
+    "album": "",
+    "versionDescription": "",
+    "releaseDate": null,
+    "musicBrainzRecordingId": null,
+    "isrc": null
+  },
+  "sources": [],
+  "facts": [],
+  "humanObservations": [],
+  "analysisReferences": [],
+  "review": {
+    "status": "pendente",
+    "reviewer": null,
+    "reviewedAt": null
+  },
+  "sourceFieldsToFill": [
+    "id", "title", "authorOrOrganization", "urlOrBibliographicReference",
+    "pageOrTimecode", "accessedAt", "licenseOrUsageNotes"
+  ],
+  "factFieldsToFill": [
+    "id", "topic", "claimInOwnWords", "sourceIds", "scopeWorkOrRecording", "reviewStatus"
+  ]
+}

@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Threading;
 using MaestriniDev.Windows;
 using MaestriniDev.Windows.TaskNotes;
+using MaestriniDev.Services.MusicTutor;
+using System.Threading;
 
 namespace MaestriniDev.Services;
 
@@ -13,6 +15,7 @@ public sealed class AppActivationRouter
     private readonly Dispatcher _dispatcher;
     private readonly ScreenshotCoordinatorService? _screenshotCoordinator;
     private readonly Func<bool>? _canActivate;
+    private readonly SemaphoreSlim _karaokeOpenGate = new(1, 1);
 
     public AppActivationRouter(Dispatcher dispatcher, ScreenshotCoordinatorService? screenshotCoordinator = null,
         Func<bool>? canActivate = null)
@@ -55,6 +58,10 @@ public sealed class AppActivationRouter
                     OpenImageProject(request.FilePath);
                     break;
 
+                case AppActivationKind.OpenKaraokePackage when !string.IsNullOrEmpty(request.FilePath):
+                    OpenKaraokePackage(request.FilePath);
+                    break;
+
                 case AppActivationKind.CaptureRegion:
                     if (_screenshotCoordinator != null)
                         _screenshotCoordinator.CaptureRegion();
@@ -70,6 +77,36 @@ public sealed class AppActivationRouter
                     break;
             }
         }
+    }
+
+    private async void OpenKaraokePackage(string path)
+    {
+        await _karaokeOpenGate.WaitAsync();
+        try
+        {
+            if (_canActivate?.Invoke() == false) return;
+            var existing = Application.Current?.Windows.OfType<StemMixerWindow>()
+                .OrderByDescending(window => window.IsActive).FirstOrDefault();
+            if (existing is not null)
+            {
+                BringToFront(existing);
+                await existing.ImportKaraokePackageAsync(SafeFullPath(path));
+                return;
+            }
+            var library = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Panda", "Karaoke", "Pacotes");
+            var session = await KaraokePackageImporter.ImportAsync(SafeFullPath(path), library);
+            if (_canActivate?.Invoke() == false) return;
+            var window = new StemMixerWindow(session);
+            window.ShowKaraokePanel();
+            BringToFront(window);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Não foi possível abrir o pacote de karaokê. " + ex.Message,
+                "Panda — Karaokê", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { _karaokeOpenGate.Release(); }
     }
 
     private static void OpenOrActivatePet()

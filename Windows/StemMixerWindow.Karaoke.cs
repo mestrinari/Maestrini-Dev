@@ -75,10 +75,11 @@ public partial class StemMixerWindow
         return brush;
     }
 
-    private void InitializeKaraoke()
+    private void InitializeKaraoke(int? vocalsTrack = null)
     {
+        _karaokeTimer.Tick -= KaraokeTimer_Tick;
         _karaokeTimer.Tick += KaraokeTimer_Tick;
-        _vocalsTrackIndex = FindVocalsTrackIndex();
+        _vocalsTrackIndex = vocalsTrack ?? FindVocalsTrackIndex();
 
         PopulateMicrophones();
 
@@ -103,13 +104,13 @@ public partial class StemMixerWindow
 
         var lyricsSidecar = KaraokeSynchronizer.DefaultSidecarPath(vocalsRow.Track.Path);
         if (File.Exists(lyricsSidecar))
-            _ = LoadExistingKaraokeAsync(lyricsSidecar);
+            _karaokeTask = LoadExistingKaraokeAsync(lyricsSidecar);
         else
             KaraokeStatusText.Text = $"Canal de voz detectado ({vocalsRow.Track.Name}). Você pode reconhecer a letra e/ou aprender as notas da voz.";
 
         var pitchSidecar = VocalPitchAnalyzer.DefaultSidecarPath(vocalsRow.Track.Path);
         if (File.Exists(pitchSidecar))
-            _ = LoadExistingVocalPitchAsync(pitchSidecar);
+            _pitchTask = LoadExistingVocalPitchAsync(pitchSidecar);
     }
 
     private void PopulateMicrophones()
@@ -168,6 +169,11 @@ public partial class StemMixerWindow
         catch
         {
         }
+    }
+
+    internal void ShowKaraokePanel()
+    {
+        if (KaraokePanel.Visibility != Visibility.Visible) ToggleKaraoke_Click(this, new RoutedEventArgs());
     }
 
     private void ToggleKaraoke_Click(object sender, RoutedEventArgs e)
@@ -407,6 +413,26 @@ public partial class StemMixerWindow
         KaraokeEditorPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private MaestroSongSummaryWindow? _maestroWindow;
+
+    private void KaraokeMaestro_Click(object sender, RoutedEventArgs e)
+    {
+        if (_maestroWindow is not null)
+        {
+            if (_maestroWindow.WindowState == WindowState.Minimized) _maestroWindow.WindowState = WindowState.Normal;
+            _maestroWindow.Activate();
+            return;
+        }
+        var snapshot = _mixer.CaptureSession(0, OutputMode.SelectedIndex == 0, SelectedBufferMs,
+            DeviceLatencyMode.SelectedValue as string ?? "default");
+        var window = new MaestroSongSummaryWindow(_maestroSummary, BuildMaestroContext, _maestroReferences, snapshot, _maestroAudioPath) { Owner = this };
+        _maestroWindow = window;
+        window.SummaryChanged += ApplyMaestroSummary;
+        window.ContextChanged += (context, references) => { _maestroContext = context; _maestroReferences = references; };
+        window.Closed += (_, _) => _maestroWindow = null;
+        window.Show();
+    }
+
     private async void KaraokeExportLrc_Click(object sender, RoutedEventArgs e)
     {
         if (_karaokeDoc is null) return;
@@ -430,6 +456,150 @@ public partial class StemMixerWindow
         }
     }
 
+    private async void KaraokeImportPackage_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Pacotes de karaokê Panda (*.panda;*.zip)|*.panda;*.zip|Pacote Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip" };
+        if (dialog.ShowDialog(this) != true) return;
+        await ImportKaraokePackageAsync(dialog.FileName);
+    }
+
+    internal async Task ImportKaraokePackageAsync(string path)
+    {
+        if (!KaraokeImportPackageButton.IsEnabled || _closing || _closed) return;
+        KaraokeImportPackageButton.IsEnabled = false;
+        var content = (UIElement)Content;
+        content.IsEnabled = false;
+        try
+        {
+            KaraokeStatusText.Text = "Importando áudios e letra do pacote Panda…";
+            var library = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Panda", "Karaoke", "Pacotes");
+            var session = await KaraokePackageImporter.ImportAsync(path, library);
+            if (_closed || _closing) return;
+            await ReplaceKaraokeSessionAsync(session);
+        }
+        catch (Exception ex)
+        {
+            if (!_closed) KaraokeStatusText.Text = $"Falha ao importar pacote: {ex.Message}";
+        }
+        finally
+        {
+            content.IsEnabled = true;
+            KaraokeImportPackageButton.IsEnabled = true;
+        }
+    }
+
+    private async Task ReplaceKaraokeSessionAsync(StemMixerSession session)
+    {
+        // Open and validate the replacement before releasing the current session.
+        StemMixer? replacement = new StemMixer(session);
+        try
+        {
+            _mixdownCancellation?.Cancel();
+            CancelWaveformLoad();
+            CancelKaraokeWork();
+            await ChangePlaybackAsync(null);
+            foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask })
+            {
+                if (task is null) continue;
+                try { await task; }
+                catch { /* Canceled work from the previous session. */ }
+            }
+            if (_closed || _closing) return;
+            _maestroWindow?.Close();
+            _maestroAudioPath = null;
+            _maestroContext = session.MaestroContext;
+            _maestroReferences = session.MaestroReferences;
+            ApplyMaestroSummary(session.MaestroSummary);
+            if (_vocalMonitor.IsRunning) KaraokeMicToggle_Click(this, new RoutedEventArgs());
+            _karaokeTimer.Stop();
+            var previous = _mixer;
+            _mixer = replacement;
+            replacement = null;
+            previous.Dispose();
+            _vocalsTrackIndex = -1;
+            _sessionFileName = "karaoke.pandamix";
+            _timingHistory = new StemTimingHistory(_mixer);
+            _rows = Enumerable.Range(0, session.Tracks.Length)
+                .Select(index => new TrackRow(index, _mixer.TrackAt(index))).ToArray();
+            foreach (var row in _rows) row.UpdateTiming(_mixer.GetTiming(row.Index));
+            TracksList.ItemsSource = _rows;
+            _waveform = null;
+            _waveformTrack = null;
+            WaveformPanel.Visibility = Visibility.Collapsed;
+            _activeLoop = null;
+            _karaokeDoc = null;
+            _vocalPitchRef = null;
+            _vocalScoring.Reset();
+            _sungTrail.Clear();
+            _activeLineIndex = _lastActiveWordIndex = -1;
+            KaraokeLearnPitchButton.Content = "Aprender notas da voz";
+            KaraokeEditorPanel.Visibility = Visibility.Collapsed;
+            MasterVolume.Value = session.MasterDb;
+            PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
+            PositionSlider.Value = Math.Min(session.Playhead, PositionSlider.Maximum);
+            PositionSlider.IsEnabled = PlayButton.IsEnabled = _mixer.TotalFrames > 0;
+            OutputMode.SelectedIndex = session.Wasapi ? 0 : 1;
+            PlaybackBufferMode.SelectedValue = session.BufferMs.ToString(CultureInfo.InvariantCulture);
+            DeviceLatencyMode.SelectedValue = session.DriverLatency;
+            LoopEnabledBox.IsChecked = session.ShouldRepeat;
+            LoopStartBox.Text = (session.Loop?.Start ?? 0).ToString("R", CultureInfo.CurrentCulture);
+            LoopEndBox.Text = session.Loop is { } loop && !session.LoopEndsAtMixEnd
+                ? loop.End.ToString("R", CultureInfo.CurrentCulture) : "";
+            MixdownRangeBox.SelectedValue = session.ExportSettings.ExportLoop ? "loop" : "full";
+            MixdownNormalizeBox.SelectedValue = session.ExportSettings.NormalizeDb?.ToString(CultureInfo.InvariantCulture) ?? "off";
+            MixdownEncodingBox.SelectedValue = session.ExportSettings.Encoding switch
+            {
+                StemMixdown.Encoding.Pcm16 => "16",
+                StemMixdown.Encoding.Pcm24 => "24",
+                _ => "float"
+            };
+            InitializeKaraoke(session.KaraokeVocalsTrack);
+            KaraokeLearnPitchButton.IsEnabled = KaraokeVoiceModeBox.IsEnabled = _vocalsTrackIndex >= 0;
+            KaraokeOffsetSlider.Value = session.KaraokeOffsetMs;
+            SetKaraokeBusy(false);
+            if (_karaokeTask is { } lyricsTask) await lyricsTask;
+            if (_pitchTask is { } pitchTask) await pitchTask;
+            if (_closed || _closing) return;
+            if (KaraokePanel.Visibility != Visibility.Visible) ToggleKaraoke_Click(this, new RoutedEventArgs());
+            _displayedSecond = -1;
+            UpdateTimeText();
+            UpdateTimingButtons();
+            UpdateMixdownButtons();
+            UpdateKaraokeDisplayForPosition(PositionSlider.Value);
+            KaraokeStatusText.Text = "Pacote importado. Áudios, letra e sincronia carregados nesta janela.";
+            StatusText.Text = "Sessão de karaokê carregada do pacote Panda.";
+        }
+        finally { replacement?.Dispose(); }
+    }
+
+    private async void KaraokeExportPackage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_karaokeDoc is null || _vocalsTrackIndex < 0) return;
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Pacote de karaokê Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip",
+            DefaultExt = ".panda",
+            FileName = "karaoke.panda"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        KaraokeExportPackageButton.IsEnabled = false;
+        try
+        {
+            var session = _mixer.CaptureSession(0, OutputMode.SelectedIndex == 0,
+                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default");
+            KaraokeStatusText.Text = "Exportando pacote Panda com os áudios…";
+            await KaraokePackageExporter.ExportAsync(dialog.FileName, session, _karaokeDoc,
+                _vocalsTrackIndex, _vocalPitchRef, _karaokeOffsetMs, _maestroSummary, BuildMaestroContext(), _maestroReferences);
+            if (!_closed) KaraokeStatusText.Text = $"Pacote exportado: {System.IO.Path.GetFileName(dialog.FileName)}. Abra pelo Panda ou com duplo clique no arquivo .panda.";
+        }
+        catch (Exception ex)
+        {
+            if (!_closed) KaraokeStatusText.Text = $"Falha ao exportar pacote: {ex.Message}";
+        }
+        finally { KaraokeExportPackageButton.IsEnabled = _karaokeDoc?.Lines.Count > 0; }
+    }
+
     private void ApplyKaraokeDocument(KaraokeLyricsDocument doc, string statusMessage)
     {
         _karaokeDoc = doc;
@@ -437,6 +607,7 @@ public partial class StemMixerWindow
         _lastActiveWordIndex = -1;
         KaraokeEditButton.IsEnabled = true;
         KaraokeExportLrcButton.IsEnabled = doc.Lines.Count > 0;
+        KaraokeExportPackageButton.IsEnabled = doc.Lines.Count > 0;
         KaraokeEditorBox.Text = KaraokeSynchronizer.BuildEditableText(doc);
         if (doc.Warnings.Count > 0)
             statusMessage += " Aviso: " + string.Join(" ", doc.Warnings);

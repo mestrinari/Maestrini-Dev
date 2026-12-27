@@ -17,10 +17,10 @@ public partial class StemMixerWindow : Window
 {
     private readonly DispatcherTimer _meterTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _seekTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
-    private readonly TrackRow[] _rows;
-    private readonly StemMixer _mixer;
-    private readonly string _sessionFileName;
-    private readonly StemTimingHistory _timingHistory;
+    private TrackRow[] _rows;
+    private StemMixer _mixer;
+    private string _sessionFileName;
+    private StemTimingHistory _timingHistory;
     private readonly SemaphoreSlim _switchGate = new(1);
     private IWavePlayer? _output;
     private BufferedStemPlayback? _buffer;
@@ -95,7 +95,12 @@ public partial class StemMixerWindow : Window
             _displayedSecond = -1;
             UpdateTimeText();
             UpdateMixdownButtons();
-            InitializeKaraoke();
+            InitializeKaraoke(session?.KaraokeVocalsTrack);
+            KaraokeOffsetSlider.Value = session?.KaraokeOffsetMs ?? 0;
+            _maestroContext = session?.MaestroContext;
+            _maestroReferences = session?.MaestroReferences ?? [];
+            ApplyMaestroSummary(session?.MaestroSummary);
+            Loaded += async (_, _) => await RestorePandaLibraryAsync();
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -129,7 +134,9 @@ public partial class StemMixerWindow : Window
                 Loop = loop,
                 RepeatLoop = repeat,
                 LoopEndsAtMixEnd = loop is not null && automaticEnd,
-                Export = export
+                Export = export,
+                KaraokeOffsetMs = _karaokeOffsetMs,
+                KaraokeVocalsTrack = _vocalsTrackIndex >= 0 ? _vocalsTrackIndex : null
             };
             await session.SaveAsync(dialog.FileName);
             StatusText.Text = "Sessão salva. Ela guarda os ajustes aplicados e as referências aos WAVs.";
@@ -478,6 +485,7 @@ public partial class StemMixerWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _libraryLoad?.Cancel();
         _meterTimer.Stop();
         _karaokeTimer.Stop();
         _seekTimer.Stop();

@@ -27,6 +27,8 @@ public static class WindowsIntegrationRegistrySpec
     public const string TaskNoteProgId = "MaestriniDev.TaskNote";
     public const string ImageFileProgId = "MaestriniDev.ImageFile";
     public const string ImageProjectProgId = "MaestriniDev.ImageProject";
+    public const string KaraokePackageProgId = "MaestriniDev.KaraokePackage";
+    public static IReadOnlyList<string> KaraokePackageExtensions { get; } = [".panda"];
 
     public static IReadOnlyList<string> TextExtensions { get; } =
     [
@@ -70,15 +72,19 @@ public static class WindowsIntegrationRegistrySpec
                 $"\"{executablePath}\" --open-image \"%1\"");
             AddProgId(entries, ImageProjectProgId, "Projeto de Imagem Maestrini", iconRef,
                 $"\"{executablePath}\" --open-image-project \"%1\"");
+            AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", iconRef,
+                $"\"{executablePath}\" --open-karaoke \"%1\"");
 
             // Extensões proprietárias associadas diretamente
             entries.Add(new RegistryEntrySpec(@"Software\Classes\.manote", null, TaskNoteProgId));
             entries.Add(new RegistryEntrySpec(@"Software\Classes\.maimage", null, ImageProjectProgId));
+            entries.Add(new RegistryEntrySpec(@"Software\Classes\.panda", null, KaraokePackageProgId));
 
             AddExtensionGroup(entries, TextExtensions, TextFileProgId);
             AddExtensionGroup(entries, TaskNoteExtensions, TaskNoteProgId);
             AddExtensionGroup(entries, ImageExtensions, ImageFileProgId);
             AddExtensionGroup(entries, ImageProjectExtensions, ImageProjectProgId);
+            AddExtensionGroup(entries, KaraokePackageExtensions, KaraokePackageProgId);
 
             // Applications\<exe>
             var appKey = $@"Software\Classes\Applications\{ExecutableName}";
@@ -100,6 +106,8 @@ public static class WindowsIntegrationRegistrySpec
                 entries.Add(new RegistryEntrySpec($@"{CapabilitiesPath}\FileAssociations", ext, ImageFileProgId));
             foreach (var ext in ImageProjectExtensions)
                 entries.Add(new RegistryEntrySpec($@"{CapabilitiesPath}\FileAssociations", ext, ImageProjectProgId));
+            foreach (var ext in KaraokePackageExtensions)
+                entries.Add(new RegistryEntrySpec($@"{CapabilitiesPath}\FileAssociations", ext, KaraokePackageProgId));
 
             entries.Add(new RegistryEntrySpec(RegisteredApplicationsPath, AppDisplayName, CapabilitiesPath));
         }
@@ -122,6 +130,22 @@ public static class WindowsIntegrationRegistrySpec
             entries.Add(new RegistryEntrySpec(RunKeyPath, AppDisplayName, $"\"{executablePath}\" --background"));
         }
 
+        return entries;
+    }
+
+    public static IReadOnlyList<RegistryEntrySpec> BuildKaraokePackageEntries(string executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) throw new ArgumentException("Executável obrigatório.", nameof(executablePath));
+        var entries = new List<RegistryEntrySpec>();
+        AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", $"\"{executablePath}\",0",
+            $"\"{executablePath}\" --open-karaoke \"%1\"");
+        entries.Add(new RegistryEntrySpec(@"Software\Classes\.panda", null, KaraokePackageProgId));
+        AddExtensionGroup(entries, KaraokePackageExtensions, KaraokePackageProgId);
+        entries.Add(new RegistryEntrySpec($@"Software\Classes\Applications\{ExecutableName}\SupportedTypes", ".panda", ""));
+        entries.Add(new RegistryEntrySpec(CapabilitiesPath, "ApplicationName", AppDisplayName));
+        entries.Add(new RegistryEntrySpec(CapabilitiesPath, "ApplicationDescription", AppDescription));
+        entries.Add(new RegistryEntrySpec($@"{CapabilitiesPath}\FileAssociations", ".panda", KaraokePackageProgId));
+        entries.Add(new RegistryEntrySpec(RegisteredApplicationsPath, AppDisplayName, CapabilitiesPath));
         return entries;
     }
 
@@ -155,6 +179,7 @@ public static class WindowsIntegrationRegistrySpec
         foreach (var ext in TaskNoteExtensions) yield return ext;
         foreach (var ext in ImageExtensions) yield return ext;
         foreach (var ext in ImageProjectExtensions) yield return ext;
+        foreach (var ext in KaraokePackageExtensions) yield return ext;
     }
 }
 

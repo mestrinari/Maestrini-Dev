@@ -28,9 +28,14 @@ internal sealed record StemExportSettings(bool ExportLoop,
 
 internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, float MasterDb, double Playhead,
     bool Wasapi, int BufferMs, string DriverLatency, StemLoopRegion? Loop = null,
-    bool? RepeatLoop = null, bool LoopEndsAtMixEnd = false, StemExportSettings? Export = null)
+    bool? RepeatLoop = null, bool LoopEndsAtMixEnd = false, StemExportSettings? Export = null,
+    double KaraokeOffsetMs = 0, int? KaraokeVocalsTrack = null)
 {
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
+    // Optional package document, hydrated by the package importer rather than embedded in the mix session.
+    internal MaestroSongSummary? MaestroSummary { get; init; }
+    internal MaestroSongContext? MaestroContext { get; init; }
+    internal MaestroReferenceSheet[] MaestroReferences { get; init; } = [];
     internal StemExportSettings ExportSettings => Export ?? StemExportSettings.Default;
 
     internal const string Extension = ".pandamix";
@@ -50,6 +55,8 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal void Validate()
     {
         if (Version != 1 || Tracks is null || Tracks.Length is < 1 or > 256
+            || !double.IsFinite(KaraokeOffsetMs) || KaraokeOffsetMs is < -300 or > 300
+            || (KaraokeVocalsTrack is { } vocal && (vocal < 0 || vocal >= Tracks.Length))
             || !float.IsFinite(MasterDb) || MasterDb is < -60 or > 6
             || !double.IsFinite(Playhead) || Playhead < 0
             || BufferMs is not (120 or 200 or 400) || DriverLatency is not ("low" or "default" or "stable"))

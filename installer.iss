@@ -38,7 +38,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho (o Panda vive perdendo o caminho)"; GroupDescription: "Atalhos para o camarim:"; Flags: unchecked
-Name: "registerassoc"; Description: "Registrar arquivos de texto, código e imagens (Abrir com o Panda)"; GroupDescription: "Ensaio com o Windows:"
+Name: "registerassoc"; Description: "Registrar arquivos de texto, código, imagens e karaokê .panda (Abrir com o Panda)"; GroupDescription: "Ensaio com o Windows:"
 Name: "contextmenu"; Description: "Adicionar 'Editar no Maestrini Dev' ao menu de contexto (riff com botão direito)"; GroupDescription: "Ensaio com o Windows:"
 Name: "autostart"; Description: "Iniciar em segundo plano com o Windows (Panda de plantão)"; GroupDescription: "Ensaio com o Windows:"; Flags: unchecked
 
@@ -53,6 +53,13 @@ Name: "{group}\Desinstalar Maestrini Dev"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Maestrini Dev"; Filename: "{app}\Maestrini Dev.exe"; Tasks: desktopicon
 
 [Registry]
+Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage"; ValueType: string; ValueName: ""; ValueData: "Pacote de karaoke Panda"; Flags: uninsdeletekey; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"",0"; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"" --open-karaoke ""%1"""; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\.panda"; ValueType: string; ValueName: ""; ValueData: "MaestriniDev.KaraokePackage"; Flags: uninsdeletevalue; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\.panda\OpenWithProgids"; ValueType: string; ValueName: "MaestriniDev.KaraokePackage"; ValueData: ""; Flags: uninsdeletevalue; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\Applications\Maestrini Dev.exe\SupportedTypes"; ValueType: string; ValueName: ".panda"; ValueData: ""; Tasks: registerassoc
+Root: HKA; Subkey: "Software\MaestriniDev\Capabilities\FileAssociations"; ValueType: string; ValueName: ".panda"; ValueData: "MaestriniDev.KaraokePackage"; Tasks: registerassoc
 ; ProgIDs do Maestrini Dev
 Root: HKA; Subkey: "Software\Classes\MaestriniDev.TextFile"; ValueType: string; ValueName: ""; ValueData: "Documento de Texto / Código (Maestrini Dev)"; Flags: uninsdeletekey; Tasks: registerassoc
 Root: HKA; Subkey: "Software\Classes\MaestriniDev.TextFile\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"",0"; Tasks: registerassoc

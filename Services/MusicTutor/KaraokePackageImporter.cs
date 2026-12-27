@@ -1,0 +1,96 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+internal static class KaraokePackageImporter
+{
+    // Keep sources so saved sessions continue working after the window closes.
+    internal static async Task<StemMixerSession> ImportAsync(string zipPath, string libraryFolder)
+    {
+        var folder = Path.Combine(Path.GetFullPath(libraryFolder), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var zip = ZipFile.OpenRead(zipPath);
+                if (zip.Entries.Count > 2048) throw new InvalidDataException("O pacote contém arquivos demais.");
+                long total = 0;
+                var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in zip.Entries)
+                {
+                    var target = Resolve(folder, entry.FullName);
+                    if (!paths.Add(target)) throw new InvalidDataException("O pacote contém caminhos duplicados.");
+                    total = checked(total + entry.Length);
+                    if (total > 20L * 1024 * 1024 * 1024)
+                        throw new InvalidDataException("O pacote excede o limite de 20 GiB.");
+                    if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
+                        Directory.CreateDirectory(target);
+                    else
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        entry.ExtractToFile(target);
+                    }
+                }
+            }).ConfigureAwait(false);
+            var manifestPath = Path.Combine(folder, "karaoke.json");
+            if (new FileInfo(manifestPath).Length > 1024 * 1024)
+                throw new InvalidDataException("Manifesto do pacote muito grande.");
+            using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath).ConfigureAwait(false));
+            var root = manifest.RootElement;
+            if (root.GetProperty("format").GetString() != "panda-karaoke" || root.GetProperty("version").GetInt32() != 1)
+                throw new InvalidDataException("Formato de pacote Panda incompatível.");
+            var sessionPath = Resolve(folder, root.GetProperty("session").GetString()!);
+            var vocals = root.GetProperty("vocalsTrack").GetInt32();
+            var offset = root.GetProperty("synchronizationOffsetMs").GetDouble();
+            var session = await StemMixerSession.LoadAsync(sessionPath, allowMissing: true).ConfigureAwait(false);
+            session = session with { KaraokeOffsetMs = offset, KaraokeVocalsTrack = vocals };
+            session.Validate();
+            foreach (var track in session.Tracks)
+            {
+                Resolve(folder, Path.GetRelativePath(folder, track.Path));
+                if (!File.Exists(track.Path)) throw new InvalidDataException($"Áudio ausente no pacote: {track.Name}.");
+            }
+            var lyrics = await KaraokeSynchronizer.TryLoadAsync(
+                KaraokeSynchronizer.DefaultSidecarPath(session.Tracks[vocals].Path)).ConfigureAwait(false);
+            if (lyrics is null || lyrics.Lines.Count == 0)
+                throw new InvalidDataException("O pacote não contém uma letra sincronizada válida.");
+            if (root.TryGetProperty("maestroSummary", out var summaryPath) && summaryPath.ValueKind != JsonValueKind.Null)
+            {
+                var summary = await PergunteAoMaestroIa.LoadSummaryAsync(Resolve(folder, summaryPath.GetString()!)).ConfigureAwait(false);
+                session = session with { MaestroSummary = summary };
+            }
+            if (root.TryGetProperty("maestroContext", out var contextPath) && contextPath.ValueKind != JsonValueKind.Null)
+            {
+                var context = await MaestroReferenceStore.LoadPackageAsync(Resolve(folder, contextPath.GetString()!)).ConfigureAwait(false);
+                session = session with { MaestroContext = context.Song, MaestroReferences = context.References };
+            }
+            else if (session.MaestroSummary is { } saved)
+                session = session with { MaestroContext = saved.KnownSong, MaestroReferences = saved.References ?? [] };
+            if (session.MaestroContext is null)
+                session = session with { MaestroContext = new(session.MaestroSummary?.Title ?? Path.GetFileNameWithoutExtension(zipPath),
+                    session.MaestroSummary?.Artist ?? "") };
+            await session.SaveAsync(sessionPath).ConfigureAwait(false);
+            return session;
+        }
+        catch
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private static string Resolve(string folder, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(':'))
+            throw new InvalidDataException("Caminho inválido no pacote.");
+        var path = Path.GetFullPath(Path.Combine(folder, relative));
+        if (!path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("O pacote contém um caminho fora da sua pasta.");
+        return path;
+    }
+}

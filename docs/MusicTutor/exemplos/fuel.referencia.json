@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "proposta-1",
+  "songId": "metallica-fuel-1997-studio",
+  "work": {
+    "title": "Fuel",
+    "composers": ["James Hetfield", "Lars Ulrich", "Kirk Hammett"],
+    "musicBrainzWorkId": null,
+    "iswc": null
+  },
+  "recording": {
+    "artist": "Metallica",
+    "album": "Reload",
+    "versionDescription": "Versão de estúdio original (faixa de abertura do álbum Reload)",
+    "releaseDate": "1997-11-18",
+    "musicBrainzRecordingId": null,
+    "isrc": null
+  },
+  "sources": [
+    {
+      "id": "src-01",
+      "title": "Reload — Encarte oficial e créditos de estúdio",
+      "authorOrOrganization": "Metallica / Elektra Records",
+      "urlOrBibliographicReference": "Metallica. Reload [CD/LP]. Elektra Records, 1997.",
+      "pageOrTimecode": "Créditos da faixa 1",
+      "accessedAt": "2026-12-26",
+      "licenseOrUsageNotes": "Referência factual de créditos e discografia; não reproduzir letra integral por direitos autorais."
+    },
+    {
+      "id": "src-02",
+      "title": "Catálogo oficial de músicas — Fuel",
+      "authorOrOrganization": "Metallica",
+      "urlOrBibliographicReference": "https://www.metallica.com/songs/fuel.html",
+      "pageOrTimecode": null,
+      "accessedAt": "2026-12-26",
+      "licenseOrUsageNotes": "Usar apenas para fatos objetivos (datas, lançamentos e créditos) reescritos com palavras próprias."
+    },
+    {
+      "id": "src-03",
+      "title": "Registro histórico de indicações ao Grammy (41st Annual Grammy Awards)",
+      "authorOrOrganization": "The Recording Academy",
+      "urlOrBibliographicReference": "The Recording Academy — 41st Annual Grammy Awards (1999), Best Hard Rock Performance.",
+      "pageOrTimecode": null,
+      "accessedAt": "2026-12-26",
+      "licenseOrUsageNotes": "Dado factual público para referência histórica."
+    }
+  ],
+  "facts": [
+    { "id": "fact-01", "topic": "lancamento-e-album", "claimInOwnWords": "Fuel é a faixa de abertura do sétimo álbum de estúdio do Metallica, Reload, lançado em novembro de 1997, e foi lançada como terceiro single do disco em 1998.", "sourceIds": ["src-01", "src-02"], "scopeWorkOrRecording": "recording", "reviewStatus": "pendente" },
+    { "id": "fact-02", "topic": "composicao", "claimInOwnWords": "A autoria da música é creditada a James Hetfield, Lars Ulrich e Kirk Hammett.", "sourceIds": ["src-01", "src-02"], "scopeWorkOrRecording": "work", "reviewStatus": "pendente" },
+    { "id": "fact-03", "topic": "tematica", "claimInOwnWords": "A letra gira em torno de velocidade, adrenalina, carros e a busca compulsiva por intensidade e risco no limite.", "sourceIds": ["src-02"], "scopeWorkOrRecording": "work", "reviewStatus": "pendente" },
+    { "id": "fact-04", "topic": "afinacao-e-sonoridade", "claimInOwnWords": "Na gravação de estúdio de Reload, as guitarras e o baixo utilizam afinação meio tom abaixo do padrão (Eb standard), combinando peso de heavy metal com groove de hard rock.", "sourceIds": ["src-01"], "scopeWorkOrRecording": "recording", "reviewStatus": "pendente" },
+    { "id": "fact-05", "topic": "estrutura-e-andamento", "claimInOwnWords": "A faixa é estruturada em compasso 4/4, com andamento aproximado em torno de 108 BPM, apoiada em um riff principal direto e uma seção intermediária que reduz a densidade antes de retornar ao refrão.", "sourceIds": ["src-01"], "scopeWorkOrRecording": "recording", "reviewStatus": "pendente" },
+    { "id": "fact-06", "topic": "reconhecimento", "claimInOwnWords": "A gravação recebeu indicação ao Grammy de 1999 na categoria Melhor Performance de Hard Rock.", "sourceIds": ["src-03"], "scopeWorkOrRecording": "recording", "reviewStatus": "pendente" }
+  ],
+  "humanObservations": [
+    "A entrada vocal a cappella no primeiro verso cria um gancho rítmico imediato antes da entrada completa da banda.",
+    "Ótimo exemplo para testar detecção de riff principal em Eb standard e contraste dinâmico entre verso, ponte e solo."
+  ],
+  "analysisReferences": [],
+  "review": { "status": "pendente", "reviewer": null, "reviewedAt": null },
+  "sourceFieldsToFill": ["id", "title", "authorOrOrganization", "urlOrBibliographicReference", "pageOrTimecode", "accessedAt", "licenseOrUsageNotes"],
+  "factFieldsToFill": ["id", "topic", "claimInOwnWords", "sourceIds", "scopeWorkOrRecording", "reviewStatus"]
+}

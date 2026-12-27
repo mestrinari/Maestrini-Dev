@@ -160,6 +160,11 @@
                     <Button x:Name="KaraokeCancelButton" Content="Cancelar" Click="KaraokeCancel_Click" Visibility="Collapsed" Margin="0,0,6,0" />
                     <Button x:Name="KaraokeEditButton" Content="Editar / Realinhar" Click="KaraokeEditToggle_Click" Margin="0,0,6,0" IsEnabled="False" />
                     <Button x:Name="KaraokeExportLrcButton" Content="Exportar .LRC…" Click="KaraokeExportLrc_Click" Margin="0,0,10,0" IsEnabled="False" />
+                    <Button x:Name="KaraokeExportPackageButton" Content="Exportar pacote Panda…" Click="KaraokeExportPackage_Click" Margin="0,0,10,0" IsEnabled="False" />
+                    <Button x:Name="KaraokeImportPackageButton" Content="Importar pacote Panda…" Click="KaraokeImportPackage_Click" Margin="0,0,10,0" ToolTip="Abrir pacote .panda ou .zip nesta janela." />
+                    <Button x:Name="KaraokeExportAudioButton" Content="Exportar áudios…" Click="KaraokeExportAudio_Click" Margin="0,0,10,0" />
+                    <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
+                    <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
                     <TextBlock Text="Voz na base:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="KaraokeVoiceModeBox" Width="138" SelectedIndex="0" SelectedValuePath="Tag" Margin="0,0,10,0"
                               SelectionChanged="KaraokeVoiceMode_Changed" AutomationProperties.Name="Modo da faixa de voz"
@@ -221,11 +226,51 @@
                         </Border>
                     </Grid>
                 </StackPanel>
-                <Border Grid.Row="2" Background="#0B1220" CornerRadius="6" Padding="14,10" Margin="0,8,0,0">
+                <Grid Grid.Row="2" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="260" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="#0B1220" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Biblioteca .panda" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8" />
+                                <WrapPanel>
+                                    <Button Content="Escolher pasta…" Click="PandaLibraryFolder_Click" Margin="0,0,6,6" />
+                                    <Button Content="Atualizar" Click="PandaLibraryRefresh_Click" Margin="0,0,0,6" />
+                                </WrapPanel>
+                                <TextBlock x:Name="PandaLibraryFolderText" Text="Escolha uma pasta com seus pacotes." TextWrapping="Wrap" Foreground="#94A3B8" Margin="0,0,0,6" />
+                                <ListBox x:Name="PandaLibraryList" Height="160" DisplayMemberPath="Name"
+                                         MouseDoubleClick="PandaLibraryList_DoubleClick" AutomationProperties.Name="Músicas em arquivos Panda" />
+                                <Button Content="Carregar música selecionada" Click="PandaLibraryOpen_Click" Margin="0,6,0,6" />
+                                <TextBlock x:Name="PandaLibraryStatusText" TextWrapping="Wrap" Foreground="#94A3B8" />
+                                <Button Content="Importar fichas JSON…" Click="MaestroImportReferences_Click" Margin="0,8,0,4" />
+                                <TextBlock x:Name="MaestroReferencesStatusText" TextWrapping="Wrap" Foreground="#94A3B8" />
+                                <Expander x:Name="MaestroSummaryPanel" Header="Resumo do Maestro" IsExpanded="True" Visibility="Collapsed" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock x:Name="MaestroSummaryTitle" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                        <TextBlock x:Name="MaestroSummaryOrigin" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                                        <TextBlock Text="1. Tipo e estética" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                        <TextBlock x:Name="MaestroSummaryStyle" TextWrapping="Wrap" />
+                                        <TextBlock Text="2. Contexto histórico" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                        <TextBlock x:Name="MaestroSummaryHistory" TextWrapping="Wrap" />
+                                        <TextBlock Text="3. Curiosidades" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                        <TextBlock x:Name="MaestroSummaryTrivia" TextWrapping="Wrap" />
+                                        <TextBlock Text="4. Avaliação musical" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                        <TextBlock x:Name="MaestroSummaryEvaluation" TextWrapping="Wrap" />
+                                        <TextBlock Text="Fontes consultadas" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                        <TextBlock x:Name="MaestroSummarySources" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                <Border Grid.Column="1" Background="#0B1220" CornerRadius="6" Padding="14,10">
                     <ScrollViewer x:Name="KaraokeLyricsScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
                         <StackPanel x:Name="KaraokeLinesContainer" />
                     </ScrollViewer>
                 </Border>
+                </Grid>
                 <StackPanel Grid.Row="3" Margin="0,6,0,0">
                     <TextBlock x:Name="KaraokeStatusText" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                     <StackPanel x:Name="KaraokeEditorPanel" Visibility="Collapsed" Margin="0,6,0,0">

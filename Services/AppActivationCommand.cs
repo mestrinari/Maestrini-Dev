@@ -13,7 +13,8 @@ public enum AppActivationKind
     OpenImage,
     OpenImageProject,
     CaptureRegion,
-    CaptureFullscreen
+    CaptureFullscreen,
+    OpenKaraokePackage
 }
 
 public sealed record AppActivationRequest(AppActivationKind Kind, string? FilePath = null);
@@ -49,6 +50,8 @@ public static class AppActivationCommand
             return AppActivationKind.OpenText;
 
         var ext = Path.GetExtension(path);
+        if (ext.Equals(".panda", StringComparison.OrdinalIgnoreCase))
+            return AppActivationKind.OpenKaraokePackage;
         if (TaskNoteExtensions.Contains(ext))
             return AppActivationKind.OpenTaskNote;
         if (ImageProjectExtensions.Contains(ext))
@@ -116,6 +119,13 @@ public static class AppActivationCommand
             {
                 if (!string.IsNullOrEmpty(projectPath))
                     requests.Add(new AppActivationRequest(AppActivationKind.OpenImageProject, NormalizePath(projectPath, workingDirectory)));
+                continue;
+            }
+
+            if (TryMatchPathFlag(token, list, ref i, "--open-karaoke", out var karaokePath))
+            {
+                if (!string.IsNullOrEmpty(karaokePath))
+                    requests.Add(new AppActivationRequest(AppActivationKind.OpenKaraokePackage, NormalizePath(karaokePath, workingDirectory)));
                 continue;
             }
 

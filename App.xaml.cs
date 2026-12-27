@@ -77,6 +77,9 @@ namespace Maestrini_Dev
 
             base.OnStartup(e);
 
+            try { WindowsIntegrationRegistryService.EnsureKaraokePackageRegistered(); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Registro de .panda: {0}", error.Message); }
+
             IntegrationSettings = WindowsIntegrationSettingsStore.Load();
             _startedInBackground = AppActivationCommand.Parse(e.Args, Environment.CurrentDirectory).StartBackground;
             _exitCoordinator = new AppExitCoordinator(PrepareExitAsync, CompleteExit);

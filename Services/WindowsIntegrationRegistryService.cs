@@ -35,6 +35,20 @@ public static class WindowsIntegrationRegistryService
         NotifyShellAssociationsChanged();
     }
 
+    public static void EnsureKaraokePackageRegistered(string? executablePath = null)
+    {
+        var entries = WindowsIntegrationRegistrySpec.BuildKaraokePackageEntries(ResolveExecutablePath(executablePath));
+        var changed = false;
+        foreach (var entry in entries)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(entry.SubKey, writable: true);
+            if (key is null || string.Equals(key.GetValue(entry.ValueName) as string, entry.Value, StringComparison.Ordinal)) continue;
+            key.SetValue(entry.ValueName, entry.Value, RegistryValueKind.String);
+            changed = true;
+        }
+        if (changed) NotifyShellAssociationsChanged();
+    }
+
     public static void UnregisterAllFromCurrentUser()
     {
         string[] keysToDelete =
@@ -43,6 +57,7 @@ public static class WindowsIntegrationRegistryService
             $@"Software\Classes\{WindowsIntegrationRegistrySpec.TaskNoteProgId}",
             $@"Software\Classes\{WindowsIntegrationRegistrySpec.ImageFileProgId}",
             $@"Software\Classes\{WindowsIntegrationRegistrySpec.ImageProjectProgId}",
+            $@"Software\Classes\{WindowsIntegrationRegistrySpec.KaraokePackageProgId}",
             $@"Software\Classes\Applications\{WindowsIntegrationRegistrySpec.ExecutableName}",
             @"Software\MaestriniDev",
             @"Software\Classes\SystemFileAssociations\text\shell\MaestriniDevEdit",
@@ -56,9 +71,11 @@ public static class WindowsIntegrationRegistryService
         DeleteOpenWithProgidValues(WindowsIntegrationRegistrySpec.TaskNoteExtensions, WindowsIntegrationRegistrySpec.TaskNoteProgId);
         DeleteOpenWithProgidValues(WindowsIntegrationRegistrySpec.ImageExtensions, WindowsIntegrationRegistrySpec.ImageFileProgId);
         DeleteOpenWithProgidValues(WindowsIntegrationRegistrySpec.ImageProjectExtensions, WindowsIntegrationRegistrySpec.ImageProjectProgId);
+        DeleteOpenWithProgidValues(WindowsIntegrationRegistrySpec.KaraokePackageExtensions, WindowsIntegrationRegistrySpec.KaraokePackageProgId);
 
         ClearOwnDefaultProgId(".manote", WindowsIntegrationRegistrySpec.TaskNoteProgId);
         ClearOwnDefaultProgId(".maimage", WindowsIntegrationRegistrySpec.ImageProjectProgId);
+        ClearOwnDefaultProgId(".panda", WindowsIntegrationRegistrySpec.KaraokePackageProgId);
 
         DeleteValueIfPresent(WindowsIntegrationRegistrySpec.RegisteredApplicationsPath, WindowsIntegrationRegistrySpec.AppDisplayName);
         DeleteValueIfPresent(WindowsIntegrationRegistrySpec.RunKeyPath, WindowsIntegrationRegistrySpec.AppDisplayName);
