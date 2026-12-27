@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 using Microsoft.Win32;
@@ -17,7 +17,7 @@ public partial class StemMixerWindow
             KaraokeStatusText.Text = "Pare a reprodução e aguarde a exportação atual para exportar áudios.";
             return;
         }
-        var options = new KaraokeAudioExportWindow(_rows.Select(r => r.Track.Name), combine) { Owner = this };
+        var options = new KaraokeAudioExportWindow(_rows.Select(r => r.Track.Name), combine) { Owner = DialogOwner };
         if (options.ShowDialog() != true) return;
         string destination;
         if (combine)
@@ -27,13 +27,13 @@ public partial class StemMixerWindow
                 Filter = options.Extension == ".mp3" ? "Áudio MP3 (*.mp3)|*.mp3" : "Áudio WAV (*.wav)|*.wav",
                 DefaultExt = options.Extension, FileName = "faixas-combinadas" + options.Extension
             };
-            if (save.ShowDialog(this) != true) return;
+            if (save.ShowDialog(DialogOwner) != true) return;
             destination = save.FileName;
         }
         else
         {
             var folder = new OpenFolderDialog { Title = "Escolha onde criar a pasta com os áudios exportados" };
-            if (folder.ShowDialog(this) != true) return;
+            if (folder.ShowDialog(DialogOwner) != true) return;
             destination = Path.Combine(folder.FolderName, $"Panda-audios-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
         }
         await (_mixdownTask = ExportKaraokeAudioAsync(options, destination, combine));

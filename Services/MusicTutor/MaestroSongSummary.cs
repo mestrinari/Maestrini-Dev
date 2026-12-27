@@ -283,6 +283,7 @@ internal static class PergunteAoMaestroIa
     internal static void ValidateKnownSong(MaestroSongContext context)
     {
         if (string.IsNullOrWhiteSpace(context.Title) || context.Title.Length > 200 || context.Artist is null || context.Artist.Length > 200
+            || context.HarmonyTimeBase is not ("source" or "timeline")
             || context.Lyrics?.Length > 100000 || context.Composers?.Length > 40 || context.Instruments?.Length > 256
             || JsonSerializer.SerializeToUtf8Bytes(context, Json).Length > 512 * 1024)
             throw new InvalidDataException("Contexto musical inválido ou excessivo.");

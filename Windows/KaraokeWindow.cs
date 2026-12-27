@@ -21,8 +21,8 @@ public sealed class KaraokeWindow : StemMixerWindow
 
     internal static void OpenOrFocus()
     {
-        var window = Application.Current.Windows.OfType<KaraokeWindow>().FirstOrDefault() ?? new KaraokeWindow();
-        window.ShowKaraokePanel();
+        var window = Application.Current.Windows.OfType<StemMixerWindow>().FirstOrDefault(w => !w.IsEmbeddedSession && w.IsVisible) ?? new KaraokeWindow();
+        window.ShowActiveKaraokePanel();
         if (!window.IsVisible) window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();

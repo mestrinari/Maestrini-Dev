@@ -1,4 +1,4 @@
-<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
+﻿<Window x:Class="MaestriniDev.Windows.StemMixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Panda · Mesa de stems" Width="1040" Height="740" MinWidth="720" MinHeight="520"
@@ -6,7 +6,7 @@
     <Window.Resources>
         <ResourceDictionary Source="/Maestrini Dev;component/Resources/NativeTheme.xaml" />
     </Window.Resources>
-    <Grid Margin="16">
+    <Grid x:Name="SessionView" Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition x:Name="KaraokeRow" Height="0" />
@@ -273,7 +273,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition x:Name="KaraokeMaestroCardRow" Height="2*" MinHeight="70" />
                                 <RowDefinition Height="6" />
-                                <RowDefinition x:Name="KaraokeChordsCardRow" Height="*" MinHeight="70" />
+                                <RowDefinition x:Name="KaraokeChordsCardRow" Height="*" MinHeight="160" />
                             </Grid.RowDefinitions>
                             <Border x:Name="MaestroSummaryPanel" Grid.Row="0" Background="#0B1220" CornerRadius="6" Padding="10">
                                 <DockPanel>
@@ -304,11 +304,46 @@
                                           ShowsPreview="True" Background="#243B5A" ToolTip="Arraste para ajustar a altura dos cards." />
                             <Border Grid.Row="2" Background="#0B1220" CornerRadius="6" Padding="10">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="Acordes analisados" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,6" />
+                                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                        <TextBlock Text="Acordes analisados" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                        <Button x:Name="KaraokeAnalyzeChordsButton" Content="Analisar acordes" Click="KaraokeAnalyzeChords_Click" Padding="6,3" FontSize="11" Margin="0,0,6,4" />
+                                        <Button x:Name="KaraokeCancelChordsButton" Content="Cancelar" Click="KaraokeCancelChords_Click" Padding="6,3" FontSize="11" Margin="0,0,0,4" Visibility="Collapsed" />
+                                    </WrapPanel>
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                        <CheckBox x:Name="KaraokeFollowChordsBox" DockPanel.Dock="Right" IsChecked="True" Content="Rolar lista"
+                                                  ToolTip="Acompanhar automaticamente o acorde durante a reprodução." Foreground="#CBD5E1" Checked="KaraokeFollowChords_Changed" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="KaraokeCurrentChordText" Text="Acorde atual: —" FontSize="14" FontWeight="SemiBold" Foreground="#FFD166" TextWrapping="Wrap" />
+                                    </DockPanel>
                                     <TextBlock x:Name="KaraokeHarmonyStatus" DockPanel.Dock="Top" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <Grid>
                                         <TextBlock x:Name="KaraokeHarmonyText" Text="Nenhum acorde analisado nesta música." FontFamily="Consolas" TextWrapping="Wrap" />
-                                    </ScrollViewer>
+                                        <ListBox x:Name="KaraokeChordList" Visibility="Collapsed" Background="Transparent" BorderThickness="0"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="KaraokeChordList_SelectionChanged" PreviewMouseLeftButtonDown="KaraokeChordList_PreviewMouseLeftButtonDown"
+                                                 AutomationProperties.Name="Acordes sincronizados com a reprodução">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate><TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" /></DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                            <ListBox.ItemContainerStyle>
+                                                <Style TargetType="ListBoxItem">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="Foreground" Value="#CBD5E1" />
+                                                    <Setter Property="Padding" Value="6,4" />
+                                                    <Setter Property="Margin" Value="0,2" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter Property="Background" Value="#1E3A5F" />
+                                                            <Setter Property="Foreground" Value="#FFD166" />
+                                                            <Setter Property="BorderBrush" Value="#38BDF8" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ListBox.ItemContainerStyle>
+                                        </ListBox>
+                                    </Grid>
                                 </DockPanel>
                             </Border>
                         </Grid>

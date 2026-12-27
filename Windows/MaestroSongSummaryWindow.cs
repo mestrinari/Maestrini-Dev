@@ -27,6 +27,7 @@ internal sealed class MaestroSongSummaryWindow : Window
     private bool _closed;
     private bool _restoring;
     private bool _loadingModels;
+    internal bool IsBusy => _work is not null;
     internal MaestroSongSummary? CurrentSummary { get; private set; }
     internal event Action<MaestroSongSummary?>? SummaryChanged;
     internal event Action<MaestroSongContext, MaestroReferenceSheet[]>? ContextChanged;

@@ -1287,7 +1287,7 @@ public partial class GuitarTutorWindow : Window
         }
     }
 
-    private void ShowStemMixer(Func<StemMixerWindow> create)
+    private async void ShowStemMixer(Func<StemMixerWindow> create)
     {
         StopSpeaking();
         StopAudioPlayback();
@@ -1297,7 +1297,7 @@ public partial class GuitarTutorWindow : Window
         {
             mixer = create();
             AssignOwner(mixer);
-            mixer.ShowDialog();
+            await StemMixerWindow.OpenInWorkspaceAsync(mixer);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
         {

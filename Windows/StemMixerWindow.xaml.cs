@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -54,6 +54,7 @@ public partial class StemMixerWindow : Window
         try
         {
             InitializeComponent();
+            _initialSession = session;
             _mixer = mixer;
             _sessionFileName = recoveredName ?? "mixagem.pandamix";
             _timingHistory = new StemTimingHistory(mixer);
@@ -101,8 +102,7 @@ public partial class StemMixerWindow : Window
             _maestroReferences = session?.MaestroReferences ?? [];
             ApplyMaestroSummary(session?.MaestroSummary);
             InitializePackageTracking(session);
-            Loaded += async (_, _) => await RestorePandaLibraryAsync();
-            Loaded += async (_, _) => await FinishPackageInitializationAsync(session);
+            Loaded += async (_, _) => { InitializeSessionWorkspace(); await StartSessionAsync(session); };
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -118,7 +118,7 @@ public partial class StemMixerWindow : Window
     private async void SaveSession_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new SaveFileDialog { Filter = SessionFilter, DefaultExt = StemMixerSession.Extension, FileName = _sessionFileName };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
 
         SaveSessionButton.IsEnabled = false;
         try
@@ -160,7 +160,7 @@ public partial class StemMixerWindow : Window
     private async Task ChangePlaybackAsync(double? seconds, string? finalMessage = null)
     {
         if (_closing && seconds.HasValue) return;
-        if (seconds.HasValue && _mixdownCancellation is not null) return;
+        if (seconds.HasValue && (_mixdownCancellation is not null || _chordCancellation is not null)) return;
         StemLoopFrames? loop = null;
         if (seconds.HasValue)
         {
@@ -426,7 +426,8 @@ public partial class StemMixerWindow : Window
         var hasPendingWork = _output is not null || _buffer is not null || _switchGate.CurrentCount == 0
             || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false }
             || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false }
-            || _packageSaveTask is { IsCompleted: false };
+            || _packageSaveTask is { IsCompleted: false } || _chordTask is { IsCompleted: false }
+            || _workspaceTask is { IsCompleted: false } || _hostedSessions.Any(s => !s._closed);
         if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
@@ -445,6 +446,9 @@ public partial class StemMixerWindow : Window
         try
         {
             await Dispatcher.Yield();
+            _workspaceCancellation?.Cancel();
+            if (_workspaceTask is { } workspaceTask) { try { await workspaceTask; } catch { } }
+            foreach (var session in _hostedSessions.ToArray()) await session.RequestCloseAsync();
             _mixdownCancellation?.Cancel();
             CancelWaveformLoad();
             CancelKaraokeWork();
@@ -467,6 +471,11 @@ public partial class StemMixerWindow : Window
             if (_pitchTask is { } pitchTask)
             {
                 try { await pitchTask; }
+                catch { }
+            }
+            if (_chordTask is { } chordTask)
+            {
+                try { await chordTask; }
                 catch { }
             }
             if (_packageSaveTask is { } packageSaveTask)
@@ -493,6 +502,7 @@ public partial class StemMixerWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _maestroWindow?.Close();
         foreach (var track in _packageObservedTracks) track.PropertyChanged -= PackageTrackChanged;
         _libraryLoad?.Cancel();
         _meterTimer.Stop();

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using MaestriniDev.Services.MusicTutor;
@@ -40,8 +40,8 @@ public partial class StemMixerWindow
         _maestroSummary = summary;
         if (summary is not null)
         {
-            _maestroContext = summary.KnownSong ?? _maestroContext;
-            _maestroReferences = summary.References ?? _maestroReferences;
+            _maestroContext ??= summary.KnownSong;
+            if (_maestroReferences.Length == 0) _maestroReferences = summary.References ?? [];
         }
         MaestroSummaryContent.Visibility = summary is null ? Visibility.Collapsed : Visibility.Visible;
         MaestroSummaryEmpty.Visibility = summary is null ? Visibility.Visible : Visibility.Collapsed;
@@ -55,26 +55,6 @@ public partial class StemMixerWindow
             $"[{sheet.SongId}:{source.Id}] {source.Title} — {source.UrlOrBibliographicReference} (revisão da ficha: {sheet.Review.Status})")));
         UpdateKaraokeHarmonyCard();
         MarkPackageChanged();
-    }
-
-    private void UpdateKaraokeHarmonyCard()
-    {
-        var context = BuildMaestroContext();
-        var harmony = context.Harmony ?? context.Analysis?.Harmony ?? _maestroSummary?.KnownSong?.Harmony;
-        if (harmony is null || harmony.Chords.Count == 0)
-        {
-            KaraokeHarmonyStatus.Text = "A harmonia aparece aqui quando estiver disponível no contexto da música.";
-            KaraokeHarmonyText.Text = "Nenhum acorde analisado nesta música.";
-            return;
-        }
-        static string Time(double seconds)
-        {
-            var value = TimeSpan.FromSeconds(Math.Max(0, seconds));
-            return $"{(int)value.TotalMinutes:00}:{value.Seconds:00}.{value.Milliseconds / 10:00}";
-        }
-        KaraokeHarmonyStatus.Text = $"Motor: {harmony.PrimaryEngine} · Tom estimado: {harmony.EstimatedKey ?? "não determinado"} · {harmony.Chords.Count} evento(s)";
-        KaraokeHarmonyText.Text = string.Join("\n", harmony.Chords.Select(chord =>
-            $"{Time(chord.StartSeconds)}–{Time(chord.EndSeconds)}  {chord.Chord}" + (string.IsNullOrWhiteSpace(chord.RomanNumeral) ? "" : $" ({chord.RomanNumeral})")));
     }
 
     private async Task RestorePandaLibraryAsync()
@@ -96,7 +76,7 @@ public partial class StemMixerWindow
     private async void PandaLibraryFolder_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Escolha a pasta dos arquivos .panda" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
         _libraryFolder = dialog.FolderName;
         await RefreshPandaLibraryAsync();
         try
@@ -149,7 +129,7 @@ public partial class StemMixerWindow
     private async void MaestroImportReferences_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Fichas de referência (*.json)|*.json", Multiselect = true, Title = "Importar fichas para a base local do Maestro" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
         if (dialog.FileNames.Length > 100) { MaestroReferencesStatusText.Text = "Importe até 100 fichas por vez."; return; }
         var imported = 0; var errors = new List<string>();
         foreach (var path in dialog.FileNames)

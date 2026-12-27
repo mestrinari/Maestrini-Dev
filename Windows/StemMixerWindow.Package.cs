@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,23 +24,23 @@ public partial class StemMixerWindow
     {
         _packagePath = session?.PackagePath;
         ObservePackageTracks();
-        AddHandler(RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, e) =>
+        SessionView.AddHandler(RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, e) =>
         {
             if (e.OriginalSource is FrameworkElement { Name: "MasterVolume" or "KaraokeOffsetSlider" }) MarkPackageChanged();
         }));
-        AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) =>
+        SessionView.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) =>
         {
             if (e.OriginalSource is FrameworkElement { Name: "KaraokeEditorBox" or "LoopStartBox" or "LoopEndBox" }) MarkPackageChanged();
         }));
         RoutedEventHandler loopChanged = (_, e) => { if (ReferenceEquals(e.OriginalSource, LoopEnabledBox)) MarkPackageChanged(); };
-        AddHandler(ToggleButton.CheckedEvent, loopChanged); AddHandler(ToggleButton.UncheckedEvent, loopChanged);
-        AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) =>
+        SessionView.AddHandler(ToggleButton.CheckedEvent, loopChanged); SessionView.AddHandler(ToggleButton.UncheckedEvent, loopChanged);
+        SessionView.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) =>
         {
             if (e.OriginalSource is FrameworkElement { Name: "MixdownRangeBox" or "MixdownNormalizeBox" or "MixdownEncodingBox"
                 or "OutputMode" or "PlaybackBufferMode" or "DeviceLatencyMode" }) MarkPackageChanged();
         }));
-        CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, async (_, _) => await SaveCurrentPackageAsync(),
-            (_, e) => e.CanExecute = SavePackageButton.IsEnabled));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, async (_, _) => await ActiveSession.SaveCurrentPackageAsync(),
+            (_, e) => e.CanExecute = ActiveSession.SavePackageButton.IsEnabled));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Save, Key.S, ModifierKeys.Control));
         UpdatePackageCommands();
     }
@@ -93,7 +93,7 @@ public partial class StemMixerWindow
     private void UpdatePackageCommands()
     {
         if (SavePackageButton is null) return;
-        var ready = !_packageLoading && !_packageSaving && !_closing && !_closed && _vocalsTrackIndex >= 0 && _karaokeDoc is { Lines.Count: > 0 };
+        var ready = !_packageLoading && !_packageSaving && !_closing && !_closed && _chordCancellation is null && _vocalsTrackIndex >= 0 && _karaokeDoc is { Lines.Count: > 0 };
         SavePackageButton.IsEnabled = ready;
         KaraokeExportPackageButton.IsEnabled = ready;
         SavePackageButton.Content = _packagePath is null ? "Salvar pacote (.panda)…" : "Salvar alterações";
@@ -102,7 +102,9 @@ public partial class StemMixerWindow
         var name = _packagePath is null ? (this is KaraokeWindow ? "Panda · Karaokê" : "Panda · Mesa de stems") :
             "Panda · Karaokê · " + Path.GetFileName(_packagePath);
         Title = name + (_packageDirty ? " *" : "");
+        UpdateSessionTabTitle();
         CommandManager.InvalidateRequerySuggested();
+        UpdateChordAnalysisButton();
     }
 
     private async void SavePackage_Click(object sender, RoutedEventArgs e) => await SaveCurrentPackageAsync();
@@ -122,7 +124,7 @@ public partial class StemMixerWindow
             Filter = "Pacote de karaokê Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip", DefaultExt = ".panda",
             FileName = _packagePath is null ? "karaoke.panda" : Path.GetFileNameWithoutExtension(_packagePath) + ".panda"
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
         var path = Path.GetFullPath(dialog.FileName);
         var bind = _packagePath is null || string.Equals(_packagePath, path, StringComparison.OrdinalIgnoreCase);
         await (_packageSaveTask = WritePackageAsync(path, bind));

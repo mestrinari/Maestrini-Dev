@@ -85,11 +85,12 @@ public sealed class AppActivationRouter
         try
         {
             if (_canActivate?.Invoke() == false) return;
-            var existing = Application.Current?.Windows.OfType<KaraokeWindow>()
-                .OrderByDescending(window => window.IsActive).FirstOrDefault();
+            var existing = Application.Current?.Windows.OfType<StemMixerWindow>()
+                .Where(window => !window.IsEmbeddedSession).OrderByDescending(window => window.IsActive).FirstOrDefault();
             if (existing is not null)
             {
                 BringToFront(existing);
+                existing.ShowActiveKaraokePanel();
                 await existing.ImportKaraokePackageAsync(SafeFullPath(path));
                 return;
             }

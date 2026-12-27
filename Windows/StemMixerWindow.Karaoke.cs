@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -181,7 +181,7 @@ public partial class StemMixerWindow
         var show = KaraokePanel.Visibility != Visibility.Visible;
         KaraokePanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         KaraokeSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        KaraokeRow.Height = show ? new GridLength(2.2, GridUnitType.Star) : new GridLength(0);
+        KaraokeRow.Height = show ? new GridLength(this is KaraokeWindow ? 4 : 2.2, GridUnitType.Star) : new GridLength(0);
         KaraokeRow.MinHeight = show ? 260 : 0;
         KaraokeToggleButton.Content = show ? "Ocultar karaokê" : "Karaokê";
         if (show)
@@ -418,6 +418,7 @@ public partial class StemMixerWindow
 
     private void KaraokeMaestro_Click(object sender, RoutedEventArgs e)
     {
+        if (_chordCancellation is not null) { KaraokeStatusText.Text = "Aguarde a análise de acordes antes de abrir o Maestro."; return; }
         if (_maestroWindow is not null)
         {
             if (_maestroWindow.WindowState == WindowState.Minimized) _maestroWindow.WindowState = WindowState.Normal;
@@ -426,9 +427,17 @@ public partial class StemMixerWindow
         }
         var snapshot = _mixer.CaptureSession(0, OutputMode.SelectedIndex == 0, SelectedBufferMs,
             DeviceLatencyMode.SelectedValue as string ?? "default");
-        var window = new MaestroSongSummaryWindow(_maestroSummary, BuildMaestroContext, _maestroReferences, snapshot, _maestroAudioPath) { Owner = this };
+        var window = new MaestroSongSummaryWindow(_maestroSummary, BuildMaestroContext, _maestroReferences, snapshot, _maestroAudioPath) { Owner = DialogOwner };
         _maestroWindow = window;
-        window.SummaryChanged += ApplyMaestroSummary;
+        window.SummaryChanged += result =>
+        {
+            if (result is not null)
+            {
+                _maestroContext = result.KnownSong ?? _maestroContext;
+                _maestroReferences = result.References ?? _maestroReferences;
+            }
+            ApplyMaestroSummary(result);
+        };
         window.ContextChanged += (context, references) =>
         {
             var previous = System.Text.Json.JsonSerializer.Serialize(new { Context = _maestroContext, References = _maestroReferences });
@@ -449,7 +458,7 @@ public partial class StemMixerWindow
             DefaultExt = ".lrc",
             FileName = "letra-karaoke.lrc"
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
 
         try
         {
@@ -466,19 +475,20 @@ public partial class StemMixerWindow
     private async void KaraokeImportPackage_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Pacotes de karaokê Panda (*.panda;*.zip)|*.panda;*.zip|Pacote Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(DialogOwner) != true) return;
         await ImportKaraokePackageAsync(dialog.FileName);
     }
 
     internal async Task ImportKaraokePackageAsync(string path)
     {
+        if (!ReferenceEquals(ActiveSession, this)) { await ActiveSession.ImportKaraokePackageAsync(path); return; }
         if (_packageSaving) { KaraokeStatusText.Text = "Aguarde o salvamento do pacote antes de carregar outra música."; return; }
         if (!KaraokeImportPackageButton.IsEnabled || _closing || _closed) return;
         _packageLoadGeneration++;
         _packageLoading = true;
         UpdatePackageCommands();
         KaraokeImportPackageButton.IsEnabled = false;
-        var content = (UIElement)Content;
+        var content = SessionView;
         content.IsEnabled = false;
         try
         {
@@ -512,7 +522,7 @@ public partial class StemMixerWindow
             CancelWaveformLoad();
             CancelKaraokeWork();
             await ChangePlaybackAsync(null);
-            foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask })
+            foreach (var task in new[] { _mixdownTask, _waveformTask, _karaokeTask, _pitchTask, _chordTask })
             {
                 if (task is null) continue;
                 try { await task; }
@@ -634,6 +644,7 @@ public partial class StemMixerWindow
 
     private void CancelKaraokeWork()
     {
+        _chordCancellation?.Cancel();
         var cts = _karaokeCancellation;
         _karaokeCancellation = null;
         if (cts is not null)
@@ -653,7 +664,7 @@ public partial class StemMixerWindow
 
     private void StartKaraokeTimerIfActive()
     {
-        var hasContent = _karaokeDoc is { Lines.Count: > 0 } || _vocalPitchRef is not null || _vocalMonitor.IsRunning;
+        var hasContent = _karaokeDoc is { Lines.Count: > 0 } || _vocalPitchRef is not null || _vocalMonitor.IsRunning || _chordTimeline.Segments.Length > 0;
         if (KaraokePanel.Visibility == Visibility.Visible && hasContent && (_playingRequested || _vocalMonitor.IsRunning))
             _karaokeTimer.Start();
         else
@@ -704,6 +715,7 @@ public partial class StemMixerWindow
             : timelineSeconds;
 
         UpdateLyricsScrollDisplay(maybeSourceSeconds);
+        UpdateChordPlayback(timelineSeconds, maybeSourceSeconds);
         UpdateVocalPitchAndScoring(maybeSourceSeconds, fromPlaybackTimer);
     }
 
@@ -1055,9 +1067,23 @@ public partial class StemMixerWindow
             : sourceSeconds;
         if (timelinePosition is not double target) return;
 
+        SeekToKaraokePosition(target);
+    }
+
+    private void SeekToKaraokePosition(double target)
+    {
+        // Disable a loop that would otherwise pull playback away from the requested chord.
+        if (LoopEnabledBox.IsChecked == true)
+        {
+            try
+            {
+                if (ReadLoop() is { } loop && (target < loop.Start || target >= loop.End)) LoopEnabledBox.IsChecked = false;
+            }
+            catch (ArgumentException) { LoopEnabledBox.IsChecked = false; }
+        }
         var clamped = Math.Clamp(target, 0, PositionSlider.Maximum);
         PositionSlider.Value = clamped;
-        if (!_playingRequested)
-            UpdateKaraokeDisplayForPosition(clamped);
+        if (_playingRequested) { _seekTimer.Stop(); _seekTimer.Start(); }
+        UpdateKaraokeDisplayForPosition(clamped);
     }
 }

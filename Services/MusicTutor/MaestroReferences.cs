@@ -20,7 +20,8 @@ internal sealed record MaestroReferenceSheet(string SchemaVersion, string SongId
     string[]? SourceFieldsToFill = null, string[]? FactFieldsToFill = null);
 internal sealed record MaestroSongContext(string Title, string Artist = "", string? SongId = null,
     string[]? Composers = null, string? Album = null, string? Lyrics = null, HarmonicSummary? Harmony = null,
-    string[]? Instruments = null, MusicTutorSessionPayload? Analysis = null, JsonElement? AdditionalAnalysis = null);
+    string[]? Instruments = null, MusicTutorSessionPayload? Analysis = null, JsonElement? AdditionalAnalysis = null,
+    string HarmonyTimeBase = "source", bool HarmonyStale = false);
 internal sealed record MaestroPackageContext(MaestroSongContext Song, MaestroReferenceSheet[] References);
 
 internal sealed class MaestroReferenceStore(string? folder = null)

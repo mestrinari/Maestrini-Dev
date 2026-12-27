@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows.Shapes;
 using System.Windows;
@@ -16,7 +16,7 @@ public partial class StemMixerWindow
     private CancellationTokenSource? _waveformLoad;
     private Task? _waveformTask;
 
-    private bool CanEditTiming => !_closing && !_playingRequested && _output is null && _buffer is null && _mixdownCancellation is null && _switchGate.CurrentCount > 0;
+    private bool CanEditTiming => !_closing && !_playingRequested && _output is null && _buffer is null && _mixdownCancellation is null && _chordCancellation is null && _switchGate.CurrentCount > 0;
 
     private void UpdateTimingButtons()
     {
@@ -41,6 +41,7 @@ public partial class StemMixerWindow
     private void UpdateAppliedTiming(int index)
     {
         MarkPackageChanged();
+        InvalidateTimelineHarmony();
         _rows[index].UpdateTiming(_mixer.GetTiming(index));
         PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
         _displayedSecond = -1;

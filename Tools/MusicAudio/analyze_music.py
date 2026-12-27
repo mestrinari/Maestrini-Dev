@@ -237,7 +237,7 @@ FREQUENCIA_MAXIMA_PITCH_HZ = 2000.0
 # Atenção: SwiftF0 e PESTO fornecem explicitamente seus próprios limiares.
 # Portanto, alterar somente este valor não modifica as chamadas atuais
 # desses dois motores.
-CONFIANCA_MINIMA_PITCH_PADRAO = 0.5
+CONFIANCA_MINIMA_PITCH_PADRAO = 0.80
 
 
 # Função: Define a quantidade máxima de frames de pitch exportados no JSON.
@@ -249,7 +249,7 @@ CONFIANCA_MINIMA_PITCH_PADRAO = 0.5
 # Não modifica a frequência mediana nem a confiança média calculadas.
 # Também não reduz diretamente o custo da inferência neural.
 # A seleção dos frames é distribuída ao longo da sequência de frames válidos.
-LIMITE_FRAMES_PITCH_JSON = 250
+LIMITE_FRAMES_PITCH_JSON = 20000
 
 
 # =============================================================================
@@ -274,7 +274,7 @@ TAXA_AMOSTRAGEM_SWIFTF0_HZ = 16000
 # Pode afetar a estabilidade da frequência mediana apresentada pelo afinador.
 # Um valor muito alto pode fazer o afinador não retornar nenhuma frequência.
 # Faixa usual: 0.0 a 1.0.
-CONFIANCA_MINIMA_SWIFTF0 = 0.5
+CONFIANCA_MINIMA_SWIFTF0 = 0.85
 
 
 # Função: Permite fornecer argumentos adicionais ao construtor SwiftF0().
@@ -301,7 +301,7 @@ PARAMETROS_ADICIONAIS_SWIFTF0 = {}
 # Faixa usual: 0.0 a 1.0.
 # Não presumir equivalência estatística entre a confiança do PESTO
 # e a confiança do SwiftF0, mesmo utilizando valores numéricos iguais.
-CONFIANCA_MINIMA_PESTO = 0.5
+CONFIANCA_MINIMA_PESTO = 0.80
 
 
 # Função: Define a unidade temporal dos timestamps retornados pelo PESTO.
@@ -336,7 +336,7 @@ FATOR_DETECCAO_TEMPO_PESTO_EM_MS = 5.0
 # Um dicionário vazio preserva o comportamento nativo.
 # Argumentos incompatíveis podem provocar erros de execução.
 # Não incluir "convert_to_freq", pois já é informado explicitamente pelo código.
-PARAMETROS_ADICIONAIS_PESTO = {}
+PARAMETROS_ADICIONAIS_PESTO = {"step_size": 5.0}
 
 
 # =============================================================================
@@ -512,7 +512,7 @@ VALOR_PREENCHIMENTO_FRAMES_BTC = 0
 # Valores elevados podem permitir eventos que ultrapassam a duração
 # real da gravação ou provenientes do preenchimento artificial.
 # Zero restringe a aceitação de timestamps à duração informada do áudio.
-TOLERANCIA_FINAL_BTC_EM_FRAMES = 1.0
+TOLERANCIA_FINAL_BTC_EM_FRAMES = 0.0
 
 
 # -----------------------------------------------------------------------------
@@ -673,25 +673,25 @@ PREFERIR_MODELO_ONNX_BASIC_PITCH = True
 # Os parâmetros acima não devem ser presumidos como universais entre versões.
 
 # =============================================================================
-# BASIC PITCH — PERFIL EXPERIMENTAL PARA PIANO ACÚSTICO
+# BASIC PITCH — PERFIL DE ALTA PRECISÃO (BAIXO FALSO POSITIVO)
 # =============================================================================
 
 PARAMETROS_ADICIONAIS_BASIC_PITCH = {
 
     # Limiar mínimo de evidência para detectar o ataque de uma nota.
     # Original: 0.50
-    # Aumentar: reduz ataques espúrios, mas pode perder notas suaves.
-    "onset_threshold": 0.65,
+    # Aumentar: exige evidência forte de ataque e reduz notas fantasmas/ruído.
+    "onset_threshold": 0.75,
 
     # Limiar de ativação para manutenção de uma nota.
     # Original: 0.30
-    # Aumentar: rejeita ressonâncias mais fracas, mas pode encurtar notas.
-    "frame_threshold": 0.35,
+    # Aumentar: rejeita ressonâncias fracas, vazamento harmônico e reverberação.
+    "frame_threshold": 0.45,
 
     # Duração mínima de uma nota, em milissegundos.
-    # Original: 127.7 ms
-    # Reduzido para preservar notas rápidas e arpejos.
-    "minimum_note_length": 80.0,
+    # Original: 127.7 ms (58 frames)
+    # Mantido no piso calibrado da biblioteca para descartar micro-artefatos.
+    "minimum_note_length": 127.7,
 
     # Desativa a recuperação adicional de notas por energia residual.
     # Original: True
@@ -769,7 +769,7 @@ CASAS_DECIMAIS_TEMPO_PITCH = 4
 #   2 = 440.12 Hz.
 #   3 = 440.123 Hz.
 # Mais casas decimais não significam maior exatidão do afinador.
-CASAS_DECIMAIS_FREQUENCIA_HZ = 1
+CASAS_DECIMAIS_FREQUENCIA_HZ = 3
 
 
 # Função: Define o número de casas decimais dos valores de confiança.
@@ -791,7 +791,7 @@ CASAS_DECIMAIS_CONFIANCA = 4
 # Valores muito baixos podem fazer eventos curtos apresentarem início
 # e término numericamente iguais após o arredondamento.
 # Não aumenta a resolução temporal original dos modelos.
-CASAS_DECIMAIS_TEMPO_SEGMENTOS = 3
+CASAS_DECIMAIS_TEMPO_SEGMENTOS = 4
 
 
 # Função: Define o número de casas decimais da amplitude das notas.

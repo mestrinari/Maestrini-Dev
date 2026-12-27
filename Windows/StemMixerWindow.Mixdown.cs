@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using MaestriniDev.Services.MusicTutor;
 using Microsoft.Win32;
@@ -40,13 +40,14 @@ public partial class StemMixerWindow
         ExportMixButton.IsEnabled = MeasureMixButton.IsEnabled = idle && _mixer.TotalFrames > 0;
         KaraokeExportAudioButton.IsEnabled = KaraokeCombineAudioButton.IsEnabled = idle && _mixer.TotalFrames > 0;
         CancelMixdownButton.Visibility = _mixdownCancellation is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateChordAnalysisButton();
     }
 
     private async void ExportMix_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditTiming || _mixdownCancellation is not null) return;
         var dialog = new SaveFileDialog { Filter = "Mixagem WAV (*.wav)|*.wav", DefaultExt = ".wav", FileName = "mixagem.wav" };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(DialogOwner) == true)
             await (_mixdownTask = ProcessMixdownAsync(dialog.FileName));
     }
 
