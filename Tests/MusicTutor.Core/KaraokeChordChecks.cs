@@ -117,6 +117,63 @@ internal static class KaraokeChordChecks
                 && mixAllEnabled.GetProperty("activeTrackCount").GetInt32() == 2
                 && mixAllEnabled.GetProperty("mixIdentitySha256").GetString() != mixAudible.GetProperty("mixIdentitySha256").GetString(),
                 "All-enabled mix policy ignores Mute/Solo and records a distinct mix identity");
+
+            // Melodia vocal única sem sobreposição + encaixe na letra
+            var overlappingNotes = new[]
+            {
+                new MusicReviewEvent { Id = "lead1", Kind = "note", Label = "C4", Midi = 60, Start = 0.0, End = 1.0, Confidence = 0.92 },
+                new MusicReviewEvent { Id = "harm1", Kind = "note", Label = "E4", Midi = 64, Start = 0.0, End = 1.02, Confidence = 0.55 },
+                new MusicReviewEvent { Id = "lead2", Kind = "note", Label = "D4", Midi = 62, Start = 0.90, End = 1.60, Confidence = 0.90 }
+            };
+            var mono = MusicEventReview.SeparateMonophonicNotes(overlappingNotes);
+            assert(mono.Count == 2 && mono[0].Label == "C4" && Math.Abs(mono[0].End - 0.90) < 1e-6
+                && mono[1].Label == "D4" && Math.Abs(mono[1].Start - 0.90) < 1e-6 && Math.Abs(mono[1].End - 1.60) < 1e-6,
+                "SeparateMonophonicNotes drops simultaneous vocal harmonies/tails and trims legato at next attack");
+
+            var fitLyrics = new KaraokeLyricsDocument("1.0", "pt", "test", "ctc", 4.0,
+            [
+                new KaraokeLine(0.0, 2.5, "cantar sol luz",
+                [
+                    new KaraokeWord("cantar", 0.0, 1.0, 0.95, Syllables:
+                    [
+                        new KaraokeSyllable("can", 0.0, 0.45, 0, 3),
+                        new KaraokeSyllable("tar", 0.45, 1.0, 3, 3)
+                    ]),
+                    new KaraokeWord("sol", 1.05, 1.55, 0.95),
+                    new KaraokeWord("luz", 2.00, 2.40, 0.95)
+                ])
+            ], []);
+            var fitSource = new[]
+            {
+                new MusicReviewEvent { Id = "sustained", Kind = "note", Label = "C4", Midi = 60, Start = 0.0, End = 1.0, Confidence = 0.90 },
+                new MusicReviewEvent { Id = "mel1", Kind = "note", Label = "E4", Midi = 64, Start = 1.05, End = 1.30, Confidence = 0.90 },
+                new MusicReviewEvent { Id = "mel2", Kind = "note", Label = "D4", Midi = 62, Start = 1.30, End = 1.55, Confidence = 0.90 },
+                new MusicReviewEvent { Id = "late", Kind = "note", Label = "G4", Midi = 67, Start = 2.12, End = 2.45, Confidence = 0.90 },
+                new MusicReviewEvent { Id = "noise", Kind = "note", Label = "A4", Midi = 69, Start = 3.20, End = 3.70, Confidence = 0.60 }
+            };
+            var fitted = MusicEventReview.FitVocalNotesToLyrics(fitSource, fitLyrics);
+            assert(fitted.Count == 5
+                && fitted[0].LyricScope == "syllable" && fitted[0].LyricText == "can" && Math.Abs(fitted[0].Start - 0.0) < 1e-6 && Math.Abs(fitted[0].End - 0.45) < 1e-6
+                && fitted[1].LyricScope == "syllable" && fitted[1].LyricText == "tar" && Math.Abs(fitted[1].Start - 0.45) < 1e-6 && Math.Abs(fitted[1].End - 1.0) < 1e-6
+                && fitted[2].LyricText == "sol" && fitted[3].LyricText == "sol" && Math.Abs(fitted[2].Start - 1.05) < 1e-6 && Math.Abs(fitted[3].End - 1.55) < 1e-6
+                && fitted[4].LyricText == "luz" && Math.Abs(fitted[4].Start - 2.00) < 1e-6 && Math.Abs(fitted[4].End - 2.40) < 1e-6
+                && fitted.Zip(fitted.Skip(1)).All(p => p.First.End <= p.Second.Start + 1e-6),
+                "FitVocalNotesToLyrics splits held notes across syllables, preserves melismas, snaps late attacks and drops lyricless noise");
+
+            var leadSource = new ReviewedLeadSheetSource(
+            [
+                new MusicReviewEvent { Id = "ln1", Kind = "note", Label = "C4", Midi = 60, Start = 0.0, End = 0.8, Confidence = 0.95, Reviewed = true },
+                new MusicReviewEvent { Id = "ln2", Kind = "note", Label = "E4", Midi = 64, Start = 0.0, End = 0.8, Confidence = 0.50, Reviewed = true },
+                new MusicReviewEvent { Id = "ln3", Kind = "note", Label = "D4", Midi = 62, Start = 0.48, End = 1.0, Confidence = 0.90, Reviewed = true },
+                new MusicReviewEvent { Id = "lw1", Kind = "word", SourceWordId = "lw1", Label = "can", Start = 0.0, End = 0.5, Reviewed = true },
+                new MusicReviewEvent { Id = "lw2", Kind = "word", SourceWordId = "lw2", Label = "tar", Start = 0.5, End = 1.0, Reviewed = true }
+            ], []);
+            var simplifiedMono = LeadSheetSimplifier.Simplify(leadSource, new(), new(Subdivision: 8, MonophonicFitLyrics: true));
+            var monoNotes = simplifiedMono.SimplifiedEvents.Where(e => e.Kind == "note").ToArray();
+            assert(simplifiedMono.Stats.GridCollisions == 0 && monoNotes.Length == 2
+                && monoNotes.Zip(monoNotes.Skip(1)).All(p => p.First.End <= p.Second.Start + 1e-6)
+                && SheetMusicPdfExporter.ExportReviewedLeadSheet(ReviewedLeadSheetBuilder.Build(new(simplifiedMono.SimplifiedEvents, []), simplifiedMono.Options with { SimplifiedNotation = false, DetailedTiming = false })).Length > 500,
+                "LeadSheetSimplifier MonophonicFitLyrics eliminates grid collisions/overlaps and builds a valid score PDF");
             using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
             var canceled = false;
             try { await KaraokeChordAnalyzer.AnalyzeAsync(session, cancellation.Token); } catch (OperationCanceledException) { canceled = true; }

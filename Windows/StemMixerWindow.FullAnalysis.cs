@@ -30,7 +30,7 @@ public partial class StemMixerWindow
         var buttons=new WrapPanel{Margin=new Thickness(0,8,0,8)};options.Children.Add(buttons);
         var config=new Button{Content="Precisão dos motores…"};var run=new Button{Content="Analisar tudo em sequência"};var cancel=new Button{Content="Cancelar",IsEnabled=false};var checkpoint=new Button{Content="Checkpoint de ritmo…"};buttons.Children.Add(config);buttons.Children.Add(checkpoint);buttons.Children.Add(run);buttons.Children.Add(cancel);
         var log=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AcceptsReturn=true};panel.Children.Add(log);
-        config.Click+=(_,_)=>{var settings=new KaraokeDetectionSettingsWindow(_detectionSettings){Owner=dialog};if(settings.ShowDialog()==true){_detectionSettings=settings.Result;mixPolicyText.Text="Política de mixagem: "+_detectionSettings.MixPolicyDescription;MarkPackageChanged();}};
+        config.Click+=(_,_)=>{var settings=new KaraokeDetectionSettingsWindow(_detectionSettings){Owner=dialog};if(settings.ShowDialog()==true){_detectionSettings=settings.Result;SyncVocalMelodyFitBox();mixPolicyText.Text="Política de mixagem: "+_detectionSettings.MixPolicyDescription;MarkPackageChanged();}};
         checkpoint.Click+=(_,_)=>
         {
             var file=new OpenFileDialog{Filter="Checkpoint Beat This! (*.ckpt)|*.ckpt",CheckFileExists=true};

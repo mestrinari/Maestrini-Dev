@@ -52,22 +52,59 @@ internal static class InteractionChecks
         var settingsType=assembly.GetType("MaestriniDev.Windows.KaraokeDetectionSettingsWindow")!;
         var probeDelegate=new Func<CancellationToken,Task<(bool Available,string Message)>>(_=>Task.FromResult((false,"Motor de piano indisponível no WSL (venv audio-piano): falta piano_transcription_inference")));
         var settingsWindow=(Window)Activator.CreateInstance(settingsType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,[new KaraokeDetectionSettings(),probeDelegate],null)!;
-        settingsWindow.Show();
-        var combos=FindVisualChildren<ComboBox>(settingsWindow).ToArray();
-        var instrumentCombo=combos.First(c=>c.Items.Cast<object>().Any(i=>i?.ToString()=="piano_transcription"));
-        var applyButton=FindVisualChildren<Button>(settingsWindow).First(b=>b.Content?.ToString()=="Aplicar configurações");
-        var pianoStatusBlock=FindVisualChildren<TextBlock>(settingsWindow).First(t=>t.Name=="PianoPreflightStatus");
-        instrumentCombo.SelectedItem="piano_transcription";
-        applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        settingsWindow.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
-        Check(settingsWindow.DialogResult is null && pianoStatusBlock.Text.Contains("audio-piano"),
-            "Piano preflight blocks applying unavailable piano_transcription and surfaces audio-piano diagnostic");
-        instrumentCombo.SelectedItem="basic_pitch";
-        applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        settingsWindow.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
-        Check(settingsWindow.IsLoaded==false||settingsWindow.DialogResult==true||((KaraokeDetectionSettings)settingsType.GetProperty("Result",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(settingsWindow)!).InstrumentNoteEngine=="basic_pitch",
+        var blockedPiano=false;
+        settingsWindow.Loaded+=(_,_)=>
+        {
+            var combos=FindVisualChildren<ComboBox>(settingsWindow).ToArray();
+            var instrumentCombo=combos.First(c=>c.Items.Cast<object>().Any(i=>i?.ToString()=="piano_transcription"));
+            var applyButton=FindVisualChildren<Button>(settingsWindow).First(b=>b.Content?.ToString()=="Aplicar configurações");
+            var pianoStatusBlock=FindVisualChildren<TextBlock>(settingsWindow).First(t=>t.Name=="PianoPreflightStatus");
+            instrumentCombo.SelectedItem="piano_transcription";
+            applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            settingsWindow.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+            blockedPiano=settingsWindow.DialogResult is null && pianoStatusBlock.Text.Contains("audio-piano");
+            instrumentCombo.SelectedItem="basic_pitch";
+            applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        var dialogResult=settingsWindow.ShowDialog();
+        Check(blockedPiano,"Piano preflight blocks applying unavailable piano_transcription and surfaces audio-piano diagnostic");
+        Check(dialogResult==true && ((KaraokeDetectionSettings)settingsType.GetProperty("Result",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(settingsWindow)!).InstrumentNoteEngine=="basic_pitch",
             "Basic Pitch can still be applied when piano motor is unavailable");
-        if(settingsWindow.IsLoaded)settingsWindow.Close();
+
+        // Opções de melodia única + encaixe na letra em KaraokeDetectionSettingsWindow
+        var monoSettingsWin=(Window)Activator.CreateInstance(settingsType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,[new KaraokeDetectionSettings(),probeDelegate],null)!;
+        monoSettingsWin.Loaded+=(_,_)=>
+        {
+            var fitCheck=FindVisualChildren<CheckBox>(monoSettingsWin).First(c=>c.Name=="VocalFitLyricsCheck");
+            var monoCheck=FindVisualChildren<CheckBox>(monoSettingsWin).First(c=>c.Name=="VocalMonophonicCheck");
+            fitCheck.IsChecked=true;
+            Check(monoCheck.IsChecked==true,"Checking VocalFitLyricsCheck automatically enables VocalMonophonicCheck");
+            FindVisualChildren<Button>(monoSettingsWin).First(b=>b.Content?.ToString()=="Aplicar configurações").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        var monoDialogOk=monoSettingsWin.ShowDialog()==true;
+        var monoResult=(KaraokeDetectionSettings)settingsType.GetProperty("Result",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(monoSettingsWin)!;
+        Check(monoDialogOk && monoResult.VocalMonophonicNoOverlap && monoResult.FitVocalNotesToLyrics,
+            "KaraokeDetectionSettingsWindow persists VocalMonophonicNoOverlap and FitVocalNotesToLyrics");
+
+        // Ferramenta de 1 clique no MusicEventReviewWindow + Desfazer
+        var reviewType=assembly.GetType("MaestriniDev.Windows.MusicEventReviewWindow")!;
+        var fitLyricsDoc=new KaraokeLyricsDocument("1.0","pt","test","ctc",2.0,[new KaraokeLine(0.0,1.0,"cantar",[new KaraokeWord("cantar",0.0,1.0)])],[]);
+        var overlapReview=new TrackEventReview{TrackId="v1",TimeBase="source",Events=
+        [
+            new MusicReviewEvent{Id="n1",Kind="note",Label="C4",Midi=60,Start=0.0,End=1.0,Confidence=0.95},
+            new MusicReviewEvent{Id="n2",Kind="note",Label="E4",Midi=64,Start=0.0,End=1.0,Confidence=0.45}
+        ]};
+        var reviewWin=(Window)Activator.CreateInstance(reviewType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,
+            ["Voz",overlapReview,fitLyricsDoc,"{}",0d,(Func<double,double?>)(t=>t),(Func<string,Window,CancellationToken,Task<TrackEventReview?>>)((_,_,_)=>Task.FromResult<TrackEventReview?>(null)),Array.Empty<TrackEventReview>(),null,null,null],null)!;
+        reviewWin.Show();
+        var afterFitCount=(int)reviewType.GetMethod("ApplyMonophonicLyricFit",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,[true])!;
+        var fittedDraft=(TrackEventReview)reviewType.GetMethod("GetDraft",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null)!;
+        Check(afterFitCount==1 && fittedDraft.Events.Count(e=>e.Kind=="note")==1 && fittedDraft.Events.Single(e=>e.Kind=="note").LyricText=="cantar",
+            "MusicEventReviewWindow.ApplyMonophonicLyricFit removes simultaneous harmony and binds note to lyric");
+        reviewType.GetMethod("UndoEdit",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null);
+        var undoneDraft=(TrackEventReview)reviewType.GetMethod("GetDraft",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null)!;
+        Check(undoneDraft.Events.Count(e=>e.Kind=="note")==2,"MusicEventReviewWindow UndoEdit restores original overlapping notes");
+        reviewWin.Close();
     }
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
     {

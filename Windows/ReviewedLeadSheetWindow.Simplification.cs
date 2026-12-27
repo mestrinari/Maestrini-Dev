@@ -15,7 +15,7 @@ internal sealed partial class ReviewedLeadSheetWindow
     private readonly TextBox _minimumBeats = new() { Text="0.5", Width=55 }, _repeatGap = new() { Text="0.125", Width=55 };
     private readonly ComboBox _simplifyGrid = new() { Width=120, ItemsSource=new[]{"Semínimas","Colcheias","Semicolcheias","Fusas","Tercinas"}, SelectedIndex=1 };
     private readonly ComboBox _anchorNotes = new() { Width=285, IsEditable=true, IsTextSearchEnabled=true, DisplayMemberPath="Value", SelectedValuePath="Key" };
-    private readonly CheckBox _mergeRepeated = new() { Content="Unir repetidas", IsChecked=true }, _protectLyrics = new() { Content="Preservar ataques da letra", IsChecked=true };
+    private readonly CheckBox _mergeRepeated = new() { Content="Unir repetidas", IsChecked=true }, _protectLyrics = new() { Content="Preservar ataques da letra", IsChecked=true }, _monophonicFit = new() { Content="Melodia única sem sobrepor + encaixar na letra", IsChecked=false };
     private readonly Button _previewSimplified = new() { Content="Gerar prévia simplificada" }, _applySimplified = new() { Content="Aplicar versão à partitura (.panda)", IsEnabled=false };
     private readonly TextBlock _simplifyInfo = new() { Text="A análise original não será alterada. Gere a prévia antes de aplicar.", TextWrapping=TextWrapping.Wrap };
     internal void ConfigureSimplification(LeadSheetArrangement? saved,Action<LeadSheetArrangement?,ReviewedLeadSheetOptions> apply)
@@ -23,7 +23,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         _applyArrangement=apply; NumericFieldKeyboard.SetStep(_minimumBeats,0.125); NumericFieldKeyboard.SetStep(_repeatGap,0.025);
         var root=(DockPanel)Content;var panel=new StackPanel();var tools=new WrapPanel();panel.Children.Add(tools);
         void Field(string text,FrameworkElement control){tools.Children.Add(new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,4,0)});tools.Children.Add(control);}
-        Field("Grade de notas e palavras",_simplifyGrid);tools.Children.Add(new TextBlock{Text="Todas as notas são preservadas; somente os tempos da partitura são arredondados.",TextWrapping=TextWrapping.Wrap});
+        Field("Grade de notas e palavras",_simplifyGrid);tools.Children.Add(_monophonicFit);tools.Children.Add(new TextBlock{Text="Todas as notas são preservadas; somente os tempos da partitura são arredondados.",TextWrapping=TextWrapping.Wrap});
         var anchors=new WrapPanel();panel.Children.Add(anchors);
         anchors.Children.Add(new TextBlock{Text="Referência do tempo 1:",VerticalAlignment=VerticalAlignment.Center});anchors.Children.Add(_anchorNotes);
         var pin=new Button{Content="Fixar nota no tempo 1"};var selected=new Button{Content="Usar nota clicada na prévia"};var clear=new Button{Content="Limpar referência"};anchors.Children.Add(pin);anchors.Children.Add(selected);anchors.Children.Add(clear);
@@ -41,7 +41,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         clear.Click+=(_,_)=>{_downbeatId=null;_downbeatSeconds=null;_timingManual=true;InvalidatePreview();_simplifyInfo.Text="Referência removida. O campo de início volta a definir a grade.";};
         foreach(var input in new[]{_minimumBeats,_repeatGap})input.TextChanged+=(_,_)=>{if(!_changingArrangement){_applySimplified.IsEnabled=false;_simplificationStamp++;}};
         _simplifyGrid.SelectionChanged+=(_,_)=>{if(!_changingArrangement){_applySimplified.IsEnabled=false;_simplificationStamp++;}};
-        _mergeRepeated.Click+=(_,_)=>{_applySimplified.IsEnabled=false;_simplificationStamp++;};_protectLyrics.Click+=(_,_)=>{_applySimplified.IsEnabled=false;_simplificationStamp++;};
+        _mergeRepeated.Click+=(_,_)=>{_applySimplified.IsEnabled=false;_simplificationStamp++;};_protectLyrics.Click+=(_,_)=>{_applySimplified.IsEnabled=false;_simplificationStamp++;};_monophonicFit.Click+=(_,_)=>{_applySimplified.IsEnabled=false;_simplificationStamp++;};
         Loaded+=(_,_)=>RefreshAnchorNotes();
         _anchorNotes.DropDownOpened+=(_,_)=>RefreshAnchorNotes();
         _changingArrangement=true;
@@ -52,7 +52,7 @@ internal sealed partial class ReviewedLeadSheetWindow
             {
                 _arrangement=saved;_arrangementApplied=true;_showOriginal=false;
                 _minimumBeats.Text=saved.Settings.MinimumBeats.ToString(CultureInfo.InvariantCulture);_repeatGap.Text=saved.Settings.RepeatGapBeats.ToString(CultureInfo.InvariantCulture);
-                _simplifyGrid.SelectedIndex=Array.IndexOf(new[]{4,8,16,32,12},saved.Settings.Subdivision);_mergeRepeated.IsChecked=saved.Settings.MergeRepeated;_protectLyrics.IsChecked=saved.Settings.PreserveLyricAttacks;
+                _simplifyGrid.SelectedIndex=Array.IndexOf(new[]{4,8,16,32,12},saved.Settings.Subdivision);_mergeRepeated.IsChecked=saved.Settings.MergeRepeated;_protectLyrics.IsChecked=saved.Settings.PreserveLyricAttacks;_monophonicFit.IsChecked=saved.Settings.MonophonicFitLyrics;
             }
         }
         finally{_changingArrangement=false;}
@@ -96,7 +96,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         {
             var options=ReadOptions();var source=_source(options.VoiceTrackId,options.ChordTrackId);
             if(!double.TryParse(_minimumBeats.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var minimum)||!double.TryParse(_repeatGap.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var gap))throw new FormatException("Informe durações em tempos válidas.");
-            var settings=new LeadSheetSimplificationSettings(minimum,gap,new[]{4,8,16,32,12}[Math.Max(0,_simplifyGrid.SelectedIndex)],_mergeRepeated.IsChecked==true,_protectLyrics.IsChecked==true,_downbeatId??"");
+            var settings=new LeadSheetSimplificationSettings(minimum,gap,new[]{4,8,16,32,12}[Math.Max(0,_simplifyGrid.SelectedIndex)],_mergeRepeated.IsChecked==true,_protectLyrics.IsChecked==true,_downbeatId??"",_monophonicFit.IsChecked==true);
             var candidate=await Task.Run(()=>LeadSheetSimplifier.Simplify(source,options,settings));
             if(_closed)return;
             if(generation!=_generation||stamp!=_simplificationStamp||candidate.SourceFingerprint!=LeadSheetSimplifier.Fingerprint(_source(options.VoiceTrackId,options.ChordTrackId).Events)){_simplifyInfo.Text="As opções ou os eventos mudaram. Gere novamente a prévia.";return;}
@@ -139,7 +139,7 @@ internal sealed partial class ReviewedLeadSheetWindow
         return double.TryParse(_minimumBeats.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var minimum)&&minimum==settings.MinimumBeats
             &&double.TryParse(_repeatGap.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var gap)&&gap==settings.RepeatGapBeats
             &&new[]{4,8,16,32,12}[Math.Max(0,_simplifyGrid.SelectedIndex)]==settings.Subdivision
-            &&(_mergeRepeated.IsChecked==true)==settings.MergeRepeated&&(_protectLyrics.IsChecked==true)==settings.PreserveLyricAttacks;
+            &&(_mergeRepeated.IsChecked==true)==settings.MergeRepeated&&(_protectLyrics.IsChecked==true)==settings.PreserveLyricAttacks&&(_monophonicFit.IsChecked==true)==settings.MonophonicFitLyrics;
     }
     private void UpdateSimplificationState()
     {

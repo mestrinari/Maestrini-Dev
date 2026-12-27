@@ -39,7 +39,9 @@ internal sealed partial class MusicEventReviewWindow : Window
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private bool _busy;
     private readonly Func<double,double?> _toLyricTime;
+    private Func<double, double?>? _fromLyricTime;
     private Action<TrackEventReview>? _validateReview;
+    internal void ConfigureLyricToReview(Func<double, double?> fromLyricTime) => _fromLyricTime = fromLyricTime;
     internal event Action? PrepareReviewRequested;
     internal MusicEventReviewWindow(string title, TrackEventReview review, KaraokeLyricsDocument? lyrics,
         string originalJson, double? selectedTime, Func<double, double?> toLyricTime,
@@ -138,6 +140,9 @@ internal sealed partial class MusicEventReviewWindow : Window
         var unbind = new Button { Content = "Remover vínculo" }; links.Children.Add(unbind);
         var suggestSyllables=new Button{Content="Sugerir sílabas por tempo (não revisadas)"};links.Children.Add(suggestSyllables);
         suggestSyllables.Click+=(_,_)=>{if(_lyrics is null||!Commit())return;RecordHistory();var count=0;foreach(var note in _events.Where(n=>n.Kind=="note"&&!n.Reviewed&&n.LyricScope!="syllable")){if(_toLyricTime(note.Start) is double start&&_toLyricTime(note.End) is double end&&KaraokeSyllableAlignment.Suggest(note,_lyrics,start,end))count++;}_graphDirty=true;_grid.Items.Refresh();Draw();RecordHistory();DraftChanged?.Invoke();_status.Text=$"{count} vínculo(s) silábico(s) sugeridos; confira antes de aprovar.";};
+        var fitMonophonic = new Button { Content = "Melodia única + encaixar na letra", ToolTip = "Separa as notas da voz sem sobrepor (remove arranjos/notas simultâneas) e encaixa cada nota nas sílabas ou palavras da letra." };
+        links.Children.Add(fitMonophonic);
+        fitMonophonic.Click += (_, _) => ApplyMonophonicLyricFit();
         var splitTime = new TextBox { Text = (selectedTime ?? 0).ToString("0.000", CultureInfo.InvariantCulture), Width = 80 }; links.Children.Add(splitTime);
         links.Children.Add(new TextBlock { Text = "Dividir palavra após caractere:" }); links.Children.Add(_splitCharacter);
         NumericFieldKeyboard.SetStep(character,1);NumericFieldKeyboard.SetStep(length,1);NumericFieldKeyboard.SetStep(splitTime,0.01);NumericFieldKeyboard.SetStep(_splitCharacter,1);

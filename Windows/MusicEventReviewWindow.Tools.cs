@@ -139,4 +139,25 @@ internal sealed partial class MusicEventReviewWindow
         UpdateLyricsContext(document);_graphDirty=true;Draw();
     }
     internal void UpdateLyricsContext(KaraokeLyricsDocument? lyrics) { _lyrics = lyrics; if (_phrasesCombo is not null) _phrasesCombo.ItemsSource = lyrics?.Lines.Select(l => l.Text).ToArray(); }
+
+    internal int ApplyMonophonicLyricFit(bool fitToLyrics = true)
+    {
+        if (_busy || !Commit()) return 0;
+        RecordHistory();
+        var current = Snapshot();
+        var beforeNotes = current.Events.Count(e => e.Kind == "note");
+        var hasLyrics = fitToLyrics && _lyrics is { Lines.Count: > 0 };
+        MusicEventReview.ApplyVocalMelodyOptions(current, _lyrics, monophonicNoOverlap: true, fitToLyrics: hasLyrics, _fromLyricTime ?? (t => t));
+        Load(current);
+        _graphDirty = true;
+        Draw();
+        RecordHistory();
+        DraftChanged?.Invoke();
+        var afterNotes = _events.Count(e => e.Kind == "note");
+        var boundNotes = _events.Count(e => e.Kind == "note" && !string.IsNullOrWhiteSpace(e.LyricText));
+        _status.Text = hasLyrics
+            ? $"Melodia única aplicada: {beforeNotes} → {afterNotes} nota(s) sem sobreposição; {boundNotes} encaixada(s) na letra. Use Desfazer para reverter."
+            : $"Melodia única aplicada: {beforeNotes} → {afterNotes} nota(s) sem sobreposição. Reconheça ou carregue a letra para encaixar cada nota automaticamente.";
+        return afterNotes;
+    }
 }

@@ -4,7 +4,8 @@ public sealed record KaraokeDetectionSettings(string ChordEngine = "chordino", d
     bool MergeChords = true, string VocalEngine = "swiftf0", double VocalConfidence = 0.55,
     double VocalStepSeconds = 0.04, double VocalMinHz = 75, double VocalMaxHz = 1200,
     string InstrumentNoteEngine = "basic_pitch", BasicPitchParameters? NoteParameters = null,
-    string RhythmSource = "direct", bool RhythmDbn = false, string MixPolicy = "audible")
+    string RhythmSource = "direct", bool RhythmDbn = false, string MixPolicy = "audible",
+    bool VocalMonophonicNoOverlap = false, bool FitVocalNotesToLyrics = false)
 {
     public KaraokeDetectionSettings Validate()
     {

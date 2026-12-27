@@ -31,6 +31,11 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
         var resolution = Number("Resolução das notas (ms, 10–100; menor preserva mudanças rápidas)", settings.VocalStepSeconds * 1000);
         var min = Number("Frequência vocal mínima (Hz, 20–500)", settings.VocalMinHz);
         var max = Number("Frequência vocal máxima (Hz, acima da mínima, até 5000)", settings.VocalMaxHz);
+        var vocalMono = new CheckBox { Name = "VocalMonophonicCheck", Content = "Voz: separar notas sem sobrepor (melodia única, sem arranjos de voz)", IsChecked = settings.VocalMonophonicNoOverlap || settings.FitVocalNotesToLyrics, Margin = new Thickness(0, 6, 0, 0) };
+        panel.Children.Add(vocalMono);
+        var vocalFitLyrics = new CheckBox { Name = "VocalFitLyricsCheck", Content = "Voz: encaixar sempre nota da voz com a letra (sílabas/palavras)", IsChecked = settings.FitVocalNotesToLyrics, Margin = new Thickness(0, 4, 0, 0) };
+        panel.Children.Add(vocalFitLyrics);
+        vocalFitLyrics.Checked += (_, _) => vocalMono.IsChecked = true;
         var instrument = Choice("Leitura das notas instrumentais (requer motor/checkpoint instalado)", ["basic_pitch", "piano_transcription"], settings.InstrumentNoteEngine);
         var pianoStatus = new TextBlock { Name = "PianoPreflightStatus", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) };
         panel.Children.Add(pianoStatus);
@@ -78,7 +83,8 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
                 candidate = new KaraokeDetectionSettings((string)chords.SelectedItem, Read(duration), merge.IsChecked == true,
                     (string)voice.SelectedItem, Read(confidence), Read(resolution) / 1000, Read(min), Read(max), (string)instrument.SelectedItem,
                     noteConfig with { OnsetThreshold = Read(onset), FrameThreshold = Read(frame), MinimumNoteLengthMs = Read(minimum), MinimumFrequencyHz = Read(low), MaximumFrequencyHz = Read(high) },
-                    (string)rhythmSource.SelectedItem, dbn.IsChecked == true, (string)mixPolicy.SelectedItem).Validate();
+                    (string)rhythmSource.SelectedItem, dbn.IsChecked == true, (string)mixPolicy.SelectedItem,
+                    vocalMono.IsChecked == true || vocalFitLyrics.IsChecked == true, vocalFitLyrics.IsChecked == true).Validate();
             }
             catch (Exception error) when (error is FormatException or OverflowException)
             {

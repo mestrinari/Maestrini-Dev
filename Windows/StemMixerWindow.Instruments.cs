@@ -14,6 +14,12 @@ public partial class StemMixerWindow
         if (!_instrumentHistory.TryGetValue(trackId, out var history)) _instrumentHistory[trackId] = history = [];
         history.Add(result.Clone()); _instrumentAnalyses[trackId] = result.Clone();
         var next = MusicEventReview.FromInstrument(trackId, result);
+        if (_vocalsTrackIndex >= 0 && trackId == _rows[_vocalsTrackIndex].Track.Id && (_detectionSettings.VocalMonophonicNoOverlap || _detectionSettings.FitVocalNotesToLyrics))
+        {
+            MusicEventReview.ApplyVocalMelodyOptions(next, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
+                _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(trackId, t, next.TimeBase));
+            SuggestVoiceLinks(next);
+        }
         var successful = result.TryGetProperty("results", out var data) ? data.EnumerateObject().Where(p => p.Value.TryGetProperty("status", out var status) && status.GetString() == "completed")
             .Select(p => p.Name == "notes" ? "note" : p.Name == "chords" ? "chord" : "beat").ToHashSet() : [];
         TrackEventReview Merge(TrackEventReview current, bool preserveExisting)

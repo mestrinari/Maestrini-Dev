@@ -18,6 +18,8 @@ public partial class StemMixerWindow
         if (!force && _eventReview.Tracks.TryGetValue(id, out var reviewed) && reviewed.Edited) return;
         var next = MusicEventReview.FromVoice(id, reference); next.Edited = reference.ManuallyEdited;
         if (analysisId is not null) { next.AnalysisId = analysisId; foreach (var item in next.Events) item.SourceAnalysisId = analysisId; }
+        MusicEventReview.ApplyVocalMelodyOptions(next, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
+            _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(id, t, next.TimeBase));
         SuggestVoiceLinks(next);
         LinkVoiceReference(next.AnalysisId!, reference);
         if (_eventReview.Tracks.TryGetValue(id, out var old)) next.Events.AddRange(old.Events.Where(e => e.Kind != "note").Select(e => e.Clone()));
@@ -43,6 +45,8 @@ public partial class StemMixerWindow
         {
             if (_eventReview.OriginalVoiceRuns.Count == 0) _eventReview.OriginalVoiceRuns.Add(pitch);
             review = MusicEventReview.FromVoice(id, pitch);
+            MusicEventReview.ApplyVocalMelodyOptions(review, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
+                _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(id, t, review.TimeBase));
             SuggestVoiceLinks(review);
             LinkVoiceReference(review.AnalysisId!, pitch);
             if (_instrumentAnalyses.TryGetValue(id, out var instrument))
@@ -118,6 +122,7 @@ public partial class StemMixerWindow
         var dialog = new MusicEventReviewWindow(title, review, _karaokeDoc, originals, selectedTime,
             time => generation == _packageLoadGeneration && ReviewToTimeline(id, time) is double timeline ? (_vocalsTrackIndex >= 0 ? _mixer.GetTiming(_vocalsTrackIndex).ToSource(timeline) : timeline) : null,
             async (kind, owner, token) => { var result = await ReanalyzeReviewAsync(id, kind, owner, token); return result is null ? null : WithReviewWords(id, result); }, _eventReview.Revisions.GetValueOrDefault(id) ?? [], selectedEventId, choices, ValidateReviewDraft) { Owner = DialogOwner, ShowActivated = !_selectingFromScore };
+        dialog.ConfigureLyricToReview(time => generation == _packageLoadGeneration ? LyricToReview(id, time, dialog.Result.TimeBase) : null);
         var display = TrackDisplaySettings(id);
         dialog.RestoreLayout(_viewLayout, "editor:" + id);
         dialog.ConfigureSnap(()=>ReviewSnapGrid(id,dialog.Result.TimeBase),()=>ReviewLyricBoundaries(id,dialog.Result.TimeBase));
@@ -288,7 +293,7 @@ public partial class StemMixerWindow
     {
         var config = new KaraokeDetectionSettingsWindow(_detectionSettings) { Owner = owner };
         if (config.ShowDialog() != true) return null;
-        _detectionSettings = config.Result; MarkPackageChanged(); var generation = _packageLoadGeneration;
+        _detectionSettings = config.Result; SyncVocalMelodyFitBox(); MarkPackageChanged(); var generation = _packageLoadGeneration;
         TrackEventReview replacement;
         if (id == MasterReviewId)
         {
@@ -312,7 +317,10 @@ public partial class StemMixerWindow
                 var detected = await VocalPitchAnalyzer.LearnDetailedAsync(_rows[index].Track.Path, token, _detectionSettings);
                 token.ThrowIfCancellationRequested(); if (generation != _packageLoadGeneration) throw new OperationCanceledException();
                 var original = detected.Reference; var rawId = RecordRawVoice(id, detected);
-                ArchiveVoiceOriginal(original); replacement = MusicEventReview.FromVoice(id, original); SuggestVoiceLinks(replacement);
+                ArchiveVoiceOriginal(original); replacement = MusicEventReview.FromVoice(id, original);
+                MusicEventReview.ApplyVocalMelodyOptions(replacement, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
+                    _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(id, t, replacement.TimeBase));
+                SuggestVoiceLinks(replacement);
                 replacement.AnalysisId = rawId; foreach (var item in replacement.Events) item.SourceAnalysisId = rawId;
             }
             else

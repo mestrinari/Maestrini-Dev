@@ -196,6 +196,11 @@
                     <WrapPanel VerticalAlignment="Center">
                         <Button x:Name="KaraokeLearnPitchButton" Content="Aprender notas da voz" Click="KaraokeLearnPitch_Click" Margin="0,0,8,0"
                                 ToolTip="Extrai a curva de notas reais (Hz/MIDI) do canal vocals para validar sua afinação." />
+                        <CheckBox x:Name="KaraokeVocalMelodyFitBox" Foreground="#FFFFFF"
+                                  Content="Melodia única + encaixar na letra"
+                                  VerticalAlignment="Center" Margin="0,0,10,0"
+                                  Checked="KaraokeVocalMelodyFit_Changed" Unchecked="KaraokeVocalMelodyFit_Changed"
+                                  ToolTip="Separa as notas da voz sem sobrepor (melodia única, sem arranjos de voz) e encaixa sempre as notas com as sílabas/palavras da letra." />
                         <TextBlock Text="Avaliação do canto:" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="KaraokeStrictnessBox" Width="216" SelectedIndex="2" SelectedValuePath="Tag" Margin="0,0,8,0"
                                   SelectionChanged="KaraokeStrictness_Changed" AutomationProperties.Name="Nível de precisão da afinação">

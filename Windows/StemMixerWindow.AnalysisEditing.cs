@@ -15,7 +15,7 @@ public partial class StemMixerWindow
         if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde a análise ou o carregamento terminar."; return; }
         var dialog = new KaraokeDetectionSettingsWindow(_detectionSettings) { Owner = DialogOwner };
         if (dialog.ShowDialog() != true) return;
-        _detectionSettings = dialog.Result; MarkPackageChanged();
+        _detectionSettings = dialog.Result; SyncVocalMelodyFitBox(); MarkPackageChanged();
         KaraokeStatusText.Text = "Configurações atualizadas. Execute a análise desejada para usar os novos parâmetros.";
     }
 

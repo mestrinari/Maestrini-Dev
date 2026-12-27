@@ -45,6 +45,7 @@ public partial class StemMixerWindow
     private int _vocalsTrackIndex = -1;
     private bool _syncingVoiceMode;
     private bool _syncingTolerance;
+    private bool _syncingVocalMelodyFit;
     private KaraokeLyricsDocument? _karaokeDoc;
     private VocalPitchReference? _vocalPitchRef;
     private CancellationTokenSource? _karaokeCancellation;
@@ -88,9 +89,11 @@ public partial class StemMixerWindow
             KaraokeRecognizeButton.IsEnabled = false;
             KaraokeLearnPitchButton.IsEnabled = false;
             KaraokeVoiceModeBox.IsEnabled = false;
+            SyncVocalMelodyFitBox();
             KaraokeStatusText.Text = "Nenhuma faixa de voz (vocals) encontrada nesta mesa.";
             return;
         }
+        SyncVocalMelodyFitBox();
 
         var vocalsRow = _rows[_vocalsTrackIndex];
         _syncingVoiceMode = true;
@@ -223,6 +226,42 @@ public partial class StemMixerWindow
                 StatusText.Text = $"Faixa {vocalsTrack.Name} em volume normal (0 dB).";
                 break;
         }
+    }
+
+    internal void SyncVocalMelodyFitBox()
+    {
+        if (KaraokeVocalMelodyFitBox is null) return;
+        _syncingVocalMelodyFit = true;
+        try
+        {
+            KaraokeVocalMelodyFitBox.IsEnabled = _vocalsTrackIndex >= 0;
+            KaraokeVocalMelodyFitBox.IsChecked = _detectionSettings.VocalMonophonicNoOverlap && _detectionSettings.FitVocalNotesToLyrics;
+        }
+        finally { _syncingVocalMelodyFit = false; }
+    }
+
+    private void KaraokeVocalMelodyFit_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingVocalMelodyFit) return;
+        var enabled = KaraokeVocalMelodyFitBox.IsChecked == true;
+        _detectionSettings = _detectionSettings with { VocalMonophonicNoOverlap = enabled, FitVocalNotesToLyrics = enabled };
+        if (_packageLoading) return;
+        if (_vocalsTrackIndex >= 0)
+        {
+            var id = _rows[_vocalsTrackIndex].Track.Id;
+            if (_vocalPitchRef is not null && (!_eventReview.Tracks.TryGetValue(id, out var existing) || !existing.Edited))
+            {
+                SeedVoiceReview(_vocalPitchRef, analysisId: _eventReview.Tracks.GetValueOrDefault(id)?.AnalysisId);
+                RefreshEventOverlays();
+            }
+            else if (enabled && _eventReview.Tracks.TryGetValue(id, out var trackRev) && !trackRev.Edited)
+            {
+                MusicEventReview.ApplyVocalMelodyOptions(trackRev, _karaokeDoc, true, true, t => LyricToReview(id, t, trackRev.TimeBase));
+                SuggestVoiceLinks(trackRev);
+                RefreshEventOverlays();
+            }
+        }
+        MarkPackageChanged();
     }
 
     private void KaraokeStrictness_Changed(object sender, SelectionChangedEventArgs e)
@@ -663,7 +702,24 @@ public partial class StemMixerWindow
         var draftPending = preserveDraft && !string.IsNullOrEmpty(KaraokeEditorBox.Text) &&
             (_karaokeDoc is null || KaraokeEditorBox.Text != KaraokeSynchronizer.BuildEditableText(_karaokeDoc));
         _karaokeDoc = doc;
-        if (_vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && !voiceReview.Edited) SuggestVoiceLinks(voiceReview);
+        if (_vocalsTrackIndex >= 0 && _eventReview.Tracks.TryGetValue(_rows[_vocalsTrackIndex].Track.Id, out var voiceReview) && !voiceReview.Edited)
+        {
+            if (_detectionSettings.VocalMonophonicNoOverlap || _detectionSettings.FitVocalNotesToLyrics)
+            {
+                if (_vocalPitchRef is not null)
+                    SeedVoiceReview(_vocalPitchRef, analysisId: voiceReview.AnalysisId);
+                else
+                {
+                    MusicEventReview.ApplyVocalMelodyOptions(voiceReview, _karaokeDoc, _detectionSettings.VocalMonophonicNoOverlap,
+                        _detectionSettings.FitVocalNotesToLyrics, t => LyricToReview(voiceReview.TrackId, t, voiceReview.TimeBase));
+                    SuggestVoiceLinks(voiceReview);
+                }
+            }
+            else
+            {
+                SuggestVoiceLinks(voiceReview);
+            }
+        }
         _activeLineIndex = -1;
         _lastActiveWordIndex = -1;
         KaraokeEditButton.IsEnabled = true;
