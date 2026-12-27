@@ -214,4 +214,17 @@ Quando existe letra, a revisão recebe eventos `word`, exibidos na faixa **Palav
 
 ### PDF da revisão
 
-**Exportar PDF…** gera um relatório A4 dos eventos visíveis, com gráficos por tempo, referência da onda quando carregada, tabela e letra de referência quando Palavras está habilitado. A tabela segue a ordenação escolhida. O PDF contém a revisão atual do editor, inclusive alterações ainda não aplicadas, e os indicadores Revisado/Pendente. A exportação não altera as análises, a letra ou os áudios. Trata-se de um relatório de revisão; a preparação de uma partitura Real Book permanece uma etapa posterior de notação musical.
+**Exportar PDF…** gera um relatório A4 dos eventos visíveis, com gráficos por tempo, referência da onda quando carregada, tabela e letra de referência quando Palavras está habilitado. A tabela segue a ordenação escolhida. O PDF contém a revisão atual do editor, inclusive alterações ainda não aplicadas, e os indicadores Revisado/Pendente. A exportação não altera as análises, a letra ou os áudios. Trata-se de um relatório de revisão; a partitura vocal fica no gerador separado **Real Book / letra com acordes**.
+
+
+### Partitura vocal estilo Real Book e cifra temporal
+
+Use **Partitura vocal / cifra…** no karaokê ou **Real Book / letra com acordes…** na revisão. A janela oferece duas prévias PDF: pauta vocal com acordes e letra vinculada, e letra com acordes espaçada pelo tempo. O botão **Exportar PDF da aba** salva os mesmos bytes exibidos na prévia. Atualize as prévias depois de alterar as opções ou a revisão; a geração não acompanha a reprodução nem redesenha continuamente durante o redimensionamento.
+
+A fonte é escolhida por ID de trilha: voz para notas/palavras e mixagem ou instrumento para acordes. Só entram eventos **Revisado**, com análise válida e vínculos compatíveis com a letra atual; eventos pendentes ou antigos ficam de fora e aparecem no aviso. Rascunhos aprovados nas janelas abertas também podem ser usados. Os tempos são convertidos para a linha do tempo da mesa antes da notação. Filtros de visualização da tabela não removem eventos aprovados da partitura.
+
+Confira BPM (pulsação de semínima), compasso, início da grade e quantização. Havendo batidas revisadas, a mediana dos intervalos sugere o BPM; sem elas, o ponto de partida é 120 BPM. A grade oferece colcheias, semicolcheias, fusas e colcheias tercinadas. Pausas preenchem os compassos; notas longas são divididas com ligaduras, inclusive nas viradas de compasso. Notas simultâneas na voz e colisões irrecuperáveis na grade são rejeitadas para evitar perda silenciosa de alturas ou sílabas. As opções e as seleções de trilha ficam em `viewLayout.leadSheet` no `.panda` e na recuperação das abas.
+
+Sílabas vêm dos vínculos revisados de nota (`syllable`/`letter`) ou dos segmentos de palavra revisados, incluindo `join_with_previous`. A ferramenta mantém a divisão textual fornecida: palavras ainda não divididas permanecem inteiras. Vínculos repetidos da mesma sílaba são tratados como melisma; onsets de sílabas dentro de uma nota sustentada criam articulações da mesma altura, sem alterar o evento original. Texto sem nota correspondente continua identificado no aviso e na cifra temporal. Para detalhar sílabas, divida/vincule no editor e revise os eventos.
+
+O espaçamento usa os tempos musicais e margens mínimas para não sobrepor os textos. Pausas maiores deixam espaços maiores entre as palavras. A pauta adapta a quantidade de compassos por sistema ao conteúdo; a cifra temporal quebra trechos densos em mais linhas. O PDF usa a melodia aprovada, acordes acima da pauta e letra abaixo, sem completar notas ou trechos ausentes.

@@ -1,0 +1,208 @@
+﻿using System.Globalization;
+using System.Text;
+
+namespace MaestriniDev.Services.MusicTutor;
+
+internal sealed record LeadPrintLayout(IReadOnlyDictionary<int, double> Positions, double RequiredWidth);
+public static partial class SheetMusicPdfExporter
+{
+    private static double LeadWidth(string text, double size)
+    {
+        const string upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower = "abcdefghijklmnopqrstuvwxyz";
+        double[] uw = [722,722,722,722,667,611,778,778,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611];
+        double[] lw = [556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500];
+        double width = 0;
+        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
+            var ui = upper.IndexOf(c); var li = lower.IndexOf(c);
+            width += ui >= 0 ? uw[ui] : li >= 0 ? lw[li] : char.IsDigit(c) ? 556 : " .,:;!'|/".Contains(c) ? 278 : "-()".Contains(c) ? 333 : c is 'æ' or 'Æ' or 'œ' or 'Œ' ? 1000 : 600;
+        }
+        return width / 1000 * size;
+    }
+    private static void LeadText(StringBuilder sb, string text, double x, double y, int size = 9, bool bold = false)
+    {
+        var escaped = new StringBuilder();
+        foreach (var c in text.Replace('\n', ' ').Replace('\r', ' '))
+        {
+            if (c is '(' or ')' or '\\') escaped.Append('\\').Append(c);
+            else if (c is >= ' ' and <= '~') escaped.Append(c);
+            else if (c is >= '\u00A0' and <= '\u00FF') escaped.Append('\\').Append(Convert.ToString(c, 8)!.PadLeft(3, '0'));
+            else escaped.Append('?');
+        }
+        sb.AppendLine(FormattableString.Invariant($"0 0 0 rg BT /{(bold ? "F2" : "F1")} {size} Tf {x:0.##} {y:0.##} Td ({escaped}) Tj ET"));
+    }
+    internal static LeadPrintLayout LayoutTimedLabels(int start, int end, IEnumerable<(int Tick, string Text, int Size)> labels, double left, double width)
+    {
+        var columns = labels.Where(l => l.Tick >= start && l.Tick < end).GroupBy(l => l.Tick)
+            .Select(g => (Tick: g.Key, Width: Math.Max(9, g.Max(v => LeadWidth(v.Text, v.Size))))).OrderBy(v => v.Tick).ToArray();
+        if (columns.Length == 0) return new(new Dictionary<int, double>(), 24);
+        var gaps = columns.Zip(columns.Skip(1), (a, b) => (a.Width + b.Width) / 2 + 6).ToArray();
+        var firstPad = Math.Max(9, columns[0].Width / 2 + 2); var lastPad = Math.Max(9, columns[^1].Width / 2 + 2);
+        var required = firstPad + lastPad + gaps.Sum(); var slack = Math.Max(0, width - required);
+        var result = new Dictionary<int, double>(); var at = left + firstPad + slack * (columns[0].Tick - start) / Math.Max(1, end - start);
+        result[columns[0].Tick] = at;
+        for (var i = 1; i < columns.Length; i++)
+        { at += gaps[i - 1] + slack * (columns[i].Tick - columns[i - 1].Tick) / Math.Max(1, end - start); result[columns[i].Tick] = at; }
+        return new(result, required);
+    }
+    private static IEnumerable<(int Tick, string Text, int Size)> LeadLabels(LeadBar bar, int font)
+    {
+        foreach (var symbol in bar.Symbols) yield return (symbol.Tick, "  ", 10);
+        foreach (var chord in bar.Chords) yield return (chord.Tick, chord.Text, 11);
+        foreach (var lyric in bar.Lyrics) yield return (lyric.Tick, lyric.Text, font);
+    }
+    internal static byte[] ExportReviewedLeadSheet(ReviewedLeadSheet sheet)
+    {
+        var pages = new List<string>(); var sb = new StringBuilder(); var row = 0; var barIndex = 0; const int lyricFont = 9;
+        var lyricIndices = sheet.Lyrics.Select((l, i) => (l.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        void NewPage()
+        {
+            if (sb.Length > 0) { LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); }
+            sb = new StringBuilder(); row = 0; LeadHeader(sb, sheet, "Melodia vocal, sílabas e acordes");
+        }
+        var relativeNotes = sheet.Bars.SelectMany(b => b.Symbols).Where(n => n.Midi is not null).Select(n => NoteY(n.Midi!.Value, 0, false, sheet.Options.PreferFlats)).ToArray();
+        var lyricOffset = Math.Min(-34, relativeNotes.DefaultIfEmpty(0).Min() - 22);
+        var chordOffset = Math.Max(40, relativeNotes.DefaultIfEmpty(0).Max() + 16); var measureOffset = chordOffset + 15;
+        var rowHeight = Math.Max(124, chordOffset + 20 - lyricOffset + 32); var firstBottom = 724 - measureOffset;
+        var rowsPerPage = Math.Clamp((int)Math.Floor((firstBottom + lyricOffset - 60) / rowHeight) + 1, 1, 6);
+        NewPage();
+        while (barIndex < sheet.Bars.Count)
+        {
+            if (row == rowsPerPage) NewPage();
+            var count = 0; var needed = new List<double>(); var available = StaffWidth - 47;
+            while (count < sheet.Options.BarsPerSystem && barIndex + count < sheet.Bars.Count)
+            {
+                var b = sheet.Bars[barIndex + count]; var need = Math.Max(88, LayoutTimedLabels(b.StartTick, b.StartTick + b.Ticks, LeadLabels(b, lyricFont), 0, 0).RequiredWidth + 12);
+                if (count > 0 && needed.Sum() + need > available) break;
+                needed.Add(need); count++; if (needed.Sum() >= available) break;
+            }
+            var bottom = firstBottom - row * rowHeight; var left = MarginLeft + 47;
+            sb.AppendLine("0 0 0 RG 0.55 w"); for (var line = 0; line < 5; line++) AppendLine(sb, MarginLeft, bottom + line * LineSpacing, 553, bottom + line * LineSpacing);
+            DrawLeadClef(sb, MarginLeft + 4, bottom);
+            LeadText(sb, sheet.Options.Numerator.ToString(CultureInfo.InvariantCulture), MarginLeft + 31, bottom + 13, 12, true);
+            LeadText(sb, sheet.Options.Denominator.ToString(CultureInfo.InvariantCulture), MarginLeft + 31, bottom + 1, 12, true);
+            AppendLine(sb, MarginLeft, bottom, MarginLeft, bottom + 24);
+            var widths = needed.Select(n => n + Math.Max(0, available - needed.Sum()) / count).ToArray();
+            if (needed.Sum() > available) widths[0] = available;
+            for (var bi = 0; bi < count; bi++)
+            {
+                var bar = sheet.Bars[barIndex + bi]; var width = widths[bi];
+                var font = lyricFont;
+                var layout = LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, font), left + 5, width - 10);
+                while (layout.RequiredWidth > width - 10 && font > 6) { font--; layout = LayoutTimedLabels(bar.StartTick, bar.StartTick + bar.Ticks, LeadLabels(bar, font), left + 5, width - 10); }
+                if (layout.RequiredWidth > width - 9) throw new FormatException($"O compasso {bar.Number} está denso demais. Divida os vínculos longos da letra em sílabas ou refine a revisão.");
+                double X(int tick) => layout.Positions.TryGetValue(tick, out var at) ? at : left + 8 + (tick - bar.StartTick) / (double)bar.Ticks * (width - 16);
+                LeadText(sb, bar.Number.ToString(CultureInfo.InvariantCulture), left + 2, bottom + measureOffset, 7);
+                foreach (var chord in bar.Chords) LeadText(sb, chord.Text, X(chord.Tick) - LeadWidth(chord.Text, 11) / 2, bottom + chordOffset, 11, true);
+                var accidentalState = new Dictionary<int, int>(); var key = BuildKeyAccidentalMap(0);
+                var tuplets = new HashSet<int>();
+                foreach (var item in bar.Symbols)
+                {
+                    var ev = new PdfEvent(item.Tick - bar.StartTick, item.Duration, item.Midi is int midi ? [midi] : [], null,
+                        item.Dotted, item.Flags, Figure: item.Figure, IsRest: item.Midi is null);
+                    if (item.Midi is null) DrawRest(sb, X(item.Tick), bottom, ev);
+                    else DrawChordOrNote(sb, X(item.Tick), bottom, ev, false, sheet.Options.PreferFlats ? -1 : 0, key, accidentalState);
+                    if (item.Triplet && tuplets.Add((item.Tick - bar.StartTick) / 24))
+                    {
+                        var group = (item.Tick - bar.StartTick) / 24;
+                        var members = bar.Symbols.Where(n => (n.Tick - bar.StartTick) / 24 == group).ToArray();
+                        var from = X(members[0].Tick) - 4; var to = X(members[^1].Tick) + 8; var ty = bottom + Math.Max(29, chordOffset - 10);
+                        sb.AppendLine("0 0 0 RG 0.5 w"); AppendLine(sb, from, ty - 1, from, ty + 2); AppendLine(sb, to, ty - 1, to, ty + 2);
+                        AppendLine(sb, from, ty + 2, (from + to) / 2 - 4, ty + 2); AppendLine(sb, (from + to) / 2 + 4, ty + 2, to, ty + 2);
+                        LeadText(sb, "3", (from + to) / 2 - 2, ty, 7);
+                    }
+                    if (item.Midi is int tiedMidi && item.TieOut)
+                    {
+                        var next = bar.Symbols.FirstOrDefault(n => n.Tick == item.Tick + item.Duration && n.SourceId == item.SourceId);
+                        DrawTie(sb, X(item.Tick) + 3, next is null ? left + width - 2 : X(next.Tick) - 4, NoteY(tiedMidi, bottom, false, sheet.Options.PreferFlats));
+                    }
+                    if (item.Midi is int incoming && item.TieIn && item.Tick == bar.StartTick)
+                        DrawTie(sb, left, X(item.Tick) - 4, NoteY(incoming, bottom, false, sheet.Options.PreferFlats));
+                }
+                for (var li = 0; li < bar.Lyrics.Count; li++)
+                {
+                    var lyric = bar.Lyrics[li]; var x = X(lyric.Tick); var textWidth = LeadWidth(lyric.Text, font);
+                    LeadText(sb, lyric.Text, x - textWidth / 2, bottom + lyricOffset, font);
+                    var globalIndex = lyricIndices[lyric.Id];
+                    var next = globalIndex + 1 < sheet.Lyrics.Count ? sheet.Lyrics[globalIndex + 1] : null;
+                    if (next?.JoinPrevious == true)
+                    {
+                        var right = next.Tick < bar.StartTick + bar.Ticks ? X(next.Tick) - LeadWidth(next.Text, font) / 2 : left + width - 3;
+                        if (right - (x + textWidth / 2) > 7) LeadText(sb, "-", (x + textWidth / 2 + right) / 2 - 1, bottom + lyricOffset, font);
+                    }
+                    else if (lyric.EndTick > lyric.Tick + 24 && (next is null || next.Tick >= lyric.EndTick))
+                    {
+                        var right = lyric.EndTick >= bar.StartTick + bar.Ticks ? left + width - 5 : X(lyric.EndTick);
+                        if (next is not null && next.Tick < bar.StartTick + bar.Ticks) right = Math.Min(right, X(next.Tick) - LeadWidth(next.Text, font) / 2 - 3);
+                        if (right > x + textWidth / 2 + 8) AppendLine(sb, x + textWidth / 2 + 3, bottom + lyricOffset - 2, right, bottom + lyricOffset - 2);
+                    }
+                }
+                AppendLine(sb, left + width, bottom, left + width, bottom + 24);
+                left += width;
+            }
+            if (barIndex + count == sheet.Bars.Count) { sb.AppendLine("1.5 w"); AppendLine(sb, 550, bottom, 550, bottom + 24); }
+            barIndex += count; row++;
+        }
+        LeadText(sb, $"Panda | Eventos revisados | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); return AssemblePdfDocument(pages);
+    }
+    internal static byte[] ExportReviewedLyrics(ReviewedLeadSheet sheet)
+    {
+        if (sheet.Lyrics.Count == 0) throw new FormatException("Não há palavras ou vínculos de letra revisados para a cifra temporal.");
+        var pages = new List<string>(); var sb = new StringBuilder(); var row = 0;
+        void NewPage()
+        { if (sb.Length > 0) { LeadText(sb, $"Panda | Letra com acordes | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); } sb = new StringBuilder(); row = 0; LeadHeader(sb, sheet, "Letra com acordes - espaçamento pelo tempo"); }
+        NewPage();
+        var barTicks = sheet.Options.Numerator * 96 / sheet.Options.Denominator;
+        var total = sheet.Bars.Count * barTicks; var window = sheet.Options.BarsPerSystem * barTicks;
+        void DrawRange(int start, int end)
+        {
+            var words = sheet.Lyrics.Where(l => l.Tick >= start && l.Tick < end).ToArray();
+            var chords = sheet.Chords.Where(c => c.Tick >= start && c.Tick < end).ToArray();
+            var carried = sheet.Chords.LastOrDefault(c => c.Tick < start && c.EndTick > start);
+            var labels = words.Select(w => (w.Tick, w.Text, 12)).Concat(chords.Select(c => (c.Tick, c.Text, 12))).ToList();
+            if (labels.Count == 0) return;
+            if (carried is not null) labels.Add((start, $"({carried.Text})", 9));
+            var layout = LayoutTimedLabels(start, end, labels, 44, 507);
+            if (layout.RequiredWidth > 507)
+            {
+                var ticks = labels.Select(l => l.Tick).Distinct().Order().ToArray();
+                if (ticks.Length < 2) throw new FormatException("Um vínculo de letra é longo demais. Divida o trecho em palavras ou sílabas na revisão.");
+                var split = ticks[ticks.Length / 2]; DrawRange(start, split); DrawRange(split, end); return;
+            }
+            if (row == 7) NewPage();
+            var y = 708 - row * 84.0;
+            LeadText(sb, FormattableString.Invariant($"{sheet.SecondsAt(start):0.00} - {sheet.SecondsAt(end):0.00} s"), 42, y, 8);
+            if (carried is not null) LeadText(sb, $"({carried.Text})", layout.Positions[start] - LeadWidth($"({carried.Text})", 9) / 2, y - 19, 9);
+            foreach (var chord in chords) LeadText(sb, chord.Text, layout.Positions[chord.Tick] - LeadWidth(chord.Text, 12) / 2, y - 19, 12, true);
+            foreach (var word in words) LeadText(sb, word.Text, layout.Positions[word.Tick] - LeadWidth(word.Text, 12) / 2, y - 43, 12);
+            foreach (var word in words)
+            {
+                var index = sheet.Lyrics.ToList().FindIndex(l => l.Id == word.Id); var next = index + 1 < sheet.Lyrics.Count ? sheet.Lyrics[index + 1] : null;
+                if (next?.JoinPrevious != true) continue;
+                var left = layout.Positions[word.Tick] + LeadWidth(word.Text, 12) / 2;
+                var right = next.Tick < end ? layout.Positions[next.Tick] - LeadWidth(next.Text, 12) / 2 : 551;
+                if (right - left > 6) LeadText(sb, "-", (left + right) / 2, y - 43, 10);
+            }
+            sb.AppendLine("0.85 0.85 0.85 RG 0.4 w"); AppendLine(sb, 42, y - 55, 553, y - 55); row++;
+        }
+        for (var tick = 0; tick < total; tick += window) DrawRange(tick, Math.Min(total, tick + window));
+        LeadText(sb, $"Panda | Letra com acordes | {pages.Count + 1}", 42, 28, 8); pages.Add(sb.ToString()); return AssemblePdfDocument(pages);
+    }
+    private static void LeadHeader(StringBuilder sb, ReviewedLeadSheet sheet, string subtitle)
+    {
+        var title = string.IsNullOrWhiteSpace(sheet.Options.Title) ? "Partitura vocal" : sheet.Options.Title;
+        var size = 20; while (LeadWidth(title, size) > 511 && size > 10) size--;
+        if (LeadWidth(title, size) > 511) { while (title.Length > 1 && LeadWidth(title + "...", size) > 511) title = title[..^1]; title += "..."; }
+        LeadText(sb, title, Math.Max(42, (595 - LeadWidth(title, size)) / 2), 795, size, true);
+        var author = sheet.Options.Author; if (LeadWidth(author, 10) > 511) { while (author.Length > 1 && LeadWidth(author + "...", 10) > 511) author = author[..^1]; author += "..."; }
+        LeadText(sb, author, Math.Max(42, 553 - LeadWidth(author, 10)), 774, 10);
+        LeadText(sb, FormattableString.Invariant($"{sheet.Options.Bpm:0.##} BPM | {sheet.Options.Numerator}/{sheet.Options.Denominator} | {subtitle}"), 42, 751, 9);
+    }
+    private static void DrawLeadClef(StringBuilder sb, double x, double bottom)
+    {
+        sb.AppendLine(FormattableString.Invariant($"q 0.7 0 0 -0.7 {x:0.##} {bottom + 6:0.##} cm 0 0 0 RG 1.3 w 14 5 m -2 8 -2 -12 12 -12 c 27 -10 26 9 11 11 c -10 12 -10 -5 6 -18 c 25 -35 18 -52 10 -44 c 1 -34 15 13 16 24 c 17 33 3 36 2 27 c S Q"));
+        // Clef spiral is drawn around the G line; a filled lower terminal completes its outline.
+        DrawNoteHead(sb, x + 2.1, bottom - 12.9, false);
+    }
+}

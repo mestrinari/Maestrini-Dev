@@ -11,6 +11,7 @@ internal sealed partial class MusicEventReviewWindow
 {
     private KaraokeLyricsDocument? _lyrics;
     internal event Action? ReloadWordsRequested;
+    internal event Action? LeadSheetRequested;
     private ComboBox? _phrasesCombo;
     private readonly TextBox _splitCharacter = new() { Width = 45, ToolTip = "Para dividir uma palavra: número de caracteres da parte esquerda. Vazio usa a posição proporcional ao tempo." };
     private readonly TextBlock _transportText = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -33,6 +34,7 @@ internal sealed partial class MusicEventReviewWindow
         var pause = new Button { Content = "Pausar" }; actions.Children.Add(pause); pause.Click += async (_, _) => { if (_pauseTransport is not null) await _pauseTransport(); };
         var selected = new Button { Content = "Ouvir desde a seleção" }; actions.Children.Add(selected); selected.Click += async (_, _) => await PlayReviewAsync(true);
         actions.Children.Add(_followPlay); actions.Children.Add(_transportText);
+        var sheet = new Button { Content = "Real Book / letra com acordes…" }; actions.Children.Add(sheet); sheet.Click += (_, _) => { try { if (Commit()) LeadSheetRequested?.Invoke(); } catch (FormatException error) { _status.Text = error.Message; } };
         var pdf = new Button { Content = "Exportar PDF…", ToolTip = "Relatório dos eventos visíveis, com referência da onda quando carregada e letra." }; actions.Children.Add(pdf); pdf.Click += (_, _) => ChooseReviewPdf();
         PreviewKeyDown += (_, e) =>
         {

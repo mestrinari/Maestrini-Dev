@@ -171,7 +171,7 @@
                     <Button x:Name="KaraokeExportAudioButton" Content="Exportar áudios…" Click="KaraokeExportAudio_Click" Margin="0,0,10,0" />
                     <Button x:Name="KaraokeCombineAudioButton" Content="Combinar faixas…" Click="KaraokeCombineAudio_Click" Margin="0,0,10,0" />
                     <Button Content="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" Margin="0,0,10,0" />
-                    <Button Content="Partes / acordes / letra…" Click="Arrangement_Click" />
+                    <Button Content="Partes / acordes / letra…" Click="Arrangement_Click" /><Button Content="Partitura vocal / cifra…" Click="LeadSheet_Click" />
                     <Button Content="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" Margin="0,0,10,0" />
                     <Button Content="Corrigir acordes / notas…" Click="KaraokeEditAnalysis_Click" Margin="0,0,10,0" />
                     <Button Content="Revisar voz / sílabas…" Click="ReviewVoice_Click" Margin="0,0,10,0" />
@@ -233,7 +233,7 @@
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Background="#080E1A" CornerRadius="4" Padding="2">
-                            <Expander x:Name="VoiceWaveSection" Header="Gráfico de notas da voz" IsExpanded="True" Loaded="WaveformSection_Loaded"><Canvas x:Name="KaraokePitchCanvas" Height="210" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" /></Expander>
+                            <Expander x:Name="VoiceWaveSection" Header="Gráfico de notas da voz" IsExpanded="True" Loaded="WaveformSection_Loaded"><Canvas x:Name="KaraokePitchCanvas" Height="410" Background="Transparent" ClipToBounds="True" SizeChanged="KaraokePitchCanvas_SizeChanged" MouseLeftButtonDown="VocalPitchPlot_Click" /></Expander>
                         </Border>
                     </Grid>
                 </StackPanel>

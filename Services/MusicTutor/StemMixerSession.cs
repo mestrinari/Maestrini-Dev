@@ -7,6 +7,7 @@ namespace MaestriniDev.Services.MusicTutor;
 
 internal sealed class KaraokeViewLayout
 {
+    public ReviewedLeadSheetOptions? LeadSheet { get; set; }
     public Dictionary<string, bool> Expanded { get; set; } = [];
     public Dictionary<string, double> Sizes { get; set; } = [];
     public Dictionary<string, string> Grids { get; set; } = [];

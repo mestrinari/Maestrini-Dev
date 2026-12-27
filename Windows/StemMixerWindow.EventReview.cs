@@ -121,6 +121,7 @@ public partial class StemMixerWindow
         dialog.TryApplyDisplaySettings(display);
         _eventEditors[id] = dialog;
         dialog.DraftChanged += MarkPackageChanged;
+        dialog.LeadSheetRequested += OpenReviewedLeadSheet;
         dialog.ReloadWordsRequested += () => { if (generation == _packageLoadGeneration && !_closed) dialog.ReplaceWords(WithReviewWords(id, dialog.GetDraft(), force: true), _karaokeDoc); };
         dialog.DisplaySettingsChanged += settings => { if (generation == _packageLoadGeneration && !_closed) SetTrackDisplaySettings(id, settings, dialog); };
         dialog.PresetSaved += preset =>
