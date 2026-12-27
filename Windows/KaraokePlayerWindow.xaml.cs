@@ -122,7 +122,7 @@ public partial class KaraokePlayerWindow : Window
         var summary = song.Session.MaestroSummary;
         SongTitle.Text = FirstText(song.Session.MaestroContext?.Title, summary?.Title, Path.GetFileNameWithoutExtension(song.Path));
         Artist.Text = FirstText(song.Session.MaestroContext?.Artist, summary?.Artist);
-        TriviaText.Text = summary?.Topics.Trivia ?? string.Empty;
+        TriviaText.Text = KaraokePlaybackText.BreakSentences(summary?.Topics.Trivia ?? string.Empty);
         _updatingPosition = true;
         Position.Maximum = (double)song.Mixer.TotalFrames / song.Mixer.WaveFormat.SampleRate;
         _updatingPosition = false;

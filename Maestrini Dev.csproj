@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefaultItemExcludes>$(DefaultItemExcludes);LLM/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);LLM/**;apps/Pandoke/**</DefaultItemExcludes>
     <ApplicationIcon>assets\icon2.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Legacy integration retained as source only for the experimental branch. -->

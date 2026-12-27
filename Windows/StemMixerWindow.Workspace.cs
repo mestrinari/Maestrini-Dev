@@ -9,6 +9,8 @@ namespace MaestriniDev.Windows;
 public partial class StemMixerWindow
 {
     private static KaraokeWorkspaceStore _workspaceStore = new(KaraokeWorkspaceStore.DefaultDirectory);
+    internal static void ConfigurePandokeWorkspace() => _workspaceStore = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pandoke", "Karaoke", "Workspace"));
     private readonly DispatcherTimer _workspaceAutosave = new() { Interval = TimeSpan.FromSeconds(15) };
     private Task? _workspaceSnapshotTask;
     private bool _workspaceAutosaveStarted, _workspaceSavedForClose, _restoringWorkspace;

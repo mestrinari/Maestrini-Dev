@@ -139,14 +139,13 @@ public static class VocalPitchAnalyzer
         }
 
         var buckets = Collect(chosen);
+        var backup = fillGaps || correctOctaves
+            ? engines.Values.FirstOrDefault(engine => engine.Engine != chosen.Engine) : null;
+        var backupBuckets = backup is not null ? Collect(backup) : null;
         string? secondary = null;
-        if (fillGaps)
-        {
-            var backup = engines.Values.FirstOrDefault(engine => engine.Engine != chosen.Engine);
-            if (backup is not null)
-                foreach (var (index, frames) in Collect(backup))
-                    if (buckets.TryAdd(index, frames)) secondary = backup.Engine;
-        }
+        if (fillGaps && backup is not null && backupBuckets is not null)
+            foreach (var (index, frames) in backupBuckets)
+                if (buckets.TryAdd(index, frames)) secondary = backup.Engine;
         var points = new List<VocalPitchPoint>(buckets.Count);
         foreach (var (bucketIndex, list) in buckets.OrderBy(pair => pair.Key))
         {
@@ -169,35 +168,69 @@ public static class VocalPitchAnalyzer
                 Math.Round(avgConf, 3)));
         }
 
-        if (correctOctaves) CorrectBriefOctaveJumps(points, stepSeconds, minVocalHz, maxVocalHz);
+        if (correctOctaves) CorrectOctaveRuns(points, stepSeconds, minVocalHz, maxVocalHz, backupBuckets);
         var engine = secondary is null ? chosen.Engine : $"{chosen.Engine} + {secondary}";
         return new VocalPitchReference("1.0", engine, analysis.DurationSeconds, stepSeconds, points);
     }
 
-    private static void CorrectBriefOctaveJumps(List<VocalPitchPoint> points, double step, double minHz, double maxHz)
+    private static void CorrectOctaveRuns(List<VocalPitchPoint> points, double step, double minHz, double maxHz,
+        Dictionary<long, List<PitchFrame>>? backup)
     {
-        const double tolerance = 1.0;
-        const double maximumSeconds = 0.12;
+        const double tolerance = 1.25;
+        const double briefSeconds = 0.12;
+        const double supportedSeconds = 0.55;
+        var maxGap = Math.Min(0.14, step * 2.6);
         for (var i = 1; i + 1 < points.Count; i++)
         {
             var anchor = points[i - 1];
             var jump = points[i].Midi - anchor.Midi;
             var octave = Math.CopySign(12, jump);
-            if (Math.Abs(jump - octave) > tolerance || points[i].TimeSeconds - anchor.TimeSeconds > step * 1.6) continue;
+            if (Math.Abs(jump - octave) > tolerance || points[i].TimeSeconds - anchor.TimeSeconds > maxGap) continue;
             var end = i;
-            while (end < points.Count && points[end].TimeSeconds - anchor.TimeSeconds <= maximumSeconds + step + 0.001 &&
-                points[end].TimeSeconds - points[end - 1].TimeSeconds <= step * 1.6 &&
+            while (end < points.Count && points[end].TimeSeconds - points[i].TimeSeconds <= supportedSeconds + 0.001 &&
+                points[end].TimeSeconds - points[end - 1].TimeSeconds <= maxGap &&
                 Math.Abs(points[end].Midi - anchor.Midi - octave) <= tolerance)
                 end++;
-            if (end == points.Count || end == i || points[end].TimeSeconds - points[i].TimeSeconds > maximumSeconds + 0.001 ||
-                points[end].TimeSeconds - points[end - 1].TimeSeconds > step * 1.6 || Math.Abs(points[end].Midi - anchor.Midi) > tolerance)
+            if (end == points.Count || end == i ||
+                points[end].TimeSeconds - points[end - 1].TimeSeconds > maxGap || Math.Abs(points[end].Midi - anchor.Midi) > tolerance)
                 continue;
+
+            var duration = points[end - 1].TimeSeconds - points[i].TimeSeconds + step;
+            if (duration > supportedSeconds + 0.001) continue;
+            if (duration > briefSeconds + 0.001)
+            {
+                // A longer run needs evidence beyond an octave-shaped jump and return.
+                var stableLeft = i >= 2 && anchor.TimeSeconds - points[i - 2].TimeSeconds <= maxGap &&
+                    Math.Abs(points[i - 2].Midi - anchor.Midi) <= tolerance;
+                var stableRight = end + 1 < points.Count && points[end + 1].TimeSeconds - points[end].TimeSeconds <= maxGap &&
+                    Math.Abs(points[end + 1].Midi - anchor.Midi) <= tolerance;
+                var anchorsConfidence = Math.Min(anchor.Confidence, points[end].Confidence);
+                var confidence = 0d;
+                var corroborated = 0;
+                for (var k = i; k < end; k++)
+                {
+                    var point = points[k];
+                    confidence += point.Confidence;
+                    if (backup is not null && backup.TryGetValue((long)Math.Floor(point.TimeSeconds / step), out var frames) &&
+                        frames.MaxBy(frame => frame.Confidence) is { } frame &&
+                        Math.Abs(HzToMidi(frame.Hz) - (point.Midi - octave)) <= tolerance)
+                        corroborated++;
+                }
+                var count = end - i;
+                if (corroborated * 2 < count && (!stableLeft || !stableRight || anchorsConfidence - confidence / count < 0.12))
+                    continue;
+            }
+
+            var factor = octave > 0 ? 0.5 : 2;
+            var staysInRange = true;
+            for (var k = i; k < end; k++)
+                if (points[k].Hz * factor < minHz || points[k].Hz * factor > maxHz) staysInRange = false;
+            if (!staysInRange) continue;
             for (; i < end; i++)
             {
                 var point = points[i];
-                var hz = point.Hz * (octave > 0 ? 0.5 : 2);
-                if (hz >= minHz && hz <= maxHz)
-                    points[i] = point with { Hz = Math.Round(hz, 2), Midi = Math.Round(HzToMidi(hz), 3) };
+                var hz = point.Hz * factor;
+                points[i] = point with { Hz = Math.Round(hz, 2), Midi = Math.Round(HzToMidi(hz), 3) };
             }
         }
     }

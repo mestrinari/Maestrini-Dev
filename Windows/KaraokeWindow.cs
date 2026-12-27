@@ -23,13 +23,20 @@ public sealed class KaraokeWindow : StemMixerWindow
 
     internal static async Task OpenEditorOrFocusAsync()
     {
-        if (Application.Current is Maestrini_Dev.App app) await app.EnsureEditorWorkspaceRestoredAsync();
+        await EnsureEditorWorkspaceAsync();
         var window = Application.Current.Windows.OfType<StemMixerWindow>().FirstOrDefault(w => !w.IsEmbeddedSession && w.IsVisible) ?? new KaraokeWindow();
         window.ShowActiveKaraokePanel();
         if (!window.IsVisible) window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
     }
+
+    internal static Task EnsureEditorWorkspaceAsync() => Application.Current switch
+    {
+        Maestrini_Dev.App panda => panda.EnsureEditorWorkspaceRestoredAsync(),
+        PandokeDesktop pandoke => pandoke.EnsureEditorWorkspaceRestoredAsync(),
+        _ => Task.CompletedTask
+    };
 
     internal static async Task OpenInEditorAsync(string path, CancellationToken token)
     {

@@ -24,6 +24,7 @@ public partial class KaraokePlayerWindow
             new(Color.FromRgb(215, 224, 239), 0), new(Color.FromRgb(215, 224, 239), 1)
         }, 0);
     private KaraokeChordTimeline _playerChords = new([]);
+    private IReadOnlyList<KaraokeLine> _visualLines = [];
     private bool _chordsUseTimeline;
     private int _line = -2, _chordIndex = -2;
     private double? _scrollTarget;
@@ -54,12 +55,14 @@ public partial class KaraokePlayerWindow
         _chordBadges.Clear();
         LyricRows.Children.Clear();
         LyricScroll.ScrollToTop();
-        if (_song is not { Lyrics: { } lyrics } song) return;
-        foreach (var line in lyrics.Lines)
+        _visualLines = KaraokePlaybackText.DisplayLines(_song?.Lyrics);
+        if (_song is not { } song) return;
+        foreach (var line in _visualLines)
         {
             var row = new ContentControl
             {
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                MinHeight = 36,
                 Margin = new Thickness(4, 6, 4, 6),
                 Content = InactivePhrase(song, line), Focusable = true, ToolTip = "Ir para esta frase"
             };
@@ -121,19 +124,29 @@ public partial class KaraokePlayerWindow
             ? song.Mixer.GetTiming(voice) : (StemTrackTiming?)null;
         var audioTime = vocalTiming is { } timing ? timing.ToSource(timeline) : timeline;
         UpdatePlayerChord(song, _chordsUseTimeline ? timeline : audioTime);
-        if (song.Lyrics is not { Lines.Count: > 0 } lyrics) return;
+        if (_visualLines.Count == 0)
+        {
+            PhraseProgress.Visibility = Visibility.Collapsed;
+            return;
+        }
         // Keep the last vocal phrase visible through an instrumental outro.
         var lyricTime = audioTime ?? (vocalTiming is { } cut && timeline > cut.Offset + cut.End - cut.Start ? cut.End : null);
-        var index = lyricTime is double seconds ? LastPhraseStarted(lyrics.Lines, seconds) : -1;
+        var index = lyricTime is double seconds ? LastPhraseStarted(_visualLines, seconds) : -1;
         if (_line != index)
         {
-            if (_line >= 0) ((ContentControl)LyricRows.Children[_line]).Content = InactivePhrase(song, lyrics.Lines[_line]);
+            if (_line >= 0) ((ContentControl)LyricRows.Children[_line]).Content = InactivePhrase(song, _visualLines[_line]);
             _line = index;
             _timedRuns.Clear();
             _chordBadges.Clear();
-            if (index >= 0) ((ContentControl)LyricRows.Children[index]).Content = BuildLine(song, lyrics.Lines[index]);
+            if (index >= 0) ((ContentControl)LyricRows.Children[index]).Content = BuildLine(song, _visualLines[index]);
             CenterPhrase();
         }
+
+        var phrase = index < 0 ? null : _visualLines[index];
+        var progress = phrase is not null && lyricTime is double time && phrase.End > phrase.Start
+            ? Math.Clamp((time - phrase.Start) / (phrase.End - phrase.Start), 0, 1) : 0;
+        PhraseProgress.Visibility = phrase is null ? Visibility.Collapsed : Visibility.Visible;
+        PhraseProgress.Value = progress;
 
         foreach (var (run, start, end) in _timedRuns)
         {
@@ -170,6 +183,7 @@ public partial class KaraokePlayerWindow
     private WrapPanel BuildLine(Song song, KaraokeLine line)
     {
         var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        if (line.Words.Count == 0 && string.IsNullOrWhiteSpace(line.Text)) return panel;
         var words = line.Words.Count > 0 ? line.Words : [new KaraokeWord(line.Text, line.Start, line.End)];
         var showChords = ChordsToggle.IsChecked == true && _playerChords.Segments.Length > 0;
         var previousChord = -1;
@@ -256,7 +270,7 @@ public partial class KaraokePlayerWindow
     private void LyricScroll_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (LyricRows is null) return;
-        LyricRows.Margin = new Thickness(0, e.NewSize.Height * 0.43, 0, e.NewSize.Height * 0.43);
+        LyricRows.Margin = new Thickness(0, e.NewSize.Height * 0.16, 0, e.NewSize.Height * 0.16);
         Dispatcher.BeginInvoke(() => { CenterPhrase(); ScrollTowardPhrase(); });
     }
 

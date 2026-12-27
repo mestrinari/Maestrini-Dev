@@ -10,7 +10,6 @@ namespace MaestriniDev.Services;
 
 public sealed class SingleInstanceService : IDisposable
 {
-    private const string MutexName = @"Local\MaestriniDev.SingleInstance";
     private const int MaxPayloadBytes = 64 * 1024;
 
     private readonly Mutex _mutex;
@@ -21,11 +20,13 @@ public sealed class SingleInstanceService : IDisposable
 
     public bool IsPrimary { get; }
 
-    public SingleInstanceService()
+    public SingleInstanceService() : this("MaestriniDev") { }
+
+    internal SingleInstanceService(string channel)
     {
-        _mutex = new Mutex(initiallyOwned: true, name: MutexName, out var createdNew);
+        _mutex = new Mutex(initiallyOwned: true, name: $@"Local\{channel}.SingleInstance", out var createdNew);
         IsPrimary = createdNew;
-        _pipeName = BuildPipeName();
+        _pipeName = BuildPipeName(channel);
     }
 
     public bool TryForwardToPrimary(string[] args, string workingDirectory)
@@ -152,13 +153,13 @@ public sealed class SingleInstanceService : IDisposable
         _mutex.Dispose();
     }
 
-    private static string BuildPipeName()
+    private static string BuildPipeName(string channel)
     {
         var rawUser = Environment.UserName;
         var sb = new StringBuilder(rawUser.Length);
         foreach (var ch in rawUser)
             sb.Append(char.IsLetterOrDigit(ch) ? ch : '_');
-        return $"MaestriniDev.ActivationPipe.{sb}";
+        return $"{channel}.ActivationPipe.{sb}";
     }
 
     private sealed record ActivationPayload(string[] Args, string WorkingDirectory, DateTime TimestampUtc);

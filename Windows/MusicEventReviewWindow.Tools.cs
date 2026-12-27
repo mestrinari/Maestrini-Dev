@@ -37,16 +37,50 @@ internal sealed partial class MusicEventReviewWindow
         actions.Children.Add(_followPlay); actions.Children.Add(_transportText);
         var sheet = new Button { Content = "Real Book / letra com acordes…" }; actions.Children.Add(sheet); sheet.Click += (_, _) => { try { if (Commit()) LeadSheetRequested?.Invoke(); } catch (FormatException error) { _status.Text = error.Message; } };
         var pdf = new Button { Content = "Exportar PDF…", ToolTip = "Relatório dos eventos visíveis, com referência da onda quando carregada e letra." }; actions.Children.Add(pdf); pdf.Click += (_, _) => ChooseReviewPdf();
+        var octaveDown = new Button { Content = "−1 oitava", ToolTip = "Desce as notas selecionadas no gráfico ou na tabela (Alt+↓)." };
+        var octaveUp = new Button { Content = "+1 oitava", ToolTip = "Sobe as notas selecionadas no gráfico ou na tabela (Alt+↑)." };
+        actions.Children.Insert(2, octaveDown);
+        actions.Children.Insert(3, octaveUp);
+        octaveDown.Click += (_, _) => ShiftSelectedOctave(-1);
+        octaveUp.Click += (_, _) => ShiftSelectedOctave(1);
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Delete || Keyboard.FocusedElement is TextBox) return;
-            if (_graph.IsKeyboardFocusWithin || _grid.IsKeyboardFocusWithin) { e.Handled = true; DeleteSelectedEvents(); }
+            if (Keyboard.FocusedElement is TextBox || !_graph.IsKeyboardFocusWithin && !_grid.IsKeyboardFocusWithin) return;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down)
+            {
+                e.Handled = true;
+                ShiftSelectedOctave(key == Key.Up ? 1 : -1);
+            }
+            else if (key == Key.Delete) { e.Handled = true; DeleteSelectedEvents(); }
         };
         _graph.Seek += time => { _playhead = time; _graph.SetPosition(time); _seekTransport?.Invoke(time, Result.TimeBase); };
         _transportTimer.Tick += (_, _) => UpdateTransportPosition();
         Loaded += (_, _) => { if (_readTransport is not null) _transportTimer.Start(); };
         Closed += (_, _) => _transportTimer.Stop();
     }
+    internal void ShiftSelectedOctave(int direction)
+    {
+        if (_busy || !Commit()) return;
+        try
+        {
+            RecordHistory();
+            var changed = MusicEventReview.TransposeOctave(_grid.SelectedItems.OfType<MusicReviewEvent>(), direction);
+            if (changed == 0)
+            {
+                _status.Text = "Selecione uma ou mais notas para mudar a oitava.";
+                return;
+            }
+            _graphDirty = true;
+            _grid.Items.Refresh();
+            Draw();
+            RecordHistory();
+            DraftChanged?.Invoke();
+            _status.Text = $"{changed} nota(s) transposta(s) uma oitava {(direction > 0 ? "acima" : "abaixo")}. Confira e aplique a revisão.";
+        }
+        catch (FormatException error) { _status.Text = error.Message; }
+    }
+
     internal void DeleteSelectedEvents()
     {
         if (_busy || !Commit()) return; RecordHistory();

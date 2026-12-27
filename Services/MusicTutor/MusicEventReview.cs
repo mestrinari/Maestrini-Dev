@@ -104,6 +104,22 @@ internal static class MusicEventReview
         var after = item.Clone(); after.Id = Guid.NewGuid().ToString("N"); after.Start = time; after.Reviewed = false;
         item.End = time; item.Reviewed = false; return after;
     }
+
+    internal static int TransposeOctave(IEnumerable<MusicReviewEvent> selection, int direction)
+    {
+        if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
+        var moves = selection.Where(item => item.Kind == "note")
+            .Select(item => (Item: item, Midi: KaraokeAnalysisEditing.ParseNote(item.Label) + direction * 12)).ToArray();
+        if (moves.Any(move => move.Midi is < 0 or > 127))
+            throw new FormatException("Uma das notas sairia do intervalo MIDI de 0 a 127.");
+        foreach (var (item, midi) in moves)
+        {
+            item.Midi = midi;
+            item.Label = VocalPitchAnalyzer.MidiToNoteName(midi);
+            item.Reviewed = false;
+        }
+        return moves.Length;
+    }
     internal static MusicReviewEvent SplitWord(MusicReviewEvent item, double time, int character)
     {
         if (item.Kind != "word" || character <= 0 || character >= item.Label.Length || !StringInfo.ParseCombiningCharacters(item.Label).Contains(character)) throw new FormatException("Escolha uma divisão entre os caracteres da palavra.");

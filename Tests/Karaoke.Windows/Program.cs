@@ -50,8 +50,8 @@ internal static class Program
             }));
             var playerLyrics = new KaraokeLyricsDocument("1.0", "pt", "test", "ctc", 1,
                 [
-                    new(0, 0.30, "Teste", [new("Teste", 0, 0.30, Syllables: [
-                        new("Tes", 0, 0.13, 0, 3), new("te", 0.13, 0.30, 3, 2)])]),
+                    new(0, 0.30, "Teste. Agora!", [new("Teste.", 0, 0.18, Syllables: [
+                        new("Tes", 0, 0.09, 0, 3), new("te.", 0.09, 0.18, 3, 3)]), new("Agora!", 0.18, 0.30)]),
                     new(0.35, 0.60, "Mais", [new("Mais", 0.35, 0.60)]),
                     new(0.65, 0.95, "Texto", [new("Texto", 0.65, 0.95)])
                 ], []);
@@ -67,7 +67,7 @@ internal static class Program
             {
                 version = 1, cacheKey = new string('a', 64), title = "Música de teste", artist = "Artista de teste", model = "test", modelDigest = "test-digest", createdAt = DateTimeOffset.UtcNow,
                 audio = new { durationSeconds = 1, sampleRate = 44100, channels = 1, peakDbfs = -6, rmsDbfs = -12, nearSilencePercent = 0, rmsBySongDecileDbfs = Enumerable.Repeat(-12, 10).ToArray() },
-                topics = new { styleAndAesthetics = "Texto do Maestro para o card.", historicalContext = "Contexto de teste.", trivia = "Curiosidade de teste.", musicalEvaluation = "Avaliação de teste." },
+                topics = new { styleAndAesthetics = "Texto do Maestro para o card.", historicalContext = "Contexto de teste.", trivia = "Curiosidade de teste. Segunda frase!", musicalEvaluation = "Avaliação de teste." },
                 knownSong = new { title = "Música de teste", artist = "Artista de teste", harmony = new
                 { tonalidade_estimada = "G major", confianca_tonalidade = 0.8, motor_principal = "older-summary", sequencia_acordes = new[] { new { chord = "G", grau = "I", inicio = 0, fim = 1 } } } }
             }));
@@ -955,19 +955,17 @@ internal static class Program
             var active = (WrapPanel)((ContentControl)rows.Children[0]).Content;
             var runs = ((StackPanel)active.Children[0]).Children.OfType<TextBlock>().Single().Inlines.OfType<System.Windows.Documents.Run>();
             Check(Element<TextBlock>("SongTitle").Text == "Música de teste"
-                && Element<TextBlock>("TriviaText").Text == "Curiosidade de teste."
-                && rows.Children.Count == 3 && runs.Select(run => run.Text).SequenceEqual(new[] { "Tes", "te" }),
-                "Player shows the full independent lyric, syllable timing and saved trivia");
+                && Element<TextBlock>("TriviaText").Text == "Curiosidade de teste.\nSegunda frase!"
+                && rows.Children.Count == 4 && runs.Select(run => run.Text).SequenceEqual(new[] { "Tes", "te." }),
+                "Player breaks lyrics and trivia at sentence boundaries while keeping timed syllables");
             Element<CheckBox>("ChordsToggle").IsChecked = true;
             Check(Element<TextBlock>("PlayerChordNow").Text == "G", "Player's chord view uses the package harmony at the audio position");
-            var scroll = Element<ScrollViewer>("LyricScroll");
-            Run(Task.Delay(50));
-            var initialScroll = scroll.VerticalOffset;
             Element<Slider>("Position").Value = 0.4;
             Run(Task.Delay(50));
             Check(((ContentControl)rows.Children[0]).Content is StackPanel
-                && ((ContentControl)rows.Children[1]).Content is WrapPanel && scroll.VerticalOffset > initialScroll,
-                "Seeking activates the next phrase while keeping text above and below it");
+                && ((ContentControl)rows.Children[2]).Content is WrapPanel
+                && Math.Abs(Element<ProgressBar>("PhraseProgress").Value - 0.2) < 0.001,
+                "Seeking activates the next phrase and updates its progress below the lyric");
             Element<Slider>("Position").Value = 0;
             var menu = Element<MenuItem>("PlayerMenu");
             menu.IsSubmenuOpen = true;

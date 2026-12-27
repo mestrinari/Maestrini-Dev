@@ -6,7 +6,7 @@ public sealed record KaraokeDetectionSettings(string ChordEngine = "chordino", d
     string InstrumentNoteEngine = "basic_pitch", BasicPitchParameters? NoteParameters = null,
     string RhythmSource = "direct", bool RhythmDbn = false, string MixPolicy = "audible",
     bool VocalMonophonicNoOverlap = false, bool FitVocalNotesToLyrics = false,
-    bool CorrectVocalOctaveJumps = false, bool UseSecondaryVocalEngine = false,
+    bool CorrectVocalOctaveJumps = true, bool UseSecondaryVocalEngine = false,
     double VocalLyricSnapSeconds = 0.25, double ChordOffsetMs = 0, string BtcVocabulary = "auto")
 {
     internal static IReadOnlyList<(string Name, KaraokeDetectionSettings Settings)> Presets { get; } =

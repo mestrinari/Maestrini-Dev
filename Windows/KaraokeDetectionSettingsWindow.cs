@@ -35,7 +35,7 @@ internal sealed class KaraokeDetectionSettingsWindow : Window
         var resolution = Number("Resolução das notas (ms, 10–100; menor preserva mudanças rápidas)", settings.VocalStepSeconds * 1000);
         var min = Number("Frequência vocal mínima (Hz, 20–500)", settings.VocalMinHz);
         var max = Number("Frequência vocal máxima (Hz, acima da mínima, até 5000)", settings.VocalMaxHz);
-        var octave = new CheckBox { Content = "Corrigir saltos breves de oitava no contorno da voz", IsChecked = settings.CorrectVocalOctaveJumps, Margin = new Thickness(0, 6, 0, 0) };
+        var octave = new CheckBox { Content = "Corrigir saltos e sequências duvidosas de oitava na voz", IsChecked = settings.CorrectVocalOctaveJumps, Margin = new Thickness(0, 6, 0, 0) };
         panel.Children.Add(octave);
         var secondary = new CheckBox { Content = "Usar o segundo motor para preencher lacunas de detecção (mais lento)", IsChecked = settings.UseSecondaryVocalEngine };
         panel.Children.Add(secondary);

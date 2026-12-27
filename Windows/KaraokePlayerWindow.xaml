@@ -46,11 +46,23 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Border CornerRadius="18" Background="#1C2430" Padding="24" Margin="0,0,0,12">
+            <Border CornerRadius="18" Background="#1C2430" Padding="20,12" Margin="0,0,0,12">
                 <Grid>
                     <DockPanel>
                         <TextBlock x:Name="PlayerChordNow" DockPanel.Dock="Top" TextAlignment="Center" FontSize="20"
                                    FontWeight="SemiBold" Foreground="#FFD166" Visibility="Collapsed"/>
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <ProgressBar x:Name="PhraseProgress" Minimum="0" Maximum="1" Height="4"
+                                         Background="#36465E" Foreground="#FFF0A6" Visibility="Collapsed"
+                                         AutomationProperties.Name="Progresso da frase"/>
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock x:Name="TimeLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Text="0:00 / 0:00"/>
+                                <Slider x:Name="Position" VerticalAlignment="Center" Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
+                                        PreviewMouseLeftButtonDown="Position_MouseDown" PreviewMouseLeftButtonUp="Position_MouseUp" PreviewKeyDown="Position_KeyDown"
+                                        LostMouseCapture="Position_LostCapture" KeyUp="Position_KeyUp" ValueChanged="Position_Changed"
+                                        AutomationProperties.Name="Posição da reprodução"/>
+                            </DockPanel>
+                        </StackPanel>
                         <ScrollViewer x:Name="LyricScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       Focusable="False" SizeChanged="LyricScroll_SizeChanged">
                             <StackPanel x:Name="LyricRows"/>
@@ -105,11 +117,6 @@
                     <Slider x:Name="Volume" Width="72" Minimum="0" Maximum="1" Value="1" ValueChanged="Volume_Changed"
                             AutomationProperties.Name="Volume"/>
                 </StackPanel>
-                <TextBlock x:Name="TimeLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Text="0:00 / 0:00"/>
-                <Slider x:Name="Position" VerticalAlignment="Center" Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
-                        PreviewMouseLeftButtonDown="Position_MouseDown" PreviewMouseLeftButtonUp="Position_MouseUp" PreviewKeyDown="Position_KeyDown"
-                        LostMouseCapture="Position_LostCapture" KeyUp="Position_KeyUp" ValueChanged="Position_Changed"
-                        AutomationProperties.Name="Posição da reprodução"/>
             </DockPanel>
         </StackPanel>
     </Grid>

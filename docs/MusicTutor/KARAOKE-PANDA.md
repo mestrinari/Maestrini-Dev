@@ -10,7 +10,7 @@ O menu **Abrir na mesa de edição** abre uma aba com o pacote atual. Os comando
 
 ### Letra interativa e partitura
 
-No player, a letra rola acompanhando o áudio, com frases anteriores e seguintes visíveis. Clique numa frase ou selecione-a com Tab e pressione Enter para saltar para aquele trecho. Ative **Acordes** para ver as cifras junto do texto e o acorde que está tocando, segundo os tempos salvos no pacote.
+No player, a letra rola acompanhando o áudio, com frases anteriores e seguintes visíveis. A letra e as curiosidades quebram a linha na pontuação final. A faixa abaixo do texto mostra o avanço da frase atual. A barra logo abaixo mostra a posição da música e permite buscar outro trecho. Clique numa frase ou selecione-a com Tab e pressione Enter para saltar para aquele trecho. Ative **Acordes** para ver as cifras junto do texto e o acorde que está tocando, segundo os tempos salvos no pacote.
 
 - **Analisar → Análise para partitura…** mantém o fluxo de notas, acordes, ritmo e revisão para montar a pauta e a cifra.
 - **Analisar → Sincronizar letra do player por áudio…** usa o rascunho ou o texto da letra atual e sincroniza palavras e sílabas diretamente com a faixa vocal. O resultado é independente da grade, das notas revisadas e dos tempos da partitura.
@@ -43,7 +43,7 @@ A recuperação preserva alterações ainda não exportadas e o vínculo com o `
 
 Em **Analisar → Precisão dos motores…**, o seletor de presets oferece **Voz equilibrada**, **Voz grave (50–420 Hz)**, **Voz aguda (140–1600 Hz)**, **Canto rápido e trocas de acorde**, **Voz suave e sustentada** e **Harmonia detalhada (BTC)**. Os valores podem ser ajustados antes de aplicar. Execute novamente a análise de voz ou de acordes para usar os novos parâmetros.
 
-- **Oitavas.** A correção automática trata saltos breves de aproximadamente uma oitava quando o contorno retorna à altura anterior. Uma mudança sustentada de registro é mantida. O segundo motor, quando ligado, preenche janelas em que o principal ficou sem detecção. Essa opção aumenta o trabalho de inferência.
+- **Oitavas.** A correção automática trata saltos breves e sequências de até 550 ms quando o contorno retorna à altura anterior e há apoio do segundo motor ou confiança menor no trecho duvidoso. Na revisão, selecione as notas e use **−1 oitava**, **+1 oitava** ou **Alt+↓/↑**. O ajuste conserva os tempos e vínculos da letra e pode ser desfeito. O segundo motor, quando ligado, também preenche janelas em que o principal ficou sem detecção, com custo adicional de inferência.
 - **Sincronização.** A janela de encaixe define até onde procurar uma nota próxima para a palavra ou sílaba. O deslocamento de acordes da mixagem pode antecipar ou atrasar as entradas em até 500 ms em uma nova análise. A escolha de vocabulário do BTC controla o conjunto de acordes que o motor procura.
 - **Cobertura da letra.** O modo de melodia única pode repartir uma nota sustentada entre sílabas e conservar várias alturas em um melisma. A revisão informa quantas palavras ficaram sem nota vinculada. A pauta informa quantas palavras ainda não têm nota aprovada. Esses casos pedem conferência no áudio e correção na revisão.
 

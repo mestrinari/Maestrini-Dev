@@ -45,6 +45,18 @@ internal static class KaraokeVocalPitchChecks
         assert(corrected.Engine == "pesto + swiftf0" && corrected.Points.Count == 7 &&
             corrected.Points.Take(4).All(p => p.Hz == 220) && corrected.Points.Skip(4).All(p => p.Hz == 440),
             "Primary pitch wins, backup fills only a missing window and a brief octave error is corrected without shifting a sustained register");
+        MusicAnalysisResult ConsecutiveOctave(double confidence) => analysis with
+        {
+            Tuner = new(new Dictionary<string, PitchEngineResult>
+            {
+                ["swiftf0"] = new("swiftf0", 220, 0.9, 0, Enumerable.Range(0, 12)
+                    .Select(i => new PitchFrame(i * 0.04 + 0.005, i is >= 3 and <= 8 ? 440 : 220,
+                        i is >= 3 and <= 8 ? confidence : 0.95)).ToArray())
+            })
+        };
+        assert(VocalPitchAnalyzer.BuildFromAnalysis(ConsecutiveOctave(0.7), correctOctaves: true).Points.All(p => p.Hz == 220)
+            && VocalPitchAnalyzer.BuildFromAnalysis(ConsecutiveOctave(0.95), correctOctaves: true).Points.Count(p => p.Hz == 440) == 6,
+            "Consecutive weak octave frames are corrected while a supported change of register is kept");
         var mixedBucket = octaveAnalysis with { Tuner = new(new Dictionary<string, PitchEngineResult>
         {
             ["pesto"] = new("pesto", 220, 0.9, 0, [new(0.005, 220, 0.95), new(0.015, 440, 0.8)])

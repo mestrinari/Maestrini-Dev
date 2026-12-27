@@ -105,6 +105,14 @@ internal static class InteractionChecks
         var fittedDraft=(TrackEventReview)reviewType.GetMethod("GetDraft",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null)!;
         Check(afterFitCount==1 && fittedDraft.Events.Count(e=>e.Kind=="note")==1 && fittedDraft.Events.Single(e=>e.Kind=="note").LyricText=="cantar",
             "MusicEventReviewWindow.ApplyMonophonicLyricFit removes simultaneous harmony and binds note to lyric");
+        var voiceTable = (DataGrid)reviewType.GetField("_grid", F)!.GetValue(reviewWin)!;
+        voiceTable.SelectedItem = voiceTable.Items.OfType<MusicReviewEvent>().Single();
+        FindVisualChildren<Button>(reviewWin).First(button => Equals(button.Content, "+1 oitava"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var raised = ((TrackEventReview)reviewType.GetMethod("GetDraft", F)!.Invoke(reviewWin, null)!).Events.Single();
+        Check(raised.Label == "C5" && raised.Midi == 72 && raised.LyricText == "cantar" && raised.Start == 0 && raised.End == 1,
+            "Octave button shifts selected notes without changing timing or lyric links");
+        reviewType.GetMethod("UndoEdit", F)!.Invoke(reviewWin, null);
         reviewType.GetMethod("UndoEdit",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null);
         var undoneDraft=(TrackEventReview)reviewType.GetMethod("GetDraft",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(reviewWin,null)!;
         Check(undoneDraft.Events.Count(e=>e.Kind=="note")==2,"MusicEventReviewWindow UndoEdit restores original overlapping notes");
