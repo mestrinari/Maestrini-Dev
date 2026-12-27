@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 namespace MaestriniDev.Services.MusicTutor;
 
@@ -18,14 +18,59 @@ internal sealed record ReviewedLeadSheet(ReviewedLeadSheetOptions Options, IRead
 
 internal static class ReviewedLeadSheetBuilder
 {
-    private sealed record Vocal(string Id, int Start, int End, int Midi);
-    internal static ReviewedLeadSheet Build(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
+    internal static ReviewedLeadSheet BuildLyrics(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
+    {
+        string Key(MusicReviewEvent e) => e.LineIndex is int li && e.WordIndex is int wi ? $"line:{li}:word:{wi}" : e.SourceWordId ?? e.Id;
+        var approved = source.Events.Where(e => e.Reviewed).ToArray();
+        var anchors = approved.Where(e => e.Kind == "note" && !string.IsNullOrWhiteSpace(e.LyricText)
+            && !(e.LyricScope == "phrase" && approved.Any(w => w.Kind == "word" && w.LineIndex == e.LineIndex))).ToArray();
+        var boundWords = anchors.Select(Key).ToHashSet();
+        var events = approved.Where(e => e.Kind is "chord" or "beat" || e.Kind == "word" && !boundWords.Contains(Key(e))).Select(e => e.Clone()).ToList();
+        foreach (var group in anchors.GroupBy(e => (Word: Key(e), e.LyricScope, e.CharacterStart, e.CharacterLength, e.LyricText)))
+        {
+            var first = group.OrderBy(e => e.Start).First(); var word = first.Clone();
+            word.Kind = "word"; word.SourceWordId ??= first.Id; word.Label = first.LyricText; word.Midi = null; word.End = group.Max(e => e.End);
+            word.JoinWithPrevious = first.LyricScope is "syllable" or "letter" && first.CharacterStart > 0;
+            events.Add(word);
+        }
+        ValidateOptions(options);
+        if (events.Count == 0) throw new FormatException("Revise palavras, sílabas ou acordes antes de gerar a cifra.");
+        MusicEventReview.Validate(new TrackEventReview { TimeBase = "timeline", Events = events });
+        if (events.Any(e => e.Start < options.OriginSeconds - 0.00001)) throw new FormatException("Há eventos antes do início da grade. Ajuste o início para incluí-los.");
+        int Q(double time) => Math.Max(0, checked((int)Math.Round((time - options.OriginSeconds) * options.Bpm / 60 * 24)));
+        // The lyric view is a time layout, not vocal rhythm notation: rapid words must not collide on a sixteenth-note grid.
+        var lyrics = new List<LeadSyllable>(); var last = -1;
+        foreach (var word in events.Where(e => e.Kind == "word").OrderBy(e => e.Start).ThenBy(e => e.Id))
+        {
+            var tick = Math.Max(Q(word.Start), last + 1); last = tick;
+            lyrics.Add(new(word.Id, word.Label, tick, Math.Max(tick + 1, Q(word.End)), null, Key(word), word.JoinWithPrevious, word.LineIndex));
+        }
+        var chords = new List<LeadChord>(); last = -1;
+        foreach (var chord in events.Where(e => e.Kind == "chord").OrderBy(e => e.Start))
+        {
+            var tick = Math.Max(Q(chord.Start), last + 1); last = tick;
+            chords.Add(new(chord.Id, chord.Label, tick, Math.Max(tick + 1, Q(chord.End))));
+        }
+        var ticks = options.Numerator * 96 / options.Denominator;
+        var end = Math.Max(lyrics.Select(l => l.EndTick).DefaultIfEmpty(1).Max(), chords.Select(c => c.EndTick).DefaultIfEmpty(1).Max());
+        var count = (end + ticks - 1) / ticks;
+        if (count > 4096) throw new FormatException("A cifra gerou compassos demais. Confira os tempos e o andamento.");
+        var bars = Enumerable.Range(0, count).Select(i => new LeadBar(i + 1, i * ticks, ticks, [],
+            chords.Where(c => c.Tick >= i * ticks && c.Tick < (i + 1) * ticks).ToArray(), lyrics.Where(l => l.Tick >= i * ticks && l.Tick < (i + 1) * ticks).ToArray())).ToArray();
+        return new(options, bars, lyrics, chords, source.Warnings, 0);
+    }
+    private static void ValidateOptions(ReviewedLeadSheetOptions options)
     {
         if (!double.IsFinite(options.Bpm) || options.Bpm < 20 || options.Bpm > 400) throw new FormatException("Informe um andamento entre 20 e 400 BPM.");
         if (options.Numerator < 1 || options.Numerator > 16 || options.Denominator is not (2 or 4 or 8 or 16)) throw new FormatException("Compasso inválido.");
         if (options.Subdivision is not (4 or 8 or 16 or 32 or 12)) throw new FormatException("Escolha uma divisão de quantização válida.");
         if (!double.IsFinite(options.OriginSeconds) || options.OriginSeconds < 0) throw new FormatException("O início da grade deve ser um tempo positivo ou zero.");
         if (options.BarsPerSystem < 1 || options.BarsPerSystem > 4) throw new FormatException("Use de 1 a 4 compassos por sistema.");
+    }
+    private sealed record Vocal(string Id, int Start, int End, int Midi);
+    internal static ReviewedLeadSheet Build(ReviewedLeadSheetSource source, ReviewedLeadSheetOptions options)
+    {
+        ValidateOptions(options);
         var events = source.Events.Where(e => e.Reviewed).Select(e => e.Clone()).ToArray();
         if (events.Length == 0) throw new FormatException("Marque notas, acordes ou palavras como revisados antes de gerar.");
         MusicEventReview.Validate(new TrackEventReview { TimeBase = "timeline", Events = events.ToList() });

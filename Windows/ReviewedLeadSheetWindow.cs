@@ -36,6 +36,7 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
         _source = source; _save = save; Title = "Partitura vocal · Real Book e letra com acordes"; Width = 1120; Height = Math.Min(1000, SystemParameters.WorkArea.Height * 0.9); MinWidth = 820; MinHeight = 580;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         var root = new DockPanel { Margin = new Thickness(12) }; Content = root;
         var controls = new WrapPanel(); DockPanel.SetDock(controls, Dock.Top); root.Children.Add(controls);
         void Field(string label, FrameworkElement input) { controls.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) }); controls.Children.Add(input); }
@@ -61,6 +62,14 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
         Closed += (_, _) => { _closed = true; _playbackTimer.Stop(); foreach (var view in _views) view?.Dispose(); if (_folder is not null && Path.GetFileName(_folder).StartsWith("panda-lead-sheet-", StringComparison.Ordinal)) { try { Directory.Delete(_folder, true); } catch (IOException) { } } };
         ResizeDeferral.Attach(this);
     }
+    internal void ConfigureReviewShortcuts(Action<string> open)
+    {
+        var controls = (WrapPanel)((DockPanel)Content).Children[0];
+        var voice = new Button { Content = "Revisar voz / letra…" }; var chords = new Button { Content = "Revisar acordes…" };
+        controls.Children.Add(voice); controls.Children.Add(chords);
+        voice.Click += (_, _) => open((string?)_voice.SelectedValue ?? "");
+        chords.Click += (_, _) => open((string?)_harmony.SelectedValue ?? "master");
+    }
     private byte[]? SelectedPdf => _tabs.SelectedIndex == 1 ? _lyrics : _score;
     private void InvalidatePreview() { _generation++; _score = _lyrics = null; _export.IsEnabled = false; foreach (var host in _hosts) host.Opacity = 0.4; _status.Text = "Ajustes alterados. Atualize a prévia para gerar a partir dos eventos revisados. Confirme BPM, compasso e grade."; }
     private ReviewedLeadSheetOptions ReadOptions()
@@ -73,7 +82,7 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
     }
     internal ReviewedLeadSheet BuildCurrent() { var options = ReadOptions(); return ReviewedLeadSheetBuilder.Build(_source(options.VoiceTrackId, options.ChordTrackId), options); }
     internal void ExportForValidation(string scorePath, string lyricsPath)
-    { var sheet = BuildCurrent(); File.WriteAllBytes(scorePath, SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet)); File.WriteAllBytes(lyricsPath, SheetMusicPdfExporter.ExportReviewedLyrics(sheet)); _save(sheet.Options); }
+    { var sheet = BuildCurrent(); File.WriteAllBytes(scorePath, SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet)); File.WriteAllBytes(lyricsPath, SheetMusicPdfExporter.ExportReviewedLyrics(ReviewedLeadSheetBuilder.BuildLyrics(_source(sheet.Options.VoiceTrackId, sheet.Options.ChordTrackId),sheet.Options))); _save(sheet.Options); }
     internal Task RefreshSessionPreviewAsync() => IsLoaded && !_closed ? GenerateAsync() : Task.CompletedTask;
     private async Task GenerateAsync()
     {
@@ -81,18 +90,23 @@ internal sealed partial class ReviewedLeadSheetWindow : Window
         _score = _lyrics = null; _export.IsEnabled = false; foreach (var host in _hosts) host.Opacity = 0.4;
         try
         {
-            var sheet = BuildCurrent(); _playbackOptions = sheet.Options; _playbackSources = _source(sheet.Options.VoiceTrackId,sheet.Options.ChordTrackId).Events.ToDictionary(e=>e.Id); _status.Text = "Gerando a partir dos eventos revisados...";
+            var options = ReadOptions(); var source = _source(options.VoiceTrackId, options.ChordTrackId);
+            _playbackOptions = options; _playbackSources = source.Events.ToDictionary(e => e.Id);
+            _status.Text = "Gerando pauta vocal e letra com acordes de forma independente…";
             var result = await Task.Run(() =>
             {
-                var pages = new[] { new List<string>(), new List<string>() }; var hits = new[] { new List<LeadPreviewHit>(), new List<LeadPreviewHit>() }; byte[]? score = null, lyrics = null; var warnings = sheet.Warnings.ToList();
-                try { score = SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet,pages[0],hits[0]); } catch (FormatException e) { warnings.Add(e.Message); }
-                try { lyrics = SheetMusicPdfExporter.ExportReviewedLyrics(sheet,pages[1],hits[1]); } catch (FormatException e) { warnings.Add(e.Message); }
+                var pages = new[] { new List<string>(), new List<string>() }; var hits = new[] { new List<LeadPreviewHit>(), new List<LeadPreviewHit>() };
+                byte[]? score = null, lyrics = null; var warnings = source.Warnings.ToList();
+                try { var sheet = ReviewedLeadSheetBuilder.Build(source, options); score = SheetMusicPdfExporter.ExportReviewedLeadSheet(sheet, pages[0], hits[0]); warnings.AddRange(sheet.Warnings); }
+                catch (FormatException e) { warnings.Add("Pauta vocal: " + e.Message); }
+                try { var sheet = ReviewedLeadSheetBuilder.BuildLyrics(source, options); lyrics = SheetMusicPdfExporter.ExportReviewedLyrics(sheet, pages[1], hits[1]); }
+                catch (FormatException e) { warnings.Add("Letra com acordes: " + e.Message); }
                 return (score, lyrics, warnings, pages, hits);
             });
             if (_closed || generation != _generation) return;
-            _score = result.score; _lyrics = result.lyrics; _previewPages=result.pages; _previewHits=result.hits; _save(sheet.Options);
-            _status.Text = $"{sheet.ApprovedNotes} nota(s), {sheet.Lyrics.Count} trecho(s) de letra e {sheet.Chords.Count} acorde(s) revisados. " +
-                "Espaçamento por tempo com margem mínima de leitura. As divisões da letra seguem os vínculos e palavras revisados. Confirme BPM e compasso. " + string.Join(" ", result.warnings);
+            _score = result.score; _lyrics = result.lyrics; _previewPages = result.pages; _previewHits = result.hits; _save(options);
+            _status.Text = $"{source.Events.Count(e => e.Reviewed && e.Kind == "note")} nota(s), {source.Events.Count(e => e.Reviewed && (e.Kind == "word" || !string.IsNullOrWhiteSpace(e.LyricText)))} trecho(s) de letra e {source.Events.Count(e => e.Reviewed && e.Kind == "chord")} acorde(s) revisados. " + string.Join(" ", result.warnings.Distinct());
+            if (_score is null && _lyrics is not null) _tabs.SelectedIndex = 1;
             _export.IsEnabled = SelectedPdf is not null; await ShowPreviewAsync();
         }
         catch (Exception error) { if (!_closed) _status.Text = error.Message; }

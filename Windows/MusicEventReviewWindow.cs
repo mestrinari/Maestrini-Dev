@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.ComponentModel;
 using System.Windows.Input;
@@ -38,30 +38,41 @@ internal sealed partial class MusicEventReviewWindow : Window
     private Task? _pendingAnalysis;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private bool _busy;
+    private Action<TrackEventReview>? _validateReview;
+    internal event Action? PrepareReviewRequested;
     internal MusicEventReviewWindow(string title, TrackEventReview review, KaraokeLyricsDocument? lyrics,
         string originalJson, double? selectedTime, Func<double, double?> toLyricTime,
         Func<string, Window, CancellationToken, Task<TrackEventReview?>> reanalyze, IEnumerable<TrackEventReview> previous, string? selectedEventId = null,
         IReadOnlyDictionary<string, string>? trackChoices = null, Action<TrackEventReview>? validate = null)
     {
-        _lyrics = lyrics;
+        _lyrics = lyrics; _validateReview = validate;
         Result = review.Clone(); _events = new(Result.Events.OrderBy(e => e.Start)); _historyCurrent = Snapshot();
         _baselineJson = JsonSerializer.Serialize(review.Events.OrderBy(e => e.Start)); _baselineAnalysisId = review.AnalysisId;
         _events.CollectionChanged += (_, _) => { _graphDirty = true; if (!_loading) { DraftChanged?.Invoke(); QueueHistory(); } };
         Title = "Corrigir acordes / notas · " + title; Width = 1180; Height = Math.Min(1000, SystemParameters.WorkArea.Height * 0.9); MinHeight = 580; MinWidth = 760; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         var root = new DockPanel { Margin = new Thickness(12) }; Content = root;
         _undoButton.Click += (_, _) => UndoEdit(); _redoButton.Click += (_, _) => RedoEdit();
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Undo, (_, _) => UndoEdit(), (_, e) => e.CanExecute = !_busy && _undo.Count > 0));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Redo, (_, _) => RedoEdit(), (_, e) => e.CanExecute = !_busy && _redo.Count > 0));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Undo, Key.Z, ModifierKeys.Control)); InputBindings.Add(new KeyBinding(ApplicationCommands.Redo, Key.Y, ModifierKeys.Control));
+        var navigation = new WrapPanel(); DockPanel.SetDock(navigation, Dock.Top); root.Children.Add(navigation);
         var actions = new WrapPanel(); DockPanel.SetDock(actions, Dock.Top); root.Children.Add(actions); actions.Children.Add(_undoButton); actions.Children.Add(_redoButton);
         var footer = new StackPanel(); DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer); footer.Children.Add(_status);
         var apply = new Button { Content = "Aplicar revisão" }; footer.Children.Add(apply);
         if (trackChoices is not null)
         {
-            var sources = new ComboBox { Width = 190, ItemsSource = trackChoices.Where(t => t.Key != review.TrackId).ToArray(), DisplayMemberPath = "Value", SelectedValuePath = "Key" };
-            var change = new Button { Content = "Aplicar e abrir trilha" }; actions.Children.Add(sources); actions.Children.Add(change);
-            change.Click += (_, _) => { if (sources.SelectedValue is string id && !_busy) { RequestedTrackId = id; apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); } };
+            var choices = trackChoices.ToArray();
+            var sources = new ComboBox { Width = 230, ItemsSource = choices, DisplayMemberPath = "Value", SelectedValuePath = "Key", SelectedValue = review.TrackId };
+            navigation.Children.Add(new TextBlock { Text = "Instrumento:", VerticalAlignment = VerticalAlignment.Center }); navigation.Children.Add(sources);
+            var previousTrack = new Button { Content = "◀ Anterior" }; var nextTrack = new Button { Content = "Próximo ▶" };
+            navigation.Children.Add(previousTrack); navigation.Children.Add(nextTrack);
+            void Switch(string id) { if (id != Result.TrackId && !_busy) { try { GetDraft(); TrackRequested?.Invoke(id); sources.SelectedValue = Result.TrackId; } catch (FormatException error) { _status.Text = error.Message; sources.SelectedValue = Result.TrackId; } } }
+            sources.SelectionChanged += (_, _) => { if (sources.SelectedValue is string id) Switch(id); };
+            previousTrack.Click += (_, _) => { var i = Array.FindIndex(choices, p => p.Key == Result.TrackId); Switch(choices[(i - 1 + choices.Length) % choices.Length].Key); };
+            nextTrack.Click += (_, _) => { var i = Array.FindIndex(choices, p => p.Key == Result.TrackId); Switch(choices[(i + 1) % choices.Length].Key); };
+
         }
         var cancelAnalysis = new Button { Content = "Cancelar reanálise", IsEnabled = false }; footer.Children.Add(cancelAnalysis);
         cancelAnalysis.Click += (_, _) => _analysisWork?.Cancel();
@@ -86,7 +97,7 @@ internal sealed partial class MusicEventReviewWindow : Window
         _grid.Items.SortDescriptions.Add(new SortDescription("Start", ListSortDirection.Ascending));
         _grid.Items.SortDescriptions.Add(new SortDescription("End", ListSortDirection.Ascending));
         _grid.CurrentCellChanged += (_, _) => { _timeEdge = (_grid.CurrentCell.Column?.Header as string) switch { "Início (s)" => "start", "Fim (s)" => "end", _ => null }; UpdateBoundarySelection(); };
-        var rowStyle = new Style(typeof(DataGridRow));
+        var rowStyle = new Style(typeof(DataGridRow), (Style)FindResource(typeof(DataGridRow)));
         var selectedStyle = new Trigger { Property = DataGridRow.IsSelectedProperty, Value = true };
         selectedStyle.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromRgb(30, 80, 125))));
         selectedStyle.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White)); rowStyle.Triggers.Add(selectedStyle); _grid.RowStyle = rowStyle;
@@ -190,21 +201,7 @@ internal sealed partial class MusicEventReviewWindow : Window
                 finally { _analysisWork = null; cancelAnalysis.IsEnabled = false; _busy = false; actions.IsEnabled = apply.IsEnabled = _grid.IsEnabled = links.IsEnabled = !_invalidated; UpdateHistoryButtons(); }
             };
         }
-        apply.Click += (_, _) =>
-        {
-            try
-            {
-                if (!Commit()) throw new FormatException("Corrija os campos destacados.");
-                Result.Events = _events.Select(e => e.Clone()).OrderBy(e => e.Start).ToList();
-                MusicEventReview.Validate(Result); validate?.Invoke(Result);
-                Result.Edited = Result.Edited || Result.AnalysisId != _baselineAnalysisId || JsonSerializer.Serialize(Result.Events) != _baselineJson;
-                Result.UpdatedAt = DateTimeOffset.UtcNow;
-                Applied?.Invoke(Result.Clone());
-                _status.Text = "Revisão aplicada. A mesa principal continua disponível.";
-                if (RequestedTrackId is { } next) { RequestedTrackId = null; TrackRequested?.Invoke(next); }
-            }
-            catch (FormatException error) { _status.Text = error.Message; }
-        };
+        apply.Click += (_, _) => ApplyReviewNow();
         Closing += (_, e) =>
         {
             if (_busy) { e.Cancel = true; _analysisWork?.Cancel(); _status.Text = "Cancelando a análise…"; return; }
@@ -223,6 +220,26 @@ internal sealed partial class MusicEventReviewWindow : Window
             _grid.SelectedItem = _events.FirstOrDefault(e => at >= e.Start && at < e.End);
             if (_grid.SelectedItem is null) _status.Text = "Nenhum evento neste ponto. Selecione um evento na tabela ou adicione uma nova linha.";
         }
+    }
+    internal bool HasEditedWords()
+    {
+        string Words(IEnumerable<MusicReviewEvent> events) => JsonSerializer.Serialize(events.Where(e => e.Kind == "word").OrderBy(e => e.Id).Select(e => new { e.Id, e.Label, e.Start, e.End, e.SourceWordId, e.JoinWithPrevious }));
+        return Words(_events) != Words(JsonSerializer.Deserialize<MusicReviewEvent[]>(_baselineJson) ?? []);
+    }
+    internal bool ApplyReviewNow()
+    {
+        try
+        {
+            if (_busy || !Commit()) throw new FormatException("Corrija os campos destacados antes de aplicar.");
+            PrepareReviewRequested?.Invoke();
+            Result.Events = _events.Select(e => e.Clone()).OrderBy(e => e.Start).ToList();
+            MusicEventReview.Validate(Result); _validateReview?.Invoke(Result);
+            Result.Edited = Result.Edited || Result.AnalysisId != _baselineAnalysisId || JsonSerializer.Serialize(Result.Events) != _baselineJson;
+            Result.UpdatedAt = DateTimeOffset.UtcNow; Applied?.Invoke(Result.Clone());
+            _status.Text = "Revisão aplicada à mesa, às ondas e à partitura. Salve o .panda para preservar.";
+            return true;
+        }
+        catch (Exception error) when (error is FormatException or InvalidOperationException) { _status.Text = error.Message; return false; }
     }
     private bool Commit() => _grid.CommitEdit(DataGridEditingUnit.Cell, true) && _grid.CommitEdit(DataGridEditingUnit.Row, true);
     private void Refresh(MusicReviewEvent item) { Commit(); _graphDirty = true; _grid.Items.Refresh(); _grid.SelectedItem = item; _grid.ScrollIntoView(item); Draw(); RecordHistory(); DraftChanged?.Invoke(); }
@@ -339,6 +356,12 @@ internal sealed partial class MusicEventReviewWindow : Window
         var draft = Result.Clone(); draft.Events = _events.Select(e => e.Clone()).OrderBy(e => e.Start).ToList();
         draft.Edited = draft.Edited || draft.AnalysisId != _baselineAnalysisId || JsonSerializer.Serialize(draft.Events) != _baselineJson;
         return draft;
+    }
+    internal void MergeIncomingAnalysis(TrackEventReview review)
+    {
+        if (!Commit()) return;
+        var selected = (_grid.SelectedItem as MusicReviewEvent)?.Id;
+        RecordHistory(); Load(review); SelectEvent(selected, null); DraftChanged?.Invoke();
     }
     internal void AcceptApplied(TrackEventReview review)
     {

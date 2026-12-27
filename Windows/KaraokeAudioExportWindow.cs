@@ -16,6 +16,8 @@ internal sealed class KaraokeAudioExportWindow : Window
 
     internal KaraokeAudioExportWindow(IEnumerable<string> tracks, bool combine)
     {
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         Title = combine ? "Combinar faixas de áudio" : "Exportar faixas de áudio";
         Width = 500; Height = 550; MinWidth = 420; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

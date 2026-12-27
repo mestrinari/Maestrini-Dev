@@ -48,6 +48,8 @@ internal sealed class MaestroSongSummaryWindow : Window
         _known = knownProvider?.Invoke() ?? savedSummary?.KnownSong ?? new(savedSummary?.Title ?? "Música", savedSummary?.Artist ?? "");
         _references = references ?? savedSummary?.References ?? [];
         _audioPath = File.Exists(audioPath) ? audioPath : null;
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         Title = "Panda · Pergunte ao Maestro IA";
         Width = 800; Height = 830; MinWidth = 620; MinHeight = 600;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

@@ -103,7 +103,7 @@ public partial class StemMixerWindow
     private readonly Dictionary<string, MusicEventReviewWindow> _eventEditors = [];
     private void OpenEventReview(string id, double? selectedTime = null, string? selectedEventId = null)
     {
-        if (_eventEditors.TryGetValue(id, out var current)) { current.SelectEvent(selectedEventId, selectedTime); if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal; if(!_selectingFromScore) current.Activate(); return; }
+        if (_eventEditors.TryGetValue(id, out var current)) { if (selectedEventId is not null || selectedTime.HasValue) current.SelectEvent(selectedEventId, selectedTime); if (!current.IsVisible) current.Show(); if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal; if(!_selectingFromScore) current.Activate(); return; }
         if (!CanChangeAnalysis) { KaraokeStatusText.Text = "Aguarde as análises em andamento."; return; }
         var generation = _packageLoadGeneration;
         var index = Array.FindIndex(_rows, r => r.Track.Id == id);
@@ -134,9 +134,26 @@ public partial class StemMixerWindow
         dialog.Applied += draft =>
         {
             if (generation != _packageLoadGeneration || _closed) { dialog.InvalidateContext(); return; }
-            CommitEventReview(draft); _eventReview.Drafts.Remove(id); dialog.AcceptApplied(_eventReview.Tracks[id]); dialog.UpdateLyricsContext(_karaokeDoc);
+            CommitEventReview(draft); _eventReview.Drafts.Remove(id); dialog.AcceptApplied(_eventReview.Tracks[id]); dialog.UpdateLyricsContext(_karaokeDoc); _ = RefreshLeadSheetPreviewsAsync();
         };
-        dialog.TrackRequested += next => OpenEventReview(next);
+        dialog.PrepareReviewRequested += () =>
+        {
+            var draft = dialog.GetDraft();
+            if (draft.WordsIncluded && draft.SourceLyricsRevision != MusicEventReview.LyricsRevision(_karaokeDoc))
+            {
+                if (dialog.HasEditedWords()) throw new FormatException("A letra mudou e há palavras editadas neste rascunho. Suas alterações foram mantidas; confira ou recarregue as palavras antes de aplicar.");
+                dialog.ReplaceWords(WithReviewWords(id, draft, force: true), _karaokeDoc);
+            }
+        };
+        dialog.TrackRequested += next =>
+        {
+            if (generation != _packageLoadGeneration || _closed) return;
+            StoreEditorDraft(id, dialog.GetDraft()); dialog.CaptureLayout(_viewLayout, "editor:" + id);
+            var left = dialog.Left; var top = dialog.Top; var width = dialog.Width; var height = dialog.Height;
+            OpenEventReview(next);
+            if (_eventEditors.TryGetValue(next, out var target) && target != dialog)
+            { target.Left = left; target.Top = top; target.Width = width; target.Height = height; dialog.Hide(); target.Activate(); }
+        };
         dialog.Closed += (_, _) =>
         {
             if (_eventEditors.GetValueOrDefault(id) == dialog) _eventEditors.Remove(id);

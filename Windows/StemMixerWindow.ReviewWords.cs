@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using MaestriniDev.Services.MusicTutor;
 
 namespace MaestriniDev.Windows;
@@ -60,6 +60,9 @@ public partial class StemMixerWindow
                 {
                     var start = ReviewToLyric(draft.TrackId, item.Start, draft.TimeBase); var end = ReviewToLyric(draft.TrackId, item.End, draft.TimeBase);
                     if (start is null || end <= start) throw new FormatException("As palavras precisam estar dentro do áudio da voz.");
+                    // Source/timeline conversion can introduce sub-microsecond roundoff; do not turn approval into a lyric edit.
+                    if (Math.Abs(start.Value - original[wi].Start) < 0.000001) start = original[wi].Start;
+                    if (Math.Abs(end!.Value - original[wi].End) < 0.000001) end = original[wi].End;
                     words.Add(new(item.Label, start.Value, end!.Value, original[wi].Confidence, item.JoinWithPrevious));
                 }
             }

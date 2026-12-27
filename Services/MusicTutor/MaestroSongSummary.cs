@@ -177,7 +177,9 @@ internal static class PergunteAoMaestroIa
         var fields = new[] { "styleAndAesthetics", "historicalContext", "trivia", "musicalEvaluation" };
         var schema = new { type = "object", properties = fields.ToDictionary(f => f,
             _ => new { type = "string", minLength = 1, maxLength = 700 }), required = fields, additionalProperties = false };
-        var contextJson = JsonSerializer.Serialize(new { input.Title, input.Artist, userProvidedContext = input.Context,
+        var citations = (input.References ?? []).SelectMany(sheet => sheet.Sources.Select(source => sheet.SongId + ":" + source.Id)).ToHashSet(StringComparer.Ordinal);
+        var allowedCitations = citations.Order().Select(id => "[" + id + "]").ToArray();
+        var contextJson = JsonSerializer.Serialize(new { input.Title, input.Artist, userProvidedContext = input.Context, allowedCitations,
             knownSong = input.KnownSong, references = input.References?.Select(sheet => sheet with
             { Facts = sheet.Facts.Where(f => f.ReviewStatus != "descartado").ToArray() }), completeAudioMeasurements = facts }, Json);
         var inputBytes = System.Text.Encoding.UTF8.GetByteCount(contextJson);
@@ -199,7 +201,10 @@ internal static class PergunteAoMaestroIa
                     Você também recebe letra completa, acordes detectados e metadados quando disponíveis no campo knownSong.
                     Analise os temas da letra em palavras próprias, sem reproduzir versos. Acordes detectados são estimativas.
                     Histórico: use apenas fatos das fichas e do contexto, sem afirmar verificação externa.
-                    Cite fontes como [songId:sourceId]. NUNCA invente uma referência. Compositores não são o mesmo que intérpretes.
+                    Use exclusivamente os marcadores de allowedCitations, copiando o identificador inteiro exatamente como recebido.
+                    Não escreva os placeholders songId ou sourceId e não abrevie o prefixo da ficha. allowedCitations vazio significa sem citações em colchetes.
+                    Associe os fatos à respectiva ficha e sourceIds; não atribua uma fonte a uma alegação que ela não sustenta.
+                    NUNCA invente uma referência. Compositores não são o mesmo que intérpretes.
                     Fatos com reviewStatus pendente são alegações pendentes de revisão: atribua e sinalize a incerteza.
                     Divergências devem ser preservadas; não use fatos ou fichas descartados. HumanObservations são opiniões.
                     Mesmo uma ficha confirmada é uma revisão informada pelo usuário, não uma checagem sua na internet.
@@ -221,16 +226,29 @@ internal static class PergunteAoMaestroIa
         using var request = OllamaClient.Post(endpoint, model, payload);
         return await OllamaClient.RunAsync(client, request, "pergunteAoMaestroIa", async ct =>
         {
-            using var response = await OllamaClient.SendAsync(client, request, ct).ConfigureAwait(false);
-            await OllamaClient.EnsureSuccessAsync(response, model, 64 * 1024, "pergunteAoMaestroIa", ct).ConfigureAwait(false);
-            using var envelope = await OllamaClient.ReadJsonAsync(response.Content, 64 * 1024, "Resposta do Maestro muito grande.", ct).ConfigureAwait(false);
-            var content = OllamaClient.ChatContent(envelope.RootElement, "O Maestro retornou uma resposta vazia.", "O Maestro não concluiu o resumo.");
-            var topics = JsonSerializer.Deserialize<MaestroTopics>(content, Json) ?? throw new InvalidDataException("Resumo vazio.");
-            ValidateTopics(topics);
-            var citations = (input.References ?? []).SelectMany(sheet => sheet.Sources.Select(source => sheet.SongId + ":" + source.Id)).ToHashSet(StringComparer.Ordinal);
-            foreach (var text in new[] { topics.StyleAndAesthetics, topics.HistoricalContext, topics.Trivia, topics.MusicalEvaluation })
-                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\[\]\r\n:]{1,160}:[^\[\]\r\n:]{1,100})\]"))
-                    if (!citations.Contains(match.Groups[1].Value)) throw new InvalidDataException("O Maestro citou uma fonte que não foi fornecida.");
+            var messages = payload.messages;
+            MaestroTopics? topics = null;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                using var attemptRequest = OllamaClient.Post(endpoint, model, payload with { messages = messages });
+                using var response = await OllamaClient.SendAsync(client, attemptRequest, ct).ConfigureAwait(false);
+                await OllamaClient.EnsureSuccessAsync(response, model, 64 * 1024, "pergunteAoMaestroIa", ct).ConfigureAwait(false);
+                using var envelope = await OllamaClient.ReadJsonAsync(response.Content, 64 * 1024, "Resposta do Maestro muito grande.", ct).ConfigureAwait(false);
+                var content = OllamaClient.ChatContent(envelope.RootElement, "O Maestro retornou uma resposta vazia.", "O Maestro não concluiu o resumo.");
+                topics = JsonSerializer.Deserialize<MaestroTopics>(content, Json) ?? throw new InvalidDataException("Resumo vazio.");
+                ValidateTopics(topics);
+                var invalid = new[] { topics.StyleAndAesthetics, topics.HistoricalContext, topics.Trivia, topics.MusicalEvaluation }
+                    .SelectMany(text => System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\[\]\r\n:]{1,160}:[^\[\]\r\n:]{1,100})\]")
+                    .Select(match => match.Groups[1].Value)).Where(id => !citations.Contains(id)).Distinct().ToArray();
+                if (invalid.Length == 0) break;
+                if (attempt == 1) throw new InvalidDataException("O Maestro repetiu uma citação não fornecida após a correção: " + string.Join(", ", invalid));
+                messages = [.. payload.messages, new { role = "assistant", content }, new { role = "user", content =
+                    "A resposta foi rejeitada por citações inválidas: " + JsonSerializer.Serialize(invalid) +
+                    ". Refaça os quatro tópicos. Use somente estes marcadores completos: " + JsonSerializer.Serialize(allowedCitations) +
+                    ". Retorne o mesmo JSON. Confira cada alegação no contexto original; se não houver suporte, exclua a alegação. Não apenas remova ou troque a citação de uma afirmação não sustentada." }];
+            }
+            if (topics is null) throw new InvalidDataException("Resumo vazio.");
             if (input.References is { Length: > 0 } && !input.References.Any(sheet => sheet.Review.Status == "confirmado" && sheet.Facts.Any(f => f.ReviewStatus == "confirmado")))
             {
                 const string prefix = "Fichas pendentes de confirmação: ";
@@ -239,7 +257,7 @@ internal static class PergunteAoMaestroIa
             return string.IsNullOrWhiteSpace(input.Context) && !(input.References?.Any(s => s.Facts.Any(f => f.ReviewStatus != "descartado")) ?? false)
                 ? topics with { HistoricalContext = "Não há contexto histórico confirmado disponível. Informe os fatos conhecidos e suas referências no campo de contexto para incluí-los no resumo." }
                 : topics;
-        }, TimeSpan.FromMinutes(5), "O Maestro excedeu o limite de 5 minutos. Tente o modelo 4B.", token).ConfigureAwait(false);
+        }, TimeSpan.FromMinutes(10), "O Maestro excedeu o limite de 10 minutos incluindo a correção de referências. Tente o modelo 4B.", token).ConfigureAwait(false);
     }
 
     internal static void ValidateSummary(MaestroSongSummary summary)

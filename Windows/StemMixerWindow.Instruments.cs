@@ -12,13 +12,29 @@ public partial class StemMixerWindow
     {
         if (!_instrumentHistory.TryGetValue(trackId, out var history)) _instrumentHistory[trackId] = history = [];
         history.Add(result.Clone()); _instrumentAnalyses[trackId] = result.Clone();
-        if ((!_eventReview.Tracks.TryGetValue(trackId, out var current) || !current.Edited) && !_eventReview.Drafts.ContainsKey(trackId))
+        var next = MusicEventReview.FromInstrument(trackId, result);
+        var successful = result.TryGetProperty("results", out var data) ? data.EnumerateObject().Where(p => p.Value.TryGetProperty("status", out var status) && status.GetString() == "completed")
+            .Select(p => p.Name == "notes" ? "note" : p.Name == "chords" ? "chord" : "beat").ToHashSet() : [];
+        TrackEventReview Merge(TrackEventReview current, bool preserveExisting)
         {
-            var next = MusicEventReview.FromInstrument(trackId, result);
-            var successful = result.TryGetProperty("results", out var data) ? data.EnumerateObject().Where(p => p.Value.TryGetProperty("status", out var status) && status.GetString() == "completed")
-                .Select(p => p.Name == "notes" ? "note" : p.Name == "chords" ? "chord" : "beat").ToHashSet() : [];
-            if (current is not null) next.Events.AddRange(current.Events.Where(e => !successful.Contains(e.Kind)).Select(e => e.Clone()));
-            _eventReview.Tracks[trackId] = next;
+            if (current.Events.Count > 0 && current.TimeBase != next.TimeBase) return current.Clone();
+            // Preserve corrected/pending kinds while allowing previously missing rhythm/chords to populate.
+            var protectedKinds = preserveExisting ? current.Events.Select(e => e.Kind).ToHashSet() : [];
+            var merged = current.Clone();
+            merged.Events = current.Events.Where(e => !successful.Contains(e.Kind) || protectedKinds.Contains(e.Kind)).Select(e => e.Clone())
+                .Concat(next.Events.Where(e => !protectedKinds.Contains(e.Kind))).OrderBy(e => e.Start).ThenBy(e => e.End).Select(e => e.Clone()).ToList();
+            if (!preserveExisting) { merged.AnalysisId = next.AnalysisId; merged.Stale = false; }
+            merged.UpdatedAt = DateTimeOffset.UtcNow;
+            return merged;
+        }
+        _eventReview.Tracks.TryGetValue(trackId, out var current);
+        _eventReview.Tracks[trackId] = current is null ? next : Merge(current, current.Edited);
+        if (_eventReview.Drafts.TryGetValue(trackId, out var draft))
+        {
+            var liveDraft = _eventEditors.TryGetValue(trackId, out var editor) ? editor.GetDraft() : draft;
+            var mergedDraft = Merge(liveDraft, true);
+            _eventReview.Drafts[trackId] = mergedDraft;
+            editor?.MergeIncomingAnalysis(mergedDraft);
         }
         RefreshEventOverlays(); MarkPackageChanged();
     }

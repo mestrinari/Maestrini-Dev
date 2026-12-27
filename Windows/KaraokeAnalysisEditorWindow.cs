@@ -24,6 +24,7 @@ internal sealed class KaraokeAnalysisEditorWindow : Window
         Chords = chords.ToArray(); Pitch = pitch;
         Title = "Corrigir acordes e notas da voz"; Width = 800; Height = 620; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         var layout = new DockPanel { Margin = new Thickness(14) }; Content = layout;
         var footer = new StackPanel(); DockPanel.SetDock(footer, Dock.Bottom); layout.Children.Add(footer);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap }; footer.Children.Add(status);

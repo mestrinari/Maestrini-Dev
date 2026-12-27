@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -28,7 +28,8 @@ internal sealed partial class MusicEventReviewWindow
         var delete = new Button { Content = "Excluir selecionados" }; actions.Children.Add(delete); delete.Click += (_, _) => DeleteSelectedEvents();
         var select = new Button { Content = "Selecionar todos visíveis" }; actions.Children.Add(select); select.Click += (_, _) => { if (Commit()) _grid.SelectAll(); };
         var reviewed = new Button { Content = "Marcar seleção revisada" }; actions.Children.Add(reviewed); reviewed.Click += (_, _) => MarkReviewed(false);
-        var reviewAll = new Button { Content = "Revisar todos visíveis", ToolTip = "Marca apenas os eventos exibidos pelos filtros atuais." }; actions.Children.Add(reviewAll); reviewAll.Click += (_, _) => MarkReviewed(true);
+        var reviewAll = new Button { Content = "Revisar todos visíveis", ToolTip = "Marca apenas os eventos exibidos pelos filtros atuais." }; actions.Children.Add(reviewAll); reviewAll.Content = "Revisar visíveis e aplicar"; reviewAll.Click += (_, _) => ReviewAllAndApply(false);
+        var applyAll = new Button { Content = "Revisar TODOS e aplicar", ToolTip = "Aprova todos os tipos desta trilha, inclusive os ocultos pelos filtros, e aplica à mesa." }; actions.Children.Add(applyAll); applyAll.Click += (_, _) => ReviewAllAndApply(true);
         var reloadWords = new Button { Content = "Recarregar palavras da letra", ToolTip = "Atualiza as palavras se a letra mudou em outra janela. A etapa anterior fica no Desfazer." }; actions.Children.Add(reloadWords); reloadWords.Click += (_, _) => { try { ReloadWordsRequested?.Invoke(); } catch (FormatException error) { _status.Text = error.Message; } };
         var play = new Button { Content = "▶ Play da mesa" }; actions.Children.Add(play); play.Click += async (_, _) => await PlayReviewAsync();
         var pause = new Button { Content = "Pausar" }; actions.Children.Add(pause); pause.Click += async (_, _) => { if (_pauseTransport is not null) await _pauseTransport(); };
@@ -60,10 +61,32 @@ internal sealed partial class MusicEventReviewWindow
             if (_busy || !Commit()) return; RecordHistory();
             var items = (allVisible ? _grid.Items.OfType<MusicReviewEvent>() : _grid.SelectedItems.OfType<MusicReviewEvent>()).ToArray();
             foreach (var item in items) { MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] }); if (item.LyricsRevision is not null && item.LyricsRevision != MusicEventReview.LyricsRevision(_lyrics)) throw new FormatException("Refaça os vínculos desatualizados antes de aprovar."); }
+            if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
+            Result.Stale = false;
             foreach (var item in items) item.Reviewed = true;
+            _graphDirty = true; Draw();
             _grid.Items.Refresh(); RecordHistory(); DraftChanged?.Invoke(); _status.Text = $"{items.Length} evento(s) marcado(s) como revisado(s).";
         }
         catch (FormatException error) { _status.Text = error.Message; }
+    }
+    internal bool ReviewAllAndApply(bool includeHidden = true)
+    {
+        try
+        {
+            if (_busy || !Commit()) return false;
+            PrepareReviewRequested?.Invoke(); RecordHistory();
+            var items = (includeHidden ? _events : _grid.Items.OfType<MusicReviewEvent>()).ToArray();
+            var revision = MusicEventReview.LyricsRevision(_lyrics);
+            var current = items.Where(e => e.LyricsRevision is null || e.LyricsRevision == revision).ToArray();
+            foreach (var item in current) MusicEventReview.Validate(new TrackEventReview { Events = [item.Clone()] });
+            if (Result.Stale) foreach (var item in _events) item.Reviewed = false;
+            foreach (var item in current) item.Reviewed = true;
+            Result.Stale = false; _graphDirty = true; _grid.Items.Refresh(); RecordHistory(); Draw(); DraftChanged?.Invoke();
+            if (!ApplyReviewNow()) return false;
+            _status.Text = $"{current.Length} evento(s) revisados e aplicados à mesa e à partitura." + (current.Length < items.Length ? $" {items.Length-current.Length} vínculo(s) antigos da letra continuam pendentes." : "");
+            return true;
+        }
+        catch (Exception error) when (error is FormatException or InvalidOperationException) { _status.Text = error.Message; return false; }
     }
     internal void ConfigureTransport(Func<double, string, Task> play, Func<Task> pause, Func<string, (double? Position, bool Playing)> position)
     { _playTransport = play; _pauseTransport = pause; _readTransport = position; if (IsLoaded) _transportTimer.Start(); }

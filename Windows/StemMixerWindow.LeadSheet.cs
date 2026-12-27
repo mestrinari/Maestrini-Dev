@@ -13,7 +13,7 @@ public partial class StemMixerWindow
     private ReviewedLeadSheetSource CaptureLeadSheetSource(string voiceId, string harmonyId)
     {
         var warnings = new List<string>(); var events = new List<MusicReviewEvent>(); var revision = MusicEventReview.LyricsRevision(_karaokeDoc);
-        TrackEventReview Read(string id) => _eventEditors.TryGetValue(id, out var editor) ? editor.GetDraft() : EnsureEventReview(id);
+        TrackEventReview Read(string id) => _eventEditors.TryGetValue(id, out var editor) ? editor.GetDraft() : _eventReview.Drafts.GetValueOrDefault(id) ?? WithReviewWords(id, EnsureEventReview(id));
         void Add(string id, params string[] kinds)
         {
             var review = Read(id);
@@ -68,6 +68,7 @@ public partial class StemMixerWindow
         _leadSheetWindows.Add(window);
         window.Closed+=(_,_)=>_leadSheetWindows.Remove(window);
         ConfigureScoreEditing(window,generation);
+        window.ConfigureReviewShortcuts(id => OpenEventReview(id));
         return window;
     }
 }

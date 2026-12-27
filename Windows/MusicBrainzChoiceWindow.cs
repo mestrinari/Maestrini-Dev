@@ -11,6 +11,8 @@ internal sealed class MusicBrainzChoiceWindow<T> : Window where T : class
 
     internal MusicBrainzChoiceWindow(string title, string explanation, IReadOnlyList<T> items)
     {
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml", UriKind.Relative) });
+        Style = (Style)Resources["NativeWindowStyle"];
         Title = title; Width = 760; Height = 440; MinWidth = 550; MinHeight = 330;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new DockPanel { Margin = new Thickness(18) }; Content = root;
