@@ -19,6 +19,8 @@
                 <Button x:Name="StopButton" Content="Parar" Click="Stop_Click" Margin="0,0,12,0" />
                 <Button x:Name="SaveSessionButton" Content="Salvar sessão…" Click="SaveSession_Click" Margin="0,0,12,0"
                         ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
+                <Button x:Name="SavePackageButton" Content="Salvar alterações (.panda)" Click="SavePackage_Click" Margin="0,0,12,0" IsEnabled="False"
+                        ToolTip="Salva os ajustes, letras, rascunho, resumo e referências no pacote aberto." />
                 <Button x:Name="KaraokeToggleButton" Content="Karaokê" Click="ToggleKaraoke_Click" Margin="0,0,12,0"
                         ToolTip="Abre o painel redimensionável de letra sincronizada e afinação vocal." />
                 <Button x:Name="UndoTimingButton" Content="Desfazer" Click="UndoTiming_Click" IsEnabled="False" Margin="0,0,6,0"
@@ -228,7 +230,8 @@
                 </StackPanel>
                 <Grid Grid.Row="2" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="260" />
+                        <ColumnDefinition Width="220" MinWidth="150" />
+                        <ColumnDefinition Width="6" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border Grid.Column="0" Background="#0B1220" CornerRadius="6" Padding="10" Margin="0,0,8,0">
@@ -246,30 +249,70 @@
                                 <TextBlock x:Name="PandaLibraryStatusText" TextWrapping="Wrap" Foreground="#94A3B8" />
                                 <Button Content="Importar fichas JSON…" Click="MaestroImportReferences_Click" Margin="0,8,0,4" />
                                 <TextBlock x:Name="MaestroReferencesStatusText" TextWrapping="Wrap" Foreground="#94A3B8" />
-                                <Expander x:Name="MaestroSummaryPanel" Header="Resumo do Maestro" IsExpanded="True" Visibility="Collapsed" Margin="0,12,0,0">
-                                    <StackPanel>
-                                        <TextBlock x:Name="MaestroSummaryTitle" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,4" />
-                                        <TextBlock x:Name="MaestroSummaryOrigin" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
-                                        <TextBlock Text="1. Tipo e estética" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                        <TextBlock x:Name="MaestroSummaryStyle" TextWrapping="Wrap" />
-                                        <TextBlock Text="2. Contexto histórico" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                        <TextBlock x:Name="MaestroSummaryHistory" TextWrapping="Wrap" />
-                                        <TextBlock Text="3. Curiosidades" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                        <TextBlock x:Name="MaestroSummaryTrivia" TextWrapping="Wrap" />
-                                        <TextBlock Text="4. Avaliação musical" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                        <TextBlock x:Name="MaestroSummaryEvaluation" TextWrapping="Wrap" />
-                                        <TextBlock Text="Fontes consultadas" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                        <TextBlock x:Name="MaestroSummarySources" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Expander>
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
-                <Border Grid.Column="1" Background="#0B1220" CornerRadius="6" Padding="14,10">
+                    <GridSplitter x:Name="KaraokeLibrarySplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Background="#243B5A"
+                                  ToolTip="Arraste para ajustar a biblioteca." />
+                    <Grid x:Name="KaraokeReadingGrid" Grid.Column="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="KaraokeLyricsColumn" Width="2*" MinWidth="160" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition x:Name="KaraokeDetailsColumn" Width="*" MinWidth="200" />
+                        </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="#0B1220" CornerRadius="6" Padding="14,10" Margin="0,0,6,0">
                     <ScrollViewer x:Name="KaraokeLyricsScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
                         <StackPanel x:Name="KaraokeLinesContainer" />
                     </ScrollViewer>
                 </Border>
+                        <GridSplitter x:Name="KaraokeDetailsSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
+                                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Background="#243B5A"
+                                      ToolTip="Arraste para ajustar as colunas da letra e das análises." />
+                        <Grid Grid.Column="2" Margin="6,0,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition x:Name="KaraokeMaestroCardRow" Height="2*" MinHeight="70" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition x:Name="KaraokeChordsCardRow" Height="*" MinHeight="70" />
+                            </Grid.RowDefinitions>
+                            <Border x:Name="MaestroSummaryPanel" Grid.Row="0" Background="#0B1220" CornerRadius="6" Padding="10">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Maestro" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,6" />
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <TextBlock x:Name="MaestroSummaryEmpty" Text="O resumo do Maestro aparecerá aqui ao gerar ou importar uma música com resumo salvo." TextWrapping="Wrap" Foreground="#94A3B8" />
+                                            <StackPanel x:Name="MaestroSummaryContent" Visibility="Collapsed">
+                                                <TextBlock x:Name="MaestroSummaryTitle" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                                <TextBlock x:Name="MaestroSummaryOrigin" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                                                <TextBlock Text="1. Tipo e estética" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                                <TextBlock x:Name="MaestroSummaryStyle" TextWrapping="Wrap" />
+                                                <TextBlock Text="2. Contexto histórico" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                                <TextBlock x:Name="MaestroSummaryHistory" TextWrapping="Wrap" />
+                                                <TextBlock Text="3. Curiosidades" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                                <TextBlock x:Name="MaestroSummaryTrivia" TextWrapping="Wrap" />
+                                                <TextBlock Text="4. Avaliação musical" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                                <TextBlock x:Name="MaestroSummaryEvaluation" TextWrapping="Wrap" />
+                                                <TextBlock Text="Fontes consultadas" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                                <TextBlock x:Name="MaestroSummarySources" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                            <GridSplitter x:Name="KaraokeCardsSplitter" Grid.Row="1" Height="6" VerticalAlignment="Stretch"
+                                          HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                                          ShowsPreview="True" Background="#243B5A" ToolTip="Arraste para ajustar a altura dos cards." />
+                            <Border Grid.Row="2" Background="#0B1220" CornerRadius="6" Padding="10">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Acordes analisados" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,6" />
+                                    <TextBlock x:Name="KaraokeHarmonyStatus" DockPanel.Dock="Top" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <TextBlock x:Name="KaraokeHarmonyText" Text="Nenhum acorde analisado nesta música." FontFamily="Consolas" TextWrapping="Wrap" />
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
                 </Grid>
                 <StackPanel Grid.Row="3" Margin="0,6,0,0">
                     <TextBlock x:Name="KaraokeStatusText" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />

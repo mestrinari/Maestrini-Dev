@@ -100,7 +100,9 @@ public partial class StemMixerWindow : Window
             _maestroContext = session?.MaestroContext;
             _maestroReferences = session?.MaestroReferences ?? [];
             ApplyMaestroSummary(session?.MaestroSummary);
+            InitializePackageTracking(session);
             Loaded += async (_, _) => await RestorePandaLibraryAsync();
+            Loaded += async (_, _) => await FinishPackageInitializationAsync(session);
             _meterTimer.Tick += MeterTimer_Tick;
             _seekTimer.Tick += SeekTimer_Tick;
             PositionSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(PositionDragStarted));
@@ -423,7 +425,8 @@ public partial class StemMixerWindow : Window
         base.OnClosing(e);
         var hasPendingWork = _output is not null || _buffer is not null || _switchGate.CurrentCount == 0
             || _mixdownTask is { IsCompleted: false } || _waveformTask is { IsCompleted: false }
-            || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false };
+            || _karaokeTask is { IsCompleted: false } || _pitchTask is { IsCompleted: false }
+            || _packageSaveTask is { IsCompleted: false };
         if (e.Cancel || !hasPendingWork) return;
         e.Cancel = true;
         if (_closing) return;
@@ -466,6 +469,11 @@ public partial class StemMixerWindow : Window
                 try { await pitchTask; }
                 catch { }
             }
+            if (_packageSaveTask is { } packageSaveTask)
+            {
+                try { await packageSaveTask; }
+                catch { }
+            }
             Close();
             return _closed;
         }
@@ -485,6 +493,7 @@ public partial class StemMixerWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        foreach (var track in _packageObservedTracks) track.PropertyChanged -= PackageTrackChanged;
         _libraryLoad?.Cancel();
         _meterTimer.Stop();
         _karaokeTimer.Stop();

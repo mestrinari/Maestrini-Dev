@@ -85,7 +85,7 @@ public sealed class AppActivationRouter
         try
         {
             if (_canActivate?.Invoke() == false) return;
-            var existing = Application.Current?.Windows.OfType<StemMixerWindow>()
+            var existing = Application.Current?.Windows.OfType<KaraokeWindow>()
                 .OrderByDescending(window => window.IsActive).FirstOrDefault();
             if (existing is not null)
             {
@@ -97,7 +97,7 @@ public sealed class AppActivationRouter
                 "Panda", "Karaoke", "Pacotes");
             var session = await KaraokePackageImporter.ImportAsync(SafeFullPath(path), library);
             if (_canActivate?.Invoke() == false) return;
-            var window = new StemMixerWindow(session);
+            var window = new KaraokeWindow(session);
             window.ShowKaraokePanel();
             BringToFront(window);
         }

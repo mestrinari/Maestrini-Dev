@@ -72,6 +72,13 @@ internal static class KaraokePackageImporter
             if (session.MaestroContext is null)
                 session = session with { MaestroContext = new(session.MaestroSummary?.Title ?? Path.GetFileNameWithoutExtension(zipPath),
                     session.MaestroSummary?.Artist ?? "") };
+            if (root.TryGetProperty("lyricsDraft", out var draftPath) && draftPath.ValueKind != JsonValueKind.Null)
+            {
+                var path = Resolve(folder, draftPath.GetString()!);
+                if (new FileInfo(path).Length > 256 * 1024) throw new InvalidDataException("Rascunho de letra excessivo.");
+                session = session with { LyricsDraft = await File.ReadAllTextAsync(path).ConfigureAwait(false) };
+            }
+            session = session with { PackagePath = Path.GetFullPath(zipPath) };
             await session.SaveAsync(sessionPath).ConfigureAwait(false);
             return session;
         }

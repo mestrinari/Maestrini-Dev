@@ -723,6 +723,7 @@ public partial class PetWindow : Window
         _petMenuItems.Clear();
         menu.Items.Add(CreateMenuItem("Pet AI · Voz e transcrição", () => AbrirOuFocarJanela<PetVoiceWindow>()));
         menu.Items.Add(CreateMenuItem("🎸 Tutor de Violão", () => AbrirOuFocarJanela<GuitarTutorWindow>()));
+        menu.Items.Add(CreateMenuItem("🎤 Karaokê Panda", KaraokeWindow.OpenOrFocus));
         menu.Items.Add(new Separator());
 
         // === CUBOS 3D (acesso direto em 1 clique) ===

@@ -97,6 +97,12 @@ internal sealed class MaestroReferenceStore(string? folder = null)
     {
         if (new FileInfo(path).Length > 256 * 1024) throw new InvalidDataException("A ficha excede 256 KiB.");
         var sheet = Parse(await File.ReadAllTextAsync(path, token).ConfigureAwait(false));
+        return await SaveAsync(sheet, token).ConfigureAwait(false);
+    }
+
+    internal async Task<MaestroReferenceSheet> SaveAsync(MaestroReferenceSheet sheet, CancellationToken token)
+    {
+        Validate(sheet);
         var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sheet.SongId))) + ".json";
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try

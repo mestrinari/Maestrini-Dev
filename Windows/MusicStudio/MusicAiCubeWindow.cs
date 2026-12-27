@@ -170,6 +170,7 @@ public sealed class MusicAiCubeWindow : Window, ICubeHost
                 ("Estrutura (Seções)", "module:Structure"),
                 ("Stems (Demucs)", "module:Stems"),
                 ("Mesa de Stems", "action:stem-mixer"),
+                ("Karaokê Panda", "action:karaoke"),
                 ("MusicXML", "module:MusicXml"),
                 ("Relatório JSON", "action:export-report"),
                 ("Converter Mídia", "action:converter")
@@ -285,7 +286,7 @@ public sealed class MusicAiCubeWindow : Window, ICubeHost
             layout.Children.Add(headerExtra);
         }
 
-        var grid = new UniformGrid { Columns = 2, Rows = 3 };
+        var grid = new UniformGrid { Columns = 2, Rows = (buttons.Length + 1) / 2 };
         Grid.SetRow(grid, hasExtra ? 2 : 1);
 
         foreach (var (label, action) in buttons)
@@ -337,6 +338,9 @@ public sealed class MusicAiCubeWindow : Window, ICubeHost
                 break;
             case "action:stem-mixer":
                 _workspace.Host.StudioOpenStemMixer();
+                break;
+            case "action:karaoke":
+                KaraokeWindow.OpenOrFocus();
                 break;
             case "action:export-report":
                 _workspace.Host.StudioExportAnalysisReport();
@@ -444,6 +448,8 @@ public sealed class MusicAiCubeWindow : Window, ICubeHost
 
         var openFull = new MenuItem { Header = "Abrir Janela Completa (Tutor de Violão)" };
         openFull.Click += (_, _) => MusicStudioWorkspace.OpenFullClassicWindow();
+        var karaoke = new MenuItem { Header = "Abrir Karaokê Panda" };
+        karaoke.Click += (_, _) => KaraokeWindow.OpenOrFocus();
 
         menu.Items.Insert(0, modulesMenu);
         menu.Items.Insert(1, pipAllOn);
@@ -451,6 +457,7 @@ public sealed class MusicAiCubeWindow : Window, ICubeHost
         menu.Items.Insert(3, arrange);
         menu.Items.Insert(4, hideAll);
         menu.Items.Insert(5, openFull);
+        menu.Items.Insert(6, karaoke);
         menu.Items.Insert(6, new Separator());
     }
 

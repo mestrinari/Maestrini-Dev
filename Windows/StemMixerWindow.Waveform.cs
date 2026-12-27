@@ -40,6 +40,7 @@ public partial class StemMixerWindow
 
     private void UpdateAppliedTiming(int index)
     {
+        MarkPackageChanged();
         _rows[index].UpdateTiming(_mixer.GetTiming(index));
         PositionSlider.Maximum = (double)_mixer.TotalFrames / _mixer.WaveFormat.SampleRate;
         _displayedSecond = -1;

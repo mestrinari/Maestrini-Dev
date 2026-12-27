@@ -19,6 +19,7 @@ public partial class StemMixerWindow
         var payload = analysis is null ? null : MusicSessionSummarizer.BuildPayload(analysis);
         _maestroContext = (context ?? new MaestroSongContext(Path.GetFileNameWithoutExtension(path ?? _sessionFileName))) with
             { Harmony = payload?.Harmony ?? context?.Harmony, Analysis = payload ?? context?.Analysis };
+        UpdateKaraokeHarmonyCard();
     }
 
     private MaestroSongContext BuildMaestroContext()
@@ -42,7 +43,8 @@ public partial class StemMixerWindow
             _maestroContext = summary.KnownSong ?? _maestroContext;
             _maestroReferences = summary.References ?? _maestroReferences;
         }
-        MaestroSummaryPanel.Visibility = summary is null ? Visibility.Collapsed : Visibility.Visible;
+        MaestroSummaryContent.Visibility = summary is null ? Visibility.Collapsed : Visibility.Visible;
+        MaestroSummaryEmpty.Visibility = summary is null ? Visibility.Visible : Visibility.Collapsed;
         MaestroSummaryTitle.Text = summary is null ? "" : string.IsNullOrWhiteSpace(summary.Artist) ? summary.Title : $"{summary.Title} — {summary.Artist}";
         MaestroSummaryOrigin.Text = summary is null ? "" : $"{summary.Model} · {summary.CreatedAt.ToLocalTime():g} · Comentário automático; contexto histórico informado pelo usuário.";
         MaestroSummaryStyle.Text = summary?.Topics.StyleAndAesthetics ?? "";
@@ -51,6 +53,28 @@ public partial class StemMixerWindow
         MaestroSummaryEvaluation.Text = summary?.Topics.MusicalEvaluation ?? "";
         MaestroSummarySources.Text = string.Join("\n", (summary?.References ?? []).SelectMany(sheet => sheet.Sources.Select(source =>
             $"[{sheet.SongId}:{source.Id}] {source.Title} — {source.UrlOrBibliographicReference} (revisão da ficha: {sheet.Review.Status})")));
+        UpdateKaraokeHarmonyCard();
+        MarkPackageChanged();
+    }
+
+    private void UpdateKaraokeHarmonyCard()
+    {
+        var context = BuildMaestroContext();
+        var harmony = context.Harmony ?? context.Analysis?.Harmony ?? _maestroSummary?.KnownSong?.Harmony;
+        if (harmony is null || harmony.Chords.Count == 0)
+        {
+            KaraokeHarmonyStatus.Text = "A harmonia aparece aqui quando estiver disponível no contexto da música.";
+            KaraokeHarmonyText.Text = "Nenhum acorde analisado nesta música.";
+            return;
+        }
+        static string Time(double seconds)
+        {
+            var value = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            return $"{(int)value.TotalMinutes:00}:{value.Seconds:00}.{value.Milliseconds / 10:00}";
+        }
+        KaraokeHarmonyStatus.Text = $"Motor: {harmony.PrimaryEngine} · Tom estimado: {harmony.EstimatedKey ?? "não determinado"} · {harmony.Chords.Count} evento(s)";
+        KaraokeHarmonyText.Text = string.Join("\n", harmony.Chords.Select(chord =>
+            $"{Time(chord.StartSeconds)}–{Time(chord.EndSeconds)}  {chord.Chord}" + (string.IsNullOrWhiteSpace(chord.RomanNumeral) ? "" : $" ({chord.RomanNumeral})")));
     }
 
     private async Task RestorePandaLibraryAsync()

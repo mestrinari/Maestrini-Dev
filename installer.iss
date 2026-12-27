@@ -54,7 +54,7 @@ Name: "{autodesktop}\Maestrini Dev"; Filename: "{app}\Maestrini Dev.exe"; Tasks:
 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage"; ValueType: string; ValueName: ""; ValueData: "Pacote de karaoke Panda"; Flags: uninsdeletekey; Tasks: registerassoc
-Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"",0"; Tasks: registerassoc
+Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\assets\Cantando.ico"",0"; Tasks: registerassoc
 Root: HKA; Subkey: "Software\Classes\MaestriniDev.KaraokePackage\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Maestrini Dev.exe"" --open-karaoke ""%1"""; Tasks: registerassoc
 Root: HKA; Subkey: "Software\Classes\.panda"; ValueType: string; ValueName: ""; ValueData: "MaestriniDev.KaraokePackage"; Flags: uninsdeletevalue; Tasks: registerassoc
 Root: HKA; Subkey: "Software\Classes\.panda\OpenWithProgids"; ValueType: string; ValueName: "MaestriniDev.KaraokePackage"; ValueData: ""; Flags: uninsdeletevalue; Tasks: registerassoc

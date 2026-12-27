@@ -8,7 +8,9 @@ A janela oferece os quatro tópicos: tipo de música e estética, contexto hist�
 
 Importe as fichas usando **Importar fichas JSON…** na biblioteca (vários arquivos) ou **Importar ficha desta música (JSON)…** na janela do Maestro (vínculo explícito). A base local fica em `%LOCALAPPDATA%\Panda\Maestro\Referencias`. A consulta é automática por songId ou título/artista normalizados; títulos com gravações ambíguas não são vinculados silenciosamente. A seleção explícita da ficha preenche os dados de identificação, autores e álbum sem digitação.
 
-O contexto manual é opcional e complementa os dados existentes. O aplicativo registra as fontes e seus fatos, mas não verifica os links nem consulta a internet nesta versão. Estados pendente, confirmado, divergente e descartado são preservados; fatos descartados são retirados do prompt. Fichas inteiramente pendentes recebem uma indicação explícita no tópico histórico. As citações usam `[songId:sourceId]`; referências desconhecidas na resposta são recusadas.
+O contexto manual é opcional e complementa os dados existentes. O aplicativo registra as fontes e seus fatos, mas não verifica os links automaticamente nem faz busca geral de artigos na internet. Estados pendente, confirmado, divergente e descartado são preservados; fatos descartados são retirados do prompt. Fichas inteiramente pendentes recebem uma indicação explícita no tópico histórico. As citações usam `[songId:sourceId]`; referências desconhecidas na resposta são recusadas.
+
+A consulta opcional **Buscar no MusicBrainz…** acrescenta uma fonte externa de metadados ao fluxo. Ela exige escolher a gravação e a edição, salva os dados como pendentes e mantém letra e áudio locais. Consulte [MusicBrainz no Maestro](MUSICBRAINZ.md). A consulta de links arbitrários e a busca geral de artigos continuam fora deste fluxo.
 
 Sem contexto histórico nem ficha correspondente, o tópico informa que não há informação confirmada disponível. Sem dados de estilo ou instrumentos, o modelo deve explicitar a limitação. A avaliação utiliza os resultados existentes, identificando origem e incerteza, sem simular audição pelo modelo textual.
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace MaestriniDev.Services;
 
@@ -72,7 +73,7 @@ public static class WindowsIntegrationRegistrySpec
                 $"\"{executablePath}\" --open-image \"%1\"");
             AddProgId(entries, ImageProjectProgId, "Projeto de Imagem Maestrini", iconRef,
                 $"\"{executablePath}\" --open-image-project \"%1\"");
-            AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", iconRef,
+            AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", KaraokeIconReference(executablePath),
                 $"\"{executablePath}\" --open-karaoke \"%1\"");
 
             // Extensões proprietárias associadas diretamente
@@ -137,7 +138,7 @@ public static class WindowsIntegrationRegistrySpec
     {
         if (string.IsNullOrWhiteSpace(executablePath)) throw new ArgumentException("Executável obrigatório.", nameof(executablePath));
         var entries = new List<RegistryEntrySpec>();
-        AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", $"\"{executablePath}\",0",
+        AddProgId(entries, KaraokePackageProgId, "Pacote de karaokê Panda", KaraokeIconReference(executablePath),
             $"\"{executablePath}\" --open-karaoke \"%1\"");
         entries.Add(new RegistryEntrySpec(@"Software\Classes\.panda", null, KaraokePackageProgId));
         AddExtensionGroup(entries, KaraokePackageExtensions, KaraokePackageProgId);
@@ -147,6 +148,13 @@ public static class WindowsIntegrationRegistrySpec
         entries.Add(new RegistryEntrySpec($@"{CapabilitiesPath}\FileAssociations", ".panda", KaraokePackageProgId));
         entries.Add(new RegistryEntrySpec(RegisteredApplicationsPath, AppDisplayName, CapabilitiesPath));
         return entries;
+    }
+
+    private static string KaraokeIconReference(string executablePath)
+    {
+        var directory = Path.GetDirectoryName(executablePath);
+        var path = Path.Combine(string.IsNullOrEmpty(directory) ? AppContext.BaseDirectory : directory, "assets", "Cantando.ico");
+        return $"\"{path}\",0";
     }
 
     private static void AddProgId(

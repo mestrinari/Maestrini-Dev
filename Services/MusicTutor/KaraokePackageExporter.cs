@@ -10,10 +10,14 @@ internal static class KaraokePackageExporter
     internal static async Task ExportAsync(string destination, StemMixerSession session,
         KaraokeLyricsDocument lyrics, int vocalsIndex, VocalPitchReference? pitch, double offsetMs,
         MaestroSongSummary? maestroSummary = null, MaestroSongContext? songContext = null,
-        MaestroReferenceSheet[]? references = null)
+        MaestroReferenceSheet[]? references = null, string? lyricsDraft = null)
     {
         destination = Path.GetFullPath(destination);
         maestroSummary ??= session.MaestroSummary;
+        lyricsDraft ??= session.LyricsDraft;
+        if (lyricsDraft is not null && Encoding.UTF8.GetByteCount(lyricsDraft) > 256 * 1024)
+            throw new InvalidDataException("Rascunho de letra excede 256 KiB.");
+        if (lyricsDraft == KaraokeSynchronizer.BuildEditableText(lyrics)) lyricsDraft = null;
         songContext ??= session.MaestroContext ?? maestroSummary?.KnownSong;
         references ??= session.MaestroReferences.Length > 0 ? session.MaestroReferences : maestroSummary?.References ?? [];
         var staging = Path.Combine(Path.GetTempPath(), "panda-karaoke-" + Guid.NewGuid().ToString("N"));
@@ -43,12 +47,15 @@ internal static class KaraokePackageExporter
                 await PergunteAoMaestroIa.SaveSummaryAsync(Path.Combine(staging, "maestro.summary.json"), maestroSummary).ConfigureAwait(false);
             if (songContext is not null)
                 await MaestroReferenceStore.SavePackageAsync(Path.Combine(staging, "maestro.context.json"), new(songContext, references)).ConfigureAwait(false);
+            if (lyricsDraft is not null)
+                await File.WriteAllTextAsync(Path.Combine(staging, "lyrics.draft.txt"), lyricsDraft).ConfigureAwait(false);
             var manifest = new
             {
                 format = "panda-karaoke", version = 1, session = "karaoke.pandamix", lyrics = "letra.lrc",
                 vocalsTrack = vocalsIndex, synchronizationOffsetMs = offsetMs,
                 maestroSummary = maestroSummary is null ? null : "maestro.summary.json",
-                maestroContext = songContext is null ? null : "maestro.context.json"
+                maestroContext = songContext is null ? null : "maestro.context.json",
+                lyricsDraft = lyricsDraft is null ? null : "lyrics.draft.txt"
             };
             await File.WriteAllTextAsync(Path.Combine(staging, "karaoke.json"),
                 JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true })).ConfigureAwait(false);

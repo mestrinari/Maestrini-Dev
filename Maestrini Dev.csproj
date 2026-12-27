@@ -54,6 +54,7 @@
     <Content Include="Tools\FFmpeg\ffmpeg.exe" Condition="Exists('Tools\FFmpeg\ffmpeg.exe')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="assets\Panda\colecao-metal-panda\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="assets\Panda\super-panda\*.png" />
+    <Content Include="assets\Cantando.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <None Remove="arvore_projeto.txt" />

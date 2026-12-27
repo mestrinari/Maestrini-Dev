@@ -26,6 +26,7 @@ internal sealed class MaestroSongSummaryWindow : Window
     private string? _audioPath;
     private bool _closed;
     private bool _restoring;
+    private bool _loadingModels;
     internal MaestroSongSummary? CurrentSummary { get; private set; }
     internal event Action<MaestroSongSummary?>? SummaryChanged;
     internal event Action<MaestroSongContext, MaestroReferenceSheet[]>? ContextChanged;
@@ -35,6 +36,9 @@ internal sealed class MaestroSongSummaryWindow : Window
     private readonly StemMixerSession? _mixSession;
     private readonly Button _importReference = new() { Content = "Importar ficha desta música (JSON)…", Margin = new Thickness(0, 8, 0, 4) };
     private readonly TextBlock _referenceText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+    private readonly Button _musicBrainz = new() { Content = "Buscar no MusicBrainz…", Margin = new Thickness(0, 4, 0, 4) };
+    private readonly CheckBox _mbAlbum = new() { Content = "Usar álbum conhecido na busca", IsChecked = true, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly ComboBox _mbVersion = new() { ItemsSource = new[] { "Todas as versões", "Excluir versões marcadas como live", "Somente versões marcadas como live" }, SelectedIndex = 0 };
 
     internal MaestroSongSummaryWindow(MaestroSongSummary? savedSummary = null, Func<MaestroSongContext>? knownProvider = null,
         MaestroReferenceSheet[]? references = null, StemMixerSession? mixSession = null, string? audioPath = null)
@@ -51,7 +55,7 @@ internal sealed class MaestroSongSummaryWindow : Window
         panel.Children.Add(new TextBlock { Text = "Pergunte ao Maestro IA", FontSize = 24, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 8) });
         panel.Children.Add(new TextBlock
         {
-            Text = "O Maestro recebe automaticamente os dados disponíveis da mesa: letra, acordes, identificação e fichas correspondentes. O modelo usa texto e medições; fatos pendentes não são verificados na internet.",
+            Text = "O Maestro recebe automaticamente os dados disponíveis da mesa: letra, acordes, identificação e fichas correspondentes. O modelo usa texto e medições; fatos pendentes não são confirmados automaticamente.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
         });
         panel.Children.Add(_choose); panel.Children.Add(_file);
@@ -60,6 +64,9 @@ internal sealed class MaestroSongSummaryWindow : Window
         AddField(panel, "Modelo instalado no Ollama", _models);
         AddField(panel, "Contexto conhecido e referências (opcional; até 3000 caracteres)", _context);
         panel.Children.Add(_importReference); panel.Children.Add(_referenceText);
+        panel.Children.Add(_musicBrainz);
+        panel.Children.Add(_mbAlbum); panel.Children.Add(_mbVersion);
+        panel.Children.Add(new TextBlock { Text = "A busca envia título, artista e os filtros escolhidos ao MusicBrainz. A gravação e a edição serão escolhidas na lista; áudio e letra permanecem locais.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
         panel.Children.Add(new TextBlock { Text = "8B prioriza qualidade; 4B reduz o tempo de resposta. Contexto ajustado ao material disponível · temperatura 0,2.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -81,6 +88,7 @@ internal sealed class MaestroSongSummaryWindow : Window
         _context.TextChanged += (_, _) => InvalidateDisplay();
         _models.SelectionChanged += (_, _) => { InvalidateDisplay(); UpdateButtons(); };
         _importReference.Click += ImportReference_Click;
+        _musicBrainz.Click += MusicBrainz_Click;
         FillKnownFields();
         if (savedSummary is not null) DisplaySummary(savedSummary, "Resumo carregado do pacote, sem consultar o Ollama.");
         Loaded += async (_, _) =>
@@ -102,11 +110,12 @@ internal sealed class MaestroSongSummaryWindow : Window
         _generate.IsEnabled = _refresh.IsEnabled = ready;
     }
 
-    private void IdentityChanged()
+    private async void IdentityChanged()
     {
         if (_restoring || _work is not null) return;
         _known = _known with { SongId = null, Composers = null, Album = null };
         _references = []; InvalidateDisplay(); UpdateButtons();
+        if (_models.Items.Count == 0) await LoadModelsAsync();
     }
 
     private MaestroSongContext CurrentContext()
@@ -123,6 +132,8 @@ internal sealed class MaestroSongSummaryWindow : Window
         {
             _title.Text = _known.Title; _artist.Text = _known.Artist;
             _file.Text = _audioPath ?? "Áudio da mesa atual: será preparado automaticamente para a análise.";
+            _mbAlbum.Content = string.IsNullOrWhiteSpace(_known.Album) ? "Álbum não informado" : $"Usar álbum conhecido na busca: {_known.Album}";
+            _mbAlbum.IsEnabled = _work is null && !string.IsNullOrWhiteSpace(_known.Album);
         }
         finally { _restoring = false; }
     }
@@ -155,6 +166,7 @@ internal sealed class MaestroSongSummaryWindow : Window
             _known = CurrentContext() with { SongId = sheet.SongId, Title = sheet.Work.Title, Artist = sheet.Recording.Artist,
                 Composers = sheet.Work.Composers, Album = sheet.Recording.Album };
             _references = [sheet]; FillKnownFields(); await RefreshReferencesAsync();
+            if (_models.Items.Count == 0) await LoadModelsAsync();
         }
         catch (Exception error) { if (!_closed) _referenceText.Text = $"Não foi possível importar a ficha: {error.Message}"; }
     }
@@ -171,8 +183,79 @@ internal sealed class MaestroSongSummaryWindow : Window
         _details.Text = "";
     }
 
+    private async void MusicBrainz_Click(object sender, RoutedEventArgs e)
+    {
+        if (_work is not null) return;
+        using var work = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _work = work;
+        _choose.IsEnabled = _title.IsEnabled = _artist.IsEnabled = _context.IsEnabled = _models.IsEnabled = false;
+        _musicBrainz.IsEnabled = _importReference.IsEnabled = false; _cancel.IsEnabled = true; UpdateButtons();
+        _mbVersion.IsEnabled = _mbAlbum.IsEnabled = false;
+        try
+        {
+            var client = new MusicBrainzClient();
+            _status.Text = "Buscando gravações no MusicBrainz…";
+            var matches = await client.SearchAsync(_title.Text, _artist.Text, work.Token,
+                _mbAlbum.IsChecked == true ? _known.Album : null, _mbVersion.SelectedIndex == 0 ? null : _mbVersion.SelectedIndex == 2);
+            if (_closed) return;
+            if (matches.Length == 0) { _status.Text = "Nenhuma gravação encontrada. As referências existentes foram preservadas."; return; }
+            var choose = new MusicBrainzChoiceWindow<MusicBrainzRecording>("MusicBrainz · Escolher gravação",
+                "Escolha a gravação correspondente ao seu áudio. O score mede correspondência da busca; não confirma a versão nem a autoria.", matches) { Owner = this };
+            if (choose.ShowDialog() != true || choose.Selected is not { } selected) { _status.Text = "Busca cancelada."; return; }
+            _status.Text = "Consultando gravação e edições…";
+            var details = await client.GetRecordingAsync(selected.Id, work.Token);
+            if (_closed) return;
+            MusicBrainzRelease? release = null;
+            if (details.Releases.Length > 0)
+            {
+                var options = new[] { new MusicBrainzRelease(null, "Não vincular uma edição", null, "preservar versão desconhecida") }.Concat(details.Releases).ToArray();
+                var editions = new MusicBrainzChoiceWindow<MusicBrainzRelease>("MusicBrainz · Escolher edição",
+                    "Escolha a edição do seu áudio ou deixe-a desconhecida. As edições retornadas podem ser uma lista parcial. A mais antiga não é automaticamente o lançamento original.", options) { Owner = this };
+                if (editions.ShowDialog() != true) { _status.Text = "Seleção cancelada."; return; }
+                if (editions.Selected?.Id is not null) release = editions.Selected;
+            }
+            MusicBrainzWork? linkedWork = details.Works.Length == 1 ? details.Works[0] : null;
+            if (details.Works.Length > 1)
+            {
+                var works = new MusicBrainzChoiceWindow<MusicBrainzWork>("MusicBrainz · Obra associada",
+                    "Esta gravação está associada a várias obras. Escolha a obra da ficha ou mantenha sem vínculo.",
+                    new[] { new MusicBrainzWork(null, "Não vincular uma obra", "autoria desconhecida") }.Concat(details.Works).ToArray()) { Owner = this };
+                if (works.ShowDialog() != true) { _status.Text = "Seleção cancelada."; return; }
+                linkedWork = works.Selected?.Id is null ? null : works.Selected;
+            }
+            _status.Text = "Consultando créditos e preparando a ficha…";
+            var collected = await client.CollectAsync(details, release, linkedWork, work.Token);
+            if (_closed) return;
+            var previous = _references.Length == 1 ? _references[0] : null;
+            var sheet = MusicBrainzClient.Merge(previous, collected);
+            await new MaestroReferenceStore().SaveAsync(sheet, work.Token);
+            if (_closed) return;
+            CurrentSummary = null; SummaryChanged?.Invoke(null);
+            foreach (var topic in _topics) topic.Text = "Gere o resumo com as referências atualizadas.";
+            _known = CurrentContext() with { SongId = sheet.SongId, Title = sheet.Work.Title, Artist = sheet.Recording.Artist,
+                Composers = sheet.Work.Composers, Album = sheet.Recording.Album };
+            _references = [sheet]; FillKnownFields(); await RefreshReferencesAsync();
+            _status.Text = "Dados e fontes MusicBrainz salvos na ficha, pendentes de revisão. Gere o resumo para usar o novo contexto.";
+        }
+        catch (OperationCanceledException) { if (!_closed) _status.Text = "Consulta cancelada."; }
+        catch (Exception error) { if (!_closed) _status.Text = $"Não foi possível consultar o MusicBrainz: {error.Message}"; }
+        finally
+        {
+            _work = null;
+            if (!_closed)
+            {
+                _choose.IsEnabled = _title.IsEnabled = _artist.IsEnabled = _context.IsEnabled = _models.IsEnabled = true;
+                _musicBrainz.IsEnabled = _importReference.IsEnabled = true; _cancel.IsEnabled = false; UpdateButtons();
+                _mbVersion.IsEnabled = true; _mbAlbum.IsEnabled = !string.IsNullOrWhiteSpace(_known.Album);
+                if (CurrentSummary is null && _models.Items.Count == 0) await LoadModelsAsync();
+            }
+        }
+    }
+
     private async Task LoadModelsAsync()
     {
+        if (_loadingModels || _closed) return;
+        _loadingModels = true;
         try
         {
             _status.Text = "Consultando os modelos instalados no Ollama…";
@@ -180,11 +263,14 @@ internal sealed class MaestroSongSummaryWindow : Window
             if (_closed) return;
             _models.ItemsSource = models;
             _models.SelectedItem = PergunteAoMaestroIa.ChooseModel(models, Environment.GetEnvironmentVariable("MAESTRINI_MAESTRO_MODEL"));
-            _status.Text = "Modelo selecionado. Escolha a gravação completa e gere os quatro tópicos.";
+            _status.Text = _mixSession is not null || _audioPath is not null
+                ? "Modelo selecionado. Gere os quatro tópicos com os dados da música."
+                : "Modelo selecionado. Escolha o áudio completo para gerar os quatro tópicos.";
             UpdateButtons();
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!_closed) _status.Text = $"Ollama indisponível: {error.Message}"; }
+        finally { _loadingModels = false; }
     }
 
     private async void Choose_Click(object sender, RoutedEventArgs e)
@@ -209,6 +295,7 @@ internal sealed class MaestroSongSummaryWindow : Window
         string? temporaryAudio = null;
         _choose.IsEnabled = _title.IsEnabled = _artist.IsEnabled = _context.IsEnabled = _models.IsEnabled = false;
         _importReference.IsEnabled = false;
+        _musicBrainz.IsEnabled = false;
         _cancel.IsEnabled = true; UpdateButtons();
         try
         {
@@ -242,6 +329,7 @@ internal sealed class MaestroSongSummaryWindow : Window
             {
                 _choose.IsEnabled = _title.IsEnabled = _artist.IsEnabled = _context.IsEnabled = _models.IsEnabled = true;
                 _importReference.IsEnabled = true;
+                _musicBrainz.IsEnabled = true;
                 _cancel.IsEnabled = false; UpdateButtons();
             }
         }

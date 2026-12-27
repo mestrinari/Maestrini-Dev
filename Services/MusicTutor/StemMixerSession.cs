@@ -34,6 +34,8 @@ internal sealed record StemMixerSession(int Version, StemTrackState[] Tracks, fl
     internal bool ShouldRepeat => RepeatLoop ?? (Loop is not null);
     // Optional package document, hydrated by the package importer rather than embedded in the mix session.
     internal MaestroSongSummary? MaestroSummary { get; init; }
+    internal string? PackagePath { get; init; }
+    internal string? LyricsDraft { get; init; }
     internal MaestroSongContext? MaestroContext { get; init; }
     internal MaestroReferenceSheet[] MaestroReferences { get; init; } = [];
     internal StemExportSettings ExportSettings => Export ?? StemExportSettings.Default;
