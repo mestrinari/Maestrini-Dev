@@ -65,6 +65,7 @@ public partial class StemMixerWindow
 
     private void RestoreSavedKaraoke(StemMixerSession? session)
     {
+        _playbackLyrics = session?.PlaybackLyrics;
         if (session?.SavedKaraoke is not { } saved) return;
         if (saved.Lyrics is { } lyrics) ApplyKaraokeDocument(lyrics, "Letra sincronizada restaurada.");
         _vocalPitchRef = saved.Pitch;
@@ -159,7 +160,7 @@ public partial class StemMixerWindow
             DeviceLatencyMode.SelectedValue as string ?? "default") with
         {
             Loop = loop, RepeatLoop = repeat, LoopEndsAtMixEnd = loop is not null && automaticEnd, Export = export,
-            ViewLayout = CaptureViewLayout(), Review = _eventReview.Clone(), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
+            ViewLayout = CaptureViewLayout(), PlaybackLyrics = _playbackLyrics, Review = _eventReview.Clone(), InstrumentHistory = _instrumentHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
             SongParts = _songParts, SongPartsStale = _songPartsStale, ChordReplacements = new(_chordReplacements), InstrumentAnalyses = new(_instrumentAnalyses), Detection = _detectionSettings
         };
     }

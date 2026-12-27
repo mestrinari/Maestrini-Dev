@@ -17,18 +17,13 @@ namespace MaestriniDev.Windows;
 
 public partial class KaraokePlayerWindow : Window
 {
-    private static readonly Brush Upcoming = MakeBrush("#D7E0EF");
-    private static readonly Brush Sung = MakeBrush("#8AE3CD");
-    private static readonly Brush Singing = MakeBrush("#FFF0A6");
     private readonly ObservableCollection<QueueEntry> _queue = [];
     private readonly CancellationTokenSource _lifetime = new();
     private readonly DispatcherTimer _timer;
-    private readonly List<(Run Run, double Start, double End)> _timedRuns = [];
     private Song? _song;
     private Playback? _playback;
     private Task _operation = Task.CompletedTask;
     private Task? _closeTask;
-    private int _line = -2;
     private bool _busy, _closing, _closed, _seeking, _updatingPosition, _queueOpen, _triviaEnabled = true, _compactTriviaOpen, _fullscreen;
     private WindowState _previousState;
     private WindowStyle _previousStyle;
@@ -100,7 +95,7 @@ public partial class KaraokePlayerWindow : Window
         try
         {
             var session = await KaraokePackageImporter.ImportAsync(path, folder, token);
-            var lyrics = session.SavedKaraoke?.Lyrics;
+            var lyrics = session.PlaybackLyrics ?? session.SavedKaraoke?.Lyrics;
             if (lyrics is null && session.KaraokeVocalsTrack is int voice)
                 lyrics = await KaraokeSynchronizer.TryLoadForSourceAsync(session.Tracks[voice].Path, packaged: true, token);
             mixer = await Task.Run(() => new StemMixer(session), token);
@@ -128,16 +123,16 @@ public partial class KaraokePlayerWindow : Window
         SongTitle.Text = FirstText(song.Session.MaestroContext?.Title, summary?.Title, Path.GetFileNameWithoutExtension(song.Path));
         Artist.Text = FirstText(song.Session.MaestroContext?.Artist, summary?.Artist);
         TriviaText.Text = summary?.Topics.Trivia ?? string.Empty;
+        _updatingPosition = true;
         Position.Maximum = (double)song.Mixer.TotalFrames / song.Mixer.WaveFormat.SampleRate;
-        _line = -2;
-        _timedRuns.Clear();
-        CurrentLine.Children.Clear();
-        PreviousLine.Text = NextLine.Text = string.Empty;
+        _updatingPosition = false;
         var draft = FirstText(song.Session.LyricsDraft, song.Session.SavedKaraoke?.Draft);
         EmptyLyrics.Text = string.IsNullOrWhiteSpace(draft) ? "Instrumental" : draft;
         var hasTiming = song.Lyrics?.Lines.Count > 0;
         EmptyLyricsPanel.Visibility = hasTiming ? Visibility.Collapsed : Visibility.Visible;
         Status.Text = !hasTiming && !string.IsNullOrWhiteSpace(draft) ? "Letra sem sincronização." : string.Empty;
+        ConfigurePlayerHarmony(song.Session);
+        RebuildPlayerLyrics();
         SetPosition(0);
         UpdateControls();
     }
@@ -235,81 +230,6 @@ public partial class KaraokePlayerWindow : Window
         ShowPosition();
     }
 
-    private void ShowPosition()
-    {
-        static string Clock(double seconds) => $"{(int)(seconds / 60)}:{(int)seconds % 60:00}";
-        TimeLabel.Text = $"{Clock(Position.Value)} / {Clock(Position.Maximum)}";
-        if (_song is not { Lyrics: { } lyrics } song || lyrics.Lines.Count == 0) return;
-
-        var timeline = Position.Value + song.Session.KaraokeOffsetMs / 1000.0;
-        var time = song.Session.KaraokeVocalsTrack is int voice
-            ? song.Mixer.GetTiming(voice).ToSource(timeline) : timeline;
-        var lines = lyrics.Lines;
-        var index = -1;
-        if (time is double seconds)
-        {
-            var low = 0;
-            var high = lines.Count;
-            while (low < high)
-            {
-                var middle = (low + high) / 2;
-                if (lines[middle].Start <= seconds) low = middle + 1;
-                else high = middle;
-            }
-            index = low - 1;
-        }
-        if (_line != index)
-        {
-            _line = index;
-            PreviousLine.Text = index > 0 ? lines[index - 1].Text : string.Empty;
-            NextLine.Text = index + 1 < lines.Count ? lines[index + 1].Text : string.Empty;
-            CurrentLine.Children.Clear();
-            _timedRuns.Clear();
-            if (index >= 0) BuildLine(lines[index]);
-        }
-        foreach (var (run, start, end) in _timedRuns)
-        {
-            var brush = time is not double at || at < start ? Upcoming : at < end ? Singing : Sung;
-            if (!ReferenceEquals(run.Foreground, brush)) run.Foreground = brush;
-        }
-    }
-
-    private void BuildLine(KaraokeLine line)
-    {
-        var words = line.Words.Count > 0 ? line.Words : [new KaraokeWord(line.Text, line.Start, line.End)];
-        TextBlock? wordBlock = null;
-        foreach (var word in words)
-        {
-            if (wordBlock is null || !word.JoinWithPrevious)
-            {
-                wordBlock = new TextBlock { FontSize = 34, FontWeight = FontWeights.SemiBold, Margin = new Thickness(5, 1, 5, 1), TextWrapping = TextWrapping.Wrap };
-                CurrentLine.Children.Add(wordBlock);
-            }
-            var syllables = word.Syllables;
-            if (syllables is not { Count: > 0 })
-            {
-                AddRun(wordBlock, word.Text, word.Start, word.End);
-                continue;
-            }
-            var cursor = 0;
-            foreach (var syllable in syllables.OrderBy(s => s.CharacterStart))
-            {
-                if (syllable.CharacterStart > cursor)
-                    AddRun(wordBlock, word.Text[cursor..syllable.CharacterStart], word.Start, syllable.Start);
-                AddRun(wordBlock, syllable.Text, syllable.Start, syllable.End);
-                cursor = syllable.CharacterStart + syllable.CharacterLength;
-            }
-            if (cursor < word.Text.Length) AddRun(wordBlock, word.Text[cursor..], word.Start, word.End);
-        }
-    }
-
-    private void AddRun(TextBlock block, string text, double start, double end)
-    {
-        var run = new Run(text) { Foreground = Upcoming };
-        block.Inlines.Add(run);
-        _timedRuns.Add((run, start, end));
-    }
-
     private async Task ReleasePlaybackAsync()
     {
         _timer.Stop();
@@ -378,6 +298,7 @@ public partial class KaraokePlayerWindow : Window
     private void UpdateControls()
     {
         PlayButton.IsEnabled = Position.IsEnabled = EditMenu.IsEnabled = !_busy && !_closing && _song is not null;
+        PlayerLyricsMenu.IsEnabled = !_busy && !_closing && _song is not null;
         NextButton.IsEnabled = !_busy && !_closing && _queue.Count > 0;
         PlayButton.Content = _playback?.Output.PlaybackState == PlaybackState.Playing ? "Pausar" : "Reproduzir";
         QueueButton.Content = _queue.Count == 0 ? "Fila" : $"Fila ({_queue.Count})";

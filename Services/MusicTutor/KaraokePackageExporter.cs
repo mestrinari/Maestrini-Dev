@@ -38,7 +38,22 @@ internal static class KaraokePackageExporter
                 tracks[i] = track with { Path = target };
             }
 
-            await (session with { Tracks = tracks, KaraokeOffsetMs = offsetMs, KaraokeVocalsTrack = vocalsIndex >= 0 ? vocalsIndex : null })
+            var playbackLyrics = session.PlaybackLyrics;
+            if (playbackLyrics is not null)
+            {
+                KaraokeSyllableAlignment.ValidateForPlayback(playbackLyrics);
+                if (vocalsIndex >= 0 && vocalsIndex < tracks.Length && playbackLyrics.SourceSha256 is { } expected)
+                {
+                    var actual = await Rhythm.StageArtifactStore.HashFileAsync(tracks[vocalsIndex].Path, CancellationToken.None).ConfigureAwait(false);
+                    if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("A letra do player pertence a outro áudio. Sincronize novamente antes de salvar.");
+                }
+                var playbackFile = Path.Combine(staging, KaraokeSyllableAlignment.PlaybackFileName);
+                await KaraokeSynchronizer.SaveAsync(playbackFile, playbackLyrics).ConfigureAwait(false);
+                if (new FileInfo(playbackFile).Length > KaraokeSynchronizer.MaximumDocumentBytes)
+                    throw new InvalidDataException("A letra silábica do player excede o tamanho aceito na importação.");
+            }
+            await (session with { Tracks = tracks, PlaybackLyrics = null, KaraokeOffsetMs = offsetMs, KaraokeVocalsTrack = vocalsIndex >= 0 ? vocalsIndex : null })
                 .SaveAsync(Path.Combine(staging, "karaoke.pandamix")).ConfigureAwait(false);
             if (lyrics is not null && vocalsIndex >= 0)
             await KaraokeSynchronizer.SaveAsync(KaraokeSynchronizer.DefaultSidecarPath(tracks[vocalsIndex].Path), lyrics).ConfigureAwait(false);
@@ -56,6 +71,7 @@ internal static class KaraokePackageExporter
             var manifest = new
             {
                 format = "panda-karaoke", version = lyrics is null || vocalsIndex < 0 ? 2 : 1, session = "karaoke.pandamix", lyrics = lyrics is null ? null : "letra.lrc",
+                playbackLyrics = playbackLyrics is null ? null : KaraokeSyllableAlignment.PlaybackFileName,
                 vocalsTrack = vocalsIndex, synchronizationOffsetMs = offsetMs,
                 maestroSummary = maestroSummary is null ? null : "maestro.summary.json",
                 maestroContext = songContext is null ? null : "maestro.context.json",

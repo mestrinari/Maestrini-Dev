@@ -209,6 +209,7 @@ public partial class StemMixerWindow
         var state = CapturePackageSession() with
         {
             KaraokeVocalsTrack = _vocalsTrackIndex == index || _vocalsTrackIndex < 0 ? null : _vocalsTrackIndex - (_vocalsTrackIndex > index ? 1 : 0),
+            PlaybackLyrics = _vocalsTrackIndex == index ? null : _playbackLyrics,
             KaraokeOffsetMs = _karaokeOffsetMs, MaestroContext = BuildMaestroContext(), MaestroSummary = _maestroSummary,
             MaestroReferences = _maestroReferences, PackagePath = _packagePath, LyricsDraft = KaraokeEditorBox.Text,
         };

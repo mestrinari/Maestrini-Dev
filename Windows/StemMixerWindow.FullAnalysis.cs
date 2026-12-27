@@ -13,7 +13,7 @@ public partial class StemMixerWindow
     private async void AnalyzeEverything_Click(object sender,RoutedEventArgs e)
     {
         if(!CanChangeAnalysis||_karaokeTask is {IsCompleted:false}||_mixdownCancellation is not null||_rows.Length==0){KaraokeStatusText.Text="Abra uma mesa e aguarde as análises em andamento.";return;}
-        var dialog=new Window{Title="Análise completa da música",Owner=DialogOwner,Width=730,Height=670,MinWidth=560,MinHeight=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window{Title="Análise para partitura",Owner=DialogOwner,Width=730,Height=670,MinWidth=560,MinHeight=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         dialog.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml",UriKind.Relative)});
         var panel=new DockPanel{Margin=new Thickness(16)};dialog.Content=panel;
         var options=new StackPanel();DockPanel.SetDock(options,Dock.Top);panel.Children.Add(options);

@@ -69,6 +69,12 @@ internal static class KaraokePackageImporter
                 token, session.Tracks[vocals].Path).ConfigureAwait(false);
             if (root.GetProperty("version").GetInt32() == 1 && (lyrics is null || lyrics.Lines.Count == 0))
                 throw new InvalidDataException("O pacote não contém uma letra sincronizada válida.");
+            if (root.TryGetProperty("playbackLyrics", out var playbackPath) && playbackPath.ValueKind != JsonValueKind.Null)
+            {
+                var playback = await KaraokeSyllableAlignment.LoadForPlaybackAsync(Resolve(folder, playbackPath.GetString()!),
+                    vocals < 0 ? null : session.Tracks[vocals].Path, token).ConfigureAwait(false);
+                session = session with { PlaybackLyrics = playback };
+            }
             if (vocals >= 0)
             {
                 var pitchSidecar = KaraokeSynchronizer.ResolveSidecar(session.Tracks[vocals].Path,

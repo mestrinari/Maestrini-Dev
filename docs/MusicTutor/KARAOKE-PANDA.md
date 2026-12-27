@@ -8,6 +8,15 @@ Em **Fila**, use **Adicionar .panda…** para selecionar várias músicas. Use *
 
 O menu **Abrir na mesa de edição** abre uma aba com o pacote atual. Os comandos de karaokê na mesa ficam em **Arquivo**, **Analisar**, **Revisar** e **Exportar**. **Revisar → Partitura vocal / cifra…** abre as duas prévias. Se acordes revisados se sobrepuserem, a notação limita a duração exibida à entrada seguinte e conserva os tempos originais da revisão.
 
+### Letra interativa e partitura
+
+No player, a letra rola acompanhando o áudio, com frases anteriores e seguintes visíveis. Clique numa frase ou selecione-a com Tab e pressione Enter para saltar para aquele trecho. Ative **Acordes** para ver as cifras junto do texto e o acorde que está tocando, segundo os tempos salvos no pacote.
+
+- **Analisar → Análise para partitura…** mantém o fluxo de notas, acordes, ritmo e revisão para montar a pauta e a cifra.
+- **Analisar → Sincronizar letra do player por áudio…** usa o rascunho ou o texto da letra atual e sincroniza palavras e sílabas diretamente com a faixa vocal. O resultado é independente da grade, das notas revisadas e dos tempos da partitura.
+- **Analisar → Importar letra silábica do player (JSON)…** permite incorporar uma letra já alinhada. Ao salvar o .panda, ela é gravada em `letra.player.karaoke.json` e passa a ser a letra prioritária do player. Ela usa o tempo da fonte vocal ou o tempo da mixagem quando o pacote não indica uma faixa de voz.
+- **Menu → Carregar letra silábica (JSON)…**, no player, troca a letra só para a reprodução atual. Pacotes anteriores continuam usando sua letra sincronizada já existente.
+
 ## Sessões em abas e entrada de áudio
 
 A mesa organiza cada sessão em uma aba com mixer, posição, letra, análises e alterações independentes. **Nova sessão** abre uma aba vazia. **Abrir WAV / Panda em nova aba…** aceita WAV, .panda, .zip e .pandamix. O WAV começa com uma única trilha e os ajustes padrão. Abrir a mesa novamente pelo Tutor acrescenta uma aba à janela existente.

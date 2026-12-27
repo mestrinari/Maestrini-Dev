@@ -23,10 +23,13 @@
                 <Button Content="Abrir .panda…" Click="Open_Click"/>
                 <Button x:Name="CompactTriviaButton" Content="Curiosidades" Click="CompactTrivia_Click" Visibility="Collapsed"/>
                 <Button x:Name="QueueButton" Content="Fila" Click="Queue_Click"/>
+                <CheckBox x:Name="ChordsToggle" Content="Acordes" VerticalAlignment="Center" Margin="8,0"
+                          Checked="PlayerChords_Changed" Unchecked="PlayerChords_Changed"/>
                 <Menu VerticalAlignment="Center">
                     <MenuItem x:Name="PlayerMenu" Header="Menu">
                         <MenuItem Header="Curiosidades" IsCheckable="True" IsChecked="True" Checked="Trivia_Changed" Unchecked="Trivia_Changed"/>
                         <MenuItem Header="Tela cheia" Click="Fullscreen_Click"/>
+                        <MenuItem x:Name="PlayerLyricsMenu" Header="Carregar letra silábica (JSON)…" Click="PlayerLyrics_Click"/>
                         <Separator/>
                         <MenuItem Header="Abrir na mesa de edição" Click="Edit_Click" x:Name="EditMenu"/>
                         <MenuItem Header="Abrir mesa de edição" Click="OpenEditor_Click"/>
@@ -45,13 +48,14 @@
             </Grid.ColumnDefinitions>
             <Border CornerRadius="18" Background="#1C2430" Padding="24" Margin="0,0,0,12">
                 <Grid>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="PreviousLine" TextWrapping="Wrap" TextAlignment="Center" Foreground="#A3AFC2" FontSize="20"/>
-                        <ScrollViewer MaxHeight="265" VerticalScrollBarVisibility="Auto" Margin="0,14" Focusable="False">
-                            <WrapPanel x:Name="CurrentLine" HorizontalAlignment="Center"/>
+                    <DockPanel>
+                        <TextBlock x:Name="PlayerChordNow" DockPanel.Dock="Top" TextAlignment="Center" FontSize="20"
+                                   FontWeight="SemiBold" Foreground="#FFD166" Visibility="Collapsed"/>
+                        <ScrollViewer x:Name="LyricScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False" SizeChanged="LyricScroll_SizeChanged">
+                            <StackPanel x:Name="LyricRows"/>
                         </ScrollViewer>
-                        <TextBlock x:Name="NextLine" TextWrapping="Wrap" TextAlignment="Center" Foreground="#A3AFC2" FontSize="20"/>
-                    </StackPanel>
+                    </DockPanel>
                     <ScrollViewer x:Name="EmptyLyricsPanel" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="EmptyLyrics" Text="Abra um pacote .panda para começar." Foreground="#CDD8E9"
                                    FontSize="24" TextAlignment="Center" TextWrapping="Wrap"/>

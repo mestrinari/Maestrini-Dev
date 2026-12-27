@@ -155,7 +155,10 @@
                             <MenuItem x:Name="KaraokeRecognizeButton" Header="Reconhecer letra (voz)" Click="KaraokeRecognize_Click" />
                             <MenuItem x:Name="KaraokeSyllablesButton" Header="Reconhecer sílabas (tempo)" Click="KaraokeSyllables_Click" />
                             <MenuItem Header="Pergunte ao Maestro IA…" Click="KaraokeMaestro_Click" />
-                            <MenuItem Header="Análise completa…" Click="AnalyzeEverything_Click" />
+                            <MenuItem Header="Análise para partitura…" Click="AnalyzeEverything_Click" />
+                            <Separator/>
+                            <MenuItem Header="Sincronizar letra do player por áudio…" Click="AnalyzePlaybackLyrics_Click" />
+                            <MenuItem Header="Importar letra silábica do player (JSON)…" Click="ImportPlaybackLyrics_Click" />
                             <MenuItem Header="Precisão dos motores…" Click="KaraokeDetectionSettings_Click" />
                         </MenuItem>
                         <MenuItem Header="Revisar">

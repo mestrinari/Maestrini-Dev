@@ -128,7 +128,7 @@ public static class WslLyricsService
         string language,
         bool allowDownload,
         MusicWslConfiguration configuration,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool persistSidecar = true)
     {
         var fullVocals = Path.GetFullPath(vocalsWindowsPath);
         if (!File.Exists(fullVocals))
@@ -163,7 +163,7 @@ public static class WslLyricsService
             var sidecar = KaraokeSynchronizer.DefaultSidecarPath(fullVocals);
             doc = KaraokeSyllableAlignment.SanitizeDocumentSyllables(doc) with { SourceSha256 = hashBefore };
             KaraokeSynchronizer.Validate(doc);
-            if (doc.Lines.Count > 0)
+            if (persistSidecar && doc.Lines.Count > 0)
                 await KaraokeSynchronizer.SaveAsync(sidecar, doc, cancellationToken).ConfigureAwait(false);
             return doc;
         }

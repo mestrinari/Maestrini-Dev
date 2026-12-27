@@ -48,6 +48,15 @@ internal static class Program
                 schema_version = "1.0", language = "pt", model = "test", alignment_engine = "test", duration_seconds = 1,
                 lines = new[] { new { start = 0, end = 1, text = "Teste", words = new[] { new { text = "Teste", start = 0, end = 1 } } } }, warnings = Array.Empty<string>()
             }));
+            var playerLyrics = new KaraokeLyricsDocument("1.0", "pt", "test", "ctc", 1,
+                [
+                    new(0, 0.30, "Teste", [new("Teste", 0, 0.30, Syllables: [
+                        new("Tes", 0, 0.13, 0, 3), new("te", 0.13, 0.30, 3, 2)])]),
+                    new(0.35, 0.60, "Mais", [new("Mais", 0.35, 0.60)]),
+                    new(0.65, 0.95, "Texto", [new("Texto", 0.65, 0.95)])
+                ], []);
+            var playerLyricsPath = Path.Combine(source, "letra.player.karaoke.json");
+            Run(KaraokeSynchronizer.SaveAsync(playerLyricsPath, playerLyrics));
             File.WriteAllText(Path.Combine(source, "maestro.context.json"), JsonSerializer.Serialize(new
             {
                 song = new { title = "Música de teste", artist = "Artista de teste", harmony = new
@@ -64,7 +73,7 @@ internal static class Program
             }));
             File.WriteAllText(Path.Combine(source, "karaoke.json"), JsonSerializer.Serialize(new
             { format = "panda-karaoke", version = 1, session = "karaoke.pandamix", lyrics = "letra.lrc", vocalsTrack = 0, synchronizationOffsetMs = 0,
-                maestroSummary = "maestro.summary.json", maestroContext = "maestro.context.json" }));
+                maestroSummary = "maestro.summary.json", maestroContext = "maestro.context.json", playbackLyrics = "letra.player.karaoke.json" }));
             var package = Path.Combine(root, "Música de teste.panda"); ZipFile.CreateFromDirectory(source, package);
             CheckPlayer(package, root);
             window = new KaraokeWindow();
@@ -168,6 +177,11 @@ internal static class Program
                 using var context = JsonDocument.Parse(zip.GetEntry("maestro.context.json")!.Open());
                 Check(context.RootElement.GetProperty("song").GetProperty("harmonyTimeBase").GetString() == "timeline",
                     "Panda preserves the analyzed chord time base");
+                using var playback = JsonDocument.Parse(zip.GetEntry(manifest.RootElement.GetProperty("playbackLyrics").GetString()!)!.Open());
+                using var scoreLyrics = JsonDocument.Parse(zip.GetEntry("audio/001.wav.lyrics.karaoke.json")!.Open());
+                Check(playback.RootElement.GetProperty("lines").GetArrayLength() == 3 &&
+                    scoreLyrics.RootElement.GetProperty("lines").GetArrayLength() == 1,
+                    "Saving Panda keeps the player's syllable JSON separate from the score lyric");
             }
             Check(!window.Title.EndsWith('*'), "Successful save clears the modification indicator");
             Run(Invoke(window, "ImportKaraokePackageAsync", package)); extracted.Add(ExtractionFolder(window));
@@ -937,10 +951,24 @@ internal static class Program
             player.Show();
             Run((Task)InvokePlayer("OpenPackageAsync", package)!);
             T Element<T>(string name) where T : FrameworkElement => (T)player.FindName(name);
+            var rows = Element<StackPanel>("LyricRows");
+            var active = (WrapPanel)((ContentControl)rows.Children[0]).Content;
+            var runs = ((StackPanel)active.Children[0]).Children.OfType<TextBlock>().Single().Inlines.OfType<System.Windows.Documents.Run>();
             Check(Element<TextBlock>("SongTitle").Text == "Música de teste"
                 && Element<TextBlock>("TriviaText").Text == "Curiosidade de teste."
-                && Element<WrapPanel>("CurrentLine").Children.OfType<TextBlock>().Single().Inlines.OfType<System.Windows.Documents.Run>().Single().Text == "Teste",
-                "Player opens the package with synchronized text and its saved trivia");
+                && rows.Children.Count == 3 && runs.Select(run => run.Text).SequenceEqual(new[] { "Tes", "te" }),
+                "Player shows the full independent lyric, syllable timing and saved trivia");
+            Element<CheckBox>("ChordsToggle").IsChecked = true;
+            Check(Element<TextBlock>("PlayerChordNow").Text == "G", "Player's chord view uses the package harmony at the audio position");
+            var scroll = Element<ScrollViewer>("LyricScroll");
+            Run(Task.Delay(50));
+            var initialScroll = scroll.VerticalOffset;
+            Element<Slider>("Position").Value = 0.4;
+            Run(Task.Delay(50));
+            Check(((ContentControl)rows.Children[0]).Content is StackPanel
+                && ((ContentControl)rows.Children[1]).Content is WrapPanel && scroll.VerticalOffset > initialScroll,
+                "Seeking activates the next phrase while keeping text above and below it");
+            Element<Slider>("Position").Value = 0;
             var menu = Element<MenuItem>("PlayerMenu");
             menu.IsSubmenuOpen = true;
             Run(Task.Delay(50));

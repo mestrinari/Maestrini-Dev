@@ -1,6 +1,23 @@
 namespace MaestriniDev.Services.MusicTutor;
 internal static class KaraokeSyllableAlignment
 {
+    internal const string PlaybackFileName = "letra.player.karaoke.json";
+
+    internal static void ValidateForPlayback(KaraokeLyricsDocument document)
+    {
+        KaraokeSynchronizer.Validate(document);
+        if (!document.Lines.Any(line => line.Words.Any(word => word.Syllables is { Count: > 0 })))
+            throw new System.IO.InvalidDataException("O arquivo do player precisa conter sílabas com tempos do áudio.");
+    }
+
+    internal static async Task<KaraokeLyricsDocument> LoadForPlaybackAsync(string path, string? vocalsPath, CancellationToken token)
+    {
+        var document = await KaraokeSynchronizer.TryLoadAsync(path, token, vocalsPath).ConfigureAwait(false)
+            ?? throw new System.IO.InvalidDataException("A letra do player é inválida ou pertence a outro áudio de voz.");
+        ValidateForPlayback(document);
+        return document;
+    }
+
     internal static void ValidateAugmentation(KaraokeLyricsDocument original,KaraokeLyricsDocument result)
     {
         if(result.Lines.Count!=original.Lines.Count)throw new FormatException("O alinhamento alterou as frases da letra.");

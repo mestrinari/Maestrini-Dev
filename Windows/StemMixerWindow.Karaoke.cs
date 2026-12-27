@@ -163,6 +163,7 @@ public partial class StemMixerWindow
     internal void SetVocalsTrackIndex(int newIndex, bool loadSidecars = true)
     {
         var normalized = newIndex >= 0 && newIndex < _rows.Length ? newIndex : -1;
+        if (normalized != _vocalsTrackIndex) _playbackLyrics = null;
         _vocalsTrackIndex = normalized;
         if (KaraokeVocalTrackBox is not null)
         {
