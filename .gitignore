@@ -392,6 +392,7 @@ Models/
 *.xlm
 *.zip
 *.7z
+*.panda
 # Pastas de build (em qualquer nivel)
 **/bin/
 **/obj/
