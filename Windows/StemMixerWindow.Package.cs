@@ -112,6 +112,7 @@ public partial class StemMixerWindow
         if (SavePackageButton is null) return;
         var ready = !_packageLoading && !_packageSaving && !_closing && !_closed && _chordCancellation is null && _rows.Length > 0;
         SavePackageButton.IsEnabled = ready;
+        SaveMixOnlyButton.IsEnabled = ready && _packagePath is not null;
         KaraokeExportPackageButton.IsEnabled = ready;
         SavePackageButton.Content = _packagePath is null ? "Salvar pacote (.panda)…" : "Salvar alterações";
         SavePackageButton.ToolTip = _packagePath is null ? "Salvar os áudios e dados em um novo pacote." :
@@ -126,6 +127,34 @@ public partial class StemMixerWindow
 
     private async void SavePackage_Click(object sender, RoutedEventArgs e) => await SaveCurrentPackageAsync();
 
+    private async void SaveMixOnly_Click(object sender, RoutedEventArgs e)
+    {
+        if (!SaveMixOnlyButton.IsEnabled || _packagePath is not { } path) return;
+        await (_packageSaveTask = SaveMixOnlyAsync(path));
+    }
+
+    private async Task SaveMixOnlyAsync(string path)
+    {
+        _packageSaving = true;
+        UpdatePackageCommands();
+        try
+        {
+            var mix = _mixer.CaptureSession(PositionSlider.Value, OutputMode.SelectedIndex == 0,
+                SelectedBufferMs, DeviceLatencyMode.SelectedValue as string ?? "default");
+            await KaraokePackageMix.SaveAsync(path, mix);
+            if (!_closed) KaraokeStatusText.Text = $"Mixagem salva em {Path.GetFileName(path)}.";
+        }
+        catch (Exception error)
+        {
+            if (!_closed) KaraokeStatusText.Text = $"Não foi possível salvar a mixagem: {error.Message}";
+        }
+        finally
+        {
+            _packageSaving = false;
+            if (!_closed) UpdatePackageCommands();
+        }
+    }
+
     private async Task SaveCurrentPackageAsync()
     {
         if (!SavePackageButton.IsEnabled) return;
@@ -133,7 +162,7 @@ public partial class StemMixerWindow
         await (_packageSaveTask = WritePackageAsync(_packagePath, true));
     }
 
-    private async Task ChoosePackageExportAsync()
+    private async Task ChoosePackageExportAsync(Window? owner = null)
     {
         if (_packageSaving || _packageLoading || _rows.Length == 0) return;
         var dialog = new SaveFileDialog
@@ -141,7 +170,7 @@ public partial class StemMixerWindow
             Filter = "Pacote de karaokê Panda (*.panda)|*.panda|Pacote ZIP (*.zip)|*.zip", DefaultExt = ".panda",
             FileName = _packagePath is null ? "karaoke.panda" : Path.GetFileNameWithoutExtension(_packagePath) + ".panda"
         };
-        if (dialog.ShowDialog(DialogOwner) != true) return;
+        if (dialog.ShowDialog(owner ?? DialogOwner) != true) return;
         var path = Path.GetFullPath(dialog.FileName);
         var bind = _packagePath is null || string.Equals(_packagePath, path, StringComparison.OrdinalIgnoreCase);
         await (_packageSaveTask = WritePackageAsync(path, bind));

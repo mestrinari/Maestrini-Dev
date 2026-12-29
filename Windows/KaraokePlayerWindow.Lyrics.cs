@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using MaestriniDev.Services.MusicTutor;
 using Microsoft.Win32;
 
@@ -12,11 +13,12 @@ public partial class KaraokePlayerWindow
 {
     private static readonly Brush Upcoming = MakeBrush("#D7E0EF");
     private static readonly Brush Sung = MakeBrush("#8AE3CD");
-    private static readonly Brush DimLyrics = MakeBrush("#AAB8CC");
     private static readonly Brush ChordTextBrush = MakeBrush("#FFD166");
     private static readonly Brush PlayingChordBrush = MakeBrush("#8AE3CD");
-    private readonly List<(Run Run, double Start, double End)> _timedRuns = [];
-    private readonly List<(TextBlock Badge, int Index)> _chordBadges = [];
+    private const double InactiveOpacity = 0.48;
+    private sealed record LyricVisual(ContentControl Row, List<(Run Run, double Start, double End)> Runs,
+        List<(TextBlock Badge, int Index)> Badges);
+    private readonly List<LyricVisual> _lyricVisuals = [];
     private readonly LinearGradientBrush _syllableFill = new(
         new GradientStopCollection
         {
@@ -27,7 +29,10 @@ public partial class KaraokePlayerWindow
     private IReadOnlyList<KaraokeLine> _visualLines = [];
     private bool _chordsUseTimeline;
     private int _line = -2, _chordIndex = -2;
-    private double? _scrollTarget;
+    private double[] _lyricCenters = [];
+    private double _scrollTarget, _scrollPosition;
+    private bool _scrollRendering;
+    private TimeSpan? _lastScrollFrame;
 
     private void ConfigurePlayerHarmony(StemMixerSession session)
     {
@@ -47,24 +52,27 @@ public partial class KaraokePlayerWindow
         _chordIndex = -2;
     }
 
-    private void RebuildPlayerLyrics()
+    private void RebuildPlayerLyrics(bool resetScroll = true)
     {
         _line = -2;
-        _scrollTarget = null;
-        _timedRuns.Clear();
-        _chordBadges.Clear();
+        StopScrollRendering();
+        _lyricCenters = [];
+        _lyricVisuals.Clear();
         LyricRows.Children.Clear();
-        LyricScroll.ScrollToTop();
+        if (resetScroll) LyricScroll.ScrollToTop();
         _visualLines = KaraokePlaybackText.DisplayLines(_song?.Lyrics);
         if (_song is not { } song) return;
         foreach (var line in _visualLines)
         {
+            var runs = new List<(Run, double, double)>();
+            var badges = new List<(TextBlock, int)>();
             var row = new ContentControl
             {
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 36,
                 Margin = new Thickness(4, 6, 4, 6),
-                Content = InactivePhrase(song, line), Focusable = true, ToolTip = "Ir para esta frase"
+                Content = BuildLine(song, line, runs, badges), Opacity = InactiveOpacity,
+                Focusable = true, ToolTip = "Ir para esta frase"
             };
             row.MouseLeftButtonUp += async (_, _) => await SeekPhraseAsync(line.Start);
             row.KeyDown += async (_, args) =>
@@ -74,6 +82,7 @@ public partial class KaraokePlayerWindow
                 await SeekPhraseAsync(line.Start);
             };
             LyricRows.Children.Add(row);
+            _lyricVisuals.Add(new(row, runs, badges));
         }
     }
 
@@ -85,32 +94,6 @@ public partial class KaraokePlayerWindow
         if (timeline is null) return;
         SetPosition(timeline.Value - song.Session.KaraokeOffsetMs / 1000.0);
         await CommitSeekAsync();
-    }
-
-    private FrameworkElement InactivePhrase(Song song, KaraokeLine line)
-    {
-        var text = new TextBlock
-        {
-            Text = line.Text, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-            Foreground = DimLyrics, FontSize = 23, Margin = new Thickness(0, 4, 0, 4)
-        };
-        if (ChordsToggle.IsChecked != true || _playerChords.Segments.Length == 0) return text;
-        IEnumerable<double> wordStarts = line.Words.Count == 0 ? [line.Start] : line.Words.Select(word => word.Start);
-        var names = new List<string>();
-        var previous = -1;
-        foreach (var start in wordStarts)
-        {
-            var index = ChordAtWord(song, start);
-            if (index >= 0 && index != previous && PlayerChordLabel(song, index) is { Length: > 0 } name)
-                names.Add(name);
-            previous = index;
-        }
-        if (names.Count == 0) return text;
-        var row = new StackPanel();
-        row.Children.Add(new TextBlock { Text = string.Join("  ·  ", names), TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap, Foreground = ChordTextBrush, Margin = new Thickness(0) });
-        row.Children.Add(text);
-        return row;
     }
 
     private void ShowPosition()
@@ -126,7 +109,7 @@ public partial class KaraokePlayerWindow
         UpdatePlayerChord(song, _chordsUseTimeline ? timeline : audioTime);
         if (_visualLines.Count == 0)
         {
-            PhraseProgress.Visibility = Visibility.Collapsed;
+            PhraseProgress.Visibility = Visibility.Hidden;
             return;
         }
         // Keep the last vocal phrase visible through an instrumental outro.
@@ -134,21 +117,41 @@ public partial class KaraokePlayerWindow
         var index = lyricTime is double seconds ? LastPhraseStarted(_visualLines, seconds) : -1;
         if (_line != index)
         {
-            if (_line >= 0) ((ContentControl)LyricRows.Children[_line]).Content = InactivePhrase(song, _visualLines[_line]);
+            if (_line >= 0)
+            {
+                var old = _lyricVisuals[_line];
+                FadeLyric(old.Row, InactiveOpacity);
+                foreach (var (run, _, _) in old.Runs) run.Foreground = Upcoming;
+                foreach (var (badge, _) in old.Badges) badge.Foreground = ChordTextBrush;
+            }
             _line = index;
-            _timedRuns.Clear();
-            _chordBadges.Clear();
-            if (index >= 0) ((ContentControl)LyricRows.Children[index]).Content = BuildLine(song, _visualLines[index]);
-            CenterPhrase();
+            if (index >= 0) FadeLyric(_lyricVisuals[index].Row, 1);
         }
 
         var phrase = index < 0 ? null : _visualLines[index];
         var progress = phrase is not null && lyricTime is double time && phrase.End > phrase.Start
             ? Math.Clamp((time - phrase.Start) / (phrase.End - phrase.Start), 0, 1) : 0;
-        PhraseProgress.Visibility = phrase is null ? Visibility.Collapsed : Visibility.Visible;
+        PhraseProgress.Visibility = phrase is null ? Visibility.Hidden : Visibility.Visible;
         PhraseProgress.Value = progress;
 
-        foreach (var (run, start, end) in _timedRuns)
+        if (index >= 0) UpdateSungText(_lyricVisuals[index], lyricTime);
+        UpdateLyricScroll(lyricTime, index);
+    }
+
+    private static void FadeLyric(ContentControl row, double target)
+    {
+        var previous = row.Opacity;
+        row.Opacity = target;
+        row.BeginAnimation(OpacityProperty, new DoubleAnimation(previous, target, TimeSpan.FromMilliseconds(240))
+        {
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    private void UpdateSungText(LyricVisual visual, double? lyricTime)
+    {
+        foreach (var (run, start, end) in visual.Runs)
         {
             Brush color;
             if (lyricTime is not double at || at < start) color = Upcoming;
@@ -162,9 +165,8 @@ public partial class KaraokePlayerWindow
             }
             if (!ReferenceEquals(run.Foreground, color)) run.Foreground = color;
         }
-        foreach (var (badge, chord) in _chordBadges)
+        foreach (var (badge, chord) in visual.Badges)
             badge.Foreground = chord == _chordIndex ? PlayingChordBrush : ChordTextBrush;
-        ScrollTowardPhrase();
     }
 
     private static int LastPhraseStarted(IReadOnlyList<KaraokeLine> lines, double seconds)
@@ -180,7 +182,8 @@ public partial class KaraokePlayerWindow
         return low - 1;
     }
 
-    private WrapPanel BuildLine(Song song, KaraokeLine line)
+    private WrapPanel BuildLine(Song song, KaraokeLine line, List<(Run, double, double)> runs,
+        List<(TextBlock, int)> badges)
     {
         var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         if (line.Words.Count == 0 && string.IsNullOrWhiteSpace(line.Text)) return panel;
@@ -199,7 +202,7 @@ public partial class KaraokePlayerWindow
                 {
                     var badge = new TextBlock { Text = chordLabel, Foreground = ChordTextBrush, FontWeight = FontWeights.SemiBold,
                         FontSize = 15, Height = 21, Margin = new Thickness(0) };
-                    if (chordLabel.Length > 0) _chordBadges.Add((badge, chord));
+                    if (chordLabel.Length > 0) badges.Add((badge, chord));
                     group.Children.Add(badge);
                 }
                 wordBlock = new TextBlock { FontSize = 29, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0) };
@@ -208,19 +211,19 @@ public partial class KaraokePlayerWindow
             }
             previousChord = chord;
             if (word.Syllables is not { Count: > 0 } syllables)
-                AddRun(wordBlock, word.Text, word.Start, word.End);
+                AddRun(wordBlock, runs, word.Text, word.Start, word.End);
             else
                 foreach (var syllable in syllables)
-                    AddRun(wordBlock, syllable.Text, syllable.Start, syllable.End);
+                    AddRun(wordBlock, runs, syllable.Text, syllable.Start, syllable.End);
         }
         return panel;
     }
 
-    private void AddRun(TextBlock block, string text, double start, double end)
+    private static void AddRun(TextBlock block, List<(Run, double, double)> runs, string text, double start, double end)
     {
         var run = new Run(text) { Foreground = Upcoming };
         block.Inlines.Add(run);
-        _timedRuns.Add((run, start, end));
+        runs.Add((run, start, end));
     }
 
     private string PlayerChordLabel(Song song, int index)
@@ -243,42 +246,74 @@ public partial class KaraokePlayerWindow
         PlayerChordNow.Visibility = ChordsToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void CenterPhrase()
+    private void UpdateLyricScroll(double? time, int index)
     {
-        if (!LyricScroll.IsLoaded || _line >= LyricRows.Children.Count) return;
-        LyricScroll.UpdateLayout();
+        if (!LyricScroll.IsLoaded || _lyricVisuals.Count == 0) return;
+        if (_lyricCenters.Length != _lyricVisuals.Count)
+        {
+            LyricScroll.UpdateLayout();
+            _lyricCenters = _lyricVisuals.Select(visual => visual.Row.TranslatePoint(
+                new Point(0, visual.Row.ActualHeight / 2), LyricRows).Y + LyricRows.Margin.Top).ToArray();
+        }
         var viewport = LyricScroll.ViewportHeight;
         if (viewport <= 0) return;
-        if (_line < 0) { _scrollTarget = 0; return; }
-        var row = (FrameworkElement)LyricRows.Children[_line];
-        var y = row.TranslatePoint(new Point(0, row.ActualHeight / 2), LyricScroll).Y + LyricScroll.VerticalOffset;
-        _scrollTarget = Math.Clamp(y - viewport / 2, 0, LyricScroll.ScrollableHeight);
+        var center = index < 0 ? 0 : _lyricCenters[index];
+        if (index >= 0 && index + 1 < _visualLines.Count && time is double seconds)
+        {
+            var start = _visualLines[index].Start;
+            var nextStart = _visualLines[index + 1].Start;
+            if (nextStart > start)
+                center += (_lyricCenters[index + 1] - center) * Math.Clamp((seconds - start) / (nextStart - start), 0, 1);
+        }
+        _scrollTarget = Math.Clamp(center - viewport / 2, 0, LyricScroll.ScrollableHeight);
+        if (_playback?.Output.PlaybackState != NAudio.Wave.PlaybackState.Playing)
+        {
+            StopScrollRendering();
+            LyricScroll.ScrollToVerticalOffset(_scrollTarget);
+        }
+        else if (!_scrollRendering)
+        {
+            _scrollPosition = LyricScroll.VerticalOffset;
+            _scrollRendering = true;
+            CompositionTarget.Rendering += RenderLyricScroll;
+        }
     }
 
-    private void ScrollTowardPhrase()
+    private void RenderLyricScroll(object? sender, EventArgs e)
     {
-        if (_scrollTarget is not double target) return;
-        var offset = LyricScroll.VerticalOffset;
-        if (_playback?.Output.PlaybackState != NAudio.Wave.PlaybackState.Playing || Math.Abs(offset - target) < 0.7)
-        {
-            LyricScroll.ScrollToVerticalOffset(target);
-            _scrollTarget = null;
-        }
-        else LyricScroll.ScrollToVerticalOffset(offset + (target - offset) * 0.22);
+        if (e is not RenderingEventArgs frame) return;
+        var elapsed = _lastScrollFrame is { } last ? (frame.RenderingTime - last).TotalSeconds : 1.0 / 60;
+        _lastScrollFrame = frame.RenderingTime;
+        if (elapsed <= 0) return;
+        var delta = _scrollTarget - _scrollPosition;
+        if (Math.Abs(delta) < 0.05) return;
+        _scrollPosition += delta * (1 - Math.Exp(-Math.Min(elapsed, 0.05) / 0.09));
+        LyricScroll.ScrollToVerticalOffset(_scrollPosition);
+    }
+
+    private void StopScrollRendering()
+    {
+        if (!_scrollRendering) return;
+        CompositionTarget.Rendering -= RenderLyricScroll;
+        _scrollRendering = false;
+        _lastScrollFrame = null;
     }
 
     private void LyricScroll_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (LyricRows is null) return;
         LyricRows.Margin = new Thickness(0, e.NewSize.Height * 0.16, 0, e.NewSize.Height * 0.16);
-        Dispatcher.BeginInvoke(() => { CenterPhrase(); ScrollTowardPhrase(); });
+        _lyricCenters = [];
+        Dispatcher.BeginInvoke(() => { if (!_closing) ShowPosition(); });
     }
+
+    private void LyricRows_SizeChanged(object sender, SizeChangedEventArgs e) => _lyricCenters = [];
 
     private void PlayerChords_Changed(object sender, RoutedEventArgs e)
     {
         if (LyricRows is null || _song is null) return;
         _chordIndex = -2;
-        RebuildPlayerLyrics();
+        RebuildPlayerLyrics(resetScroll: false);
         ShowPosition();
     }
 

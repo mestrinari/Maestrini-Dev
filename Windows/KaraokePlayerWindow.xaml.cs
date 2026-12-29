@@ -233,6 +233,7 @@ public partial class KaraokePlayerWindow : Window
     private async Task ReleasePlaybackAsync()
     {
         _timer.Stop();
+        StopScrollRendering();
         var playback = _playback;
         _playback = null;
         if (playback is not null) await DisposePlaybackAsync(playback);

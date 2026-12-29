@@ -259,6 +259,26 @@ internal static class Program
             var completedTab = (TabItem)tabs.SelectedItem;
             ((StackPanel)completedTab.Header).Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(tabs.Items.Count == 3, "Closing a session tab releases it without seeking through its disposed mixer");
+            var queued = new[] { "https://example.invalid/1", "https://example.invalid/fail", "https://example.invalid/2" };
+            var attempted = new List<string>();
+            Func<string, string, CancellationToken, Task<AudioUrlDownloadResult>> queueDownload = (url, folder, token) =>
+            {
+                attempted.Add(url);
+                if (url.EndsWith("/fail")) throw new IOException("Falha de teste");
+                return Task.FromResult(new AudioUrlDownloadResult("1", "Música: teste", "/test.wav", trackPath, 1, url, 0));
+            };
+            var queueDestination = Path.Combine(root, "output");
+            Directory.CreateDirectory(queueDestination);
+            var encodeMp3 = Environment.GetEnvironmentVariable("PANDA_TEST_QUEUE_MP3") == "1";
+            Run(Invoke(window, "ProcessDownloadQueueAsync", queued, queueDestination, false, encodeMp3, CancellationToken.None, queueDownload, separate));
+            Check(attempted.SequenceEqual(queued) && tabs.Items.Count == 3 &&
+                File.Exists(Path.Combine(queueDestination, "Música_ teste-panda.panda")) &&
+                File.Exists(Path.Combine(queueDestination, "Música_ teste (2)-panda.panda")),
+                "Download queue saves by title, avoids name collisions, and advances past an error");
+            if (encodeMp3)
+                Check(Directory.GetFiles(queueDestination, "*.mp3").All(path => new FileInfo(path).Length > 0)
+                    && Directory.GetFiles(queueDestination, "*.mp3").Length == 2,
+                    "Queue encodes both local WAV fixtures to MP3 using FFmpeg");
             string? requestedModel = null;
             Func<string, string, string, CancellationToken, Task<StemSeparationResult>> localSeparate = (input, output, model, token) =>
             {
@@ -959,13 +979,23 @@ internal static class Program
                 && rows.Children.Count == 4 && runs.Select(run => run.Text).SequenceEqual(new[] { "Tes", "te." }),
                 "Player breaks lyrics and trivia at sentence boundaries while keeping timed syllables");
             Element<CheckBox>("ChordsToggle").IsChecked = true;
+            player.UpdateLayout();
             Check(Element<TextBlock>("PlayerChordNow").Text == "G", "Player's chord view uses the package harmony at the audio position");
+            var previousRow = (ContentControl)rows.Children[0];
+            var laterRow = (ContentControl)rows.Children[2];
+            var previousContent = (WrapPanel)previousRow.Content;
+            var laterContent = (WrapPanel)laterRow.Content;
+            var previousHeight = previousRow.ActualHeight;
+            double FontSize(WrapPanel panel) => ((StackPanel)panel.Children[0]).Children.OfType<TextBlock>().Last().FontSize;
+            Check(FontSize(previousContent) == FontSize(laterContent), "Active and inactive lyrics use the same type scale");
             Element<Slider>("Position").Value = 0.4;
-            Run(Task.Delay(50));
-            Check(((ContentControl)rows.Children[0]).Content is StackPanel
-                && ((ContentControl)rows.Children[2]).Content is WrapPanel
+            Run(Task.Delay(300));
+            Check(ReferenceEquals(previousContent, previousRow.Content)
+                && ReferenceEquals(laterContent, laterRow.Content)
+                && Math.Abs(previousHeight - previousRow.ActualHeight) < 0.01
+                && previousRow.Opacity < laterRow.Opacity
                 && Math.Abs(Element<ProgressBar>("PhraseProgress").Value - 0.2) < 0.001,
-                "Seeking activates the next phrase and updates its progress below the lyric");
+                "Seeking keeps both phrase layouts and fades the new phrase in without resizing");
             Element<Slider>("Position").Value = 0;
             var menu = Element<MenuItem>("PlayerMenu");
             menu.IsSubmenuOpen = true;

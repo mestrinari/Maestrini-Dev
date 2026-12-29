@@ -53,7 +53,7 @@
                                    FontWeight="SemiBold" Foreground="#FFD166" Visibility="Collapsed"/>
                         <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                             <ProgressBar x:Name="PhraseProgress" Minimum="0" Maximum="1" Height="4"
-                                         Background="#36465E" Foreground="#FFF0A6" Visibility="Collapsed"
+                                         Background="#36465E" Foreground="#FFF0A6" Visibility="Hidden"
                                          AutomationProperties.Name="Progresso da frase"/>
                             <DockPanel Margin="0,6,0,0">
                                 <TextBlock x:Name="TimeLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Text="0:00 / 0:00"/>
@@ -65,7 +65,7 @@
                         </StackPanel>
                         <ScrollViewer x:Name="LyricScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       Focusable="False" SizeChanged="LyricScroll_SizeChanged">
-                            <StackPanel x:Name="LyricRows"/>
+                            <StackPanel x:Name="LyricRows" SizeChanged="LyricRows_SizeChanged"/>
                         </ScrollViewer>
                     </DockPanel>
                     <ScrollViewer x:Name="EmptyLyricsPanel" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">

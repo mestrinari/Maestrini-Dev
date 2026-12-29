@@ -10,10 +10,12 @@ public partial class StemMixerWindow
 {
     private CancellationTokenSource? _fullAnalysisCancellation;
     private Task? _fullAnalysisTask;
-    private async void AnalyzeEverything_Click(object sender,RoutedEventArgs e)
+    private void AnalyzeEverything_Click(object sender, RoutedEventArgs e) => ShowFullAnalysis();
+
+    private void ShowFullAnalysis(bool startAutomatically = false)
     {
         if(!CanChangeAnalysis||_karaokeTask is {IsCompleted:false}||_mixdownCancellation is not null||_rows.Length==0){KaraokeStatusText.Text="Abra uma mesa e aguarde as análises em andamento.";return;}
-        var dialog=new Window{Title="Análise para partitura",Owner=DialogOwner,Width=730,Height=670,MinWidth=560,MinHeight=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window{Title="Analisar tudo",Owner=DialogOwner,Width=730,Height=670,MinWidth=560,MinHeight=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         dialog.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/Maestrini Dev;component/Resources/NativeTheme.xaml",UriKind.Relative)});
         var panel=new DockPanel{Margin=new Thickness(16)};dialog.Content=panel;
         var options=new StackPanel();DockPanel.SetDock(options,Dock.Top);panel.Children.Add(options);
@@ -29,6 +31,14 @@ public partial class StemMixerWindow
         var mixPolicyText=new TextBlock{Text="Política de mixagem: "+_detectionSettings.MixPolicyDescription,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,6)};options.Children.Add(mixPolicyText);
         var buttons=new WrapPanel{Margin=new Thickness(0,8,0,8)};options.Children.Add(buttons);
         var config=new Button{Content="Precisão dos motores…"};var run=new Button{Content="Analisar tudo em sequência"};var cancel=new Button{Content="Cancelar",IsEnabled=false};var checkpoint=new Button{Content="Checkpoint de ritmo…"};buttons.Children.Add(config);buttons.Children.Add(checkpoint);buttons.Children.Add(run);buttons.Children.Add(cancel);
+        var save = new Button { Content = "Salvar .panda…" };
+        buttons.Children.Add(save);
+        save.Click += async (_, _) =>
+        {
+            save.IsEnabled = false;
+            try { await ChoosePackageExportAsync(dialog); }
+            finally { save.IsEnabled = true; }
+        };
         var log=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AcceptsReturn=true};panel.Children.Add(log);
         config.Click+=(_,_)=>{var settings=new KaraokeDetectionSettingsWindow(_detectionSettings){Owner=dialog};if(settings.ShowDialog()==true){_detectionSettings=settings.Result;SyncVocalMelodyFitBox();mixPolicyText.Text="Política de mixagem: "+_detectionSettings.MixPolicyDescription;MarkPackageChanged();}};
         checkpoint.Click+=(_,_)=>
@@ -54,7 +64,7 @@ public partial class StemMixerWindow
         {
             if(_fullAnalysisCancellation is not null)return;
             try {CaptureEditorDrafts();}catch(FormatException error){log.Text=error.Message;return;}
-            using var work=new CancellationTokenSource();_fullAnalysisCancellation=work;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=false;cancel.IsEnabled=true;
+            using var work=new CancellationTokenSource();_fullAnalysisCancellation=work;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=save.IsEnabled=false;cancel.IsEnabled=true;
             foreach(var box in options.Children.OfType<CheckBox>())box.IsEnabled=false;
             var generation=_packageLoadGeneration;
             void Report(string text){if(!_closed){log.AppendText(text+Environment.NewLine);log.ScrollToEnd();KaraokeStatusText.Text=text;}}
@@ -70,7 +80,7 @@ public partial class StemMixerWindow
             catch(Exception error){Report("Não foi possível concluir: "+error.Message);}
             finally
             {
-                _fullAnalysisCancellation=null;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=true;cancel.IsEnabled=false;
+                _fullAnalysisCancellation=null;run.IsEnabled=config.IsEnabled=checkpoint.IsEnabled=save.IsEnabled=true;cancel.IsEnabled=false;
                 foreach(var box in options.Children.OfType<CheckBox>())box.IsEnabled=box!=lyrics&&box!=voice||_vocalsTrackIndex>=0;
                 if (!_closed && !_closing && generation == _packageLoadGeneration)
                 {
@@ -79,6 +89,8 @@ public partial class StemMixerWindow
                 }
             }
         }
+        if (startAutomatically)
+            dialog.Loaded += (_, _) => run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         dialog.ShowDialog();
     }
     private List<MusicAnalysisStep> BuildFullAnalysisSteps(bool lyrics,bool voice,bool harmony,bool instruments,bool structure,bool maestro,int generation)
@@ -86,7 +98,7 @@ public partial class StemMixerWindow
         var steps=new List<MusicAnalysisStep>();
         var stepStatuses=new Dictionary<string,MaestroStepStatus>(StringComparer.Ordinal);
         void InitStep(string name)=>stepStatuses[name]=new(name,"not_run");
-        if(lyrics&&_vocalsTrackIndex>=0){InitStep("Letra e sincronia");InitStep("Sílabas e tempos da letra");}else InitStep("Letra e sincronia");
+        if(lyrics&&_vocalsTrackIndex>=0){InitStep("Letra e sincronia");InitStep("Sílabas para revisão da voz");InitStep("Sílabas e tempos da letra");}else InitStep("Letra e sincronia");
         if(voice&&_vocalsTrackIndex>=0)InitStep("Notas da voz");else InitStep("Notas da voz");
         InitStep("Acordes da mixagem");
         InitStep("Instrumentos");
@@ -132,12 +144,42 @@ public partial class StemMixerWindow
             ApplyKaraokeDocument(doc, "Letra e sincronia geradas.", preserveDraft: true);
             return $"{doc.Lines.Count} linhas.";
         });
+        if (lyrics && _vocalsTrackIndex >= 0) Add("Sílabas para revisão da voz", async token =>
+        {
+            if (_karaokeDoc is not { } original || original.Lines.SelectMany(line => line.Words)
+                .Any(word => word.Syllables is { Count: > 0 }))
+            {
+                stepStatuses["Sílabas para revisão da voz"] = new("Sílabas para revisão da voz", "skipped", "Sem letra nova para alinhar.");
+                return "Sem letra nova para alinhar.";
+            }
+            var result = await WslLyricsService.AlignSyllablesAsync(_rows[_vocalsTrackIndex].Track.Path, original,
+                KaraokeLanguageBox.SelectedValue as string ?? "auto", token);
+            Guard(token);
+            if (!ReferenceEquals(original, _karaokeDoc))
+                throw new InvalidOperationException("A letra mudou durante o alinhamento.");
+            ApplySyllableDocument(original, result);
+            return "Sílabas sugeridas para a revisão da voz.";
+        });
         if(lyrics&&_vocalsTrackIndex>=0)Add("Sílabas e tempos da letra",async token=>
         {
             if(_karaokeDoc is null){stepStatuses["Sílabas e tempos da letra"]=new("Sílabas e tempos da letra","skipped","Sem letra para alinhar.");return "Sem letra para alinhar.";}
-            if(_karaokeDoc.Lines.SelectMany(l=>l.Words).Any(w=>w.Syllables is {Count:>0})){stepStatuses["Sílabas e tempos da letra"]=new("Sílabas e tempos da letra","skipped","Alinhamento silábico existente preservado.");return "Alinhamento silábico existente preservado.";}
-            var original=_karaokeDoc;var result=await WslLyricsService.AlignSyllablesAsync(_rows[_vocalsTrackIndex].Track.Path,original,KaraokeLanguageBox.SelectedValue as string??"auto",token);
-            Guard(token);if(!ReferenceEquals(original,_karaokeDoc))throw new InvalidOperationException("A letra mudou durante o alinhamento.");ApplySyllableDocument(original,result);return "Sílabas sugeridas por CTC; correções preservadas.";
+            if (_playbackLyrics is not null)
+            {
+                stepStatuses["Sílabas e tempos da letra"] = new("Sílabas e tempos da letra", "skipped", "Letra do player preservada.");
+                return "Letra do player preservada.";
+            }
+            var original = _karaokeDoc;
+            var result = original.Lines.SelectMany(line => line.Words).Any(word => word.Syllables is { Count: > 0 })
+                ? original
+                : await WslLyricsService.AlignSyllablesAsync(_rows[_vocalsTrackIndex].Track.Path, original,
+                    KaraokeLanguageBox.SelectedValue as string ?? "auto", token);
+            Guard(token);
+            if (!ReferenceEquals(original, _karaokeDoc))
+                throw new InvalidOperationException("A letra mudou durante o alinhamento.");
+            var playback = KaraokeSyllableAlignment.PrepareAugmentation(original, result);
+            KaraokeSyllableAlignment.ValidateForPlayback(playback);
+            _playbackLyrics = playback;
+            return "Tempos das sílabas gravados na trilha independente do player.";
         });
         if(voice&&_vocalsTrackIndex>=0)Add("Notas da voz",async token=>
         {

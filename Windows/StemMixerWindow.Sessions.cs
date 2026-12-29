@@ -19,6 +19,7 @@ public partial class StemMixerWindow
     private Task? _sessionStartTask;
     private StemMixerSession? _initialSession;
     private TextBox? _audioLink;
+    private CheckBox? _analyzeAfterDownload;
     private ComboBox? _separationModel;
     private string SelectedSeparationModel => _separationModel?.SelectedItem as string ?? "htdemucs_6s";
     private WrapPanel? _workspaceActions;
@@ -79,6 +80,10 @@ public partial class StemMixerWindow
         _workspaceActions.Children.Add(_audioLink);
         _audioLink.KeyDown += (_, e) => { if (e.Key == Key.Enter && _workspaceCancellation is null) { e.Handled = true; StartDownloadAndSeparate(); } };
         Action("Baixar e separar", (_, _) => StartDownloadAndSeparate());
+        Action("Fila de downloads…", (_, _) => ShowDownloadQueue());
+        _analyzeAfterDownload = new CheckBox { Content = "Analisar tudo após separar", IsChecked = true,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4) };
+        _workspaceActions.Children.Add(_analyzeAfterDownload);
         _workspaceCancel = new Button { Content = "Cancelar", Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left };
         _workspaceCancel.Click += (_, _) => _workspaceCancellation?.Cancel(); toolbar.Children.Add(_workspaceCancel);
         _workspaceStatus = new TextBlock { TextWrapping = TextWrapping.Wrap }; toolbar.Children.Add(_workspaceStatus);
@@ -265,17 +270,37 @@ public partial class StemMixerWindow
         finally { _packageLoading = false; SessionView.IsEnabled = true; MarkPackageChanged(); UpdatePackageCommands(); }
     }
 
-    private void StartDownloadAndSeparate()
+    private async void StartDownloadAndSeparate()
     {
+        if (_workspaceCancellation is not null || _closing || _closed) return;
         string url;
         try { url = WslAudioDownloadService.ValidateUrl(_audioLink?.Text); }
         catch (ArgumentException error) { _workspaceStatus!.Text = error.Message; return; }
-        _ = RunWorkspaceAsync(token => DownloadAndSeparateSessionAsync(url, token));
+        var analyze = _analyzeAfterDownload?.IsChecked == true;
+        StemMixerWindow? session = null;
+        await RunWorkspaceAsync(async token =>
+        {
+            await DownloadAndSeparateSessionAsync(url, token);
+            session = ActiveSession;
+        });
+        if (analyze && session is not null && !_closing && !_closed)
+            session.ShowFullAnalysis(startAutomatically: true);
     }
 
     private async Task DownloadAndSeparateSessionAsync(string url, CancellationToken token,
         Func<string, string, CancellationToken, Task<AudioUrlDownloadResult>>? download = null,
         Func<string, string, CancellationToken, Task<StemSeparationResult>>? separate = null)
+    {
+        var (downloaded, initial, warnings) = await PrepareDownloadSessionAsync(url, token, download, separate);
+        await AddSessionTabAsync(new KaraokeWindow(initial), initial, token);
+        _workspaceStatus!.Text = "Download e separação concluídos. Nova sessão aberta." +
+            (warnings.Count == 0 ? "" : " " + string.Join(" ", warnings.Take(3)));
+    }
+
+    private async Task<(AudioUrlDownloadResult Audio, StemMixerSession Session, IReadOnlyList<string> Warnings)>
+        PrepareDownloadSessionAsync(string url, CancellationToken token,
+            Func<string, string, CancellationToken, Task<AudioUrlDownloadResult>>? download = null,
+            Func<string, string, CancellationToken, Task<StemSeparationResult>>? separate = null)
     {
         url = WslAudioDownloadService.ValidateUrl(url);
         token.ThrowIfCancellationRequested();
@@ -292,9 +317,7 @@ public partial class StemMixerWindow
         if (separated.Stems.Count == 0) throw new InvalidDataException("A separação não retornou trilhas de áudio.");
         using var mixer = new StemMixer(separated.Stems.Select(stem => new StemMixTrack(stem.Name, stem.WindowsPath, !StereoGuitarSeparation.IsCandidate(stem.Name))));
         var initial = mixer.CaptureSession(0, true, 200, "default") with { MaestroContext = new MaestroSongContext(downloaded.Title, "") };
-        await AddSessionTabAsync(new KaraokeWindow(initial), initial, token);
-        _workspaceStatus.Text = "Download e separação concluídos. Nova sessão aberta." +
-            (separated.Warnings.Count == 0 ? "" : " " + string.Join(" ", separated.Warnings.Take(3)));
+        return (downloaded, initial, separated.Warnings);
     }
 
     private void ChooseWavToSeparate()
@@ -331,6 +354,7 @@ public partial class StemMixerWindow
             using var cancellation = new CancellationTokenSource(); _workspaceCancellation = cancellation;
             _workspaceActions!.IsEnabled = false; _workspaceCancel!.Visibility = Visibility.Visible;
             _workspaceStatus!.Text = "Preparando sessão…";
+            _workspaceStatus.ToolTip = null;
             try
             {
                 await action(cancellation.Token);

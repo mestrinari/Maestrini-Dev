@@ -21,6 +21,9 @@
                         ToolTip="Guarda a posição, os ajustes aplicados e os caminhos dos WAVs." />
                 <Button x:Name="SavePackageButton" Content="Salvar alterações (.panda)" Click="SavePackage_Click" Margin="0,0,12,0" IsEnabled="False"
                         ToolTip="Salva os ajustes, letras, rascunho, resumo e referências no pacote aberto." />
+                <Button x:Name="SaveMixOnlyButton" Content="Salvar só a mixagem" Click="SaveMixOnly_Click" Margin="0,0,12,0" IsEnabled="False"
+                        ToolTip="Grava volume, pan, canais ativos, mute, solo e master no pacote aberto." />
+                <Button Content="Analisar tudo…" Click="AnalyzeEverything_Click" Margin="0,0,12,0" />
                 <Button x:Name="KaraokeToggleButton" Content="Karaokê" Click="ToggleKaraoke_Click" Margin="0,0,12,0"
                         ToolTip="Abre o painel redimensionável de letra sincronizada e afinação vocal." />
                 <Button x:Name="UndoMusicButton" Content="Desfazer edição" Click="UndoMusic_Click" IsEnabled="False" Margin="0,0,6,0"/><Button x:Name="RedoMusicButton" Content="Refazer edição" Click="RedoMusic_Click" IsEnabled="False" Margin="0,0,6,0"/>
